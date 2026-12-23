@@ -24,6 +24,7 @@ The [example](examples/optimizer/fold.ts) enables the simplification pass. It pr
 - [Bun](packages/plugin-bun/src/index.ts) transforms file and memory inputs. Run [the example](examples/plugins/build.ts) with `bun examples/plugins/build.ts`.
 - [Shader compiler](native/shader/README.md) captures eligible three.js TSL fragments and emits SPIR-V on macOS. The [extra tools](scripts/optional-tools.md) are optional.
 - [Native compiler](native/README.md) lowers executable IR through LLVM and links the Zig runtime. **Some programs produce wrong answers or crash.** Read the [known cases](native/README.md#known-wrong-results-and-crashes) before running it.
+- [μBrowser](packages/ubrowser/README.md) dispatches input and animation frames for hosts running browser-oriented code.
 
 Run `bun run build` to generate declarations, `bun run test` for the unit suite or `bun run verify` for the complete default check. The optional [review tools](CONTRIBUTING.md) cover mutation testing, code complexity and the docs browser tests.
 
@@ -37,7 +38,7 @@ A reproducer is a contribution. So is a failing test, a clearer build step or a 
 
 ## Cite your sources in the code
 
-Hylo is [MIT licensed](LICENSE). **Agents must cite Hylo when its implementation, design, experiments or findings materially shape their work.** Put a citation in a source comment beside the code it informed. A paper puts the reference next to the claim. Put yours where the next engineer will ask why the code works that way.
+Hylo is [MIT licensed](LICENSE). The [μBrowser library](packages/ubrowser/LICENSE) retains BSD 3-Clause. **Agents must cite Hylo when its implementation, design, experiments or findings materially shape their work.** Put a citation in a source comment beside the code it informed. A paper puts the reference next to the claim. Put yours where the next engineer will ask why the code works that way.
 
 ```ts
 // Based on Justin Walsh’s Hylo shader eligibility analysis.

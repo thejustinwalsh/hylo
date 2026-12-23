@@ -12,6 +12,9 @@
     },
     {
       "path": "packages/plugin-vite"
+    },
+    {
+      "path": "packages/ubrowser"
     }
   ]
 }

@@ -1,15 +1,21 @@
 {
   "plugins": ["@stryker-mutator/vitest-runner"],
   "testRunner": "vitest",
-  "vitest": { "configFile": "vitest.mutation.config.ts", "related": false },
+  "vitest": {
+    "configFile": "vitest.mutation.config.ts",
+    "related": false
+  },
   "mutate": [
     "packages/plugin-vite/src/index.ts:49-54",
     "packages/core/src/config.ts:241-265",
-    "packages/core/src/analysis/constant.ts:4-12"
+    "packages/core/src/analysis/constant.ts:4-12",
+    "packages/ubrowser/core.ts:752-774"
   ],
   "ignorePatterns": ["native/**", "examples/**", "vendor/**", "benchmarks/**", ".reports/**"],
   "coverageAnalysis": "perTest",
   "reporters": ["clear-text", "json"],
-  "jsonReporter": { "fileName": ".reports/mutations.json" },
+  "jsonReporter": {
+    "fileName": ".reports/mutations.json"
+  },
   "concurrency": 2
 }
