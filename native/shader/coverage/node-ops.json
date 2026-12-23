@@ -1,0 +1,255 @@
+{
+  "schemaVersion": "hylo.tsl-node-ops.v1",
+  "source": "glslang + mlir-translate (+ curated)",
+  "count": 41,
+  "harvested": 41,
+  "curated": 0,
+  "ops": {
+    "abs": {
+      "op": "spirv.GL.FAbs",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "acos": {
+      "op": "spirv.GL.Acos",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "acosh": {
+      "op": "spirv.GL.Acosh",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "add": {
+      "op": "spirv.FAdd",
+      "arity": 2,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "asin": {
+      "op": "spirv.GL.Asin",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "asinh": {
+      "op": "spirv.GL.Asinh",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "atan": {
+      "op": "spirv.GL.Atan",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "atanh": {
+      "op": "spirv.GL.Atanh",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "ceil": {
+      "op": "spirv.GL.Ceil",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "clamp": {
+      "op": "spirv.GL.FClamp",
+      "arity": 3,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "cos": {
+      "op": "spirv.GL.Cos",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "cosh": {
+      "op": "spirv.GL.Cosh",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "cross": {
+      "op": "spirv.GL.Cross",
+      "arity": 2,
+      "shape": "vector",
+      "harvested": true
+    },
+    "distance": {
+      "op": "spirv.GL.Distance",
+      "arity": 2,
+      "shape": "reduce",
+      "harvested": true
+    },
+    "div": {
+      "op": "spirv.FDiv",
+      "arity": 2,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "dot": {
+      "op": "spirv.Dot",
+      "arity": 2,
+      "shape": "reduce",
+      "harvested": true
+    },
+    "exp": {
+      "op": "spirv.GL.Exp",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "exp2": {
+      "op": "spirv.GL.Exp2",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "floor": {
+      "op": "spirv.GL.Floor",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "fract": {
+      "op": "spirv.GL.Fract",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "inversesqrt": {
+      "op": "spirv.GL.InverseSqrt",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "length": {
+      "op": "spirv.GL.Length",
+      "arity": 1,
+      "shape": "reduce",
+      "harvested": true
+    },
+    "log": {
+      "op": "spirv.GL.Log",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "log2": {
+      "op": "spirv.GL.Log2",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "max": {
+      "op": "spirv.GL.FMax",
+      "arity": 2,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "min": {
+      "op": "spirv.GL.FMin",
+      "arity": 2,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "mix": {
+      "op": "spirv.GL.FMix",
+      "arity": 3,
+      "shape": "vector",
+      "harvested": true
+    },
+    "mod": {
+      "op": "spirv.FMod",
+      "arity": 2,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "mul": {
+      "op": "spirv.FMul",
+      "arity": 2,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "normalize": {
+      "op": "spirv.GL.Normalize",
+      "arity": 1,
+      "shape": "vector",
+      "harvested": true
+    },
+    "pow": {
+      "op": "spirv.GL.Pow",
+      "arity": 2,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "reflect": {
+      "op": "spirv.GL.Reflect",
+      "arity": 2,
+      "shape": "vector",
+      "harvested": true
+    },
+    "round": {
+      "op": "spirv.GL.Round",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "saturate": {
+      "op": "spirv.GL.FClamp",
+      "arity": 3,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "sign": {
+      "op": "spirv.GL.FSign",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "sin": {
+      "op": "spirv.GL.Sin",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "sinh": {
+      "op": "spirv.GL.Sinh",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "sqrt": {
+      "op": "spirv.GL.Sqrt",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "sub": {
+      "op": "spirv.FSub",
+      "arity": 2,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "tan": {
+      "op": "spirv.GL.Tan",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    },
+    "tanh": {
+      "op": "spirv.GL.Tanh",
+      "arity": 1,
+      "shape": "scalar",
+      "harvested": true
+    }
+  }
+}

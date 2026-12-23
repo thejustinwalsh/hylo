@@ -1,0 +1,40 @@
+name: Shader tool cache
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tools:
+    runs-on: macos-15
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        tool: [spirv-cross, spirv-val]
+    env:
+      TOOL: ${{ matrix.tool }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Identify the host compiler and build tools
+        id: host
+        run: |
+          fingerprint=$({ sw_vers; c++ --version; cmake --version; ninja --version; python3 --version; } | shasum -a 256 | cut -d' ' -f1)
+          echo "hash=$fingerprint" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: vendor/${{ matrix.tool }}
+          key: shader-${{ runner.os }}-${{ runner.arch }}-${{ matrix.tool }}-${{ steps.host.outputs.hash }}-${{ hashFiles('scripts/setup-tools.sh', '.github/workflows/shader-tools.yml') }}
+      - name: Verify the source archives and build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: bash scripts/setup-tools.sh "$TOOL"
+      - name: Check the executable and notice
+        run: |
+          test -s "vendor/$TOOL/LICENSE"
+          if [[ "$TOOL" == spirv-cross ]]; then
+            vendor/spirv-cross/bin/spirv-cross --revision
+          else
+            test -s vendor/spirv-val/LICENSE.headers
+            vendor/spirv-val/bin/spirv-val --version
+          fi

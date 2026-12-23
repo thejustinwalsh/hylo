@@ -1,0 +1,4439 @@
+{
+  "schemaVersion": "hylo.tsl-coverage.v0",
+  "source": "three/tsl",
+  "total": 631,
+  "verified": 387,
+  "blocked": 244,
+  "unmapped": 0,
+  "byCategory": {
+    "lighting-material": 20,
+    "control-flow": 7,
+    "structural": 6,
+    "constant": 7,
+    "other": 375,
+    "math": 80,
+    "operator": 49,
+    "channel": 27,
+    "accessor": 49,
+    "constructor": 11
+  },
+  "entries": [
+    {
+      "name": "BRDF_GGX",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "blocked",
+      "reason": "lighting/shadow node — needs scene light + shadow context; emitted via live capture, not standalone"
+    },
+    {
+      "name": "BRDF_Lambert",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "BasicPointShadowFilter",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "BasicShadowFilter",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "Break",
+      "kind": "function",
+      "category": "control-flow",
+      "status": "verified",
+      "test": "native/shader/coverage/control-flow.test.ts"
+    },
+    {
+      "name": "Const",
+      "kind": "function",
+      "category": "structural",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "Continue",
+      "kind": "function",
+      "category": "control-flow",
+      "status": "verified",
+      "test": "native/shader/coverage/control-flow.test.ts"
+    },
+    {
+      "name": "DFGLUT",
+      "kind": "function",
+      "category": "constant",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "D_GGX",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "Discard",
+      "kind": "function",
+      "category": "control-flow",
+      "status": "verified",
+      "test": "native/shader/coverage/control-flow.test.ts"
+    },
+    {
+      "name": "EPSILON",
+      "kind": "value",
+      "category": "constant",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "F_Schlick",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "Fn",
+      "kind": "function",
+      "category": "structural",
+      "status": "blocked",
+      "reason": "user-function definition (inlining) — a builder construct, not a value node"
+    },
+    {
+      "name": "HALF_PI",
+      "kind": "value",
+      "category": "constant",
+      "status": "verified",
+      "test": "native/shader/coverage/primitives.test.ts"
+    },
+    {
+      "name": "INFINITY",
+      "kind": "value",
+      "category": "constant",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "If",
+      "kind": "function",
+      "category": "control-flow",
+      "status": "verified",
+      "test": "native/shader/coverage/control-flow.test.ts"
+    },
+    {
+      "name": "Loop",
+      "kind": "function",
+      "category": "control-flow",
+      "status": "verified",
+      "test": "native/shader/coverage/control-flow.test.ts"
+    },
+    {
+      "name": "NodeAccess",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "NodeShaderStage",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "NodeType",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "NodeUpdateType",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "OnBeforeMaterialUpdate",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "OnBeforeObjectUpdate",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "OnMaterialUpdate",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "OnObjectUpdate",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "PCFShadowFilter",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "blocked",
+      "reason": "lighting/shadow node — needs scene light + shadow context; emitted via live capture, not standalone"
+    },
+    {
+      "name": "PCFSoftShadowFilter",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "blocked",
+      "reason": "lighting/shadow node — needs scene light + shadow context; emitted via live capture, not standalone"
+    },
+    {
+      "name": "PI",
+      "kind": "value",
+      "category": "constant",
+      "status": "verified",
+      "test": "native/shader/coverage/primitives.test.ts"
+    },
+    {
+      "name": "PI2",
+      "kind": "value",
+      "category": "constant",
+      "status": "verified",
+      "test": "native/shader/coverage/primitives.test.ts"
+    },
+    {
+      "name": "PointShadowFilter",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "blocked",
+      "reason": "lighting/shadow node — needs scene light + shadow context; emitted via live capture, not standalone"
+    },
+    {
+      "name": "Return",
+      "kind": "function",
+      "category": "control-flow",
+      "status": "verified",
+      "test": "native/shader/coverage/control-flow.test.ts"
+    },
+    {
+      "name": "Schlick_to_F0",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "ShaderNode",
+      "kind": "function",
+      "category": "structural",
+      "status": "blocked",
+      "reason": "the TSL shader-function builder factory — not a value node"
+    },
+    {
+      "name": "Stack",
+      "kind": "function",
+      "category": "structural",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "Switch",
+      "kind": "function",
+      "category": "control-flow",
+      "status": "verified",
+      "test": "native/shader/coverage/control-flow.test.ts"
+    },
+    {
+      "name": "TBNViewMatrix",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'TBNViewMatrix' — emitter gap, but depends on geometry attributes (tangent/normal/viewDirection); blocked pending geometry-attribute lowering"
+    },
+    {
+      "name": "TWO_PI",
+      "kind": "value",
+      "category": "constant",
+      "status": "verified",
+      "test": "native/shader/coverage/primitives.test.ts"
+    },
+    {
+      "name": "VSMShadowFilter",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "blocked",
+      "reason": "lighting/shadow node — needs scene light + shadow context; emitted via live capture, not standalone"
+    },
+    {
+      "name": "V_GGX_SmithCorrelated",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "Var",
+      "kind": "function",
+      "category": "structural",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "VarIntent",
+      "kind": "function",
+      "category": "structural",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "abs",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "acesFilmicToneMapping",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "acos",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "acosh",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "add",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "addMethodChaining",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "TSL builder helper (method registration), not a value node"
+    },
+    {
+      "name": "addNodeElement",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "TSL builder helper (element registration), not a value node"
+    },
+    {
+      "name": "agxToneMapping",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "all",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "blocked: spirv.All (OpAll) not present in this MLIR build (LLVM 22.1) — runtime path"
+    },
+    {
+      "name": "alphaT",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "and",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/operators.test.ts"
+    },
+    {
+      "name": "anisotropy",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "anisotropyB",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "anisotropyT",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "any",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "blocked: spirv.Any (OpAny) not present in this MLIR build (LLVM 22.1) — runtime path"
+    },
+    {
+      "name": "append",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "array",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "GPU resource binding (storage/buffer/instance) — bound at runtime, not a standalone AOT value"
+    },
+    {
+      "name": "arrayBuffer",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "asin",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "asinh",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "assign",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "atan",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "atanh",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "atomicAdd",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "atomicAnd",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "atomicFunc",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "atomicLoad",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "atomicMax",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "atomicMin",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "atomicOr",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "atomicStore",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "atomicSub",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "atomicXor",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "attenuationColor",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "attenuationDistance",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "attribute",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "attributeArray",
+      "kind": "function",
+      "category": "channel",
+      "status": "blocked",
+      "reason": "raw attribute array buffer — needs runtime buffer"
+    },
+    {
+      "name": "backgroundBlurriness",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "backgroundIntensity",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "backgroundRotation",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "screen-space/post effect — needs a framebuffer/scene-pass input; emitted via live capture, not standalone"
+    },
+    {
+      "name": "batch",
+      "kind": "function",
+      "category": "accessor",
+      "status": "blocked",
+      "reason": "batched mesh accessor — needs a runtime BatchedMesh"
+    },
+    {
+      "name": "bentNormalView",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "billboarding",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "bitAnd",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/operators.test.ts"
+    },
+    {
+      "name": "bitNot",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "bitOr",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/operators.test.ts"
+    },
+    {
+      "name": "bitXor",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/operators.test.ts"
+    },
+    {
+      "name": "bitangentGeometry",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "bitangentLocal",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "bitangentView",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "bitangentWorld",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "bitcast",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "blendBurn",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "blendColor",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "blendDodge",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "blendOverlay",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "blendScreen",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "blur",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "screen-space/post effect — needs a framebuffer/scene-pass input; emitted via live capture, not standalone"
+    },
+    {
+      "name": "bool",
+      "kind": "function",
+      "category": "constructor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "buffer",
+      "kind": "function",
+      "category": "channel",
+      "status": "blocked",
+      "reason": "raw buffer access — compute/storage path"
+    },
+    {
+      "name": "bufferAttribute",
+      "kind": "function",
+      "category": "channel",
+      "status": "blocked",
+      "reason": "raw buffer attribute — needs runtime buffer"
+    },
+    {
+      "name": "builtin",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "builtinAOContext",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "builtinShadowContext",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "bumpMap",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'BumpMapNode' — depends on dFdx/dFdy derivatives which are tool-limited in this MLIR build"
+    },
+    {
+      "name": "bvec2",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "bvec3",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "bvec4",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "bypass",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "cache",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "call",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "cameraFar",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "cameraIndex",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "cameraNear",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "cameraNormalMatrix",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "cameraPosition",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "cameraProjectionMatrix",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "cameraProjectionMatrixInverse",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "cameraViewMatrix",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "cameraViewport",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "cameraWorldMatrix",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "cbrt",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "cdl",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'ShaderCallNodeInternal' (CDL color grading) — blocked: ShaderCallNodeInternal not lowered in general emitter"
+    },
+    {
+      "name": "ceil",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "checker",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "cineonToneMapping",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "clamp",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "clearcoat",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "clearcoatNormalView",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "clearcoatRoughness",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "clipSpace",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'ShaderCallNodeInternal' (clipSpace) — blocked: ShaderCallNodeInternal not lowered in general emitter"
+    },
+    {
+      "name": "code",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "color",
+      "kind": "function",
+      "category": "constructor",
+      "status": "verified",
+      "test": "native/shader/m2/verify.ts"
+    },
+    {
+      "name": "colorSpaceToWorking",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "colorToDirection",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "compute",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "computeKernel",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "computeSkinning",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "context",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "convert",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "convertColorSpace",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "convertToTexture",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "GPU resource binding (storage/buffer/instance) — bound at runtime, not a standalone AOT value"
+    },
+    {
+      "name": "cos",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "cosh",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "countLeadingZeros",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "blocked: spirv.BitCount / CLZ not present in this MLIR build (LLVM 22.1) — runtime path"
+    },
+    {
+      "name": "countOneBits",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "blocked: spirv.BitCount (OpBitCount) not present in this MLIR build (LLVM 22.1) — runtime path"
+    },
+    {
+      "name": "countTrailingZeros",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "blocked: spirv.BitCount / CTZ not present in this MLIR build (LLVM 22.1) — runtime path"
+    },
+    {
+      "name": "cross",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "cubeTexture",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/textures.test.ts"
+    },
+    {
+      "name": "cubeTextureBase",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/textures.test.ts"
+    },
+    {
+      "name": "dFdx",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "spirv.DPdx not in this MLIR build (derivative op unavailable)"
+    },
+    {
+      "name": "dFdy",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "spirv.DPdy not in this MLIR build (derivative op unavailable)"
+    },
+    {
+      "name": "dashSize",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "debug",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "decrement",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "decrementBefore",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "defaultBuildStages",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "defaultShaderStages",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "defined",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "degrees",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "deltaTime",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "densityFog",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "absent from three.tsl.js exports — not available as a standalone TSL function in this three.js version"
+    },
+    {
+      "name": "densityFogFactor",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "depth",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "depthPass",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "screen-space/post effect — needs a framebuffer/scene-pass input; emitted via live capture, not standalone"
+    },
+    {
+      "name": "determinant",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "blocked: spirv.Determinant (OpDeterminant) not present in this MLIR build (LLVM 22.1) — runtime path"
+    },
+    {
+      "name": "difference",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "diffuseColor",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "directPointLight",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "lighting/shadow node — needs scene light + shadow context; emitted via live capture, not standalone"
+    },
+    {
+      "name": "directionToColor",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "directionToFaceDirection",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "dispersion",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "distance",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "div",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "dot",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "drawIndex",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "dynamicBufferAttribute",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "GPU resource binding (storage/buffer/instance) — bound at runtime, not a standalone AOT value"
+    },
+    {
+      "name": "element",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "GPU resource binding (storage/buffer/instance) — bound at runtime, not a standalone AOT value"
+    },
+    {
+      "name": "emissive",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "equal",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/operators.test.ts"
+    },
+    {
+      "name": "equirectUV",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "exp",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "exp2",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "exponentialHeightFogFactor",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "expression",
+      "kind": "function",
+      "category": "math",
+      "status": "blocked",
+      "reason": "raw GLSL-string injection node, not a structured value lowering"
+    },
+    {
+      "name": "faceDirection",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "faceForward",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "faceforward",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "float",
+      "kind": "function",
+      "category": "constructor",
+      "status": "verified",
+      "test": "native/shader/m2/verify.ts"
+    },
+    {
+      "name": "floatBitsToInt",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "floatBitsToUint",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "floor",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "fog",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "fract",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "frameGroup",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "frameId",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "frontFacing",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "fwidth",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "blocked: spirv.FWidth (OpFWidth) not present in this MLIR build (LLVM 22.1) — runtime path"
+    },
+    {
+      "name": "gain",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "gapSize",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "getConstNodeType",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "getCurrentStack",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "getDirection",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "lighting/shadow node — needs scene light + shadow context; emitted via live capture, not standalone"
+    },
+    {
+      "name": "getDistanceAttenuation",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "getGeometryRoughness",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "getNormalFromDepth",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "screen-space/post effect — needs a framebuffer/scene-pass input; emitted via live capture, not standalone"
+    },
+    {
+      "name": "getParallaxCorrectNormal",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "getRoughness",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "getScreenPosition",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "getShIrradianceAt",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "blocked",
+      "reason": "lighting/shadow node — needs scene light + shadow context; emitted via live capture, not standalone"
+    },
+    {
+      "name": "getShadowMaterial",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "lighting/shadow node — needs scene light + shadow context; emitted via live capture, not standalone"
+    },
+    {
+      "name": "getShadowRenderObjectFunction",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "lighting/shadow node — needs scene light + shadow context; emitted via live capture, not standalone"
+    },
+    {
+      "name": "getTextureIndex",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "getViewPosition",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "screen-space/post effect — needs a framebuffer/scene-pass input; emitted via live capture, not standalone"
+    },
+    {
+      "name": "globalId",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "glsl",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "glslFn",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "grayscale",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "greaterThan",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/operators.test.ts"
+    },
+    {
+      "name": "greaterThanEqual",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/operators.test.ts"
+    },
+    {
+      "name": "hash",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "highpModelNormalViewMatrix",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'ModelNormalMatrixNode' — blocked: high-precision model matrix nodes depend on scene object binding"
+    },
+    {
+      "name": "highpModelViewMatrix",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'ModelViewMatrixNode' — blocked: high-precision model matrix nodes depend on scene object binding"
+    },
+    {
+      "name": "hue",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "increment",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "incrementBefore",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "instance",
+      "kind": "function",
+      "category": "accessor",
+      "status": "blocked",
+      "reason": "instancing node — needs a runtime instanced mesh, not a fragment value lowering"
+    },
+    {
+      "name": "instanceIndex",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "instancedArray",
+      "kind": "function",
+      "category": "accessor",
+      "status": "blocked",
+      "reason": "instancing buffer — needs a runtime instanced mesh"
+    },
+    {
+      "name": "instancedBufferAttribute",
+      "kind": "function",
+      "category": "accessor",
+      "status": "blocked",
+      "reason": "instancing buffer attribute — needs a runtime buffer"
+    },
+    {
+      "name": "instancedDynamicBufferAttribute",
+      "kind": "function",
+      "category": "accessor",
+      "status": "blocked",
+      "reason": "instancing buffer attribute — needs a runtime buffer"
+    },
+    {
+      "name": "instancedMesh",
+      "kind": "function",
+      "category": "accessor",
+      "status": "blocked",
+      "reason": "instanced mesh accessor — needs a runtime InstancedMesh"
+    },
+    {
+      "name": "int",
+      "kind": "function",
+      "category": "constructor",
+      "status": "verified",
+      "test": "native/shader/coverage/primitives.test.ts"
+    },
+    {
+      "name": "intBitsToFloat",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "interleavedGradientNoise",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "inverse",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "blocked: spirv.MatrixInverse (OpMatrixInverse) not present in this MLIR build (LLVM 22.1) — runtime path"
+    },
+    {
+      "name": "inverseSqrt",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "inversesqrt",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "invocationLocalIndex",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "invocationSubgroupIndex",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "ior",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "iridescence",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "iridescenceIOR",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "iridescenceThickness",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "ivec2",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "ivec3",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "ivec4",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "js",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "label",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "length",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "lengthSq",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "lessThan",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/operators.test.ts"
+    },
+    {
+      "name": "lessThanEqual",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/operators.test.ts"
+    },
+    {
+      "name": "lightPosition",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "lightProjectionUV",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "lightShadowMatrix",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "lighting/shadow node — needs scene light + shadow context; emitted via live capture, not standalone"
+    },
+    {
+      "name": "lightTargetDirection",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "lightTargetPosition",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "lightViewPosition",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "lightingContext",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "lighting/shadow node — needs scene light + shadow context; emitted via live capture, not standalone"
+    },
+    {
+      "name": "lights",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "lighting/shadow node — needs scene light + shadow context; emitted via live capture, not standalone"
+    },
+    {
+      "name": "linearDepth",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "linearToneMapping",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "localId",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "log",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "log2",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "logarithmicDepthToViewZ",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "luminance",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mat2",
+      "kind": "function",
+      "category": "constructor",
+      "status": "verified",
+      "test": "native/shader/coverage/primitives.test.ts"
+    },
+    {
+      "name": "mat3",
+      "kind": "function",
+      "category": "constructor",
+      "status": "verified",
+      "test": "native/shader/coverage/primitives.test.ts"
+    },
+    {
+      "name": "mat4",
+      "kind": "function",
+      "category": "constructor",
+      "status": "verified",
+      "test": "native/shader/coverage/primitives.test.ts"
+    },
+    {
+      "name": "matcapUV",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "materialAO",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialAlphaTest",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialAnisotropy",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialAnisotropyVector",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "materialAttenuationColor",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialAttenuationDistance",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialClearcoat",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialClearcoatNormal",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialClearcoatRoughness",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialColor",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialDispersion",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialEmissive",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialEnvIntensity",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "materialEnvRotation",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialIOR",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialIridescence",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialIridescenceIOR",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialIridescenceThickness",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialLightMap",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialLineDashOffset",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialLineDashSize",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialLineGapSize",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialLineScale",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialLineWidth",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialMetalness",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialNormal",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialOpacity",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialPointSize",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialReference",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialReflectivity",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialRefractionRatio",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "materialRotation",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialRoughness",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialSheen",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialSheenRoughness",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialShininess",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialSpecular",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialSpecularColor",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialSpecularIntensity",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialSpecularStrength",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialThickness",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "materialTransmission",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound Material's uniforms; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "max",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "maxMipLevel",
+      "kind": "function",
+      "category": "math",
+      "status": "blocked",
+      "reason": "texture mip-level query — op unavailable in this MLIR build"
+    },
+    {
+      "name": "mediumpModelViewMatrix",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'ModelViewMatrixNode' — blocked: medium-precision model matrix nodes depend on scene object binding"
+    },
+    {
+      "name": "metalness",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "min",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "mix",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/m2/verify.ts"
+    },
+    {
+      "name": "mixElement",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "mod",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "modInt",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "modelDirection",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-model-bindings.ts"
+    },
+    {
+      "name": "modelNormalMatrix",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-model-bindings.ts"
+    },
+    {
+      "name": "modelPosition",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-model-bindings.ts"
+    },
+    {
+      "name": "modelRadius",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-model-bindings.ts"
+    },
+    {
+      "name": "modelScale",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-model-bindings.ts"
+    },
+    {
+      "name": "modelViewMatrix",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "modelViewPosition",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-model-bindings.ts"
+    },
+    {
+      "name": "modelViewProjection",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "modelWorldMatrix",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-model-bindings.ts"
+    },
+    {
+      "name": "modelWorldMatrixInverse",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-model-bindings.ts"
+    },
+    {
+      "name": "morphReference",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'MorphNode' — morph targets require per-object morph data; outside standalone AOT path"
+    },
+    {
+      "name": "mrt",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "screen-space/post effect — needs a framebuffer/scene-pass input; emitted via live capture, not standalone"
+    },
+    {
+      "name": "mul",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "mx_aastep",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering for math method 'dFdx' — depends on screen-space derivative; blocked: dFdx/dFdy tool-limited in this MLIR build"
+    },
+    {
+      "name": "mx_add",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_atan2",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_cell_noise_float",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'Node' (hash/noise) — custom node type not lowered in general emitter"
+    },
+    {
+      "name": "mx_contrast",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_divide",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_fractal_noise_float",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_fractal_noise_vec2",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_fractal_noise_vec3",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_fractal_noise_vec4",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "hylo_mlir_serialize_spirv_text parse failure — blocked: unresolved MLIR type in fractal noise expansion"
+    },
+    {
+      "name": "mx_frame",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_heighttonormal",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'BumpMapNode' — depends on dFdx/dFdy derivatives; tool-limited in this MLIR build"
+    },
+    {
+      "name": "mx_hsvtorgb",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'ShaderCallNodeInternal' — blocked: ShaderCallNodeInternal not lowered in general emitter"
+    },
+    {
+      "name": "mx_ifequal",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_ifgreater",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_ifgreatereq",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_invert",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_modulo",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_multiply",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_noise_float",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'Node' (noise) — custom node type not lowered in general emitter"
+    },
+    {
+      "name": "mx_noise_vec3",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'Node' (noise) — custom node type not lowered in general emitter"
+    },
+    {
+      "name": "mx_noise_vec4",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'Node' (noise) — custom node type not lowered in general emitter"
+    },
+    {
+      "name": "mx_place2d",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_power",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_ramp4",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_ramplr",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_ramptb",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_rgbtohsv",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'ShaderCallNodeInternal' — blocked: ShaderCallNodeInternal not lowered in general emitter"
+    },
+    {
+      "name": "mx_rotate2d",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_rotate3d",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_safepower",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_separate",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_splitlr",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering for math method 'dFdx' — depends on screen-space derivative; tool-limited in this MLIR build"
+    },
+    {
+      "name": "mx_splittb",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering for math method 'dFdx' — depends on screen-space derivative; tool-limited in this MLIR build"
+    },
+    {
+      "name": "mx_srgb_texture_to_lin_rec709",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_subtract",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_timer",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_transform_uv",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "mx_unifiednoise2d",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'ShaderCallNodeInternal' — blocked: ShaderCallNodeInternal not lowered in general emitter"
+    },
+    {
+      "name": "mx_unifiednoise3d",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'ShaderCallNodeInternal' — blocked: ShaderCallNodeInternal not lowered in general emitter"
+    },
+    {
+      "name": "mx_worley_noise_float",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'Node' (Worley noise) — custom node type not lowered in general emitter"
+    },
+    {
+      "name": "mx_worley_noise_vec2",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'Node' (Worley noise) — custom node type not lowered in general emitter"
+    },
+    {
+      "name": "mx_worley_noise_vec3",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'Node' (Worley noise) — custom node type not lowered in general emitter"
+    },
+    {
+      "name": "negate",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "neutralToneMapping",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'ShaderCallNodeInternal' — blocked: ShaderCallNodeInternal not lowered in general emitter"
+    },
+    {
+      "name": "nodeArray",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "nodeImmutable",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "nodeObject",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "nodeObjectIntent",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "nodeObjects",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "nodeProxy",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "nodeProxyIntent",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "normalFlat",
+      "kind": "value",
+      "category": "accessor",
+      "status": "blocked",
+      "reason": "flat normal via dFdx — derivative op unavailable in this MLIR build"
+    },
+    {
+      "name": "normalGeometry",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "normalLocal",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "normalMap",
+      "kind": "function",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/textures.test.ts"
+    },
+    {
+      "name": "normalView",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "normalViewGeometry",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "normalWorld",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "normalWorldGeometry",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "normalize",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "not",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/operators.test.ts"
+    },
+    {
+      "name": "notEqual",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/operators.test.ts"
+    },
+    {
+      "name": "numWorkgroups",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "objectDirection",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'Object3DNode' — requires scene object binding; blocked pending object-node lowering"
+    },
+    {
+      "name": "objectGroup",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "objectPosition",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'Object3DNode' — requires scene object binding; blocked pending object-node lowering"
+    },
+    {
+      "name": "objectRadius",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'Object3DNode' — requires scene object binding; blocked pending object-node lowering"
+    },
+    {
+      "name": "objectScale",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'Object3DNode' — requires scene object binding; blocked pending object-node lowering"
+    },
+    {
+      "name": "objectViewPosition",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'Object3DNode' — requires scene object binding; blocked pending object-node lowering"
+    },
+    {
+      "name": "objectWorldMatrix",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'Object3DNode' — requires scene object binding; blocked pending object-node lowering"
+    },
+    {
+      "name": "oneMinus",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "or",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/operators.test.ts"
+    },
+    {
+      "name": "orthographicDepthToViewZ",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "oscSawtooth",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "oscSine",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "oscSquare",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "oscTriangle",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "output",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "outputStruct",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "overloadingFn",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "packHalf2x16",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'PackFloatNode' — blocked: PackFloatNode not lowered in general emitter"
+    },
+    {
+      "name": "packSnorm2x16",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'PackFloatNode' — blocked: PackFloatNode not lowered in general emitter"
+    },
+    {
+      "name": "packUnorm2x16",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'PackFloatNode' — blocked: PackFloatNode not lowered in general emitter"
+    },
+    {
+      "name": "parabola",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "parallaxDirection",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "hylo_mlir_serialize_spirv_text parse failure — blocked: parallax direction node expansion produces invalid MLIR"
+    },
+    {
+      "name": "parallaxUV",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "hylo_mlir_serialize_spirv_text parse failure — blocked: parallax UV node expansion produces invalid MLIR"
+    },
+    {
+      "name": "parameter",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "pass",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "screen-space/post effect — needs a framebuffer/scene-pass input; emitted via live capture, not standalone"
+    },
+    {
+      "name": "passTexture",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "screen-space/post effect — needs a framebuffer/scene-pass input; emitted via live capture, not standalone"
+    },
+    {
+      "name": "pcurve",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "perspectiveDepthToViewZ",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "pmremTexture",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "screen-space/post effect — prefiltered environment map texture — needs a scene-pass input; emitted via live capture, not standalone"
+    },
+    {
+      "name": "pointShadow",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "lighting/shadow node — needs scene light + shadow context; emitted via live capture, not standalone"
+    },
+    {
+      "name": "pointUV",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'PointUVNode' — point-sprite UV; blocked: PointUVNode not lowered in general emitter"
+    },
+    {
+      "name": "pointWidth",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "positionGeometry",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "positionLocal",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "positionPrevious",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "positionView",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "positionViewDirection",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "positionWorld",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "positionWorldDirection",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "posterize",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "pow",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "pow2",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "pow3",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "pow4",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "premultiplyAlpha",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "property",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "radians",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "rand",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "range",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "GPU resource binding (storage/buffer/instance) — bound at runtime (RangeNode reads per-instance data), not a standalone AOT value"
+    },
+    {
+      "name": "rangeFog",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "absent from three.tsl.js exports — not available as a standalone TSL function in this three.js version"
+    },
+    {
+      "name": "rangeFogFactor",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "reciprocal",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "reference",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "GPU resource binding (storage/buffer/instance) — bound at runtime, not a standalone AOT value"
+    },
+    {
+      "name": "referenceBuffer",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "GPU resource binding (storage/buffer/instance) — bound at runtime, not a standalone AOT value"
+    },
+    {
+      "name": "reflect",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "reflectVector",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "reflectView",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "reflector",
+      "kind": "function",
+      "category": "math",
+      "status": "blocked",
+      "reason": "reflection render-target node — runtime feature, not a value lowering"
+    },
+    {
+      "name": "refract",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "refractVector",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "refractView",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "reinhardToneMapping",
+      "kind": "function",
+      "category": "lighting-material",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "remap",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "remapClamp",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "renderGroup",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "renderOutput",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "screen-space/post effect — needs a framebuffer/scene-pass input; emitted via live capture, not standalone"
+    },
+    {
+      "name": "rendererReference",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "GPU resource binding (storage/buffer/instance) — bound at runtime, not a standalone AOT value"
+    },
+    {
+      "name": "replaceDefaultUV",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "rotate",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "rotateUV",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "roughness",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "round",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "rtt",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "screen-space/post effect — render-to-texture — needs a framebuffer/scene-pass input; emitted via live capture, not standalone"
+    },
+    {
+      "name": "sRGBTransferEOTF",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "sRGBTransferOETF",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "sample",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "screen-space/post effect — needs a framebuffer/scene-pass input; emitted via live capture, not standalone"
+    },
+    {
+      "name": "sampler",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "samplerComparison",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "saturate",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "saturation",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "screen",
+      "kind": "value",
+      "category": "accessor",
+      "status": "blocked",
+      "reason": "empty three/tsl export (resolves to undefined) — superseded by screenUV/screenCoordinate/screenSize"
+    },
+    {
+      "name": "screenCoordinate",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "screenDPR",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "screenSize",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "screenUV",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "select",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/operators.test.ts"
+    },
+    {
+      "name": "setCurrentStack",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "setName",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "shaderStages",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "shadow",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "lighting/shadow node — needs scene light + shadow context; emitted via live capture, not standalone"
+    },
+    {
+      "name": "shadowPositionWorld",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "shapeCircle",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "sharedUniformGroup",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "GPU resource binding (storage/buffer/instance) — bound at runtime, not a standalone AOT value"
+    },
+    {
+      "name": "sheen",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "sheenRoughness",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "shiftLeft",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/operators.test.ts"
+    },
+    {
+      "name": "shiftRight",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/operators.test.ts"
+    },
+    {
+      "name": "shininess",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "sign",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "sin",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "sinc",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "sinh",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "skinning",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering for skin deformation (requires per-vertex bone indices/weights from scene mesh) — outside standalone AOT path"
+    },
+    {
+      "name": "smoothstep",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "smoothstepElement",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "specularColor",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "specularF90",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "spherizeUV",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "split",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "spritesheetUV",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "sqrt",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "stack",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "step",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "stepElement",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "storage",
+      "kind": "function",
+      "category": "channel",
+      "status": "blocked",
+      "reason": "compute storage buffer — not a fragment value node"
+    },
+    {
+      "name": "storageBarrier",
+      "kind": "function",
+      "category": "channel",
+      "status": "blocked",
+      "reason": "compute memory barrier — compute-only"
+    },
+    {
+      "name": "storageTexture",
+      "kind": "function",
+      "category": "channel",
+      "status": "blocked",
+      "reason": "compute storage image — compute-only"
+    },
+    {
+      "name": "string",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "struct",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "sub",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "subBuild",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "subgroupAdd",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupAll",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupAnd",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupAny",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupBallot",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupBroadcast",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupBroadcastFirst",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupElect",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupExclusiveAdd",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupExclusiveMul",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupInclusiveAdd",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupInclusiveMul",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupIndex",
+      "kind": "value",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "subgroupMax",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupMin",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupMul",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupOr",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupShuffle",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupShuffleDown",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupShuffleUp",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupShuffleXor",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupSize",
+      "kind": "value",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "subgroupXor",
+      "kind": "function",
+      "category": "operator",
+      "status": "blocked",
+      "reason": "compute-only GroupNonUniform subgroup op; not a fragment value-node — shaders using it keep the runtime path"
+    },
+    {
+      "name": "tan",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "tangentGeometry",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "tangentLocal",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "tangentView",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "tangentWorld",
+      "kind": "value",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "tanh",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-coverage.ts"
+    },
+    {
+      "name": "texture",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/textures.test.ts"
+    },
+    {
+      "name": "texture3D",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/textures.test.ts"
+    },
+    {
+      "name": "textureBarrier",
+      "kind": "function",
+      "category": "channel",
+      "status": "blocked",
+      "reason": "compute memory barrier — compute-only"
+    },
+    {
+      "name": "textureBicubic",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/textures.test.ts"
+    },
+    {
+      "name": "textureBicubicLevel",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/textures.test.ts"
+    },
+    {
+      "name": "textureCubeUV",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/textures.test.ts"
+    },
+    {
+      "name": "textureLevel",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/textures.test.ts"
+    },
+    {
+      "name": "textureLoad",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "textureSize",
+      "kind": "function",
+      "category": "channel",
+      "status": "blocked",
+      "reason": "ImageQuerySize — not clean in this MLIR build"
+    },
+    {
+      "name": "textureStore",
+      "kind": "function",
+      "category": "channel",
+      "status": "blocked",
+      "reason": "compute storage-image write — compute path"
+    },
+    {
+      "name": "thickness",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "time",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "toneMapping",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves renderer tone-mapping mode bound via Material/Renderer; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "toneMappingExposure",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "material-property accessor — resolves a bound RendererReferenceNode; emitted via live capture, not as a standalone AOT node"
+    },
+    {
+      "name": "toonOutlinePass",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "screen-space/post effect — needs a framebuffer/scene-pass input; emitted via live capture, not standalone"
+    },
+    {
+      "name": "transformDirection",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "transformNormal",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'ArrayElementNode' — blocked: ArrayElementNode not lowered in general emitter"
+    },
+    {
+      "name": "transformNormalToView",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "transformedClearcoatNormalView",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'ShaderCallNodeInternal' — blocked: ShaderCallNodeInternal not lowered in general emitter"
+    },
+    {
+      "name": "transformedNormalView",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "transformedNormalWorld",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "transmission",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "transpose",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "blocked: spirv.Transpose (OpTranspose) not present in this MLIR build (LLVM 22.1) — runtime path"
+    },
+    {
+      "name": "triNoise3D",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "triplanarTexture",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'ShaderCallNodeInternal' — blocked: ShaderCallNodeInternal not lowered in general emitter"
+    },
+    {
+      "name": "triplanarTextures",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'ShaderCallNodeInternal' — blocked: ShaderCallNodeInternal not lowered in general emitter"
+    },
+    {
+      "name": "trunc",
+      "kind": "function",
+      "category": "math",
+      "status": "verified",
+      "test": "native/shader/coverage/expansions.test.ts"
+    },
+    {
+      "name": "uint",
+      "kind": "function",
+      "category": "constructor",
+      "status": "verified",
+      "test": "native/shader/coverage/primitives.test.ts"
+    },
+    {
+      "name": "uintBitsToFloat",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "uniform",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "uniformArray",
+      "kind": "function",
+      "category": "channel",
+      "status": "blocked",
+      "reason": "uniform array buffer — needs a runtime buffer binding"
+    },
+    {
+      "name": "uniformCubeTexture",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/textures.test.ts"
+    },
+    {
+      "name": "uniformFlow",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "uniformGroup",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "uniformTexture",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/textures.test.ts"
+    },
+    {
+      "name": "unpackHalf2x16",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'UnpackFloatNode' — blocked: UnpackFloatNode not lowered in general emitter"
+    },
+    {
+      "name": "unpackSnorm2x16",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'UnpackFloatNode' — blocked: UnpackFloatNode not lowered in general emitter"
+    },
+    {
+      "name": "unpackUnorm2x16",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'UnpackFloatNode' — blocked: UnpackFloatNode not lowered in general emitter"
+    },
+    {
+      "name": "unpremultiplyAlpha",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'ShaderCallNodeInternal' — blocked: ShaderCallNodeInternal not lowered in general emitter"
+    },
+    {
+      "name": "userData",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "GPU resource binding (storage/buffer/instance) — bound at runtime, not a standalone AOT value"
+    },
+    {
+      "name": "uv",
+      "kind": "function",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/m2/verify.ts"
+    },
+    {
+      "name": "uvec2",
+      "kind": "function",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "uvec3",
+      "kind": "function",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "uvec4",
+      "kind": "function",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "varying",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "varyingProperty",
+      "kind": "function",
+      "category": "channel",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "vec2",
+      "kind": "function",
+      "category": "constructor",
+      "status": "verified",
+      "test": "native/shader/coverage/primitives.test.ts"
+    },
+    {
+      "name": "vec3",
+      "kind": "function",
+      "category": "constructor",
+      "status": "verified",
+      "test": "native/shader/coverage/primitives.test.ts"
+    },
+    {
+      "name": "vec4",
+      "kind": "function",
+      "category": "constructor",
+      "status": "verified",
+      "test": "native/shader/m2/verify.ts"
+    },
+    {
+      "name": "vectorComponents",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "velocity",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "no lowering registered for node type 'VelocityNode' — motion-vector pass; requires scene velocity buffer binding"
+    },
+    {
+      "name": "vertexColor",
+      "kind": "function",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "vertexIndex",
+      "kind": "value",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "vertexStage",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "vibrance",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "viewZToLogarithmicDepth",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "viewZToOrthographicDepth",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "viewZToPerspectiveDepth",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "viewZToReversedOrthographicDepth",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "viewZToReversedPerspectiveDepth",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "viewport",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "viewportCoordinate",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "viewportDepthTexture",
+      "kind": "function",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "viewportLinearDepth",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "viewportMipTexture",
+      "kind": "function",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/textures.test.ts"
+    },
+    {
+      "name": "viewportOpaqueMipTexture",
+      "kind": "function",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/textures.test.ts"
+    },
+    {
+      "name": "viewportResolution",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "viewportSafeUV",
+      "kind": "function",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    },
+    {
+      "name": "viewportSharedTexture",
+      "kind": "function",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/textures.test.ts"
+    },
+    {
+      "name": "viewportSize",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "viewportTexture",
+      "kind": "function",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/textures.test.ts"
+    },
+    {
+      "name": "viewportUV",
+      "kind": "value",
+      "category": "accessor",
+      "status": "verified",
+      "test": "native/shader/coverage/verify-bindings.ts"
+    },
+    {
+      "name": "vogelDiskSample",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "hylo_mlir_serialize_spirv_text parse failure — blocked: vogelDiskSample expansion produces invalid MLIR"
+    },
+    {
+      "name": "wgsl",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "wgslFn",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "TSL builder infrastructure (enum/helper/callback/raw-code) — not a value node"
+    },
+    {
+      "name": "workgroupArray",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "workgroupBarrier",
+      "kind": "function",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "workgroupId",
+      "kind": "value",
+      "category": "other",
+      "status": "blocked",
+      "reason": "compute-stage node (storage/atomic/workgroup) — outside the fragment AOT path"
+    },
+    {
+      "name": "workingToColorSpace",
+      "kind": "function",
+      "category": "other",
+      "status": "verified",
+      "test": "native/shader/emit/verify-isolated.ts"
+    },
+    {
+      "name": "xor",
+      "kind": "function",
+      "category": "operator",
+      "status": "verified",
+      "test": "native/shader/emit/verify-general.ts"
+    }
+  ]
+}

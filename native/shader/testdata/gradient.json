@@ -1,0 +1,11 @@
+{
+  "tsl": "three/tsl",
+  "materials": [
+    {
+      "name": "gradient",
+      "stage": "fragment",
+      "module": "./testdata/bake-scene.ts",
+      "export": "gradient"
+    }
+  ]
+}

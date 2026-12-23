@@ -1,0 +1,27 @@
+# Optional shader tools
+
+The [shader compiler](../native/shader/README.md) emits SPIR-V on its own. Select the extra tools to build in this checkout.
+
+```sh
+bash scripts/setup-tools.sh spirv-cross spirv-val
+export PATH="$PWD/vendor/spirv-cross/bin:$PWD/vendor/spirv-val/bin:$PATH"
+bun run test:shader
+```
+
+The script verifies SHA-256 before extracting archives and keeps local tools in the ignored `vendor/` tree. Use Bash, curl, tar, CMake, Ninja, Python 3, a C++ compiler and either shasum or sha256sum. Set `JOBS` to change build parallelism from four.
+
+| Tool          | Function and upstream notices                                                                                                                                                                                                                             |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `spirv-cross` | [SPIRV-Cross 1.4.363.0](https://github.com/KhronosGroup/SPIRV-Cross/blob/vulkan-sdk-1.4.363.0/LICENSE) translates SPIR-V to GLSL, ESSL, HLSL and MSL.                                                                                                     |
+| `spirv-val`   | [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools/blob/vulkan-sdk-1.4.357.0/LICENSE) and [SPIRV-Headers](https://github.com/KhronosGroup/SPIRV-Headers/blob/vulkan-sdk-1.4.357.0/LICENSE) 1.4.357.0 validate emitted modules during fan-out.      |
+| `dxc`         | [Microsoft DXC v1.9.2602.24](https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.9.2602.24) stages Windows x64 binaries and license files via unzip. This path requires a separate Windows check. Set `HYLO_DXC` for an existing compiler. |
+
+Regenerating the operator table with `coverage/harvest.ts` also needs external `glslangValidator` and `mlir-translate`.
+
+## Other inputs
+
+The shader tests and examples use [three.js 0.184.0](https://github.com/mrdoob/three.js/blob/r184/LICENSE) and [fast-check 4.11.1](https://github.com/dubzzz/fast-check/blob/v4.11.1/packages/fast-check/LICENSE), both MIT. The matrix was derived from the three.js TSL export names. The shader bridge links the host's [LLVM and MLIR libraries](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/LICENSE.TXT). Keep upstream notices with their tools and review each license before redistributing build outputs.
+
+## CI cache
+
+The manual [shader tool workflow](../.github/workflows/shader-tools.yml) builds and smoke-tests the two Khronos tools separately on macOS. Cache keys include the OS, architecture, build tools and hashes of the workflow and setup script. Restore executable caches only from trusted builds with an exact key. Keep caches out of release artifacts.

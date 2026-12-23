@@ -22,6 +22,7 @@ The [example](examples/optimizer/fold.ts) enables the simplification pass. It pr
 - [TypeScript oracle](packages/oracle-strada/src/index.ts) provides the checker and source files.
 - [Vite and Rollup](packages/plugin-vite/src/index.ts) run selected passes before bundling.
 - [Bun](packages/plugin-bun/src/index.ts) transforms file and memory inputs. Run [the example](examples/plugins/build.ts) with `bun examples/plugins/build.ts`.
+- [Shader compiler](native/shader/README.md) captures eligible three.js TSL fragments and emits SPIR-V on macOS. The [extra tools](scripts/optional-tools.md) are optional.
 
 Run `bun run build` to generate declarations, `bun run test` for the unit suite or `bun run verify` for the complete default check. The optional [review tools](CONTRIBUTING.md) cover mutation testing, code complexity and the docs browser tests.
 

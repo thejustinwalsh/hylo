@@ -4,6 +4,10 @@ The root Bun lockfile records development dependencies. The TypeScript adapter u
 
 Fallow and Bombadil use their own lockfile under `tools/quality`. The repository contains source and lockfiles. Local installs may download platform-specific executables. Dependencies retain their own licenses.
 
+## Shader toolchain
+
+The shader compiler follows the three.js r184 TSL implementation. The transfer functions in `native/shader/emit/lower-colorspace.ts` follow ColorSpaceFunctions and `lower-rotate.ts` follows RotateNode. The coverage table enumerates TSL exports. See [optional tools and notices](scripts/optional-tools.md) for LLVM, MLIR and shader translation tools.
+
 ## three.js
 
 The headless particle example and math checks use [three.js r184](https://github.com/mrdoob/three.js/tree/r184). The [optional Hermes build](scripts/build-hermes.sh) checks out a pinned revision and keeps the upstream license with the local tools.

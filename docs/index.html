@@ -15,6 +15,7 @@
 <p>Products</p>
 <a href="#optimizer">Optimizer</a>
 <a href="#plugins">Bundler plugins</a>
+<a href="#shaders">Shader compiler</a>
 <!-- index -->
 <p>Project</p>
 <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute ↗</a>
@@ -65,6 +66,26 @@ bun examples/optimizer/fold.ts</code></pre>
 <li><b>6 tests</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-bun/test/plugin.bun.test.ts">Bun suite</a> checks overrides, exclusions, loaders, declarations and decision records.</span></li>
 </ul>
 <p class="note">Both plugins leave JSX and TSX files to the host. Bun maps transformed modules to emitted JavaScript. Passes are opt-in.</p>
+</article>
+<article id="shaders">
+<h2>Shader compiler</h2>
+<p>Captures eligible three.js TSL fragment graphs and emits SPIR-V through MLIR.</p>
+<h3>Quickstart</h3>
+<pre><code>bun run example:shader</code></pre>
+<p class="note">After bootstrap on macOS with <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/README.md">LLVM 22, MLIR and Zig 0.15</a>. The gradient manifest lands in <code>.reports/gradient/</code>.</p>
+<h3>Source</h3>
+<dl>
+<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/capture/capture-graph.ts">capture-graph.ts</a></dt><dd>Collects the graph key, operations and inputs.</dd>
+<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/emit/compose.ts">compose.ts</a></dt><dd>Combines supported operations into an MLIR fragment module.</dd>
+<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/runtime/resolver.ts">resolver.ts</a></dt><dd>Looks up a target file and checks its digest.</dd>
+</dl>
+<h3>Experiments</h3>
+<ul>
+<li><b>684 bytes</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/testdata/gradient.json">gradient</a> emitted SPIR-V, validated by spirv-val on macOS arm64.</span></li>
+<li><b>5 formats</b><span>SPIR-V, GLSL, ESSL, HLSL and MSL via <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/optional-tools.md">optional tools</a>. DXIL skipped.</span></li>
+<li><b>387 / 631</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/coverage/coverage.json">r184 matrix</a> marks 387 TSL exports verified for at least one input shape and 244 blocked.</span></li>
+</ul>
+<p class="note">Offline checks only. No pixel comparisons. Vertex and compute baking remain unsupported.</p>
 </article>
 <!-- products -->
 <footer>Experimental · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/LICENSE">MIT</a> · Justin Walsh</footer>
