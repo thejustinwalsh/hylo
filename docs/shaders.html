@@ -15,25 +15,31 @@
 </div>
 <nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html" aria-current="page">Shaders</a><a href="native.html">Native compiler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
 <main class="wrap"><article id="shaders">
-<div class="lead">
+<div class="lead single">
  <div><h1>Shader compiler</h1><p>Hylo compiles supported three.js Shading Language (TSL) fragments to GPU programs ahead of time. The gradient below compiles to a 684-byte SPIR-V binary, which can be translated to four other shader formats.</p></div>
- <div><figure><svg viewBox="0 0 450 234" width="450" height="234" aria-hidden="true" fill="#bac8d9" font-family="ui-monospace,monospace" font-size="12" text-anchor="middle">
-    <defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".75" fill="#364050"/></pattern></defs>
-    <rect width="450" height="234" fill="url(#grid)"/><path d="M0 9H18M9 0V18M432 9H450M441 0V18M0 225H18M9 216V234M432 225H450M441 216V234" stroke="#596575"/><defs><linearGradient id="mix"><stop stop-color="rgb(10%,20%,90%)"/><stop offset="1" stop-color="rgb(100%,45%,10%)"/></linearGradient></defs>
-    <rect x="35" y="38" width="380" height="144" fill="url(#mix)"/><circle id="mixPoint" cx="225" cy="110" r="8" stroke="white" stroke-width="2" fill="none"/>
-    <path d="M35 182v7M225 182v7M415 182v7" stroke="#bdc7da"/>
-    <text x="35" y="208">0</text><text x="225" y="208">uv.x = 0.5</text><text x="415" y="208">1</text></svg>
-    <figcaption>Color interpolation · CPU preview</figcaption></figure><div class="uv"><input type="range" id="uv" aria-label="Horizontal texture coordinate" value="50" min="0" max="100"><output id="rgb" for="uv">RGB 0.550 0.325 0.500</output></div></div>
+
 </div>
-<p class="intro">Drag across the gradient. The color changes with the horizontal coordinate, but <strong>the program that mixes the colors can stay the same</strong>.</p>
- <section class="demo" aria-label="What can we bake ahead of time?">
- <div class="toolbar"><h2>What can we bake ahead of time?</h2><div class="controls" role="group" aria-label="Compare examples"><button type="button" data-choice="0" aria-pressed="true">Fragment</button><button type="button" data-choice="1" aria-pressed="false">Vertex</button></div></div>
+
+<p class="intro">The gradient mixes two colors according to the horizontal texture coordinate. Move the slider to preview the color produced at that coordinate. The generated shader performs the same mix on the GPU.</p>
+<figure class="shader-preview">
+    <svg viewBox="0 0 450 128" width="450" height="128" aria-label="Color gradient from blue to orange with midpoint selected.">
+      <defs><linearGradient id="mix"><stop stop-color="rgb(10%,20%,90%)"/><stop offset="1" stop-color="rgb(100%,45%,10%)"/></linearGradient></defs>
+      <rect x="35" y="8" width="380" height="87" rx="4" fill="url(#mix)"/>
+      <circle id="mixPoint" cx="225" cy="50" r="8" stroke="white" stroke-width="2" fill="none"/>
+      <g fill="#bac8d9" font-family="ui-monospace,monospace" font-size="12" text-anchor="middle"><text x="35" y="117">0</text><text id="uvLabel" x="225" y="117">uv.x = 0.50</text><text x="415" y="117">1</text></g>
+    </svg>
+    <figcaption>Gradient material (CPU preview)</figcaption>
+    <div class="uv"><input type="range" id="uv" aria-label="Horizontal texture coordinate" value="50" min="0" max="100"><output id="rgb" for="uv">RGB 0.550 0.325 0.500</output></div>
+  </figure>
+ <section class="demo"  aria-label="Bake a gradient fragment">
+ <div class="toolbar"><h2>Bake a gradient fragment</h2><div class="controls" role="group" aria-label="Compare examples"><button type="button" data-choice="0" aria-pressed="true">Fragment</button><button type="button" data-choice="1" aria-pressed="false">Vertex</button></div></div>
  <div data-example="0" >
  <div class="pair"><div><div class="bar"><strong>Input</strong>three.js TSL</div><pre tabindex="0" aria-label="three.js TSL"><code><span class="line">T.<span class="f">mix</span>(T.<span class="f">vec3</span>(<span class="n">0.1</span>, <span class="n">0.2</span>, <span class="n">0.9</span>),</span><span class="line">      T.<span class="f">vec3</span>(<span class="n">1.0</span>, <span class="n">0.45</span>, <span class="n">0.1</span>),</span><span class="line diff">      T.<span class="f">uv</span>().x);</span></code></pre></div><div><div class="bar"><strong>Output</strong>Compiler output</div><pre tabindex="0" aria-label="Compiler output"><code><span class="line">%v3 = spirv.CompositeConstruct</span><span class="line diff">  %v2, %v2, %v2 :</span><span class="line">  (f32, f32, f32) -&gt; vector&lt;3xf32&gt;</span></code></pre></div></div>
  <div class="result"><b class="">SPIR-V   ·   684 bytes</b></div></div><div data-example="1" hidden>
  <div class="pair"><div><div class="bar"><strong>Input</strong>three.js TSL</div><pre tabindex="0" aria-label="three.js TSL"><code><span class="line diff">T.<span class="f">mix</span>(T.<span class="f">vec3</span>(<span class="n">0.1</span>, <span class="n">0.2</span>, <span class="n">0.9</span>), T.<span class="f">vec3</span>(<span class="n">1.0</span>, <span class="n">0.45</span>, <span class="n">0.1</span>), T.<span class="f">uv</span>().x);</span></code></pre></div><div><div class="bar"><strong>Output</strong>Compiler output</div><pre tabindex="0" aria-label="Compiler output"><code><span class="line diff">cannot bake vertex with the fragment emitter</span></code></pre></div></div>
  <div class="result"><b class="keep">Unsupported stage</b></div></div></section>
  <div aria-live="polite"><p class="explain" data-outcome="0" >This excerpt from the compiler’s intermediate code copies the horizontal coordinate into all three color channels. The mix operation uses that vector. The preview above computes the color formula on the CPU.</p><p class="explain" data-outcome="1" hidden>The same graph requested as a vertex shader is rejected. Keep the runtime path available for unsupported graphs.</p></div>
+
 <div class="body"><h2>Target formats</h2><p>The gradient compiled to <strong>684 bytes of SPIR-V</strong>. After validation, SPIRV-Cross produced GLSL, ESSL, HLSL and MSL. The GLSL file contained <code>vec3(vUv.x)</code>.</p>
 <h2 id="try">Bake the gradient</h2><p>Use a bootstrapped checkout on macOS with LLVM 22, MLIR and Zig 0.15. Baking executes the supplied module. Use sources you trust.</p>
 <div class="step"><pre><code>bun run example:shader</code></pre><button type="button" aria-label="Copy command">Copy</button></div>

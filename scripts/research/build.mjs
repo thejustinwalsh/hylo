@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { pages } from "./pages.mjs";
 import { performance } from "./vector-evidence.mjs";
 import { simulation } from "./scene.mjs";
-import { figure } from "./figures.mjs";
+import { shaderPreview } from "./figures.mjs";
 const repo = "https://github.com/thejustinwalsh/hylo";
 const escape = (s) =>
   s
@@ -41,7 +41,7 @@ function block(title, kind, source, mark) {
 }
 function view(page, c, i) {
   return `<div data-example="${i}" ${i !== 0 ? "hidden" : ""}>
- <div class="pair">${block("Input", page.inLabel, c.input, c.highlight)}${block("Output", page.outLabel, c.output, c.mark)}</div>
+ <div class="pair">${block(page.id === "optimizer" ? "Before" : "Input", page.inLabel, c.input, c.highlight)}${block(page.id === "optimizer" ? "After" : "Output", page.outLabel, c.output, c.mark)}</div>
  <div class="result"><b class="${c.result.startsWith("Unsupported") || c.result.includes("did not") ? "keep" : ""}">${escape(c.result)}</b></div></div>`;
 }
 function demo(page) {
@@ -50,7 +50,8 @@ function demo(page) {
       ? `<div class="controls" role="group" aria-label="Compare examples">${page.cases.map((c, i) => `<button type="button" data-choice="${i}" aria-pressed="${!i}">${escape(c.label)}</button>`).join("")}</div>`
       : "";
   return `<p class="intro">${page.prompt}</p>
- <section class="demo" aria-label="${page.demo}">
+${page.id === "shaders" ? shaderPreview() : ""}
+ <section class="demo" ${page.demoId ? `id="${page.demoId}"` : ""} aria-label="${page.demo}">
  <div class="toolbar"><h2>${page.demo}</h2>${controls}</div>
  ${page.cases.map((c, i) => view(page, c, i)).join("")}</section>
  <div aria-live="polite">${page.cases.map((c, i) => `<p class="explain" data-outcome="${i}" ${i !== 0 ? "hidden" : ""}>${c.why}</p>`).join("")}</div>`;
@@ -82,14 +83,32 @@ const particleInvestigation = `<section class="investigation">
   ${galaxy}
 </section>`;
 function hero(page) {
-  if (["index", "optimizer", "benchmarks"].includes(page.id)) return vectorComparison();
-  const art = figure(page.id, page.caption);
-  if (page.id === "shaders")
-    return (
-      art +
-      `<div class="uv"><input type="range" id="uv" aria-label="Horizontal texture coordinate" value="50" min="0" max="100"><output id="rgb" for="uv">RGB 0.550 0.325 0.500</output></div>`
-    );
-  return art;
+  return ["index", "optimizer", "benchmarks"].includes(page.id) ? vectorComparison() : "";
+}
+function catalogIndex(page) {
+  if (!page.catalog) return "";
+  const items = [
+    { id: "scalar-replacement", title: "Scalar replacement of local objects" },
+    ...page.catalog,
+  ];
+  return `<section class="catalog-index"><h2>Optimization passes</h2><ul>${items.map((e) => `<li><a href="#${e.id}">${escape(e.title)}</a></li>`).join("")}</ul></section>`;
+}
+function catalog(page) {
+  if (!page.catalog) return "";
+  return `<div class="optimization-list">${page.catalog
+    .map(
+      (e) => `<section class="optimization-item" id="${e.id}">
+    <h2>${escape(e.title)}</h2>
+    <p class="optimization-description">${escape(e.description)}</p>
+    <div class="demo">
+      <div class="pair">${block("Before", "TypeScript", e.input, /$^/)}${block(e.id === "shader-eligibility" ? "Analysis result" : "After", e.id === "shader-eligibility" ? "Eligibility decision" : "Emitted JavaScript (formatted)", e.output, /$^/)}</div>
+      <div class="result"><b>${escape(e.impact)}</b><span>${escape(e.result)}</span></div>
+    </div>
+    <p class="explain">${escape(e.condition)}</p>
+    <p class="pass-link"><a href="${repo}/blob/HEAD/packages/core/src/passes/${e.pass}.ts">${e.pass}</a></p>
+    </section>`,
+    )
+    .join("")}</div>`;
 }
 const jobs = [
   [
@@ -118,6 +137,7 @@ const explore = `<section class="more"><h2>Products and research tools</h2>${job
 function pageHTML(page, i) {
   const next = pages[(i + 1) % pages.length];
   const first = page.id === "index";
+  const visual = hero(page);
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -135,11 +155,13 @@ ${first ? '<script src="simulation.js" defer></script>' : ""}
 </div>
 <nav aria-label="Products">${pages.map((item) => `<a href="${item.id}.html"${page === item ? ' aria-current="page"' : ""}>${item.nav}</a>`).join("")}</nav></div></header>
 <main class="wrap"><article id="${page.id}">
-<div class="lead">
+<div class="lead${visual ? "" : " single"}">
  <div><h1>${escape(page.title)}</h1><p>${page.intro}</p></div>
- <div>${hero(page)}</div>
+${visual ? `<div>${visual}</div>` : ""}
 </div>
+${catalogIndex(page)}
 ${demo(page)}
+${catalog(page)}
 <div class="body"><h2>${page.finding}</h2>${page.facts.map((p) => `<p>${p}</p>`).join("")}
 <h2 id="try">${page.try}</h2><p>${page.requires}</p>
 <div class="step"><pre><code>${escape(page.cmd)}</code></pre><button type="button" aria-label="Copy command">Copy</button></div>

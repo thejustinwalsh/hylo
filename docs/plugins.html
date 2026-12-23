@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Hylo’s plugins put the compiler inside your existing build. You choose which files and optimizations to enable. The plugins pass the rewritten JavaScript back to Bun, Vite or Rollup.">
+<meta name="description" content="The Hylo plugins run the optimizer inside Bun, Vite and Rollup builds. Enable selected passes and limit them to the parts of your application you want to optimize. Decision records show which transformations occurred during the build.">
 <title>Hylo · Bundler plugins</title>
 <link rel="stylesheet" href="launch.css">
 <script src="launch.js" defer></script>
@@ -15,24 +15,24 @@
 </div>
 <nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html">Optimizer</a><a href="plugins.html" aria-current="page">Bundler plugins</a><a href="shaders.html">Shaders</a><a href="native.html">Native compiler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
 <main class="wrap"><article id="plugins">
-<div class="lead">
- <div><h1>Bundler plugins</h1><p>Hylo’s plugins put the compiler inside your existing build. You choose which files and optimizations to enable. The plugins pass the rewritten JavaScript back to Bun, Vite or Rollup.</p></div>
- <div><figure><svg viewBox="0 0 450 234" width="450" height="234" aria-hidden="true" fill="#bac8d9" font-family="ui-monospace,monospace" font-size="12" text-anchor="middle">
-    <defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".75" fill="#364050"/></pattern></defs>
-    <rect width="450" height="234" fill="url(#grid)"/><path d="M0 9H18M9 0V18M432 9H450M441 0V18M0 225H18M9 216V234M432 225H450M441 216V234" stroke="#596575"/><path stroke="#567791" fill="none" d="M70 103H380M144 97l6 6-6 6M300 97l6 6-6 6"/><circle cx="73" cy="103" r="48" fill="#151d27" stroke="#be90ff"/><text x="73" y="107" fill="#be90ff">app.ts</text><text x="73" y="179">6 × 7</text><circle cx="225" cy="103" r="48" fill="#151d27" stroke="#71d1f8"/><text x="225" y="107" fill="#71d1f8">Hylo</text><text x="225" y="179">42</text><circle cx="377" cy="103" r="48" fill="#151d27" stroke="#57e4c6"/><text x="377" y="107" fill="#57e4c6">Bun</text><text x="377" y="179">42</text></svg>
-    <figcaption>Bun build · One in-memory module</figcaption></figure></div>
+<div class="lead single">
+ <div><h1>Bundler plugins</h1><p>The Hylo plugins run the optimizer inside Bun, Vite and Rollup builds. Enable selected passes and limit them to the parts of your application you want to optimize. Decision records show which transformations occurred during the build.</p></div>
+
 </div>
-<p class="intro">Bundlers can fold arithmetic on their own. <strong>How do we know Hylo did it?</strong> The plugin reports its decision before Bun writes the bundle.</p>
- <section class="demo" aria-label="What reaches the bundle?">
- <div class="toolbar"><h2>What reaches the bundle?</h2></div>
+
+<p class="intro">The following build uses scratch elision to remove vector objects from a TypeScript module. The example executes the original source and optimized bundle in Node and checks the two results.</p>
+
+ <section class="demo"  aria-label="Optimize a vector workload during bundling">
+ <div class="toolbar"><h2>Optimize a vector workload during bundling</h2></div>
  <div data-example="0" >
- <div class="pair"><div><div class="bar"><strong>Input</strong>TypeScript file</div><pre tabindex="0" aria-label="TypeScript file"><code><span class="line diff"><span class="k">const</span> answer: <span class="k">number</span> = <span class="n">6</span> * <span class="n">7</span>;</span><span class="line">console.<span class="f">log</span>(answer);</span></code></pre></div><div><div class="bar"><strong>Output</strong>Bun output</div><pre tabindex="0" aria-label="Bun output"><code><span class="line"><span class="c">// example.ts</span></span><span class="line diff">var answer = <span class="n">42</span>;</span><span class="line">console.<span class="f">log</span>(answer);</span></code></pre></div></div>
- <div class="result"><b class="">Hylo decision   ·   constant-fold applied</b></div></div></section>
- <div aria-live="polite"><p class="explain" data-outcome="0" >The example enables the simplification pass. The decision identifies who folded the expression. A result of 42 by itself would not tell us.</p></div>
-<div class="body"><h2>Bundle comparison</h2><p>The Vite and Bun plugins each built the particle simulation with optimization off and on. All four bundles matched the Node reference in both Node and Hermes. Both optimized builds recorded the removal of the temporary direction object.</p><p>We also traced an operand through Rollup’s source map back to line 2, column 9 of the TypeScript input. Bun maps the transformed module to the emitted JavaScript. Both plugins leave JSX and TSX to the host.</p>
-<h2 id="try">Build a module</h2><p>Use Bun 1.3.14 from a bootstrapped checkout. The example prints the decision and the bundle.</p>
-<div class="step"><pre><code>bun examples/plugins/build.ts</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/plugins/build.ts">Configure the Bun plugin</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-vite/src/index.ts">Configure Vite or Rollup</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-vite/test/adapter.test.ts">Inspect the mapped operand</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/three/verify.ts">Compare the four bundles</a></li></ul></details>
+ <div class="pair"><div><div class="bar"><strong>Input</strong>Bun build configuration (excerpt)</div><pre tabindex="0" aria-label="Bun build configuration (excerpt)"><code><span class="line"><span class="k">const</span> entry = <span class="s">&quot;benchmarks/workloads/simd-vec4f/sim.ts&quot;</span>;</span><span class="line"><span class="k">let</span> eliminated = <span class="n">0</span>;</span><span class="line"><span class="k">const</span> result = await Bun.<span class="f">build</span>({</span><span class="line">  entrypoints: [entry],</span><span class="line">  target: <span class="s">&quot;node&quot;</span>,</span><span class="line">  format: <span class="s">&quot;esm&quot;</span>,</span><span class="line">  plugins: [</span><span class="line">    <span class="f">hyloBun</span>({</span><span class="line diff">      passes: [scratchElisionPass],</span><span class="line">      onDecisions: (_, rows) =&gt; {</span><span class="line">        eliminated += rows.<span class="f">filter</span>(</span><span class="line">          (row) =&gt; row.optimization === <span class="s">&quot;scratch-elision&quot;</span> &amp;&amp; row.status === <span class="s">&quot;applied&quot;</span>,</span><span class="line">        ).length;</span><span class="line">      },</span><span class="line">    }),</span><span class="line">  ],</span><span class="line">});</span></code></pre></div><div><div class="bar"><strong>Output</strong>Node comparison and build output</div><pre tabindex="0" aria-label="Node comparison and build output"><code><span class="line diff">scratch-elision applied at <span class="n">4</span> vector <span class="k">object</span> sites</span><span class="line">Node source and optimized bundle: <span class="n">459736.60932793096</span></span></code></pre></div></div>
+ <div class="result"><b class="">Four temporary vector sites removed before bundling</b></div></div></section>
+ <div aria-live="polite"><p class="explain" data-outcome="0" >The plugin forwards the applied decisions from the compiler. The bundle runs the same calculation with scalar variables for the four temporary vectors.</p></div>
+
+<div class="body"><h2>Bundle comparison</h2><p>The Vite and Bun plugins each built the particle simulation with optimization off and on. All four bundles matched the Node reference in both Node and Hermes. Both optimized builds removed the temporary direction object.</p><p>The Rollup test also traces an operand back to line 2, column 9 of its TypeScript input. Bun maps the transformed module to the emitted JavaScript. Both plugins leave JSX and TSX to their host bundler.</p>
+<h2 id="try">Build the optimized module</h2><p>Use Bun 1.3.14 and Node 26.9.0 from a bootstrapped checkout.</p>
+<div class="step"><pre><code>bun examples/plugins/optimize-vectors.ts</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/plugins/optimize-vectors.ts">Complete Bun build and Node comparison</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-vite/src/index.ts">Vite and Rollup plugin</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-vite/test/adapter.test.ts">Rollup source map test</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/three/verify.ts">Run the full particle scene through both plugins</a></li></ul></details>
 </div>
 </article>
 

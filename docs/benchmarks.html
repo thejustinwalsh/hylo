@@ -17,7 +17,7 @@
 <main class="wrap"><article id="benchmarks">
 <div class="lead">
  <div><h1>Benchmarks</h1><p>The vector arithmetic workload took 33% less time with scratch elision in our Node measurement. The repository also provides ten TypeScript kernels ported from Perry with checked Node reference results for compiler comparisons.</p></div>
- <div><figure class="vector-comparison">
+<div><figure class="vector-comparison">
     <figcaption class="chart-heading">Vector arithmetic in Node</figcaption>
     <div class="chart-result"><strong>33%</strong><span>less execution time</span></div>
     <div class="bar-label"><span>Original JavaScript</span><strong>2.03 ms</strong></div>
@@ -28,13 +28,16 @@
     <a class="chart-link" href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/reference.json">1.49× speedup · View measurements ↗</a>
   </figure></div>
 </div>
-<p class="intro">Two runs often take different amounts of time. <strong>The result of the calculation should stay the same.</strong></p>
- <section class="demo" aria-label="What counts as the answer?">
- <div class="toolbar"><h2>What counts as the answer?</h2></div>
+
+<p class="intro">The benchmark runner checks the numerical output on every run to catch changes in the calculation.</p>
+
+ <section class="demo"  aria-label="Verify a benchmark result">
+ <div class="toolbar"><h2>Verify a benchmark result</h2></div>
  <div data-example="0" >
  <div class="pair"><div><div class="bar"><strong>Input</strong>TypeScript excerpt</div><pre tabindex="0" aria-label="TypeScript excerpt"><code><span class="line"><span class="k">function</span> <span class="f">fib</span>(n: <span class="k">number</span>): <span class="k">number</span> {</span><span class="line">  <span class="k">if</span> (n &lt;= <span class="n">1</span>) <span class="k">return</span> n;</span><span class="line">  <span class="k">return</span> <span class="f">fib</span>(n - <span class="n">1</span>) + <span class="f">fib</span>(n - <span class="n">2</span>);</span><span class="line">}</span><span class="line diff"><span class="k">const</span> N = <span class="n">40</span>;</span><span class="line">…</span><span class="line"><span class="k">const</span> result = <span class="f">fib</span>(N);</span></code></pre></div><div><div class="bar"><strong>Output</strong>Checked output</div><pre tabindex="0" aria-label="Checked output"><code><span class="line diff">fibonacci <span class="f">fib</span>(<span class="n">40</span>):<span class="n">102334155</span></span></code></pre></div></div>
  <div class="result"><b class="">Node   ·   102,334,155</b></div></div></section>
  <div aria-live="polite"><p class="explain" data-outcome="0" >Each call splits into two smaller calls until the input reaches zero or one. The check compares the exact integer and ignores the timing line.</p></div>
+
 <div class="body"><h2>Checksum verification</h2><p>All ten inputs matched their fixed Node results. A test changed the last printed digit of a floating-point result from 6 to 5. The runner rejected it. A different elapsed time passed.</p><p>These kernels are ports from Perry. The object creation case uses a typed factory in place of a class. Use their reference results when trying a compiler comparison.</p>
 <h2 id="try">Check all ten inputs</h2><p>Use Node 26.9.0. The largest array cases allocate ten million entries each.</p>
 <div class="step"><pre><code>node benchmarks/check-synthetic.ts</code></pre><button type="button" aria-label="Copy command">Copy</button></div>

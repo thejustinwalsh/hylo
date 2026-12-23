@@ -9,7 +9,6 @@ function choose(index) {
   document
     .querySelectorAll("[data-outcome]")
     .forEach((p) => (p.hidden = p.dataset.outcome !== index));
-  window.dispatchEvent(new CustomEvent("example", { detail: Number(index) }));
 }
 for (const button of choices) button.addEventListener("click", () => choose(button.dataset.choice));
 const copy = document.querySelector(".step button");
@@ -32,6 +31,7 @@ if (sample) {
     const rgb = [0.1 + 0.9 * t, 0.2 + 0.25 * t, 0.9 - 0.8 * t];
     document.querySelector("#rgb").textContent = "RGB  " + rgb.map((x) => x.toFixed(3)).join("  ");
     document.querySelector("#mixPoint").setAttribute("cx", String(35 + t * 380));
+    document.querySelector("#uvLabel").textContent = "uv.x = " + t.toFixed(2);
   };
   sample.addEventListener("input", update);
   update();

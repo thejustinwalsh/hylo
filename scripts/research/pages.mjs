@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { scratch } from "./scratch.mjs";
+import { vectorExample, optimizationExamples, shaderExample } from "./optimizations.mjs";
 import { excerpts } from "./vector-workload.mjs";
 import { evidencePath, performance } from "./vector-evidence.mjs";
 import { summarizeTest262Inventory } from "../../packages/test262/src/index.ts";
@@ -14,21 +14,6 @@ const job = (label, input, output, result, why, highlight, mark) => ({
   highlight,
   mark,
 });
-function observe(escapes) {
-  const data = escapes ? scratch.exposed : scratch.local;
-  const { value, distinctObjects } = data.results[1].after;
-  return job(
-    escapes ? "Save every object" : "Keep it local",
-    data.input,
-    data.output,
-    `step([3, 3], log) → ${value}   ·   ${distinctObjects} distinct objects saved`,
-    escapes
-      ? "Both objects contain −3. Saving them makes their identities visible. A caller could change the first object and inspect the second, so Hylo keeps the object literal."
-      : "The loop only reads one field. Hylo evaluates the expression once per iteration and uses that local value twice. Try saving the object on every pass.",
-    /const d =|log.push/,
-    /let __hylo|const d =|log.push/,
-  );
-}
 function schedule(cancel) {
   const raf = makeRaf();
   const events = [];
@@ -126,69 +111,85 @@ export const pages = [
   {
     id: "optimizer",
     nav: "Optimizer",
-    category: "TypeScript to JavaScript",
     title: "TypeScript optimizer",
-    intro: `The optimizer transforms TypeScript into JavaScript. It can eliminate temporary records, fold constants, inline functions and simplify loops. In our four-component vector benchmark, replacing four local records reduced median execution time by ${performance.reduction}% on Node.`,
-    caption: "One object · Two possible uses",
-    demo: "Does the caller get a reference?",
-    inLabel: "TypeScript",
-    outLabel: "JavaScript",
+    intro:
+      "Hylo rewrites JavaScript and TypeScript before bundling. It removes temporary objects, stabilizes object shapes, specializes small loops and simplifies expressions. Each pass records the rewrites it applied or skipped.",
+    demo: "Scalar replacement of local objects",
+    demoId: "scalar-replacement",
+    inLabel: "TypeScript (loop body)",
+    outLabel: "JavaScript (loop body)",
     prompt:
-      "A loop squares two equal values. We expect the sum to stay the same even when we save the objects. <strong>Can Hylo still remove them?</strong>",
-    cases: [observe(false), observe(true)],
-    finding: "Object identity",
+      "Vector math often uses short-lived records to express calculations. Hylo replaces all four records in this graphics workload with their individual fields, so the arithmetic operates directly on scalar values.",
+    cases: [
+      job(
+        "Scalar replacement",
+        vectorExample.input,
+        vectorExample.output,
+        `${performance.objectConstructions.toLocaleString("en-US")} vector constructions removed per run`,
+        `The median execution time fell from ${performance.original.toFixed(2)} ms to ${performance.hylo.toFixed(2)} ms on ${performance.environment.cpu} with Node ${performance.environment.node}. The compiler preserves the arithmetic and f32 rounding, and every benchmark execution returned the same value.`,
+        /const [abcd]/,
+        /let __hylo_s/,
+      ),
+    ],
+    catalog: [...optimizationExamples, shaderExample],
+    finding: "Use the optimizer",
     facts: [
-      "For <code>[3, 3]</code>, the original and emitted functions both returned <strong>18</strong>. With logging enabled, both left two distinct objects in the array. Reusing one object would have returned the right number and changed the program.",
-      "Hylo records a reason for each decision. Here it stopped because the object <code>escapes via a call argument</code>. This example enables the scratch-elision pass explicitly. The default pipeline performs no optional rewrites.",
+      "Each pass is opt-in. Choose the transformations for your workload using the core API or a bundler plugin. Hylo records why a pass applies or skips a site.",
+      'The <a href="native.html">native compiler</a> develops additional optimizations including guarded specialization, SIMD lowering, arena allocation and parallel loops. The <a href="shaders.html">shader compiler</a> compiles eligible material graphs ahead of time.',
     ],
-    try: "Run both cases",
+    try: "Reproduce the examples",
     requires:
-      "From the checkout after <code>bun run bootstrap</code>. Node checks the returned value, saved fields and distinct object count on three input arrays.",
-    cmd: "node scripts/research/scratch.mjs",
+      "Use Bun 1.3.14 and Node 26.9.0 from the checkout. This script regenerates the emitted code and compares the results with Node's execution of the original TypeScript.",
+    cmd: "bun run bootstrap\nnode scripts/research/optimizations.mjs",
     links: [
-      ["packages/core/src/transform.ts", "Choose optimizer passes"],
-      ["scripts/research/scratch.mjs", "Run the displayed inputs"],
-      ["packages/core/src/analysis/escape.ts", "Trace escaping references"],
+      ["packages/core/src/index.ts", "Available passes and core API"],
+      ["scripts/research/optimizations.mjs", "Inputs and output checks for every example"],
+      ["benchmarks/workloads/simd-vec4f/README.md", "Vector arithmetic benchmark"],
+      [evidencePath, "Vector benchmark measurements"],
+      ["packages/core/src/passes/scratch-elision.ts", "Scalar replacement implementation"],
     ],
+    investigation:
+      "Try the passes on a representative hot loop in your project. Share the original and emitted JavaScript, exact output comparison, and per-frame timing distribution. If the pass skips a safe transformation, include its decision record and a minimal regression.",
   },
   {
     id: "plugins",
     nav: "Bundler plugins",
-    category: "Bun · Vite · Rollup",
     title: "Bundler plugins",
     intro:
-      "Hylo’s plugins put the compiler inside your existing build. You choose which files and optimizations to enable. The plugins pass the rewritten JavaScript back to Bun, Vite or Rollup.",
-    caption: "Bun build · One in-memory module",
-    demo: "What reaches the bundle?",
-    inLabel: "TypeScript file",
-    outLabel: "Bun output",
+      "The Hylo plugins run the optimizer inside Bun, Vite and Rollup builds. Enable selected passes and limit them to the parts of your application you want to optimize. Decision records show which transformations occurred during the build.",
+    demo: "Optimize a vector workload during bundling",
+    inLabel: "Bun build configuration (excerpt)",
+    outLabel: "Node comparison and build output",
     prompt:
-      "Bundlers can fold arithmetic on their own. <strong>How do we know Hylo did it?</strong> The plugin reports its decision before Bun writes the bundle.",
+      "The following build uses scratch elision to remove vector objects from a TypeScript module. The example executes the original source and optimized bundle in Node and checks the two results.",
     cases: [
       job(
         "Build",
-        "const answer: number = 6 * 7;\nconsole.log(answer);",
-        "// example.ts\nvar answer = 42;\nconsole.log(answer);",
-        "Hylo decision   ·   constant-fold applied",
-        "The example enables the simplification pass. The decision identifies who folded the expression. A result of 42 by itself would not tell us.",
-        /6 \*/,
-        /42/,
+        read("examples/plugins/optimize-vectors.ts")
+          .split("const entry = ")[1]
+          .split("if (!result.success)")[0]
+          .replace(/^/, "const entry = ")
+          .trimEnd(),
+        "scratch-elision applied at 4 vector object sites\nNode source and optimized bundle: 459736.60932793096",
+        "Four temporary vector sites removed before bundling",
+        "The plugin forwards the applied decisions from the compiler. The bundle runs the same calculation with scalar variables for the four temporary vectors.",
+        /scratchElisionPass/,
+        /applied/,
       ),
     ],
     finding: "Bundle comparison",
     facts: [
-      "The Vite and Bun plugins each built the particle simulation with optimization off and on. All four bundles matched the Node reference in both Node and Hermes. Both optimized builds recorded the removal of the temporary direction object.",
-      "We also traced an operand through Rollup’s source map back to line 2, column 9 of the TypeScript input. Bun maps the transformed module to the emitted JavaScript. Both plugins leave JSX and TSX to the host.",
+      "The Vite and Bun plugins each built the particle simulation with optimization off and on. All four bundles matched the Node reference in both Node and Hermes. Both optimized builds removed the temporary direction object.",
+      "The Rollup test also traces an operand back to line 2, column 9 of its TypeScript input. Bun maps the transformed module to the emitted JavaScript. Both plugins leave JSX and TSX to their host bundler.",
     ],
-    try: "Build a module",
-    requires:
-      "Use Bun 1.3.14 from a bootstrapped checkout. The example prints the decision and the bundle.",
-    cmd: "bun examples/plugins/build.ts",
+    try: "Build the optimized module",
+    requires: "Use Bun 1.3.14 and Node 26.9.0 from a bootstrapped checkout.",
+    cmd: "bun examples/plugins/optimize-vectors.ts",
     links: [
-      ["examples/plugins/build.ts", "Configure the Bun plugin"],
-      ["packages/plugin-vite/src/index.ts", "Configure Vite or Rollup"],
-      ["packages/plugin-vite/test/adapter.test.ts", "Inspect the mapped operand"],
-      ["examples/three/verify.ts", "Compare the four bundles"],
+      ["examples/plugins/optimize-vectors.ts", "Complete Bun build and Node comparison"],
+      ["packages/plugin-vite/src/index.ts", "Vite and Rollup plugin"],
+      ["packages/plugin-vite/test/adapter.test.ts", "Rollup source map test"],
+      ["examples/three/verify.ts", "Run the full particle scene through both plugins"],
     ],
   },
   {
@@ -199,11 +200,11 @@ export const pages = [
     intro:
       "Hylo compiles supported three.js Shading Language (TSL) fragments to GPU programs ahead of time. The gradient below compiles to a 684-byte SPIR-V binary, which can be translated to four other shader formats.",
     caption: "Color interpolation · CPU preview",
-    demo: "What can we bake ahead of time?",
+    demo: "Bake a gradient fragment",
     inLabel: "three.js TSL",
     outLabel: "Compiler output",
     prompt:
-      "Drag across the gradient. The color changes with the horizontal coordinate, but <strong>the program that mixes the colors can stay the same</strong>.",
+      "The gradient mixes two colors according to the horizontal texture coordinate. Move the slider to preview the color produced at that coordinate. The generated shader performs the same mix on the GPU.",
     cases: [
       job(
         "Fragment",
@@ -246,13 +247,13 @@ export const pages = [
     category: "TypeScript to native code",
     title: "Native compiler",
     intro:
-      "Hylo’s native compiler uses LLVM and a Zig runtime to build a program you can run outside Node. Start with a small calculation. How many instructions should survive if every input is known?",
+      "Hylo’s native compiler uses LLVM and a Zig runtime to build a program you can run outside Node. For arithmetic with known inputs, the compiler can evaluate the calculation before native execution.",
     caption: "Sum of squares · 1 + 4 + 9 + 16 + 25 = 55",
-    demo: "Where did the loop go?",
+    demo: "Compile a fixed arithmetic loop",
     inLabel: "TypeScript",
     outLabel: "Optimized LLVM IR",
     prompt:
-      "The loop adds the squares of the first five integers. <strong>We expect the compiler to work out the answer before the program runs.</strong>",
+      "The loop adds the squares of the first five integers. The optimized LLVM entry returns the calculated value directly.",
     cases: [
       job(
         "Check against Node",
@@ -299,11 +300,11 @@ export const pages = [
     intro:
       "μBrowser gives code written for a browser a frame clock and input events inside another host. Your app supplies the window, display and services. You decide when each frame runs.",
     caption: "A host update after a pointer move",
-    demo: "Two callbacks share one frame",
+    demo: "Animation frame scheduling",
     inLabel: "Host code",
     outLabel: "Frame timestamps",
     prompt:
-      "Your app cancels a pending animation while a frame is already in progress. <strong>Should the canceled callback still fire?</strong>",
+      "A host’s animation callback can cancel another callback while the frame is in progress. The example shows the timestamps that the scheduler actually delivers.",
     cases: [schedule(false), schedule(true)],
     finding: "Frame scheduling",
     facts: [
@@ -330,11 +331,11 @@ export const pages = [
     intro:
       "Hylo’s Test262 tool groups JavaScript language tests by feature. Use it to see what a suite covers before running it, or to organize failures from an existing run.",
     caption: "A two-path example with one helper",
-    demo: "Which paths count?",
+    demo: "Count test files",
     inLabel: "Synthetic paths",
     outLabel: "Inventory JSON",
     prompt:
-      "One file tests an array method. Another supplies data. <strong>Counting both as tests would double the inventory.</strong>",
+      "The file inventory excludes helper files ending in _FIXTURE.js and deduplicates test paths.",
     cases: [inventory(true), inventory(false)],
     finding: "Inventory counts",
     facts: [
@@ -358,11 +359,11 @@ export const pages = [
     title: "Benchmarks",
     intro: `The vector arithmetic workload took ${performance.reduction}% less time with scratch elision in our Node measurement. The repository also provides ten TypeScript kernels ported from Perry with checked Node reference results for compiler comparisons.`,
     caption: "Recursive calls for fib(5) · Illustrative tree",
-    demo: "What counts as the answer?",
+    demo: "Verify a benchmark result",
     inLabel: "TypeScript excerpt",
     outLabel: "Checked output",
     prompt:
-      "Two runs often take different amounts of time. <strong>The result of the calculation should stay the same.</strong>",
+      "The benchmark runner checks the numerical output on every run to catch changes in the calculation.",
     cases: [
       job(
         "Fibonacci",
