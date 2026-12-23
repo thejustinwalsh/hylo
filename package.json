@@ -34,7 +34,8 @@
     "test:ubrowser": "tsc -p packages/ubrowser/tsconfig.test.json && vitest run packages/ubrowser && node examples/ubrowser/node.ts",
     "native-build": "bash scripts/native-toolchain.sh node packages/cli/src/main.ts build",
     "native-run": "bash scripts/native-toolchain.sh node packages/cli/src/main.ts run",
-    "test:native-cli": "bash scripts/native-toolchain.sh node --test packages/cli/test/roundtrip.ts"
+    "test:native-cli": "bash scripts/native-toolchain.sh node --test packages/cli/test/roundtrip.ts",
+    "test262:inventory": "node packages/test262/src/cli.ts --inventory"
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "^0.3.25",

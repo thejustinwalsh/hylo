@@ -64,6 +64,10 @@
         "vite": "^7.0.0",
       },
     },
+    "packages/test262": {
+      "name": "@hylo/test262",
+      "version": "0.0.0",
+    },
     "packages/ubrowser": {
       "name": "ubrowser",
       "version": "0.1.0",
@@ -210,6 +214,8 @@
     "@hylo/plugin-bun": ["@hylo/plugin-bun@workspace:packages/plugin-bun"],
 
     "@hylo/plugin-vite": ["@hylo/plugin-vite@workspace:packages/plugin-vite"],
+
+    "@hylo/test262": ["@hylo/test262@workspace:packages/test262"],
 
     "@inquirer/ansi": ["@inquirer/ansi@2.1.2", "", {}, "sha512-gs91nc/KlpNAEWKdSrxZ+Sqwv/IxWMXvGkORdr0gmAz1eDre1o9Y7RCusRMS78TvUyNGiy+nPjQpIsMk2FDZfg=="],
 
