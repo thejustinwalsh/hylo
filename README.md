@@ -26,6 +26,8 @@ The [example](examples/optimizer/fold.ts) enables the simplification pass. It pr
 - [Native compiler](native/README.md) lowers executable IR through LLVM and links the Zig runtime. **Some programs produce wrong answers or crash.** Read the [known cases](native/README.md#known-wrong-results-and-crashes) before running it.
 - [μBrowser](packages/ubrowser/README.md) dispatches input and animation frames for hosts running browser-oriented code.
 - [Native CLI](packages/cli/README.md) links a TypeScript entry point and compares its integer result with Node.
+- [Test262 analysis](packages/test262/README.md) groups external paths and recorded failures without executing test code.
+- [Synthetic benchmarks](benchmarks/README.md) check ten Perry ports against Node reference results.
 
 Run `bun run build` to generate declarations, `bun run test` for the unit suite or `bun run verify` for the complete default check. The optional [review tools](CONTRIBUTING.md) cover mutation testing, code complexity and the docs browser tests.
 

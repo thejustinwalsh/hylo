@@ -44,3 +44,7 @@ The [Cargo lockfile](native/Cargo.lock) pins registry dependencies. Inkwell and 
 ## μBrowser
 
 Justin Walsh’s portable [μBrowser library](packages/ubrowser/README.md) retains its [BSD 3-Clause notice](packages/ubrowser/LICENSE). The headless host in `examples/ubrowser` is a separate example.
+
+## Perry benchmarks
+
+The [ten synthetic kernels](benchmarks/README.md) are TypeScript ports of the [Perry suite](https://github.com/PerryTS/perry/tree/1d46ef63d309158576d7b16e6a0bec3da0e54bff/benchmarks/suite). Their [MIT license](benchmarks/synthetic/LICENSE) accompanies them.
