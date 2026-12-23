@@ -39,9 +39,9 @@ pub use host_call_trace::{
     parse_host_call_trace_json, validate_host_call_trace,
 };
 pub use inkwell_backend::{
-    InkwellBackendError, InkwellRunResult, NativeCodegenConfig, NativeCodegenMode,
+    InkwellBackendError, InkwellBuildResult, InkwellRunResult, NativeCodegenConfig, NativeCodegenMode,
     NativeCodegenOptions, compile_and_run_inkwell_ir, compile_and_run_inkwell_ir_with_options,
-    emit_llvm_ir_text, emit_llvm_ir_text_with_options, emit_object_file,
+    compile_inkwell_ir_with_options, emit_llvm_ir_text, emit_llvm_ir_text_with_options, emit_object_file,
     emit_object_file_with_options, inkwell_backend_summary, inkwell_codegen_summary,
     inkwell_layout_summary,
 };

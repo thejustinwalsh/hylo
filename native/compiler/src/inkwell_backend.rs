@@ -194,6 +194,12 @@ impl fmt::Display for InkwellBackendError {
     }
 }
 
+pub struct InkwellBuildResult {
+    pub object_path: PathBuf,
+    pub binary_path: PathBuf,
+    pub native_runtime_summary: String,
+}
+
 pub struct InkwellRunResult {
     pub result: i64,
     pub stdout: String,
@@ -364,21 +370,12 @@ pub fn inkwell_codegen_summary(
     ))
 }
 
-pub fn compile_and_run_inkwell_ir(
-    ir: &P2ExecutableIr,
-    out_dir: &Path,
-) -> Result<InkwellRunResult, InkwellBackendError> {
-    compile_and_run_inkwell_ir_with_options(ir, out_dir, &NativeCodegenOptions::default())
-}
-
-pub fn compile_and_run_inkwell_ir_with_options(
+/// Emit and link a host binary without starting the program.
+pub fn compile_inkwell_ir_with_options(
     ir: &P2ExecutableIr,
     out_dir: &Path,
     options: &NativeCodegenOptions,
-) -> Result<InkwellRunResult, InkwellBackendError> {
-    #[cfg(test)]
-    let _test_temp_cleanup = InkwellRunTempCleanup::new(out_dir);
-
+) -> Result<InkwellBuildResult, InkwellBackendError> {
     if let Err(errors) = validate_executable_ir(ir) {
         return Err(InkwellBackendError::InvalidIr(
             errors
@@ -457,6 +454,34 @@ pub fn compile_and_run_inkwell_ir_with_options(
     {
         let _ = Command::new("dsymutil").arg(&binary_path).output();
     }
+
+    Ok(InkwellBuildResult {
+        object_path,
+        binary_path,
+        native_runtime_summary,
+    })
+}
+
+pub fn compile_and_run_inkwell_ir(
+    ir: &P2ExecutableIr,
+    out_dir: &Path,
+) -> Result<InkwellRunResult, InkwellBackendError> {
+    compile_and_run_inkwell_ir_with_options(ir, out_dir, &NativeCodegenOptions::default())
+}
+
+pub fn compile_and_run_inkwell_ir_with_options(
+    ir: &P2ExecutableIr,
+    out_dir: &Path,
+    options: &NativeCodegenOptions,
+) -> Result<InkwellRunResult, InkwellBackendError> {
+    #[cfg(test)]
+    let _test_temp_cleanup = InkwellRunTempCleanup::new(out_dir);
+
+    let InkwellBuildResult {
+        object_path,
+        binary_path,
+        native_runtime_summary,
+    } = compile_inkwell_ir_with_options(ir, out_dir, options)?;
 
     let run = Command::new(&binary_path)
         .output()

@@ -2,7 +2,7 @@ use std::{env, fs, process};
 
 use hylo_p2_compiler::{
     NativeCodegenOptions, compile_and_run_inkwell_ir_with_options,
-    compile_and_run_native_exec, emit_llvm_ir_text, inkwell_backend_summary,
+    compile_and_run_native_exec, compile_inkwell_ir_with_options, emit_llvm_ir_text, inkwell_backend_summary,
     inkwell_codegen_summary, inkwell_layout_summary, lower_native_exec_to_ir,
     lower_p1_executable_to_ir, lower_p2_facts, parse_angle_surface_json, parse_closed_graph_json,
     parse_host_abi_json, parse_host_call_trace_json, parse_native_exec_json,
@@ -30,6 +30,17 @@ fn main() {
         }
         [mode, path] if mode == "p1-ir" => run_p1_ir(path),
         [mode, path] if mode == "p1-inkwell-ir" => run_p1_inkwell_ir(path),
+        [mode, path, out_dir, rest @ ..] if mode == "p1-inkwell-build" => {
+            let ir = read_p1_executable_ir(path);
+            let options = parse_native_codegen_options(rest);
+            match compile_inkwell_ir_with_options(&ir, out_dir.as_ref(), &options) {
+                Ok(result) => println!("{}", result.binary_path.display()),
+                Err(error) => {
+                    eprintln!("{error}");
+                    process::exit(1);
+                }
+            }
+        }
         [mode, path, out_dir, rest @ ..] if mode == "p1-inkwell-run" => {
             run_p1_inkwell_run(path, out_dir, rest)
         }
@@ -48,7 +59,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: hylo-p2 [p2-facts.json] | angle-surface <surface.json> | host-call-trace <trace.json> | runtime-subset <requirements.json> | host-abi <manifest.json> | ir <native-exec.json> | inkwell <native-exec.json> | inkwell-ir <native-exec.json> | inkwell-run <native-exec.json> <out-dir> [--native-target <triple>] [--native-cpu <cpu|native|generic>] [--native-features <features>] [--native-diagnostics <on|off>] | p1-ir <p1-executable.json> | p1-inkwell-run <p1-executable.json> <out-dir> [--native-target <triple>] [--native-cpu <cpu|native|generic>] [--native-features <features>] [--native-diagnostics <on|off>] | compile-run <native-exec.json> <out-dir> [--native-target <triple>] [--native-cpu <cpu|native|generic>] [--native-features <features>] [--native-diagnostics <on|off>] | c-diagnostic-run <native-exec.json> <out-dir> [--native-target <triple>] [--native-cpu <cpu|native|generic>] [--native-features <features>] [--native-diagnostics <on|off>] | graph <closed-graph.json> <manifest.json> | preset <preset.json> <manifest.json>"
+                "usage: hylo-p2 [p2-facts.json] | angle-surface <surface.json> | host-call-trace <trace.json> | runtime-subset <requirements.json> | host-abi <manifest.json> | ir <native-exec.json> | inkwell <native-exec.json> | inkwell-ir <native-exec.json> | inkwell-run <native-exec.json> <out-dir> [--native-target <triple>] [--native-cpu <cpu|native|generic>] [--native-features <features>] [--native-diagnostics <on|off>] | p1-ir <p1-executable.json> | p1-inkwell-build <p1-executable.json> <out-dir> | p1-inkwell-run <p1-executable.json> <out-dir> [--native-target <triple>] [--native-cpu <cpu|native|generic>] [--native-features <features>] [--native-diagnostics <on|off>] | compile-run <native-exec.json> <out-dir> [--native-target <triple>] [--native-cpu <cpu|native|generic>] [--native-features <features>] [--native-diagnostics <on|off>] | c-diagnostic-run <native-exec.json> <out-dir> [--native-target <triple>] [--native-cpu <cpu|native|generic>] [--native-features <features>] [--native-diagnostics <on|off>] | graph <closed-graph.json> <manifest.json> | preset <preset.json> <manifest.json>"
             );
             process::exit(2);
         }

@@ -1,0 +1,10 @@
+{
+  "name": "@hylo/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@hylo/core": "workspace:*",
+    "@hylo/oracle-strada": "workspace:*"
+  }
+}
