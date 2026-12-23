@@ -38,3 +38,7 @@ Run `bash scripts/setup-tools.sh` with one or more tool names. These opt-in buil
 | `perry`  | [Perry](https://github.com/PerryTS/perry/tree/1d46ef63d309158576d7b16e6a0bec3da0e54bff) builds the comparison compiler and its static runtime in `vendor/perry/lib`.                             |
 
 Set `HYLO_HERMES` to the path of the built executable to include it in `bun run test:three`. The Node benchmark checksum check runs independently. The comparison tools are external and retain their own terms.
+
+## Native SDL3 WebGPU host
+
+The [Metal host experiments](../examples/ubrowser/webgpu/README.md) have an isolated setup script for their pinned Bun executable and WebGPU binding. Install SDL3 and pkg-config separately. The direct Rust bridge builds wgpu from its pinned Cargo lockfile when the Metal feature is selected. GPU binaries are local build or installation outputs. See [third-party notices](../THIRD_PARTY.md).

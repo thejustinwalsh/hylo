@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2024", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["bun", "@webgpu/types"],
+    "strict": true,
+    "jsx": "react-jsx",
+    "noUncheckedIndexedAccess": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "paths": {
+      "wgpu-bun": ["./types/wgpu-bun.d.ts"],
+      "wgpu-bun/image": ["./types/wgpu-bun-image.d.ts"]
+    }
+  },
+  "include": ["*.ts", "*.tsx"]
+}

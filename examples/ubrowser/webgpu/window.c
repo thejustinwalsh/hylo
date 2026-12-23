@@ -1,0 +1,318 @@
+// Optional Metal-window prototype. SDL3 window and wgpu-native surface share
+// the instance, adapter and device used by the Bun binding.
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_metal.h>
+#include <webgpu.h>
+#include <wgpu.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    SDL_Window *window;
+    SDL_MetalView view;
+    WGPUInstance instance;  // borrowed from the JS GPU
+    WGPUSurface surface;
+    WGPUAdapter adapter;    // borrowed after ownership transfers to JS
+    WGPUDevice device;      // borrowed from JS
+    WGPUTextureFormat preferred;
+    WGPUTextureUsage usages;
+    bool configured;
+    bool outstanding;
+    bool closing;
+    int32_t metrics[4];
+} HyloWindow;
+
+static char error_text[512];
+static bool active;
+
+static int fail(const char *operation, const char *message) {
+    SDL_snprintf(error_text, sizeof(error_text), "%s: %s", operation, message);
+    return 0;
+}
+
+const char *hylo_window_error(void) {
+    return error_text;
+}
+
+static bool read_metrics(HyloWindow *host) {
+    return SDL_GetWindowSize(host->window, &host->metrics[0], &host->metrics[1]) &&
+           SDL_GetWindowSizeInPixels(host->window, &host->metrics[2], &host->metrics[3]);
+}
+
+void hylo_window_close(HyloWindow *host) {
+    if (!host) return;
+    if (host->configured) wgpuSurfaceUnconfigure(host->surface);
+    if (host->surface) wgpuSurfaceRelease(host->surface);
+    if (host->view) SDL_Metal_DestroyView(host->view);
+    if (host->window) SDL_DestroyWindow(host->window);
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    active = false;
+    free(host);
+}
+
+HyloWindow *hylo_window_create(WGPUInstance instance, const char *title, int32_t width, int32_t height) {
+    if (active || !instance || !title || width <= 0 || height <= 0) {
+        fail("create window", "expected a valid instance and a single positive-sized window");
+        return NULL;
+    }
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        fail("SDL_Init", SDL_GetError());
+        return NULL;
+    }
+    HyloWindow *host = calloc(1, sizeof(*host));
+    if (!host) {
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        fail("create window", "out of memory");
+        return NULL;
+    }
+    active = true;
+    host->instance = instance;
+    if (!SDL_SetHint(SDL_HINT_VIDEO_METAL_AUTO_RESIZE_DRAWABLE, "0")) goto sdl_error;
+    host->window = SDL_CreateWindow(title, width, height,
+        SDL_WINDOW_METAL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    if (!host->window) goto sdl_error;
+    host->view = SDL_Metal_CreateView(host->window);
+    if (!host->view) goto sdl_error;
+    WGPUSurfaceSourceMetalLayer layer = WGPU_SURFACE_SOURCE_METAL_LAYER_INIT;
+    layer.layer = SDL_Metal_GetLayer(host->view);
+    if (!layer.layer) goto sdl_error;
+    WGPUSurfaceDescriptor descriptor = WGPU_SURFACE_DESCRIPTOR_INIT;
+    descriptor.nextInChain = &layer.chain;
+    host->surface = wgpuInstanceCreateSurface(instance, &descriptor);
+    if (!host->surface) {
+        fail("create surface", "wgpuInstanceCreateSurface returned NULL");
+        hylo_window_close(host);
+        return NULL;
+    }
+    if (!SDL_ShowWindow(host->window) || !SDL_RaiseWindow(host->window) || !read_metrics(host)) goto sdl_error;
+    return host;
+
+sdl_error:
+    fail("create SDL window", SDL_GetError());
+    hylo_window_close(host);
+    return NULL;
+}
+
+int32_t hylo_window_pump(HyloWindow *host) {
+    if (!host) return -1;
+    SDL_Event event;
+    const SDL_WindowID id = SDL_GetWindowID(host->window);
+    while (SDL_PollEvent(&event)) {
+        if (event.type == SDL_EVENT_QUIT ||
+            (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == id)) {
+            host->closing = true;
+        }
+    }
+    if (!read_metrics(host)) {
+        fail("read window size", SDL_GetError());
+        return -1;
+    }
+    return host->closing ? 0 : 1;
+}
+
+int32_t hylo_window_metrics(HyloWindow *host, int32_t *out) {
+    if (!host || !out || !read_metrics(host)) return fail("read window size", SDL_GetError());
+    memcpy(out, host->metrics, sizeof(host->metrics));
+    return 1;
+}
+
+int32_t hylo_window_resize(HyloWindow *host, int32_t width, int32_t height) {
+    if (!host || width <= 0 || height <= 0) return fail("resize", "invalid window dimensions");
+    if (!SDL_SetWindowSize(host->window, width, height)) return fail("SDL_SetWindowSize", SDL_GetError());
+    return 1;
+}
+
+int32_t hylo_window_set_visible(HyloWindow *host, bool visible) {
+    if (!host) return fail("visibility", "closed window");
+    if (visible) {
+        if (!SDL_ShowWindow(host->window) || !SDL_RaiseWindow(host->window))
+            return fail("show window", SDL_GetError());
+    } else if (!SDL_HideWindow(host->window)) {
+        return fail("hide window", SDL_GetError());
+    }
+    return 1;
+}
+
+int32_t hylo_window_hidden(HyloWindow *host) {
+    if (!host) return 1;
+    return (SDL_GetWindowFlags(host->window) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) != 0;
+}
+
+uint32_t hylo_window_pointer(HyloWindow *host, float *xy) {
+    if (!host || !xy) return 0;
+    SDL_MouseButtonFlags buttons = SDL_GetMouseState(&xy[0], &xy[1]);
+    return ((buttons & SDL_BUTTON_LMASK) ? 1u : 0u) |
+           ((buttons & SDL_BUTTON_RMASK) ? 2u : 0u) |
+           ((buttons & SDL_BUTTON_MMASK) ? 4u : 0u) |
+           ((buttons & SDL_BUTTON_X1MASK) ? 8u : 0u) |
+           ((buttons & SDL_BUTTON_X2MASK) ? 16u : 0u);
+}
+
+typedef struct {
+    WGPUAdapter adapter;
+    bool done;
+    bool abandoned;
+    char message[256];
+} AdapterRequest;
+
+// AllowProcessEvents callbacks are delivered on the caller's event pump. On a
+// timeout the callback's heap state remains owned until the producer settles.
+static void adapter_ready(WGPURequestAdapterStatus status, WGPUAdapter adapter,
+                          WGPUStringView message, void *userdata, void *unused) {
+    (void)unused;
+    AdapterRequest *request = userdata;
+    if (request->abandoned) {
+        if (adapter) wgpuAdapterRelease(adapter);
+        free(request);
+        return;
+    }
+    if (status == WGPURequestAdapterStatus_Success) {
+        request->adapter = adapter;
+    } else {
+        if (adapter) wgpuAdapterRelease(adapter);
+        size_t length = message.data ? message.length : 0;
+        if (length >= sizeof(request->message)) length = sizeof(request->message) - 1;
+        if (length) memcpy(request->message, message.data, length);
+        request->message[length] = '\0';
+    }
+    request->done = true;
+}
+
+WGPUAdapter hylo_window_request_adapter(HyloWindow *host) {
+    if (!host || host->adapter) {
+        fail("request adapter", "window missing or adapter already requested");
+        return NULL;
+    }
+    AdapterRequest *request = calloc(1, sizeof(*request));
+    if (!request) {
+        fail("request adapter", "out of memory");
+        return NULL;
+    }
+    WGPURequestAdapterOptions options = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
+    options.compatibleSurface = host->surface;
+    options.backendType = WGPUBackendType_Metal;
+    options.featureLevel = WGPUFeatureLevel_Core;
+    WGPURequestAdapterCallbackInfo callback = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT;
+    callback.mode = WGPUCallbackMode_AllowProcessEvents;
+    callback.callback = adapter_ready;
+    callback.userdata1 = request;
+    wgpuInstanceRequestAdapter(host->instance, &options, callback);
+    for (int i = 0; i < 500 && !request->done; ++i) {
+        wgpuInstanceProcessEvents(host->instance);
+        if (!request->done) SDL_Delay(10);
+    }
+    if (!request->done) {
+        request->abandoned = true;
+        fail("request adapter", "callback deadline exceeded");
+        return NULL;
+    }
+    WGPUAdapter adapter = request->adapter;
+    if (!adapter) fail("request adapter", request->message);
+    free(request);
+    if (!adapter) return NULL;
+
+    WGPUSurfaceCapabilities caps = WGPU_SURFACE_CAPABILITIES_INIT;
+    if (wgpuSurfaceGetCapabilities(host->surface, adapter, &caps) != WGPUStatus_Success) {
+        fail("surface capabilities", "adapter is incompatible");
+        wgpuAdapterRelease(adapter);
+        return NULL;
+    }
+    for (size_t i = 0; i < caps.formatCount; ++i) {
+        if (caps.formats[i] == WGPUTextureFormat_BGRA8Unorm) {
+            host->preferred = WGPUTextureFormat_BGRA8Unorm;
+            break;
+        }
+        if (caps.formats[i] == WGPUTextureFormat_RGBA8Unorm) host->preferred = WGPUTextureFormat_RGBA8Unorm;
+    }
+    host->usages = caps.usages;
+    wgpuSurfaceCapabilitiesFreeMembers(caps);
+    if (!host->preferred || !(host->usages & WGPUTextureUsage_RenderAttachment)) {
+        fail("surface capabilities", "no supported 8-bit renderable surface format");
+        wgpuAdapterRelease(adapter);
+        return NULL;
+    }
+    host->adapter = adapter;
+    return adapter; // caller owns the native adapter reference
+}
+
+uint32_t hylo_window_preferred_format(HyloWindow *host) {
+    if (!host) return 0;
+    if (host->preferred == WGPUTextureFormat_BGRA8Unorm) return 1;
+    if (host->preferred == WGPUTextureFormat_RGBA8Unorm) return 2;
+    return 0;
+}
+
+int32_t hylo_window_configure(HyloWindow *host, WGPUDevice device, uint32_t format,
+                              uint64_t usage, uint32_t alpha) {
+    if (!host || !host->adapter || !device || host->outstanding)
+        return fail("configure", "invalid device or a surface frame is still outstanding");
+    WGPUTextureFormat native_format = format == 1 ? WGPUTextureFormat_BGRA8Unorm :
+                                      format == 2 ? WGPUTextureFormat_RGBA8Unorm : WGPUTextureFormat_Undefined;
+    if (native_format != host->preferred || !usage || (usage & ~host->usages))
+        return fail("configure", "unsupported surface format or usage");
+    if (!read_metrics(host) || host->metrics[2] <= 0 || host->metrics[3] <= 0)
+        return fail("configure", "no drawable size");
+    WGPUCompositeAlphaMode alpha_mode = alpha == 1 ? WGPUCompositeAlphaMode_Premultiplied : WGPUCompositeAlphaMode_Opaque;
+    WGPUSurfaceCapabilities caps = WGPU_SURFACE_CAPABILITIES_INIT;
+    if (wgpuSurfaceGetCapabilities(host->surface, host->adapter, &caps) != WGPUStatus_Success)
+        return fail("configure", "cannot query surface capabilities");
+    bool alpha_supported = false;
+    for (size_t i = 0; i < caps.alphaModeCount; ++i) {
+        if (caps.alphaModes[i] == alpha_mode) alpha_supported = true;
+    }
+    wgpuSurfaceCapabilitiesFreeMembers(caps);
+    if (!alpha_supported) return fail("configure", "alpha mode unsupported");
+    WGPUSurfaceConfiguration config = WGPU_SURFACE_CONFIGURATION_INIT;
+    config.device = device;
+    config.format = native_format;
+    config.usage = usage;
+    config.width = (uint32_t)host->metrics[2];
+    config.height = (uint32_t)host->metrics[3];
+    config.alphaMode = alpha_mode;
+    config.presentMode = WGPUPresentMode_Fifo;
+    wgpuSurfaceConfigure(host->surface, &config);
+    host->device = device;
+    host->configured = true;
+    return 1;
+}
+
+int32_t hylo_window_unconfigure(HyloWindow *host) {
+    if (!host || host->outstanding) return fail("unconfigure", "surface frame is outstanding");
+    if (host->configured) wgpuSurfaceUnconfigure(host->surface);
+    host->configured = false;
+    host->device = NULL;
+    return 1;
+}
+
+uint32_t hylo_window_acquire(HyloWindow *host, WGPUTexture *texture) {
+    if (!texture) return WGPUSurfaceGetCurrentTextureStatus_Error;
+    *texture = NULL;
+    if (!host || !host->configured || host->outstanding)
+        return WGPUSurfaceGetCurrentTextureStatus_Error;
+    WGPUSurfaceTexture frame = WGPU_SURFACE_TEXTURE_INIT;
+    wgpuSurfaceGetCurrentTexture(host->surface, &frame);
+    if (frame.texture && (frame.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal ||
+        frame.status == WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal)) {
+        *texture = frame.texture; // transfer the acquired texture reference to JS
+        host->outstanding = true;
+    } else if (frame.texture) {
+        wgpuTextureRelease(frame.texture);
+    }
+    return frame.status;
+}
+
+int32_t hylo_window_present(HyloWindow *host) {
+    if (!host || !host->outstanding) return fail("present", "no surface frame");
+    WGPUStatus status = wgpuSurfacePresent(host->surface);
+    host->outstanding = false;
+    if (status != WGPUStatus_Success) return fail("present", "wgpuSurfacePresent failed");
+    return 1;
+}
+
+void hylo_window_discard(HyloWindow *host) {
+    // JS releases the acquired texture first. Reconfigure next time if required.
+    if (host) host->outstanding = false;
+}

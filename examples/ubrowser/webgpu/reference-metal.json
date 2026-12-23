@@ -1,0 +1,185 @@
+{
+  "environment": {
+    "chip": "Apple M4",
+    "architecture": "arm64",
+    "macOS": "26.7.1",
+    "SDL3": "3.4.20",
+    "baseRevision": "90e4fc5c98ed5c4aa491f7152acf78b5983e5e0b",
+    "prototypeWgpuBun": "29.1.0",
+    "directRustWgpu": "30.0.2"
+  },
+  "three": {
+    "runtime": "1.5.0",
+    "three": "184",
+    "backend": "Metal",
+    "requestedContexts": [
+      "webgpu",
+      "webgpu"
+    ],
+    "format": "bgra8unorm",
+    "presented": 360,
+    "skipped": 1,
+    "maxConsecutive": 240,
+    "acquisitions": {
+      "1": 360,
+      "196609": 1
+    },
+    "surfaceResources": {
+      "acquired": 360,
+      "retired": 360,
+      "viewsCreated": 362,
+      "viewsRetired": 362,
+      "liveFrames": 0
+    },
+    "resized": true,
+    "hiddenSkipped": true,
+    "resumed": true,
+    "pixels": [
+      {
+        "width": 640,
+        "height": 480,
+        "centerRgba": [
+          255,
+          32,
+          32,
+          255
+        ],
+        "cornerRgba": [
+          16,
+          32,
+          48,
+          255
+        ]
+      },
+      {
+        "width": 800,
+        "height": 600,
+        "centerRgba": [
+          255,
+          32,
+          32,
+          255
+        ],
+        "cornerRgba": [
+          16,
+          32,
+          48,
+          255
+        ]
+      }
+    ],
+    "errors": []
+  },
+  "reactThreeFiber": {
+    "runtime": "1.5.0",
+    "three": "184",
+    "react": "19.3.1",
+    "fiber": "9.8.2",
+    "presented": 60,
+    "skipped": 1,
+    "useFrameCalls": 60,
+    "mounted": true,
+    "requestedContexts": [
+      "webgpu",
+      "webgpu"
+    ],
+    "surfaceResources": {
+      "acquired": 60,
+      "retired": 60,
+      "viewsCreated": 60,
+      "viewsRetired": 60,
+      "liveFrames": 0
+    },
+    "width": 640,
+    "height": 480,
+    "centerRgba": [
+      255,
+      32,
+      32,
+      255
+    ],
+    "cornerRgba": [
+      16,
+      32,
+      48,
+      255
+    ],
+    "errors": []
+  },
+  "rustWgpu": {
+    "runtime": "1.5.0",
+    "sdl": 3004020,
+    "backend": "Rust wgpu Metal",
+    "presented": 60,
+    "skips": 1,
+    "initial": [
+      640,
+      480
+    ],
+    "resized": [
+      800,
+      600
+    ],
+    "centerRgba": [
+      51,
+      153,
+      204,
+      255
+    ],
+    "reopened": true,
+    "staleHandleRejected": true,
+    "suspendedSkip": true,
+    "resumedAfterSuspend": true,
+    "shortOutputRejected": true,
+    "bufferTransfer": {
+      "descriptor": {
+        "size": 32,
+        "usage": 12
+      },
+      "copiedBytes": [
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "expected": [
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "pendingTakePreservedOutput": true,
+      "cancelledAndRetired": true,
+      "ownerMismatchRejected": true,
+      "duplicateMapRejected": true,
+      "contextDestroyWhilePendingRejected": true,
+      "staleHandleRejected": true,
+      "liveBuffersAfterRetirement": 0,
+      "pendingTicketsAfterRetirement": 0
+    }
+  }
+}

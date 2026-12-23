@@ -14,6 +14,8 @@ The first update samples the pointer. After the pointer moves, the second update
 
 For a real control integration, the [headless three.js research examples](../../examples/ubrowser/research/README.md) run unmodified OrbitControls with mouse and gamepad inputs, then check the exact camera result and host frame traces. [Product page](https://tjw.dev/hylo/ubrowser.html).
 
+For a visible native window, the optional [SDL3 Metal WebGPU prototype](../../examples/ubrowser/webgpu/README.md) exercises the unmodified three.js WebGPURenderer r184 through a real swapchain. That host is separate from this dependency-free library.
+
 ## Library map
 
 Both `ubrowser` and `ubrowser/core` export [core.ts](core.ts).

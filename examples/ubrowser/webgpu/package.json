@@ -1,0 +1,20 @@
+{
+  "name": "hylo-webgpu-metal-prototype",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "../../../node_modules/.bin/tsc -p tsconfig.check.json"
+  },
+  "dependencies": {
+    "@oven/bun-darwin-aarch64": "1.5.0",
+    "@react-three/fiber": "9.8.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.184.0",
+    "wgpu-bun": "29.1.0"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "@types/three": "0.184.0"
+  }
+}
