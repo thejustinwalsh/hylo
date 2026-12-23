@@ -14,6 +14,7 @@
 <nav aria-label="Product index">
 <p>Products</p>
 <a href="#optimizer">Optimizer</a>
+<a href="#plugins">Bundler plugins</a>
 <!-- index -->
 <p>Project</p>
 <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute ↗</a>
@@ -44,6 +45,25 @@ bun examples/optimizer/fold.ts</code></pre>
 <li><b>48 / 48</b><span>Tests caught mutations in <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/stryker.config.json">transform selection and number emission</a>.</span></li>
 </ul>
 <p class="note">Passes are opt-in. Multiple rounds return the last round’s source map.</p>
+</article>
+<article id="plugins">
+<h2>Bundler plugins</h2>
+<p>Run the optimizer inside a Vite, Rollup or Bun build.</p>
+<h3>Quickstart</h3>
+<pre><code>bun examples/plugins/build.ts</code></pre>
+<p class="note">The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/plugins/build.ts">Bun example</a> folds a typed expression to 42 before bundling.</p>
+<h3>Source</h3>
+<dl>
+<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-vite/src/index.ts">hylo()</a></dt><dd>Runs before Vite or Rollup transforms and returns JavaScript with a source map.</dd>
+<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-bun/src/index.ts">hyloBun()</a></dt><dd>Loads files and in-memory inputs through Bun’s build API.</dd>
+</dl>
+<h3>Experiments</h3>
+<ul>
+<li><b>100 inputs</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-vite/test/adapter.test.ts">Rollup bundle</a> matched Node across numbers, strings, booleans, null and undefined.</span></li>
+<li><b>Line 2, column 9</b><span>The mapped operand in that bundle points to the original TypeScript input.</span></li>
+<li><b>6 tests</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-bun/test/plugin.bun.test.ts">Bun suite</a> checks overrides, exclusions, loaders, declarations and decision records.</span></li>
+</ul>
+<p class="note">Both plugins leave JSX and TSX files to the host. Bun maps transformed modules to emitted JavaScript. Passes are opt-in.</p>
 </article>
 <!-- products -->
 <footer>Experimental · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/LICENSE">MIT</a> · Justin Walsh</footer>

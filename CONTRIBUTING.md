@@ -1,6 +1,6 @@
 # Contributing
 
-Start from a clean checkout with Bun 1.3.14 and Node 26.9.0. Run `bun run bootstrap`, then `bun run verify`. Run `bun run test:mutation` when changing transform selection or numeric emission. Mutation reports stay under `.reports/`.
+Start from a clean checkout with Bun 1.3.14 and Node 26.9.0. Run `bun run bootstrap`, then `bun run verify`. Run `bun run test:mutation` when changing transform selection, numeric emission or module filtering. Run `bun run test:plugins` for the real Vite, Rollup and Bun builds. Mutation reports stay under `.reports/`.
 
 ## Reproduce a behavior change
 

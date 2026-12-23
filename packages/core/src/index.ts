@@ -77,6 +77,7 @@ export {
   DEFAULT_SIMD_TYPES,
   globToRegExp,
   hasIgnoreDirective,
+  isDeclarationInput,
   readHyloConfig,
   resolveConfig,
   shouldTransform,

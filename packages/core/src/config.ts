@@ -360,3 +360,13 @@ function readHyloRaw(absPath: string, visited: Set<string>): Partial<HyloConfig>
 export function readHyloConfig(tsconfigPath: string): HyloConfig {
   return resolveConfig(readHyloRaw(resolve(tsconfigPath), new Set()));
 }
+
+/** TypeScript treats arbitrary extensions like style.d.css.ts as declarations. */
+export function isDeclarationInput(fileName: string): boolean {
+  const base = fileName.slice(Math.max(fileName.lastIndexOf("/"), fileName.lastIndexOf("\\")) + 1);
+  return (
+    base.endsWith(".d.mts") ||
+    base.endsWith(".d.cts") ||
+    (base.endsWith(".ts") && base.includes(".d."))
+  );
+}

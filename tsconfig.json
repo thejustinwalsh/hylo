@@ -1,4 +1,17 @@
 {
   "files": [],
-  "references": [{ "path": "packages/core" }, { "path": "packages/oracle-strada" }]
+  "references": [
+    {
+      "path": "packages/core"
+    },
+    {
+      "path": "packages/oracle-strada"
+    },
+    {
+      "path": "packages/plugin-bun"
+    },
+    {
+      "path": "packages/plugin-vite"
+    }
+  ]
 }
