@@ -203,7 +203,7 @@ ${demo(page)}
 ${catalog(page)}
 <div class="body"><h2>${page.finding}</h2>${page.facts.map((p) => `<p>${p}</p>`).join("")}
 <h2 id="try">${page.try}</h2><p>${page.requires}</p>
-<div class="step"><pre><code>${escape(page.cmd)}</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+<div class="step" id="quickstart-command"><pre><code>${escape(page.cmd)}</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
 <details><summary>Explore the source</summary><ul>${paths(page)}</ul></details>
 ${page.investigation ? `<h2>Open investigation</h2><p>${page.investigation} <a href="${repo}/issues">Contribute an experiment or fix.</a></p>` : ""}</div>
 </article>

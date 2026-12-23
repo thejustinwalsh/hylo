@@ -5,7 +5,17 @@ export * from "@antithesishq/bombadil/browser/defaults";
 const page = extract(({ document }) => {
   const article = document.querySelector("article[id]");
   if (!article?.querySelector("h1")?.textContent?.trim()) return false;
-  if (article.querySelectorAll(".step pre").length !== 1) return false;
+  if (article.querySelectorAll("#quickstart-command pre").length !== 1) return false;
+  if (article.id === "optimizer") {
+    const diffs = Array.from(article.querySelectorAll(".code-diff"));
+    if (
+      diffs.length === 0 ||
+      !diffs.every((pair) =>
+        Array.from(pair.children).every((side) => side.querySelector(".line.diff") !== null),
+      )
+    )
+      return false;
+  }
   const selected = document.querySelector("[data-choice][aria-pressed=true]");
   const examples = Array.from(document.querySelectorAll<HTMLElement>("[data-example]"));
   const visible = examples.filter((example) => !example.hidden);
