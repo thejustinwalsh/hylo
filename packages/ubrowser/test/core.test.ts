@@ -290,6 +290,19 @@ describe("install", () => {
     expect(seenT).toBe(0);
   });
 
+  test("a host-provided GPU entry point and canvas context retain their identities", () => {
+    const platform = fakePlatform(() => {});
+    const gpu = { requestAdapter: () => Promise.resolve(null) };
+    const context = { getCurrentTexture: () => ({}) };
+    platform.navigator.gpu = gpu;
+    platform.canvas.getContext = (type) => (type === "webgpu" ? context : null);
+    const globals: Record<string, unknown> = {};
+    const session = install(platform, {}, globals);
+    expect((globals.navigator as { gpu: unknown }).gpu).toBe(gpu);
+    expect(session.canvas.getContext("webgpu")).toBe(context);
+    expect(session.canvas.getContext("webgl2")).toBeNull();
+  });
+
   test("a host can expose navigator through a configurable read-only getter", () => {
     const globals: Record<string, unknown> = {};
     Object.defineProperty(globals, "navigator", {

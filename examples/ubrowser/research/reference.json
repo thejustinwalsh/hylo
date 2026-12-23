@@ -2,7 +2,7 @@
   "node": "v26.9.0",
   "three": "184",
   "core": "packages/ubrowser/core.ts",
-  "coreSha256": "cd80ae62f821e5497faa34bb284060178e2a3c58517cdf280a9a822a7ec1bef2",
+  "coreSha256": "1bbfd23746eb293e7cda5cb423a939945aab00337d089f1743fab4971b205fa6",
   "experiments": {
     "orbit": {
       "mouse": {

@@ -63,6 +63,8 @@ export interface DocumentModule extends EventDispatch {
 export interface NavigatorModule {
   userAgent: string;
   platform: string;
+  // A host may supply a WebGPU entry point, without importing browser or GPU types here.
+  gpu?: unknown;
 }
 
 // A host maps WebGL context attributes to the supported features of its surface.
@@ -79,8 +81,8 @@ export interface WebGLContextAttributes {
   xrCompatible?: boolean;
 }
 
-// The render surface. getContext returns the WebGL2 context; present() shows the frame (and, on a
-// desktop host with vsync, blocks until the next display refresh, which paces the loop). It is the
+// The render surface. getContext selects a context supported by the host; present() submits
+// its current frame to the display. It is the
 // EventTarget pointer/wheel events dispatch to, and carries the pointer-capture routing.
 export interface CanvasModule extends EventDispatch, ElementExtras {
   width: number;
@@ -98,7 +100,7 @@ export interface CanvasModule extends EventDispatch, ElementExtras {
   offsetLeft?: number;
   offsetTop?: number;
   style: Record<string, unknown>;
-  getContext(type: string, attributes?: WebGLContextAttributes): unknown;
+  getContext(type: string, attributes?: unknown): unknown;
   getBoundingClientRect(): RectLike;
   present(): void;
 }
