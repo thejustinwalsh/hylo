@@ -121,6 +121,38 @@ export const nativeResearch = [
     `The excerpt shows address calculations in the emitted LLVM representation. This example uses double-sized arena slots with integer coercions. ${result("typed")}`,
   ),
   nativeEntry(
+    "dense",
+    "Bounded arrays and length-store elision",
+    "A closed numeric array is populated in a counted loop. Hylo reserves the required capacity, carries an integer index and elides length updates when the array's length is never observed.",
+    "128 element writes · 128 length updates eliminated",
+    `The arena reserves 131 slots for 128 values and the three-slot header. The loop writes directly to the payload with no length-header check or update. The later reads also use an integer address index. ${result("dense")}`,
+  ),
+  {
+    ...nativeEntry(
+      "containers",
+      "Map and Set capacity inference",
+      "Closed counted insertion loops tell the native compiler a bound on the number of entries. Hylo reserves capacity up front for each container.",
+      "16 Map slots and 32 Set slots inferred",
+      `The Set receives 32 insertion attempts for 16 distinct keys. The emitted frontend IR records a conservative bound for those attempts. ${result("containers")}`,
+    ),
+    outLabel: "Emitted frontend IR excerpt",
+  },
+  nativeEntry(
+    "container-lookup",
+    "Deletion-free container lookup",
+    "When a closed program has no Map or Set delete operations, native lookup can omit the deleted-entry state and directly carry the result through control flow.",
+    "Tombstone-state checks and lookup result-slot traffic eliminated",
+    `The Set membership probe compares occupancy and key and merges the boolean directly in a phi. The Map lookup retains its value semantics. The backend also omits reinsertion-order updates from the no-delete path. ${result("containers")}`,
+    "containers",
+  ),
+  nativeEntry(
+    "steering",
+    "Branchless scalar field selection",
+    "A simulation selects two scalar steering parameters from a pure if/else. Hylo converts the field assignments to conditional values and LLVM combines their arithmetic.",
+    "128 conditional branches in the helper reduced to select operations",
+    `The helper contains one integer mask, comparison and select between the two numeric outcomes. It has no conditional branch or record allocation. ${result("steering")}`,
+  ),
+  nativeEntry(
     "constant",
     "Constant folding and loop elimination",
     "A loop with fixed inputs computes the sum of the first five squares. LLVM resolves the whole computation at compile time.",

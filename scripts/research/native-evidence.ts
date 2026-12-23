@@ -19,6 +19,9 @@ const cases = [
   ["parallel", "runArenaParallelChecksum", 0],
   ["generic", "main", 0],
   ["typed", "main", 0],
+  ["dense", "main", 0],
+  ["containers", "main", 0],
+  ["steering", "main", 0],
   ["../simd-vec4f/sim", "runSimdVec4fChecksum", 0],
 ] as const;
 for (const [file, name, repeat] of cases) {

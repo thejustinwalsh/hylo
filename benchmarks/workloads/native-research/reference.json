@@ -1,5 +1,5 @@
 {
-  "revision": "dda4fdaf4f88429bd15f4734cc2813463e20633f",
+  "revision": "e4de26b23bf4234103d0c7e041968b1a9b72a9bf",
   "environment": {
     "cpu": "Apple M4",
     "node": "v26.9.0",
@@ -174,6 +174,33 @@
       "actual": -32,
       "repeat": 0,
       "results": []
+    },
+    "dense": {
+      "id": "dense",
+      "threads": [],
+      "source": "benchmarks/workloads/native-research/dense.ts",
+      "expected": 16512,
+      "actual": 16512,
+      "repeat": 0,
+      "results": []
+    },
+    "containers": {
+      "id": "containers",
+      "threads": [],
+      "source": "benchmarks/workloads/native-research/containers.ts",
+      "expected": 256,
+      "actual": 256,
+      "repeat": 0,
+      "results": []
+    },
+    "steering": {
+      "id": "steering",
+      "threads": [],
+      "source": "benchmarks/workloads/native-research/steering.ts",
+      "expected": 832,
+      "actual": 832,
+      "repeat": 0,
+      "results": []
     }
   },
   "parts": {
@@ -220,6 +247,22 @@
     "constant": {
       "input": "export function main(): number {\n  let sum = 0;\n  for (let i = 1; i <= 5; i++) sum += i * i;\n  return sum;\n}",
       "output": "define noundef double @hylo_entry() local_unnamed_addr #0 {\nentry:\n  ret double 5.500000e+01\n}"
+    },
+    "dense": {
+      "input": "export function main(): number {\n  const values: number[] = [];\n  for (let i = 0; i < 128; i++) {\n    values[i] = (i + 1) * 2;\n  }\n  let sum = 0;\n  for (let i = 0; i < 128; i++) {\n    sum += values[i]!;\n  }\n  return sum;\n}",
+      "output": "  %native_arena_next_offset = add i64 %native_arena_offset, 131\n  store <2 x double> <double 0.000000e+00, double 1.280000e+02>, ptr %handle_ptr, align 8\n  %i.serial_iv.036 = phi i64 [ 0, %entry ], [ %iv_next, %while.body ]\n  %0 = getelementptr double, ptr %handle_ptr, i64 %i.serial_iv.036\n  %static_store_no_length_element_slot = getelementptr i8, ptr %0, i64 24\n  store double %multmp, ptr %static_store_no_length_element_slot, align 8\n  %iv_next = add i64 %i.serial_iv.036, 1\n  %static_array_element_value = load double, ptr %static_array_element_slot, align 8"
+    },
+    "containers": {
+      "input": "export function main(): number {\n  const map = new Map<number, number>();\n  for (let i = 0; i < 16; i++) {\n    map.set(i, i * 2);\n  }\n  const seen = new Set<number>();\n  for (let i = 0; i < 16; i++) {\n    seen.add(i);\n    seen.add(i);\n  }\n  let sum = 0;\n  for (let i = 0; i < 16; i++) {\n    sum += (map.get(i) ?? 0) + (seen.has(i) ? 1 : 0);\n  }\n  return sum;\n}",
+      "output": "[\n  {\n    \"op\": \"let\",\n    \"name\": \"map\",\n    \"value\": {\n      \"op\": \"map\",\n      \"capacity\": 16\n    }\n  },\n  {\n    \"op\": \"let\",\n    \"name\": \"seen\",\n    \"value\": {\n      \"op\": \"set\",\n      \"capacity\": 32\n    }\n  }\n]"
+    },
+    "container-lookup": {
+      "input": "  let sum = 0;\n  for (let i = 0; i < 16; i++) {\n    sum += (map.get(i) ?? 0) + (seen.has(i) ? 1 : 0);\n  }",
+      "output": "  %map_has_used = load double, ptr %map_has_used_slot, align 8\n  %map_has_empty = fcmp ueq double %map_has_used, %load_slot222\n  %map_has_key = load double, ptr %map_has_key_slot, align 8\n  %map_has_eq = fcmp oeq double %map_has_key, %indvar.conv317\n  %map_has_bool = phi double [ 1.000000e+00, %map.has.found ], [ 0.000000e+00, %map.has.body ], [ 0.000000e+00, %map.has.condition ]"
+    },
+    "steering": {
+      "input": "function steering(tick: number): number {\n  const state = {} as { turn: number; push: number };\n  if (tick & 1) {\n    state.turn = 3;\n    state.push = 7;\n  } else {\n    state.turn = -2;\n    state.push = 5;\n  }\n  return state.turn + state.push;\n}",
+      "output": "define double @steering(double %0) local_unnamed_addr #1 {\nentry:\n  %pib_left = fptoui double %0 to i64\n  %pib_and14 = and i64 %pib_left, 1\n  %cond.not = icmp eq i64 %pib_and14, 0\n  %addtmp = select i1 %cond.not, double 3.000000e+00, double 1.000000e+01\n  ret double %addtmp\n}"
     },
     "typed": {
       "input": "export function main(): number {\n  const values = new Int32Array(64);\n  for (let i = 0; i < 64; i++) values[i] = i % 2 === 0 ? i + 1 : -(i + 1);\n  let sum = 0;\n  for (let i = 0; i < 64; i++) sum = (sum + values[i]) | 0;\n  return sum;\n}",

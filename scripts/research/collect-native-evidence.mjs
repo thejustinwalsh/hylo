@@ -18,6 +18,9 @@ const ids = [
   "generic",
   "constant",
   "typed",
+  "dense",
+  "containers",
+  "steering",
 ];
 const read = (path) => readFileSync(path, "utf8");
 const results = Object.fromEntries(
@@ -57,6 +60,19 @@ assert.doesNotMatch(fastBody.split("\n\n")[0], /@hylo_to_number/);
 const stream = fn("stream", "step");
 assert.match(stream, /vector.body:/);
 assert.match(stream, /!llvm.access.group/);
+const dense = fn("dense", "hylo_entry");
+const containers = fn("containers", "hylo_entry");
+assert.doesNotMatch(dense, /static_store_extends_length|store_element_is_value_array|@hylo_dyn_/);
+assert.doesNotMatch(
+  containers,
+  /map_has_present|map_has_empty_deleted|map_reinsert_order_next|map_set_selected_order/,
+);
+const allocationDeclarations = (id) =>
+  JSON.parse(read(`${root}/${id}.json`))
+    .entry.statements.filter(
+      (stmt) => stmt.op === "let" && ["array", "map", "set"].includes(stmt.value.op),
+    )
+    .map(({ op, name, value }) => ({ op, name, value }));
 const parts = {
   rng: {
     input: part("rng", "    let s0 =", "    switch (lane"),
@@ -142,6 +158,39 @@ const parts = {
     output: clean(fn("generic", "count__hylo_g0") + "\n\n" + fn("generic", "count__hylo_g1")),
   },
   constant: { input: source("constant").trim(), output: clean(fn("constant", "hylo_entry")) },
+  dense: {
+    input: source("dense").trim(),
+    output: lines(
+      dense,
+      /%native_arena_next_offset = add i64/,
+      /store <2 x double>/,
+      /%i.serial_iv.036 = phi i64/,
+      /%0 = getelementptr double/,
+      /%static_store_no_length_element_slot = getelementptr/,
+      /store double %multmp, ptr %static_store_no_length_element_slot/,
+      /%iv_next = add i64/,
+      /%static_array_element_value = load double/,
+    ),
+  },
+  containers: {
+    input: source("containers").trim(),
+    output: JSON.stringify(allocationDeclarations("containers"), null, 2),
+  },
+  "container-lookup": {
+    input: part("containers", "  let sum = 0;", "  return sum;"),
+    output: lines(
+      containers,
+      /%map_has_used = load double/,
+      /%map_has_empty = fcmp/,
+      /%map_has_key = load double/,
+      /%map_has_eq = fcmp/,
+      /%map_has_bool = phi/,
+    ),
+  },
+  steering: {
+    input: part("steering", "function steering", "export function main"),
+    output: clean(fn("steering", "steering")),
+  },
   typed: {
     input: source("typed").trim(),
     output: lines(
