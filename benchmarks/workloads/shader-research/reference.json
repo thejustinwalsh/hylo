@@ -1,0 +1,147 @@
+{
+  "three": "184",
+  "isolated": {
+    "facing": {
+      "module": "spirv.module Logical GLSL450 requires #spirv.vce<v1.0, [Shader], []> {\n  spirv.GlobalVariable @frontFacing built_in(\"FrontFacing\") : !spirv.ptr<i1, Input>\n  spirv.GlobalVariable @fragColor {location = 0 : i32} : !spirv.ptr<vector<4xf32>, Output>\n  spirv.func @main() \"None\" {\n    %ff_addr = spirv.mlir.addressof @frontFacing : !spirv.ptr<i1, Input>\n    %ff_i1 = spirv.Load \"Input\" %ff_addr : i1\n    %v0 = spirv.Constant 1.000000000e+00 : f32\n    %v1 = spirv.Constant 0.000000000e+00 : f32\n    %v2 = spirv.Select %ff_i1, %v0, %v1 : i1, f32\n    %v3 = spirv.Constant 0.000000000e+0 : f32\n    %v4 = spirv.Constant 1.000000000e+0 : f32\n    %v5 = spirv.CompositeConstruct %v2, %v2, %v3, %v4 : (f32, f32, f32, f32) -> vector<4xf32>\n    %out_addr = spirv.mlir.addressof @fragColor : !spirv.ptr<vector<4xf32>, Output>\n    spirv.Store \"Output\" %out_addr, %v5 : vector<4xf32>\n    spirv.Return\n  }\n  spirv.EntryPoint \"Fragment\" @main, @fragColor, @frontFacing\n  spirv.ExecutionMode @main \"OriginUpperLeft\"\n}\n",
+      "glsl": "#version 450\n\nlayout(location = 0) out vec4 fragColor;\n\nvoid main()\n{\n    float _15 = float(gl_FrontFacing);\n    fragColor = vec4(_15, _15, 0.0, 1.0);\n}\n\n",
+      "bytes": 436,
+      "declarations": 1
+    },
+    "screen": {
+      "module": "spirv.module Logical GLSL450 requires #spirv.vce<v1.0, [Shader], []> {\n  spirv.GlobalVariable @fc built_in(\"FragCoord\") : !spirv.ptr<vector<4xf32>, Input>\n  spirv.GlobalVariable @fragColor {location = 0 : i32} : !spirv.ptr<vector<4xf32>, Output>\n  spirv.func @main() \"None\" {\n    %fc_addr = spirv.mlir.addressof @fc : !spirv.ptr<vector<4xf32>, Input>\n    %fc_val = spirv.Load \"Input\" %fc_addr : vector<4xf32>\n    %v0 = spirv.CompositeExtract %fc_val[0 : i32] : vector<4xf32>\n    %v1 = spirv.CompositeExtract %fc_val[1 : i32] : vector<4xf32>\n    %v2 = spirv.CompositeConstruct %v0, %v1 : (f32, f32) -> vector<2xf32>\n    %v3 = spirv.CompositeExtract %v2[0 : i32] : vector<2xf32>\n    %v4 = spirv.CompositeExtract %v2[1 : i32] : vector<2xf32>\n    %v5 = spirv.Constant 1.000000000e+0 : f32\n    %v6 = spirv.CompositeConstruct %v3, %v3, %v4, %v5 : (f32, f32, f32, f32) -> vector<4xf32>\n    %out_addr = spirv.mlir.addressof @fragColor : !spirv.ptr<vector<4xf32>, Output>\n    spirv.Store \"Output\" %out_addr, %v6 : vector<4xf32>\n    spirv.Return\n  }\n  spirv.EntryPoint \"Fragment\" @main, @fragColor, @fc\n  spirv.ExecutionMode @main \"OriginUpperLeft\"\n}\n",
+      "glsl": "#version 450\n\nlayout(location = 0) out vec4 fragColor;\n\nvoid main()\n{\n    fragColor = vec4(vec2(gl_FragCoord.xy).xxy, 1.0);\n}\n\n",
+      "bytes": 496,
+      "declarations": 1
+    }
+  },
+  "materialization": {
+    "calls": 3,
+    "expansions": 1,
+    "sinOps": 1,
+    "module": "spirv.module Logical GLSL450 requires #spirv.vce<v1.0, [Shader], []> {\n  spirv.GlobalVariable @vUv {location = 0 : i32} : !spirv.ptr<vector<2xf32>, Input>\n  spirv.GlobalVariable @fragColor {location = 0 : i32} : !spirv.ptr<vector<4xf32>, Output>\n  spirv.func @main() \"None\" {\n    %uv_addr = spirv.mlir.addressof @vUv : !spirv.ptr<vector<2xf32>, Input>\n    %uv_val = spirv.Load \"Input\" %uv_addr : vector<2xf32>\n    %v0 = spirv.CompositeExtract %uv_val[0 : i32] : vector<2xf32>\n    %v1 = spirv.GL.Sin %v0 : f32\n    %v2 = spirv.Constant 1.000000000e+0 : f32\n    %v3 = spirv.CompositeConstruct %v1, %v1, %v1, %v2 : (f32, f32, f32, f32) -> vector<4xf32>\n    %out_addr = spirv.mlir.addressof @fragColor : !spirv.ptr<vector<4xf32>, Output>\n    spirv.Store \"Output\" %out_addr, %v3 : vector<4xf32>\n    spirv.Return\n  }\n  spirv.EntryPoint \"Fragment\" @main, @fragColor, @vUv\n  spirv.ExecutionMode @main \"OriginUpperLeft\"\n}\n"
+  },
+  "artifactReuse": {
+    "records": 2,
+    "files": 5,
+    "targets": 5,
+    "examples": [
+      {
+        "format": "spirv",
+        "file": "artifacts/cea0fe9c4cc609cd6dd3f990508ba8feb8825ec765be1b8a0342388b278172e1.fragment.vulkan.spv",
+        "sha256": "cea0fe9c4cc609cd6dd3f990508ba8feb8825ec765be1b8a0342388b278172e1"
+      },
+      {
+        "format": "spirv",
+        "file": "artifacts/cea0fe9c4cc609cd6dd3f990508ba8feb8825ec765be1b8a0342388b278172e1.fragment.vulkan.spv",
+        "sha256": "cea0fe9c4cc609cd6dd3f990508ba8feb8825ec765be1b8a0342388b278172e1"
+      }
+    ]
+  },
+  "validation": "spirv-val",
+  "translation": "spirv-cross --version 450 --no-es",
+  "shaderCases": {
+    "shared": {
+      "source": "const wave = T.sin(T.uv().x.mul(6.0));\nreturn T.vec4(wave, wave, wave, 1.0);",
+      "nodes": 10,
+      "bytes": 500,
+      "glsl": "#version 450\n\nlayout(location = 0) in vec2 vUv;\nlayout(location = 0) out vec4 fragColor;\n\nvoid main()\n{\n    float _16 = sin(vUv.x * 6.0);\n    fragColor = vec4(_16, _16, _16, 1.0);\n}\n\n",
+      "module": "spirv.module Logical GLSL450 requires #spirv.vce<v1.0, [Shader], []> {\n  spirv.GlobalVariable @vUv {location = 0 : i32} : !spirv.ptr<vector<2xf32>, Input>\n  spirv.GlobalVariable @fragColor {location = 0 : i32} : !spirv.ptr<vector<4xf32>, Output>\n  spirv.func @main() \"None\" {\n    %uv_addr = spirv.mlir.addressof @vUv : !spirv.ptr<vector<2xf32>, Input>\n    %uv_val = spirv.Load \"Input\" %uv_addr : vector<2xf32>\n    %v0 = spirv.CompositeExtract %uv_val[0 : i32] : vector<2xf32>\n    %v1 = spirv.Constant 6.000000000e+0 : f32\n    %v2 = spirv.FMul %v0, %v1 : f32\n    %v3 = spirv.GL.Sin %v2 : f32\n    %v4 = spirv.Constant 1.000000000e+0 : f32\n    %v5 = spirv.CompositeConstruct %v3, %v3, %v3, %v4 : (f32, f32, f32, f32) -> vector<4xf32>\n    %out_addr = spirv.mlir.addressof @fragColor : !spirv.ptr<vector<4xf32>, Output>\n    spirv.Store \"Output\" %out_addr, %v5 : vector<4xf32>\n    spirv.Return\n  }\n  spirv.EntryPoint \"Fragment\" @main, @fragColor, @vUv\n  spirv.ExecutionMode @main \"OriginUpperLeft\"\n}\n",
+      "ops": {
+        "FMul": 1,
+        "GL.Sin": 1,
+        "ImageSampleImplicitLod": 0,
+        "Load": 1,
+        "GlobalVariable": 2
+      }
+    },
+    "separate": {
+      "source": "return T.vec4(\n  T.sin(T.uv().x.mul(6.0)),\n  T.sin(T.uv().x.mul(6.0)),\n  T.sin(T.uv().x.mul(6.0)),\n  1.0\n);",
+      "nodes": 24,
+      "bytes": 628,
+      "glsl": "#version 450\n\nlayout(location = 0) in vec2 vUv;\nlayout(location = 0) out vec4 fragColor;\n\nvoid main()\n{\n    fragColor = vec4(sin(vUv.x * 6.0), sin(vUv.x * 6.0), sin(vUv.x * 6.0), 1.0);\n}\n\n",
+      "module": "spirv.module Logical GLSL450 requires #spirv.vce<v1.0, [Shader], []> {\n  spirv.GlobalVariable @vUv {location = 0 : i32} : !spirv.ptr<vector<2xf32>, Input>\n  spirv.GlobalVariable @fragColor {location = 0 : i32} : !spirv.ptr<vector<4xf32>, Output>\n  spirv.func @main() \"None\" {\n    %uv_addr = spirv.mlir.addressof @vUv : !spirv.ptr<vector<2xf32>, Input>\n    %uv_val = spirv.Load \"Input\" %uv_addr : vector<2xf32>\n    %v0 = spirv.CompositeExtract %uv_val[0 : i32] : vector<2xf32>\n    %v1 = spirv.Constant 6.000000000e+0 : f32\n    %v2 = spirv.FMul %v0, %v1 : f32\n    %v3 = spirv.GL.Sin %v2 : f32\n    %v4 = spirv.CompositeExtract %uv_val[0 : i32] : vector<2xf32>\n    %v5 = spirv.Constant 6.000000000e+0 : f32\n    %v6 = spirv.FMul %v4, %v5 : f32\n    %v7 = spirv.GL.Sin %v6 : f32\n    %v8 = spirv.CompositeExtract %uv_val[0 : i32] : vector<2xf32>\n    %v9 = spirv.Constant 6.000000000e+0 : f32\n    %v10 = spirv.FMul %v8, %v9 : f32\n    %v11 = spirv.GL.Sin %v10 : f32\n    %v12 = spirv.Constant 1.000000000e+0 : f32\n    %v13 = spirv.CompositeConstruct %v3, %v7, %v11, %v12 : (f32, f32, f32, f32) -> vector<4xf32>\n    %out_addr = spirv.mlir.addressof @fragColor : !spirv.ptr<vector<4xf32>, Output>\n    spirv.Store \"Output\" %out_addr, %v13 : vector<4xf32>\n    spirv.Return\n  }\n  spirv.EntryPoint \"Fragment\" @main, @fragColor, @vUv\n  spirv.ExecutionMode @main \"OriginUpperLeft\"\n}\n",
+      "ops": {
+        "FMul": 3,
+        "GL.Sin": 3,
+        "ImageSampleImplicitLod": 0,
+        "Load": 1,
+        "GlobalVariable": 2
+      }
+    },
+    "uv": {
+      "source": "const x = T.uv().x;\nconst y = T.uv().y;\nreturn T.vec4(x, y, x.mul(y), 1.0);",
+      "nodes": 9,
+      "bytes": 456,
+      "glsl": "#version 450\n\nlayout(location = 0) in vec2 vUv;\nlayout(location = 0) out vec4 fragColor;\n\nvoid main()\n{\n    fragColor = vec4(vUv, vUv.x * vUv.y, 1.0);\n}\n\n",
+      "module": "spirv.module Logical GLSL450 requires #spirv.vce<v1.0, [Shader], []> {\n  spirv.GlobalVariable @vUv {location = 0 : i32} : !spirv.ptr<vector<2xf32>, Input>\n  spirv.GlobalVariable @fragColor {location = 0 : i32} : !spirv.ptr<vector<4xf32>, Output>\n  spirv.func @main() \"None\" {\n    %uv_addr = spirv.mlir.addressof @vUv : !spirv.ptr<vector<2xf32>, Input>\n    %uv_val = spirv.Load \"Input\" %uv_addr : vector<2xf32>\n    %v0 = spirv.CompositeExtract %uv_val[0 : i32] : vector<2xf32>\n    %v1 = spirv.CompositeExtract %uv_val[1 : i32] : vector<2xf32>\n    %v2 = spirv.FMul %v0, %v1 : f32\n    %v3 = spirv.Constant 1.000000000e+0 : f32\n    %v4 = spirv.CompositeConstruct %v0, %v1, %v2, %v3 : (f32, f32, f32, f32) -> vector<4xf32>\n    %out_addr = spirv.mlir.addressof @fragColor : !spirv.ptr<vector<4xf32>, Output>\n    spirv.Store \"Output\" %out_addr, %v4 : vector<4xf32>\n    spirv.Return\n  }\n  spirv.EntryPoint \"Fragment\" @main, @fragColor, @vUv\n  spirv.ExecutionMode @main \"OriginUpperLeft\"\n}\n",
+      "ops": {
+        "FMul": 1,
+        "GL.Sin": 0,
+        "ImageSampleImplicitLod": 0,
+        "Load": 1,
+        "GlobalVariable": 2
+      }
+    },
+    "select": {
+      "source": "const uv = T.uv();\nreturn T.select(uv.x.greaterThan(0.5), T.vec3(1,0,0), T.vec3(0,0,1));",
+      "fallback": [
+        {
+          "name": "select",
+          "stage": "fragment",
+          "reason": "not emittable: ConditionalNode"
+        }
+      ]
+    },
+    "uniform": {
+      "source": "const exposure = T.uniform(0.2);\nconst root = T.mix(T.vec3(0,0,0), T.vec3(1,1,1), exposure);\nexposure.value = 0.9;",
+      "fallback": [
+        {
+          "name": "uniform",
+          "stage": "fragment",
+          "reason": "not emittable: UniformGroupNode"
+        }
+      ]
+    },
+    "texture": {
+      "source": "const color = T.texture(new Texture(), T.uv());\nreturn T.vec4(color.r, color.g, color.b, 1.0);",
+      "fallback": [
+        {
+          "name": "texture",
+          "stage": "fragment",
+          "reason": "not emittable: TextureNode, UniformGroupNode"
+        }
+      ]
+    },
+    "gradient": {
+      "source": "return T.mix(T.vec3(0.1, 0.2, 0.9),\n             T.vec3(1.0, 0.45, 0.1), T.uv().x);",
+      "nodes": 8,
+      "bytes": 684,
+      "glsl": "#version 450\n\nlayout(location = 0) in vec2 vUv;\nlayout(location = 0) out vec4 fragColor;\n\nvoid main()\n{\n    fragColor = vec4(mix(vec3(0.100000001490116119384765625, 0.20000000298023223876953125, 0.89999997615814208984375), vec3(1.0, 0.449999988079071044921875, 0.100000001490116119384765625), vec3(vUv.x)), 1.0);\n}\n\n",
+      "module": "spirv.module Logical GLSL450 requires #spirv.vce<v1.0, [Shader], []> {\n  spirv.GlobalVariable @vUv {location = 0 : i32} : !spirv.ptr<vector<2xf32>, Input>\n  spirv.GlobalVariable @fragColor {location = 0 : i32} : !spirv.ptr<vector<4xf32>, Output>\n  spirv.func @main() \"None\" {\n    %uv_addr = spirv.mlir.addressof @vUv : !spirv.ptr<vector<2xf32>, Input>\n    %uv_val = spirv.Load \"Input\" %uv_addr : vector<2xf32>\n    %v0 = spirv.Constant dense<[1.000000000e-1, 2.000000000e-1, 9.000000000e-1]> : vector<3xf32>\n    %v1 = spirv.Constant dense<[1.000000000e+0, 4.500000000e-1, 1.000000000e-1]> : vector<3xf32>\n    %v2 = spirv.CompositeExtract %uv_val[0 : i32] : vector<2xf32>\n    %v3 = spirv.CompositeConstruct %v2, %v2, %v2 : (f32, f32, f32) -> vector<3xf32>\n    %v4 = spirv.GL.FMix %v0 : vector<3xf32>, %v1 : vector<3xf32>, %v3 : vector<3xf32> -> vector<3xf32>\n    %v5 = spirv.CompositeExtract %v4[0 : i32] : vector<3xf32>\n    %v6 = spirv.CompositeExtract %v4[1 : i32] : vector<3xf32>\n    %v7 = spirv.CompositeExtract %v4[2 : i32] : vector<3xf32>\n    %v8 = spirv.Constant 1.0 : f32\n    %v9 = spirv.CompositeConstruct %v5, %v6, %v7, %v8 : (f32, f32, f32, f32) -> vector<4xf32>\n    %out_addr = spirv.mlir.addressof @fragColor : !spirv.ptr<vector<4xf32>, Output>\n    spirv.Store \"Output\" %out_addr, %v9 : vector<4xf32>\n    spirv.Return\n  }\n  spirv.EntryPoint \"Fragment\" @main, @fragColor, @vUv\n  spirv.ExecutionMode @main \"OriginUpperLeft\"\n}\n",
+      "ops": {
+        "FMul": 0,
+        "GL.Sin": 0,
+        "ImageSampleImplicitLod": 0,
+        "Load": 1,
+        "GlobalVariable": 2
+      }
+    }
+  },
+  "uniformKeys": {
+    "before": 8227039749949427,
+    "after": 8227039749949427
+  },
+  "intercept": {
+    "knownRequests": 100,
+    "sourceCompilesOnHits": 0,
+    "precompiledLoads": 100,
+    "sourceCompilesOnMiss": 1,
+    "targets": [
+      "vulkan",
+      "opengl",
+      "webgl2",
+      "directx",
+      "metal"
+    ]
+  }
+}

@@ -1009,3 +1009,16 @@ input[type="range"] {
   outline: 2px solid var(--teal);
   outline-offset: 4px;
 }
+
+#native .lead,
+#shaders .lead {
+  align-items: start;
+}
+#native .lead .chart-note,
+#shaders .lead .chart-note {
+  font-size: 13px;
+  line-height: 1.55;
+}
+#native .lead .chart-result:not(:first-of-type) {
+  margin-top: 15px;
+}

@@ -7,7 +7,12 @@ import { optimizerGroups, optimizerLineDiff, optimizerSetup } from "./optimizer-
 import { performance, gcPerformance, gcEvidencePath } from "./vector-evidence.mjs";
 import { simulation } from "./scene.mjs";
 import { reusePerformance, reuseEvidencePath } from "./reuse-evidence.mjs";
-import { shaderPreview } from "./figures.mjs";
+import {
+  nativeHero,
+  shaderHero,
+  shaderSeparateSource,
+  shaderSeparateOutput,
+} from "./compiler-research.mjs";
 const repo = "https://github.com/thejustinwalsh/hylo";
 const escape = (s) =>
   s
@@ -62,7 +67,7 @@ function demo(page) {
       ? `<div class="controls" role="group" aria-label="Compare examples">${page.cases.map((c, i) => `<button type="button" data-choice="${i}" aria-pressed="${!i}">${escape(c.label)}</button>`).join("")}</div>`
       : "";
   return `<p class="intro">${page.prompt}</p>
-${page.id === "shaders" ? shaderPreview() : ""}
+
  <section class="demo" ${page.demoId ? `id="${page.demoId}"` : ""} aria-label="${page.demo}">
  <div class="toolbar"><h2>${page.demo}</h2>${controls}</div>
  ${page.cases.map((c, i) => view(page, c, i)).join("")}</section>
@@ -104,6 +109,8 @@ const particleInvestigation = `<section class="investigation">
 </section>`;
 function hero(page) {
   if (page.id === "benchmarks") return benchmarkComparison();
+  if (page.id === "native") return nativeHero();
+  if (page.id === "shaders") return shaderHero();
   return ["index", "optimizer"].includes(page.id) ? vectorComparison() : "";
 }
 function catalogIndex(page) {
@@ -116,6 +123,31 @@ function catalogIndex(page) {
   <p class="optimization-description">${1 + page.catalog.length + (page.additional?.length ?? 0)} checked examples. Each code comparison shows the actual emitted JavaScript.</p>
   <div class="feature-groups">${optimizerGroups.map((group) => `<div><h3>${escape(group.title)}</h3><ul>${group.ids.map((id) => `<li><a href="#${id}">${escape(items.get(id))}</a></li>`).join("")}</ul></div>`).join("")}</div>
   ${page.additional ? `<p><a href="#additional-patterns">Additional supported patterns (${page.additional.length})</a></p>` : ""}</section>`;
+}
+function researchIndex(page) {
+  if (!page.research) return "";
+  return `<section class="catalog-index"><h2>Optimization features</h2>
+  <ul>${page.research.map((entry) => `<li><a href="#${entry.id}">${escape(entry.title)}</a></li>`).join("")}</ul></section>`;
+}
+function researchCatalog(page) {
+  if (!page.research) return "";
+  const comparison =
+    page.id === "shaders"
+      ? `<section class="optimization-item"><h3>Separate expressions for comparison</h3>
+    <div class="demo"><div class="pair">${block("Input", "TSL", shaderSeparateSource, /sin/)}${block("Output", "Emitted GLSL 450", shaderSeparateOutput, /sin/)}</div></div>
+    <p class="explain">The same color calculation is explicitly constructed three times. This graph emits three sine and three multiply operations.</p></section>`
+      : "";
+  return `${comparison}<div class="optimization-list">${page.research
+    .slice(1)
+    .map(
+      (entry) => `<section class="optimization-item" id="${entry.id}">
+    <h2>${escape(entry.title)}</h2><p class="optimization-description">${escape(entry.description)}</p>
+    <div class="demo"><div class="pair">${block("Input", entry.inLabel, entry.input, /^$/)}${block("Output", entry.outLabel, entry.output, /^$/)}</div>
+    <div class="result"><b>${escape(entry.impact)}</b></div></div>
+    <p class="explain">${escape(entry.detail)}</p>
+    <p class="pass-link"><a href="${repo}/blob/HEAD/${entry.source}">Full input</a> · <a href="${repo}/blob/HEAD/${entry.reference}">Evidence</a></p></section>`,
+    )
+    .join("")}</div>`;
 }
 function setup(page) {
   if (page.id !== "optimizer") return "";
@@ -198,8 +230,8 @@ ${visual ? `<div>${visual}</div>` : ""}
 </div>
 ${first ? overviewCatalog : ""}
 ${setup(page)}
-${catalogIndex(page)}
-${demo(page)}
+${catalogIndex(page)}${page.research ? "\n" + researchIndex(page) : ""}
+${demo(page)}${page.research ? "\n" + researchCatalog(page) : ""}
 ${catalog(page)}
 <div class="body"><h2>${page.finding}</h2>${page.facts.map((p) => `<p>${p}</p>`).join("")}
 <h2 id="try">${page.try}</h2><p>${page.requires}</p>

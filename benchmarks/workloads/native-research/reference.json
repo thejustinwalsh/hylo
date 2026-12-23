@@ -1,0 +1,229 @@
+{
+  "revision": "dda4fdaf4f88429bd15f4734cc2813463e20633f",
+  "environment": {
+    "cpu": "Apple M4",
+    "node": "v26.9.0",
+    "llvm": "22.1.8",
+    "zig": "0.15.2"
+  },
+  "method": "Five trials per timed workload; Node warmup and timed repeated entry, native end-to-end process time divided by repeated entry count; native build diagnostics off. LLVM excerpts use diagnostic-enabled IR with debug annotations omitted.",
+  "results": {
+    "rng": {
+      "id": "rng",
+      "source": "benchmarks/workloads/native-research/rng.ts",
+      "expected": 164562774,
+      "actual": 164562774,
+      "repeat": 120,
+      "results": [
+        {
+          "nodeMs": 1.8651263916666665,
+          "nativeMs": 0.023684724999990674
+        },
+        {
+          "nodeMs": 1.8737895833333336,
+          "nativeMs": 0.04509374999997817
+        },
+        {
+          "nodeMs": 1.7556187499999998,
+          "nativeMs": 0.026698608333329807
+        },
+        {
+          "nodeMs": 1.7448906250000003,
+          "nativeMs": 0.043809025000003506
+        },
+        {
+          "nodeMs": 1.8795690916666667,
+          "nativeMs": 0.050527424999988094
+        }
+      ]
+    },
+    "stream": {
+      "id": "stream",
+      "source": "benchmarks/workloads/native-research/stream.ts",
+      "expected": 295720154,
+      "actual": 295720154,
+      "repeat": 120,
+      "results": [
+        {
+          "nodeMs": 0.7019500000000001,
+          "nativeMs": 0.21563368333333224
+        },
+        {
+          "nodeMs": 0.7657465249999998,
+          "nativeMs": 0.23523194166667358
+        },
+        {
+          "nodeMs": 0.6569052083333334,
+          "nativeMs": 0.2457590249999915
+        },
+        {
+          "nodeMs": 0.7652996583333334,
+          "nativeMs": 0.20418333333333674
+        },
+        {
+          "nodeMs": 0.814009025,
+          "nativeMs": 0.21394791666668123
+        }
+      ]
+    },
+    "arena": {
+      "id": "arena",
+      "source": "benchmarks/workloads/native-research/arena.ts",
+      "expected": 4522909,
+      "actual": 4522909,
+      "repeat": 200,
+      "results": [
+        {
+          "nodeMs": 0.37004792,
+          "nativeMs": 0.1579864600000019
+        },
+        {
+          "nodeMs": 0.3619175,
+          "nativeMs": 0.16939437500000168
+        },
+        {
+          "nodeMs": 0.43465541499999993,
+          "nativeMs": 0.18182937499999752
+        },
+        {
+          "nodeMs": 0.33261332999999993,
+          "nativeMs": 0.17471791500000108
+        },
+        {
+          "nodeMs": 0.4093991699999999,
+          "nativeMs": 0.20408666500000436
+        }
+      ]
+    },
+    "scalar": {
+      "id": "scalar",
+      "source": "benchmarks/workloads/native-research/scalar.ts",
+      "expected": 1015250,
+      "actual": 1015250,
+      "repeat": 0,
+      "results": []
+    },
+    "simd": {
+      "id": "simd",
+      "source": "benchmarks/workloads/simd-vec4f/sim.ts",
+      "expected": 459736609,
+      "actual": 459736609,
+      "repeat": 0,
+      "results": []
+    },
+    "integer": {
+      "id": "integer",
+      "source": "benchmarks/workloads/native-research/integer.ts",
+      "expected": 2146152485,
+      "actual": 2146152485,
+      "repeat": 0,
+      "results": []
+    },
+    "guard": {
+      "id": "guard",
+      "source": "benchmarks/workloads/native-research/guard.ts",
+      "expected": 24,
+      "actual": 24,
+      "repeat": 0,
+      "results": []
+    },
+    "parallel": {
+      "id": "parallel",
+      "threads": [
+        {
+          "threads": 1,
+          "result": 2033359817
+        },
+        {
+          "threads": 2,
+          "result": 2033359817
+        },
+        {
+          "threads": 4,
+          "result": 2033359817
+        }
+      ],
+      "source": "benchmarks/workloads/native-research/parallel.ts",
+      "expected": 2033359817,
+      "actual": 2033359817,
+      "repeat": 0,
+      "results": []
+    },
+    "generic": {
+      "id": "generic",
+      "threads": [],
+      "source": "benchmarks/workloads/native-research/generic.ts",
+      "expected": 5,
+      "actual": 5,
+      "repeat": 0,
+      "results": []
+    },
+    "constant": {
+      "id": "constant",
+      "source": "benchmarks/workloads/native-research/constant.ts",
+      "expected": 55,
+      "actual": 55,
+      "repeat": 0,
+      "results": []
+    },
+    "typed": {
+      "id": "typed",
+      "threads": [],
+      "source": "benchmarks/workloads/native-research/typed.ts",
+      "expected": -32,
+      "actual": -32,
+      "repeat": 0,
+      "results": []
+    }
+  },
+  "parts": {
+    "rng": {
+      "input": "    let s0 = word64(s0low, s0high);\n    let s1 = word64(s1low, s1high);\n    let s2 = word64(s2low, s2high);\n    let s3 = word64(s3low, s3high);\n    const result = (rotl64((s0 + s3) & MASK64, 23n) + s0) & MASK64;\n    const t = (s1 << 17n) & MASK64;\n    s2 = (s2 ^ s0) & MASK64;\n    s3 = (s3 ^ s1) & MASK64;\n    s1 = (s1 ^ s2) & MASK64;\n    s0 = (s0 ^ s3) & MASK64;\n    s2 = (s2 ^ t) & MASK64;\n    s3 = rotl64(s3, 45n);",
+      "output": "  %rng_sum = add i64 %rng_u64, %rng_s3107\n  %rng_result_rot111 = tail call i64 @llvm.fshl.i64(i64 %rng_sum, i64 %rng_sum, i64 23)\n  %rng_result = add i64 %rng_result_rot111, %rng_s0.in\n  %rng_s35522466 = xor i64 %rng_s1468.in, %rng_s0426.in\n  %rng_s11444 = shl i64 %rng_s11444.in, 17"
+    },
+    "stream": {
+      "input": "function step(cells: Cell[]): void {\n  for (let i = 0; i < cells.length; i++) {\n    const cell = cells[i]!;\n    cell.c = cell.a * K + cell.b;\n    cell.d = cell.b * M + cell.c;\n  }\n}",
+      "output": "vector.body:                                      ; preds = %vector.body, %vector.ph\n  %index = phi i64 [ 0, %vector.ph ], [ %index.next, %vector.body ]\n  %1 = getelementptr double, ptr %handle_ptr, i64 %index\n  %2 = getelementptr i8, ptr %1, i64 24\n  %3 = getelementptr i8, ptr %1, i64 40\n  %wide.load = load <2 x double>, ptr %2, align 8\n  %wide.load3 = load <2 x double>, ptr %3, align 8\n  %4 = getelementptr i8, ptr %1, i64 524312\n  %5 = getelementptr i8, ptr %1, i64 524328\n  %wide.load4 = load <2 x double>, ptr %4, align 8\n  %wide.load5 = load <2 x double>, ptr %5, align 8\n  %6 = getelementptr i8, ptr %1, i64 1048600\n  %7 = fmul <2 x double> %wide.load, splat (double 1.000700e+00)\n  %8 = fmul <2 x double> %wide.load3, splat (double 1.000700e+00)\n  %9 = fadd <2 x double> %7, %wide.load4\n  %10 = fadd <2 x double> %8, %wide.load5\n  %11 = getelementptr i8, ptr %1, i64 1048616\n  store <2 x double> %9, ptr %6, align 8\n  store <2 x double> %10, ptr %11, align 8\n  %12 = fmul <2 x double> %wide.load4, splat (double 0x3FEFF8A0902DE00D)\n  %13 = fmul <2 x double> %wide.load5, splat (double 0x3FEFF8A0902DE00D)\n  %14 = fadd <2 x double> %12, %9\n  %15 = fadd <2 x double> %13, %10\n  %16 = getelementptr i8, ptr %1, i64 1572888\n  %17 = getelementptr i8, ptr %1, i64 1572904\n  store <2 x double> %14, ptr %16, align 8\n  store <2 x double> %15, ptr %17, align 8\n  %index.next = add nuw i64 %index, 4\n  %18 = icmp eq i64 %index.next, %n.vec\n  br i1 %18, label %middle.block, label %vector.body, !llvm.loop !35"
+    },
+    "arena": {
+      "input": "export function runArenaChurn(): number {\n  let acc = 0;\n  for (let f = 0; f < FRAMES; f++) {\n    const scratch: number[] = [];\n    for (let i = 0; i < N; i++) {\n      scratch.push((i * f + 7) % 97);\n    }\n    let sum = 0;\n    for (let i = 0; i < scratch.length; i++) {\n      sum = sum + scratch[i]!;\n    }\n    acc = acc + sum;\n  }\n  return acc;\n}",
+      "output": "  %frame_arena_save = load i64, ptr @hylo_native_arena_offset, align 4\n  %native_arena_next_offset = add i64 %frame_arena_save, 51\n  %array_alloc = getelementptr inbounds double, ptr %native_arena, i64 %frame_arena_save\n  store i64 %native_arena_next_offset, ptr @hylo_native_arena_offset, align 4\n  store i64 %frame_arena_save, ptr @hylo_native_arena_offset, align 4"
+    },
+    "scalar": {
+      "input": "function energy(x: number, y: number, z: number): number {\n  const direction = { x, y, z };\n  return direction.x * direction.x +\n    direction.y * direction.y +\n    direction.z * direction.z;\n}",
+      "output": "define double @energy(double %0, double %1, double %2) local_unnamed_addr #1 {\nentry:\n  %multmp = fmul double %0, %0\n  %multmp8 = fmul double %1, %1\n  %addtmp = fadd double %multmp, %multmp8\n  %multmp11 = fmul double %2, %2\n  %addtmp12 = fadd double %addtmp, %multmp11\n  ret double %addtmp12\n}"
+    },
+    "simd": {
+      "input": "      const c: vec4f = {\n        x: Math.fround(a.x + b.x),\n        y: Math.fround(a.y + b.y),\n        z: Math.fround(a.z + b.z),\n        w: Math.fround(a.w + b.w),\n      };\n      const d: vec4f = {\n        x: Math.fround(c.x * 1.5),\n        y: Math.fround(c.y * 1.25),\n        z: Math.fround(c.z * 1.125),\n        w: Math.fround(c.w * 1.0625),\n      };",
+      "output": "  %simd_vadd.i = fadd <4 x float> %5, %11\n  %simd_vmul.i = fmul <4 x float> %simd_vadd.i, <float 1.500000e+00, float 1.250000e+00, float 1.125000e+00, float 1.062500e+00>\n  %simd_field.i = extractelement <4 x float> %simd_vmul.i, i64 0"
+    },
+    "integer": {
+      "input": "function next(seed: number): number {\n  return (Math.imul(seed, 1664525) + 1013904223) >>> 0;\n}",
+      "output": "define range(i64 0, 4294967296) i64 @next(i64 %0) local_unnamed_addr #0 {\nentry:\n  %iimul_left32 = trunc i64 %0 to i32\n  %iimul = mul i32 %iimul_left32, 1664525\n  %iadd = add i32 %iimul, 1013904223\n  %ibit_zext = zext i32 %iadd to i64\n  ret i64 %ibit_zext\n}"
+    },
+    "guard": {
+      "input": "export function main(): number {\n  const bag: Record<string, number> = {};\n  bag[\"k\"] = 3;\n  const v = bag[\"k\"];\n  let total = 0;\n  for (let i = 0; i < 8; i++) {\n    total += v;\n  }\n  return total;\n}",
+      "output": "  %dyn_typeof_result = call double @hylo_typeof(double %dyn_get_result)\n  %hylo_strict_eq_call = call double @hylo_strict_eq(double %dyn_typeof_result, double 0xFFF9000000000002)\n  br i1 %cond, label %while.condition11.preheader, label %if.then\nwhile.body:                                       ; preds = %if.then\n  %addtmp = fadd double %dyn_to_number_result, 0.000000e+00\n  %addtmp.1 = fadd double %dyn_to_number_result, %addtmp\n  %addtmp.7 = fadd double %dyn_to_number_result, %addtmp.6"
+    },
+    "parallel": {
+      "input": "function step(cells: Cell[]): void {\n  for (let i = 0; i < cells.length; i++) {\n    const ci = cells[i]!;\n    // Iteration-local transient: a real arena allocation (8 f64 slots) that does not\n    // escape. In a parallel chunk this lands in the running worker's private arena.\n    const tmp = [\n      ci.a * ci.b + ci.c,\n      ci.b * ci.c + ci.d,\n      ci.c * ci.d + ci.e,\n      ci.d * ci.e + ci.f,\n      ci.e * ci.f + ci.g,\n      ci.f * ci.g + ci.a,\n      ci.g * ci.a + ci.b,\n      ci.a * ci.c + ci.e,\n    ];\n    // Compute-bound reduction over the transient: an inner loop keeps the arithmetic\n    // intensity above the memory-bound threshold so the profitability gate marks the\n    // outer loop eligible for parallel dispatch.\n    let s = 0;\n    for (let r = 0; r < 8; r++) {\n      s = s + tmp[r]! * tmp[r]! + tmp[r]! * 3;\n    }\n    ci.acc = (ci.acc + s) % 1000003;\n  }\n}",
+      "output": "  %chunk.serial_path = icmp slt i64 %chunk.end, 513\n  br i1 %chunk.serial_path, label %chunk.dispatch.serial, label %chunk.dispatch.parallel\nchunk.dispatch.serial:                            ; preds = %entry\n  %chunk.serial_call = call double @hylo_parallel_chunk_step-1(i64 0, i64 %chunk.end, ptr nonnull %ctx.captures, i64 0)\nchunk.dispatch.parallel:                          ; preds = %entry\n  call void @hylo_parallel_dispatch(ptr nonnull @hylo_parallel_chunk_step-1, i64 %chunk.end, ptr nonnull %ctx.captures)"
+    },
+    "worker": {
+      "input": "    const tmp = [\n      ci.a * ci.b + ci.c,\n      ci.b * ci.c + ci.d,\n      ci.c * ci.d + ci.e,\n      ci.d * ci.e + ci.f,\n      ci.e * ci.f + ci.g,\n      ci.f * ci.g + ci.a,\n      ci.g * ci.a + ci.b,\n      ci.a * ci.c + ci.e,\n    ];",
+      "output": "  %worker_arena_base = tail call ptr @hylo_worker_arena_base(i64 %3)\n  %worker_arena_offset_cell = tail call ptr @hylo_worker_arena_offset_cell(i64 %3)\n  store i64 0, ptr %worker_arena_offset_cell, align 4"
+    },
+    "generic": {
+      "input": "function count<T extends object>(v: T): number {\n  let result = 0;\n  for (const key in v) result += 1;\n  return result;\n}\n\nexport function main(): number {\n  return count({ x: 1, y: 2 }) + count({ hp: 1, maxHp: 2, speed: 3 });\n}",
+      "output": "define noundef double @count__hylo_g0(double %0) local_unnamed_addr #1 {\nentry:\n  ret double 3.000000e+00\n}\n\ndefine noundef double @count__hylo_g1(double %0) local_unnamed_addr #1 {\nentry:\n  ret double 2.000000e+00\n}"
+    },
+    "constant": {
+      "input": "export function main(): number {\n  let sum = 0;\n  for (let i = 1; i <= 5; i++) sum += i * i;\n  return sum;\n}",
+      "output": "define noundef double @hylo_entry() local_unnamed_addr #0 {\nentry:\n  ret double 5.500000e+01\n}"
+    },
+    "typed": {
+      "input": "export function main(): number {\n  const values = new Int32Array(64);\n  for (let i = 0; i < 64; i++) values[i] = i % 2 === 0 ? i + 1 : -(i + 1);\n  let sum = 0;\n  for (let i = 0; i < 64; i++) sum = (sum + values[i]) | 0;\n  return sum;\n}",
+      "output": "  %array_literal_alloc = getelementptr inbounds double, ptr %native_arena, i64 %native_arena_offset\n  %0 = getelementptr double, ptr %handle_ptr, i64 %storemerge2942\n  %1 = getelementptr double, ptr %handle_ptr, i64 %storemerge28152946"
+    }
+  }
+}

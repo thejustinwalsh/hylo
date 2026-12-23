@@ -16,6 +16,17 @@ const page = extract(({ document }) => {
     )
       return false;
   }
+  if (article.id === "native" || article.id === "shaders") {
+    const links = Array.from(article.querySelectorAll<HTMLAnchorElement>(".catalog-index a"));
+    if (
+      links.length < 7 ||
+      links.some(
+        (link) =>
+          document.getElementById(link.hash.slice(1))?.querySelectorAll(".pair pre").length !== 2,
+      )
+    )
+      return false;
+  }
   const selected = document.querySelector("[data-choice][aria-pressed=true]");
   const examples = Array.from(document.querySelectorAll<HTMLElement>("[data-example]"));
   const visible = examples.filter((example) => !example.hidden);
