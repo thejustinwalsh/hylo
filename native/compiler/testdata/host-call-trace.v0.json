@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "hylo.host-call-trace.v0",
+  "sourceReference": "Synthetic call trace for schema and host ABI tests",
+  "observedCalls": [
+    {
+      "id": "webgl.createForWindow",
+      "examples": ["one-frame", "two-frames"],
+      "traceCount": 2,
+      "controlFlowRelevant": true
+    },
+    {
+      "id": "audio.createContext",
+      "examples": ["two-frames"],
+      "traceCount": 1,
+      "controlFlowRelevant": false
+    }
+  ],
+  "traceOnlyCalls": ["webgl.flush"],
+  "coverageGaps": ["webgl.getParameter"]
+}

@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "hylo.native-exec.v0",
+  "name": "branch",
+  "expected": 22,
+  "program": {
+    "statements": [
+      { "op": "let", "name": "input", "value": { "op": "const", "value": 7 } },
+      { "op": "let", "name": "score", "value": { "op": "const", "value": 0 } },
+      {
+        "op": "if",
+        "condition": {
+          "op": "gt",
+          "left": { "op": "var", "name": "input" },
+          "right": { "op": "const", "value": 4 }
+        },
+        "thenStatements": [
+          {
+            "op": "assign",
+            "name": "score",
+            "value": {
+              "op": "mul",
+              "left": { "op": "var", "name": "input" },
+              "right": { "op": "const", "value": 3 }
+            }
+          }
+        ],
+        "elseStatements": [
+          {
+            "op": "assign",
+            "name": "score",
+            "value": { "op": "const", "value": 1 }
+          }
+        ]
+      },
+      {
+        "op": "return",
+        "value": {
+          "op": "add",
+          "left": { "op": "var", "name": "score" },
+          "right": { "op": "const", "value": 1 }
+        }
+      }
+    ]
+  }
+}

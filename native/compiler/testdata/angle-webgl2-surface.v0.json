@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "hylo.angle-webgl2-surface.v0",
+  "sourceReference": "Synthetic WebGL surface for schema and host ABI tests",
+  "generatedMethodCount": 3,
+  "coveredMethodCount": 2,
+  "methods": [
+    {
+      "id": "webgl.clear",
+      "namespace": "webgl",
+      "name": "clear",
+      "covered": true,
+      "coverageCount": 2,
+      "coveredByExamples": ["one-frame", "two-frames"]
+    },
+    {
+      "id": "webgl.swapBuffers",
+      "namespace": "webgl",
+      "name": "swapBuffers",
+      "covered": true,
+      "hostCallRelevant": true,
+      "coverageCount": 1,
+      "coveredByExamples": ["two-frames"]
+    },
+    {
+      "id": "webgl.getParameter",
+      "namespace": "webgl",
+      "name": "getParameter",
+      "covered": false,
+      "coverageCount": 0
+    }
+  ]
+}

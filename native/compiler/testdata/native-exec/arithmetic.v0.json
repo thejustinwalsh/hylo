@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "hylo.native-exec.v0",
+  "name": "arithmetic",
+  "expected": 47,
+  "expression": {
+    "op": "sub",
+    "left": {
+      "op": "add",
+      "left": { "op": "const", "value": 2 },
+      "right": {
+        "op": "mul",
+        "left": { "op": "const", "value": 5 },
+        "right": { "op": "const", "value": 10 }
+      }
+    },
+    "right": { "op": "const", "value": 5 }
+  }
+}

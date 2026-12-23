@@ -1,0 +1,58 @@
+{
+  "schemaVersion": "hylo.closed-graph.v0",
+  "root": "examples/r3f-seed/src/main.ts",
+  "modules": [
+    {
+      "id": "@react-three/fiber",
+      "path": "@react-three/fiber",
+      "classification": "package-js",
+      "reasons": []
+    },
+    {
+      "id": "examples/r3f-seed/src/main.ts",
+      "path": "examples/r3f-seed/src/main.ts",
+      "classification": "source",
+      "reasons": []
+    },
+    {
+      "id": "react",
+      "path": "react",
+      "classification": "package-js",
+      "reasons": []
+    },
+    {
+      "id": "react-dom/client",
+      "path": "react-dom/client",
+      "classification": "package-js",
+      "reasons": []
+    },
+    {
+      "id": "three",
+      "path": "three",
+      "classification": "package-js",
+      "reasons": []
+    }
+  ],
+  "edges": [
+    {
+      "from": "examples/r3f-seed/src/main.ts",
+      "specifier": "@react-three/fiber",
+      "to": "@react-three/fiber"
+    },
+    {
+      "from": "examples/r3f-seed/src/main.ts",
+      "specifier": "react",
+      "to": "react"
+    },
+    {
+      "from": "examples/r3f-seed/src/main.ts",
+      "specifier": "react-dom/client",
+      "to": "react-dom/client"
+    },
+    {
+      "from": "examples/r3f-seed/src/main.ts",
+      "specifier": "three",
+      "to": "three"
+    }
+  ]
+}

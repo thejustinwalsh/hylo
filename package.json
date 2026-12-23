@@ -25,7 +25,12 @@
     "build:shader": "bash scripts/native-toolchain.sh bash scripts/build-shader.sh",
     "test:shader": "bash scripts/native-toolchain.sh bash scripts/test-shader.sh",
     "verify:shader": "bun run build:shader && bun run test:shader",
-    "example:shader": "bun run build:shader && bash scripts/native-toolchain.sh bun native/shader/bake.ts native/shader/testdata/gradient.json .reports/gradient"
+    "example:shader": "bun run build:shader && bash scripts/native-toolchain.sh bun native/shader/bake.ts native/shader/testdata/gradient.json .reports/gradient",
+    "toolchain": "bash scripts/native-toolchain.sh",
+    "build:native": "bash scripts/native-toolchain.sh cargo build --locked --manifest-path native/Cargo.toml",
+    "test:native": "bash scripts/native-toolchain.sh cargo test --locked --manifest-path native/Cargo.toml && bash scripts/native-toolchain.sh zig test native/runtime/src/hylo_host.zig",
+    "example:native": "bash scripts/native-toolchain.sh cargo run --locked --manifest-path native/Cargo.toml --bin hylo-p2 -- compile-run native/compiler/testdata/native-exec/arithmetic.v0.json .reports/native-example",
+    "verify:native": "bun run test:native && bun run example:native"
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "^0.3.25",

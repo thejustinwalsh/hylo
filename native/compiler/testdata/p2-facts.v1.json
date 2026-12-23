@@ -1,0 +1,70 @@
+{
+  "schemaVersion": "hylo.p2-facts.v1",
+  "rounds": [
+    {
+      "round": 1,
+      "moduleGraph": {
+        "root": "src/app.ts",
+        "modules": ["src/app.ts"],
+        "edges": []
+      },
+      "timing": {
+        "round": 1,
+        "oracleMs": 1,
+        "lowerMs": 2,
+        "emitMs": 3,
+        "totalMs": 6,
+        "decisions": 1,
+        "applied": 1,
+        "skipped": 0
+      }
+    }
+  ],
+  "totals": {
+    "candidates": 1,
+    "applied": 1,
+    "skipped": 0
+  },
+  "timings": {
+    "totalMs": 6,
+    "rounds": [
+      {
+        "round": 1,
+        "oracleMs": 1,
+        "lowerMs": 2,
+        "emitMs": 3,
+        "totalMs": 6,
+        "decisions": 1,
+        "applied": 1,
+        "skipped": 0
+      }
+    ]
+  },
+  "candidates": [
+    {
+      "candidateId": "shape-stabilization:src/app.ts:8",
+      "kind": "object-shape",
+      "optimization": "shape-stabilization",
+      "status": "applied",
+      "site": {
+        "fileName": "src/app.ts",
+        "pos": 8,
+        "end": 12,
+        "line": 1,
+        "column": 8,
+        "scopePath": ["make"]
+      },
+      "reason": "static fields assigned before escape",
+      "round": 1,
+      "moduleId": "src/app.ts",
+      "originChain": ["src/app.ts"],
+      "proofStages": [
+        {
+          "stage": "field-state",
+          "result": "pass",
+          "detail": "all static fields known"
+        }
+      ]
+    }
+  ]
+}

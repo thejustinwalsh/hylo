@@ -1,0 +1,394 @@
+{
+  "schemaVersion": "hylo.host-abi.v0",
+  "target": "three-js-game-app",
+  "sourceReference": "Synthetic host manifest for the Zig ABI test",
+  "features": [
+    {
+      "id": "wintercg.minimum",
+      "group": "browser",
+      "evidence": "Browser API baseline"
+    },
+    {
+      "id": "bun.interop",
+      "group": "preset",
+      "evidence": "Bun host bindings"
+    },
+    {
+      "id": "ubrowser.interop",
+      "group": "preset",
+      "evidence": "Browser module bindings"
+    },
+    {
+      "id": "sdl",
+      "group": "windowing",
+      "evidence": "Window host"
+    },
+    {
+      "id": "sdl.image",
+      "group": "image",
+      "evidence": "Image decoder"
+    },
+    {
+      "id": "windowing",
+      "group": "app-shell",
+      "evidence": "Create a window"
+    },
+    {
+      "id": "fullscreen",
+      "group": "app-shell",
+      "evidence": "Switch window mode"
+    },
+    {
+      "id": "vsync",
+      "group": "app-shell",
+      "evidence": "Set swap interval"
+    },
+    {
+      "id": "canvas",
+      "group": "graphics",
+      "evidence": "Get a canvas context"
+    },
+    {
+      "id": "image",
+      "group": "graphics",
+      "evidence": "Decode a texture"
+    },
+    {
+      "id": "angle",
+      "group": "graphics",
+      "evidence": "Create a WebGL context"
+    },
+    {
+      "id": "webgl",
+      "group": "graphics",
+      "evidence": "Present the frame"
+    },
+    {
+      "id": "audio",
+      "group": "browser",
+      "evidence": "Create an audio context"
+    },
+    {
+      "id": "gamepad",
+      "group": "input",
+      "evidence": "Poll gamepads"
+    },
+    {
+      "id": "input",
+      "group": "input",
+      "evidence": "Handle pointer and keyboard events"
+    },
+    {
+      "id": "local-url-storage",
+      "group": "storage",
+      "evidence": "Resolve local URLs"
+    },
+    {
+      "id": "asset-loading",
+      "group": "storage",
+      "evidence": "Read assets"
+    },
+    {
+      "id": "worker",
+      "group": "runtime",
+      "evidence": "Create a worker"
+    },
+    {
+      "id": "wasm",
+      "group": "runtime",
+      "evidence": "Load a WebAssembly module"
+    },
+    {
+      "id": "fetch",
+      "group": "network",
+      "evidence": "Fetch an asset"
+    },
+    {
+      "id": "xhr",
+      "group": "network",
+      "evidence": "Issue an XMLHttpRequest"
+    },
+    {
+      "id": "websocket",
+      "group": "network",
+      "evidence": "Open a WebSocket"
+    },
+    {
+      "id": "http-client",
+      "group": "network",
+      "evidence": "Send a request"
+    }
+  ],
+  "hostCalls": [
+    {
+      "id": "asset.fetch",
+      "namespace": "network",
+      "effectClass": "io",
+      "threadAffinity": "any",
+      "failureMode": "fetch or local URL policy failure",
+      "mayReenterJs": true,
+      "mayTriggerGc": true
+    },
+    {
+      "id": "audio.createContext",
+      "namespace": "audio",
+      "effectClass": "host-handle",
+      "threadAffinity": "main",
+      "failureMode": "audio device unavailable",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "canvas.getContext",
+      "namespace": "canvas",
+      "effectClass": "host-handle",
+      "threadAffinity": "main",
+      "failureMode": "unsupported context",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "image.decode",
+      "namespace": "image",
+      "effectClass": "allocation",
+      "threadAffinity": "any",
+      "failureMode": "decode failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": true
+    },
+    {
+      "id": "raf.request",
+      "namespace": "runtime",
+      "effectClass": "schedule",
+      "threadAffinity": "main",
+      "failureMode": "none",
+      "mayReenterJs": true,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "sdl.createWindow",
+      "namespace": "sdl",
+      "effectClass": "host-handle",
+      "threadAffinity": "main",
+      "failureMode": "SDL window creation failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "sdl.pollEvent",
+      "namespace": "sdl",
+      "effectClass": "input",
+      "threadAffinity": "main",
+      "failureMode": "none",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "storage.localUrlWrite",
+      "namespace": "storage",
+      "effectClass": "io",
+      "threadAffinity": "any",
+      "failureMode": "undeclared or read-only URL prefix",
+      "mayReenterJs": false,
+      "mayTriggerGc": true
+    },
+    {
+      "id": "wasm.instantiate",
+      "namespace": "runtime",
+      "effectClass": "allocation",
+      "threadAffinity": "any",
+      "failureMode": "wasm compile or import failure",
+      "mayReenterJs": true,
+      "mayTriggerGc": true
+    },
+    {
+      "id": "webgl.createForWindow",
+      "namespace": "angle",
+      "effectClass": "host-handle",
+      "threadAffinity": "main",
+      "failureMode": "ANGLE binding invocation failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "webgl.swapBuffers",
+      "namespace": "angle",
+      "effectClass": "present",
+      "threadAffinity": "main",
+      "failureMode": "ANGLE binding invocation failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "websocket.open",
+      "namespace": "network",
+      "effectClass": "io",
+      "threadAffinity": "any",
+      "failureMode": "socket open failure",
+      "mayReenterJs": true,
+      "mayTriggerGc": true
+    },
+    {
+      "id": "window.create",
+      "namespace": "window",
+      "effectClass": "host-handle",
+      "threadAffinity": "main",
+      "failureMode": "platform window creation failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "window.destroy",
+      "namespace": "window",
+      "effectClass": "host-handle",
+      "threadAffinity": "main",
+      "failureMode": "platform window destruction failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "window.focus",
+      "namespace": "window",
+      "effectClass": "state",
+      "threadAffinity": "main",
+      "failureMode": "platform focus failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "window.getBounds",
+      "namespace": "window",
+      "effectClass": "query",
+      "threadAffinity": "main",
+      "failureMode": "window handle unavailable",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "window.hide",
+      "namespace": "window",
+      "effectClass": "state",
+      "threadAffinity": "main",
+      "failureMode": "platform hide failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "window.requestUserMove",
+      "namespace": "window",
+      "effectClass": "input",
+      "threadAffinity": "main",
+      "failureMode": "platform user-move request failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "window.requestUserResize",
+      "namespace": "window",
+      "effectClass": "input",
+      "threadAffinity": "main",
+      "failureMode": "platform user-resize request failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "window.setBorderless",
+      "namespace": "window",
+      "effectClass": "state",
+      "threadAffinity": "main",
+      "failureMode": "platform borderless update failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "window.setBounds",
+      "namespace": "window",
+      "effectClass": "state",
+      "threadAffinity": "main",
+      "failureMode": "platform bounds update failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "window.setFullscreen",
+      "namespace": "window",
+      "effectClass": "state",
+      "threadAffinity": "main",
+      "failureMode": "platform fullscreen transition failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "window.setMaxSize",
+      "namespace": "window",
+      "effectClass": "state",
+      "threadAffinity": "main",
+      "failureMode": "platform max-size update failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "window.setMinSize",
+      "namespace": "window",
+      "effectClass": "state",
+      "threadAffinity": "main",
+      "failureMode": "platform min-size update failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "window.setResizable",
+      "namespace": "window",
+      "effectClass": "state",
+      "threadAffinity": "main",
+      "failureMode": "platform resizable update failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "window.setTitle",
+      "namespace": "window",
+      "effectClass": "state",
+      "threadAffinity": "main",
+      "failureMode": "platform title update failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "window.setVsync",
+      "namespace": "window",
+      "effectClass": "present",
+      "threadAffinity": "main",
+      "failureMode": "swap interval update failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "window.show",
+      "namespace": "window",
+      "effectClass": "state",
+      "threadAffinity": "main",
+      "failureMode": "platform show failure",
+      "mayReenterJs": false,
+      "mayTriggerGc": false
+    },
+    {
+      "id": "worker.spawn",
+      "namespace": "runtime",
+      "effectClass": "thread",
+      "threadAffinity": "any",
+      "failureMode": "worker startup failure",
+      "mayReenterJs": true,
+      "mayTriggerGc": true
+    },
+    {
+      "id": "xhr.send",
+      "namespace": "network",
+      "effectClass": "io",
+      "threadAffinity": "any",
+      "failureMode": "fetch or abort failure",
+      "mayReenterJs": true,
+      "mayTriggerGc": true
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "schemaVersion": "hylo.native-exec.v0",
+  "name": "block",
+  "expected": 43,
+  "program": {
+    "statements": [
+      { "op": "let", "name": "total", "value": { "op": "const", "value": 0 } },
+      { "op": "let", "name": "factor", "value": { "op": "const", "value": 100 } },
+      {
+        "op": "block",
+        "statements": [
+          { "op": "let", "name": "factor", "value": { "op": "const", "value": 6 } },
+          {
+            "op": "assign",
+            "name": "total",
+            "value": {
+              "op": "mul",
+              "left": { "op": "var", "name": "factor" },
+              "right": { "op": "const", "value": 7 }
+            }
+          }
+        ]
+      },
+      {
+        "op": "assign",
+        "name": "total",
+        "value": {
+          "op": "add",
+          "left": { "op": "var", "name": "total" },
+          "right": { "op": "const", "value": 5 }
+        }
+      },
+      {
+        "op": "assign",
+        "name": "total",
+        "value": {
+          "op": "add",
+          "left": { "op": "var", "name": "total" },
+          "right": { "op": "var", "name": "factor" }
+        }
+      },
+      {
+        "op": "return",
+        "value": {
+          "op": "sub",
+          "left": { "op": "var", "name": "total" },
+          "right": { "op": "const", "value": 104 }
+        }
+      }
+    ]
+  }
+}

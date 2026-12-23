@@ -9,3 +9,11 @@ The core includes an optional executable IR frontend. Its declarations, guarded 
 ## Bundler boundary
 
 The Vite and Rollup plugin keeps the full module ID for callbacks and strips the query and fragment before TypeScript sees the path. Raw assets, workers and URL imports stay with their loaders. Bun reads explicit in-memory overrides before files on disk. Both plugins delegate declarations, JSX, TSX and ignored inputs to the host. The Bun loader returns JavaScript without a composed map back to TypeScript.
+
+## Native pipeline
+
+The TypeScript frontend lowers code into executable IR. Rust checks representations and emits LLVM IR. Zig supplies the runtime, including dynamic values and ECMAScript operations. There is no bytecode interpreter.
+
+Use direct operations wherever the compiler can establish sound static facts. At dynamic sites keep runtime semantics. Selective basic block versioning (SBBV) places guards around eligible loops and keeps a generic path. The default budget of three limits helper versions and separately caps specialized loops in a function. This is partial coverage. A type annotation alone cannot establish the runtime value.
+
+The project aims to reduce jitter on unmodified applications through predictable allocation, arena reuse and automatic specialization. Profile-guided optimization is optional. The research target is strict ES2025 behavior. Judge progress on real applications alongside small semantic checks. The example programs establish neither a speed advantage nor language conformance.

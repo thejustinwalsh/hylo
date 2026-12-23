@@ -36,3 +36,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ```
+
+## Native compiler
+
+The [Cargo lockfile](native/Cargo.lock) pins registry dependencies. Inkwell and its macros are Apache-2.0, llvm-sys is MIT, and unicode-ident carries Unicode-3.0 alongside MIT or Apache-2.0. The graph files contain module metadata. The synthetic WebGL and host fixtures check schema behavior. They contain no external implementation.

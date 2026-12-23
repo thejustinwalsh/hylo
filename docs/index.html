@@ -16,6 +16,7 @@
 <a href="#optimizer">Optimizer</a>
 <a href="#plugins">Bundler plugins</a>
 <a href="#shaders">Shader compiler</a>
+<a href="#native">Native compiler</a>
 <!-- index -->
 <p>Project</p>
 <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute ↗</a>
@@ -86,6 +87,26 @@ bun examples/optimizer/fold.ts</code></pre>
 <li><b>387 / 631</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/coverage/coverage.json">r184 matrix</a> marks 387 TSL exports verified for at least one input shape and 244 blocked.</span></li>
 </ul>
 <p class="note">Offline checks only. No pixel comparisons. Vertex and compute baking remain unsupported.</p>
+</article>
+<article id="native">
+<h2>Native compiler</h2>
+<p>Compiles executable IR to native code with LLVM and links a Zig runtime.</p>
+<h3>Quickstart</h3>
+<pre><code>bun run example:native</code></pre>
+<p class="note">Install <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/README.md">Rust, LLVM 22 and Zig 0.15</a> first. Use trusted inputs.</p>
+<h3>Source</h3>
+<dl>
+<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/compiler/src/frontend_program.rs">frontend_program.rs</a></dt><dd>Converts frontend JSON to the backend’s instruction set.</dd>
+<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/compiler/src/value_lane.rs">value_lane.rs</a></dt><dd>Checks the boundaries between dynamic values and typed operations.</dd>
+<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/compiler/src/inkwell_backend.rs">inkwell_backend.rs</a></dt><dd>Emits LLVM instructions, vector operations, guards and runtime calls.</dd>
+<dt><a href="https://github.com/thejustinwalsh/hylo/tree/HEAD/native/runtime/src">runtime/src/</a></dt><dd>Implements tagged values, dynamic objects, strings, arenas and parallel work.</dd>
+</dl>
+<h3>Experiments</h3>
+<ul>
+<li><b>47</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/compiler/testdata/native-exec/arithmetic.v0.json">arithmetic fixture</a> compiled, linked and returned the expected integer on macOS arm64.</span></li>
+<li><b>30 calls</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/compiler/testdata/host-calls.zig">Zig probe</a> matched the host manifest across all seven metadata fields.</span></li>
+</ul>
+<p class="note">Known failures include a captured string conversion that returns −1 instead of 1 and a crash reading a string length after nullish selection.</p>
 </article>
 <!-- products -->
 <footer>Experimental · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/LICENSE">MIT</a> · Justin Walsh</footer>

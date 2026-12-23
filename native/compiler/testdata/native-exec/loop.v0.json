@@ -1,0 +1,40 @@
+{
+  "schemaVersion": "hylo.native-exec.v0",
+  "name": "loop",
+  "expected": 10,
+  "program": {
+    "statements": [
+      { "op": "let", "name": "i", "value": { "op": "const", "value": 0 } },
+      { "op": "let", "name": "sum", "value": { "op": "const", "value": 0 } },
+      {
+        "op": "while",
+        "condition": {
+          "op": "lt",
+          "left": { "op": "var", "name": "i" },
+          "right": { "op": "const", "value": 5 }
+        },
+        "bodyStatements": [
+          {
+            "op": "assign",
+            "name": "sum",
+            "value": {
+              "op": "add",
+              "left": { "op": "var", "name": "sum" },
+              "right": { "op": "var", "name": "i" }
+            }
+          },
+          {
+            "op": "assign",
+            "name": "i",
+            "value": {
+              "op": "add",
+              "left": { "op": "var", "name": "i" },
+              "right": { "op": "const", "value": 1 }
+            }
+          }
+        ]
+      },
+      { "op": "return", "value": { "op": "var", "name": "sum" } }
+    ]
+  }
+}

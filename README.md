@@ -1,6 +1,6 @@
 # Hylo
 
-An experimental TypeScript and JavaScript optimizer. Each pass records where it ran, what it changed and which checks blocked a rewrite. Strict ES2025 behavior is a research target. Validate transformed programs on real inputs before relying on them.
+An experimental TypeScript and JavaScript compiler. Each pass records where it ran, what it changed and which checks blocked a rewrite. Strict ES2025 behavior is a research target. Validate transformed programs on real inputs before relying on them.
 
 [Repository map](https://tjw.dev/hylo/) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md)
 
@@ -23,6 +23,7 @@ The [example](examples/optimizer/fold.ts) enables the simplification pass. It pr
 - [Vite and Rollup](packages/plugin-vite/src/index.ts) run selected passes before bundling.
 - [Bun](packages/plugin-bun/src/index.ts) transforms file and memory inputs. Run [the example](examples/plugins/build.ts) with `bun examples/plugins/build.ts`.
 - [Shader compiler](native/shader/README.md) captures eligible three.js TSL fragments and emits SPIR-V on macOS. The [extra tools](scripts/optional-tools.md) are optional.
+- [Native compiler](native/README.md) lowers executable IR through LLVM and links the Zig runtime. **Some programs produce wrong answers or crash.** Read the [known cases](native/README.md#known-wrong-results-and-crashes) before running it.
 
 Run `bun run build` to generate declarations, `bun run test` for the unit suite or `bun run verify` for the complete default check. The optional [review tools](CONTRIBUTING.md) cover mutation testing, code complexity and the docs browser tests.
 

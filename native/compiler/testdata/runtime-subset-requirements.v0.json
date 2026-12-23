@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "hylo.runtime-subset-requirements.v0",
+  "sourceReference": "Synthetic runtime requirements for two sample module graphs",
+  "requirements": [
+    {
+      "id": "dynamic-fallback-policy",
+      "status": "runtime-subset",
+      "evidence": "The seed graphs contain only source and package modules"
+    },
+    {
+      "id": "host-calls",
+      "status": "runtime-subset",
+      "evidence": "The surface and trace fixtures contribute one WebGL host call each"
+    },
+    {
+      "id": "js-value-residue",
+      "status": "runtime-subset",
+      "evidence": "Both seed graphs contain JavaScript source"
+    },
+    {
+      "id": "promises-microtasks-timers",
+      "status": "runtime-subset",
+      "evidence": "The example assumes a timer callback"
+    },
+    {
+      "id": "react-r3f-scheduler",
+      "status": "runtime-subset",
+      "evidence": "The r3f.closed-graph.v0.json fixture includes the scheduler"
+    },
+    {
+      "id": "typed-arrays-buffers",
+      "status": "runtime-subset",
+      "evidence": "The example assumes a typed buffer"
+    },
+    {
+      "id": "workers-wasm",
+      "status": "fallback-policy",
+      "evidence": "The seed graphs contain no worker or WebAssembly modules"
+    }
+  ]
+}

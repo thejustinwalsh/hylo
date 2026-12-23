@@ -1,0 +1,85 @@
+{
+  "schemaVersion": "hylo.closed-graph.v0",
+  "root": "r3f-app",
+  "modules": [
+    { "id": "r3f-app", "path": "src/App.tsx", "classification": "source" },
+    {
+      "id": "three",
+      "path": "node_modules/three@0.184.0/build/three.module.js",
+      "classification": "package-js"
+    },
+    {
+      "id": "@react-three/fiber",
+      "path": "node_modules/@react-three/fiber@10.0.0-alpha.2/dist/index.js",
+      "classification": "package-js"
+    },
+    { "id": "react", "path": "node_modules/react@19/index.js", "classification": "package-js" },
+    {
+      "id": "react-dom",
+      "path": "node_modules/react-dom@19/index.js",
+      "classification": "package-js"
+    },
+    {
+      "id": "scheduler",
+      "path": "node_modules/scheduler@0.27.0/index.js",
+      "classification": "package-js"
+    },
+    {
+      "id": "zustand",
+      "path": "node_modules/zustand/esm/index.mjs",
+      "classification": "package-js"
+    },
+    {
+      "id": "dequal",
+      "path": "node_modules/dequal/dist/index.mjs",
+      "classification": "package-js"
+    },
+    {
+      "id": "its-fine",
+      "path": "node_modules/its-fine/dist/index.js",
+      "classification": "package-js"
+    },
+    {
+      "id": "suspend-react",
+      "path": "node_modules/suspend-react/index.js",
+      "classification": "package-js"
+    },
+    {
+      "id": "react-use-measure",
+      "path": "node_modules/react-use-measure/dist/index.js",
+      "classification": "package-js"
+    },
+    {
+      "id": "use-sync-external-store",
+      "path": "node_modules/use-sync-external-store/index.js",
+      "classification": "package-js"
+    },
+    {
+      "id": "@babel/runtime",
+      "path": "node_modules/@babel/runtime@7.28.6/helpers/esm",
+      "classification": "package-js"
+    }
+  ],
+  "edges": [
+    { "from": "r3f-app", "specifier": "@react-three/fiber", "to": "@react-three/fiber" },
+    { "from": "r3f-app", "specifier": "three", "to": "three" },
+    { "from": "@react-three/fiber", "specifier": "react", "to": "react" },
+    { "from": "@react-three/fiber", "specifier": "react-dom", "to": "react-dom" },
+    { "from": "@react-three/fiber", "specifier": "scheduler", "to": "scheduler" },
+    { "from": "@react-three/fiber", "specifier": "zustand", "to": "zustand" },
+    { "from": "@react-three/fiber", "specifier": "dequal", "to": "dequal" },
+    { "from": "@react-three/fiber", "specifier": "its-fine", "to": "its-fine" },
+    { "from": "@react-three/fiber", "specifier": "suspend-react", "to": "suspend-react" },
+    {
+      "from": "@react-three/fiber",
+      "specifier": "react-use-measure",
+      "to": "react-use-measure"
+    },
+    {
+      "from": "@react-three/fiber",
+      "specifier": "use-sync-external-store",
+      "to": "use-sync-external-store"
+    },
+    { "from": "@react-three/fiber", "specifier": "@babel/runtime", "to": "@babel/runtime" }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "hylo.closed-graph.v0",
+  "root": "examples/three-probe/src/main.ts",
+  "modules": [
+    {
+      "id": "examples/three-probe/src/main.ts",
+      "path": "examples/three-probe/src/main.ts",
+      "classification": "source",
+      "reasons": []
+    },
+    {
+      "id": "examples/three-probe/src/sim.ts",
+      "path": "examples/three-probe/src/sim.ts",
+      "classification": "source",
+      "reasons": []
+    },
+    {
+      "id": "three",
+      "path": "three",
+      "classification": "package-js",
+      "reasons": []
+    }
+  ],
+  "edges": [
+    {
+      "from": "examples/three-probe/src/main.ts",
+      "specifier": "./sim.ts",
+      "to": "examples/three-probe/src/sim.ts"
+    },
+    {
+      "from": "examples/three-probe/src/main.ts",
+      "specifier": "three",
+      "to": "three"
+    }
+  ]
+}

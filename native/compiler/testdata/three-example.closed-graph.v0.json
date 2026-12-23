@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "hylo.closed-graph.v0",
+  "root": "app",
+  "modules": [
+    { "id": "app", "path": "src/app.ts", "classification": "source" },
+    {
+      "id": "example-loader",
+      "path": "src/lib/example-loader.ts",
+      "classification": "source"
+    },
+    { "id": "shell", "path": "src/lib/shell.ts", "classification": "source" },
+    {
+      "id": "three",
+      "path": "node_modules/three/build/three.module.js",
+      "classification": "package-js"
+    },
+    {
+      "id": "three-tsl",
+      "path": "node_modules/three/src/nodes",
+      "classification": "dsl-island",
+      "reasons": ["TSL shader compiler tree must not transform"]
+    },
+    { "id": "ubrowser", "path": "host/browser", "classification": "host-runtime" },
+    {
+      "id": "angle-webgl2",
+      "path": "host/webgl",
+      "classification": "host-runtime"
+    },
+    {
+      "id": "dynamic-policy",
+      "path": "fallback/dynamic-js",
+      "classification": "fallback-engine",
+      "reasons": ["synthetic fallback classification"]
+    }
+  ],
+  "edges": [
+    { "from": "app", "specifier": "./lib/example-loader", "to": "example-loader" },
+    { "from": "app", "specifier": "./lib/shell", "to": "shell" },
+    { "from": "example-loader", "specifier": "three", "to": "three" },
+    { "from": "example-loader", "specifier": "three/tsl", "to": "three-tsl" },
+    { "from": "shell", "specifier": "ubrowser", "to": "ubrowser" },
+    { "from": "ubrowser", "specifier": "webgl2_ffi", "to": "angle-webgl2" }
+  ]
+}

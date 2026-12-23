@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "hylo.closed-graph.v0",
+  "root": "game",
+  "modules": [
+    { "id": "game", "path": "src/game.ts", "classification": "source" },
+    { "id": "earcut", "path": "node_modules/earcut/src/earcut.js", "classification": "package-js" },
+    {
+      "id": "three-mesh-bvh",
+      "path": "node_modules/three-mesh-bvh/src/index.js",
+      "classification": "package-js"
+    },
+    { "id": "asset-fetch", "path": "host/fetch", "classification": "host-runtime" },
+    {
+      "id": "dynamic-level-loader",
+      "path": "src/levels/dynamic.ts",
+      "classification": "dynamic-js",
+      "reasons": ["non-static dynamic import"]
+    },
+    {
+      "id": "mod-plugin",
+      "path": "src/mods/plugin-loader.ts",
+      "classification": "unsupported",
+      "reasons": ["eval", "runtime source loading"]
+    },
+    {
+      "id": "native-addon",
+      "path": "node_modules/native-addon/binding.node",
+      "classification": "unsupported",
+      "reasons": ["native addon"]
+    },
+    {
+      "id": "server-api",
+      "path": "node_modules/server-only/index.js",
+      "classification": "unsupported",
+      "reasons": ["backend API outside frontend target"]
+    }
+  ],
+  "edges": [
+    { "from": "game", "specifier": "earcut", "to": "earcut" },
+    { "from": "game", "specifier": "three-mesh-bvh", "to": "three-mesh-bvh" },
+    { "from": "game", "specifier": "fetch", "to": "asset-fetch" },
+    { "from": "game", "specifier": "./levels/${name}", "to": "dynamic-level-loader" },
+    { "from": "game", "specifier": "./mods/plugin-loader", "to": "mod-plugin" },
+    { "from": "game", "specifier": "native-addon", "to": "native-addon" },
+    { "from": "game", "specifier": "server-only", "to": "server-api" }
+  ]
+}

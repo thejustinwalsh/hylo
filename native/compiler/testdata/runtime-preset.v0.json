@@ -1,0 +1,81 @@
+{
+  "schemaVersion": "hylo.runtime-preset.v0",
+  "sourceReference": "Synthetic target matrix for preset validation",
+  "presets": [
+    {
+      "id": "web-optimizer",
+      "surfaces": [
+        {
+          "id": "three-js-app-code",
+          "status": "optimized-js-ready",
+          "evidence": "three-probe.closed-graph.v0.json"
+        },
+        {
+          "id": "tsl-islands",
+          "status": "optimized-js-ready",
+          "evidence": "three-example.closed-graph.v0.json classifies shader nodes as a DSL island"
+        },
+        {
+          "id": "r3f-v10-alpha-package-js",
+          "status": "optimized-js-ready",
+          "evidence": "r3f.closed-graph.v0.json classifies @react-three/fiber as package JS"
+        }
+      ]
+    },
+    {
+      "id": "bun-ubrowser",
+      "surfaces": [
+        {
+          "id": "headless-canvas",
+          "status": "host-backed",
+          "evidence": "Canvas context host call"
+        },
+        {
+          "id": "sdl-window",
+          "status": "host-backed",
+          "evidence": "Window creation host call"
+        },
+        {
+          "id": "webgl-angle",
+          "status": "host-backed",
+          "evidence": "WebGL context host call"
+        },
+        {
+          "id": "assets-images-net",
+          "status": "host-backed",
+          "evidence": "Asset fetch host call"
+        },
+        {
+          "id": "offscreen-worker",
+          "status": "host-backed",
+          "evidence": "Worker creation host call"
+        }
+      ]
+    },
+    {
+      "id": "hylo-native",
+      "surfaces": [
+        {
+          "id": "host-manifest",
+          "status": "host-backed",
+          "evidence": "host-abi.v0.json"
+        },
+        {
+          "id": "js-value-residue",
+          "status": "runtime-subset",
+          "evidence": "runtime-subset-requirements.v0.json"
+        },
+        {
+          "id": "dynamic-js",
+          "status": "fallback-policy",
+          "evidence": "three-example.closed-graph.v0.json declares a fallback module"
+        },
+        {
+          "id": "r3f-v10-alpha-required-surface",
+          "status": "runtime-subset",
+          "evidence": "r3f.closed-graph.v0.json"
+        }
+      ]
+    }
+  ]
+}
