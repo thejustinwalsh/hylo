@@ -1,0 +1,11 @@
+{
+  "name": "hylo-three-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun run verify.ts"
+  },
+  "dependencies": {
+    "three": "0.184.0"
+  }
+}

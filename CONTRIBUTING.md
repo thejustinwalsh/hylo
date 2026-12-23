@@ -13,3 +13,7 @@ Keep test inputs intact. Include the source and license of fixtures. Leave downl
 ## Optional reviews
 
 Run `bun run setup:quality` to install Fallow and Bombadil in a separate tool directory. Run `bun run review` for an advisory complexity report. Run `bun run test:docs` for a bounded browser exploration of the local documentation. Bombadil needs a compatible Chrome installation. These commands are separate from the default checks.
+
+## Scene check
+
+Run `bun run test:three` for a [CPU particle scene](examples/three/README.md) and five three.js math cases. Node supplies the reference. To include Hermes, install CMake and Ninja, run `bun run setup:hermes` and set `HYLO_HERMES="$PWD/vendor/hermes/bin/hermes"` for the check. The build uses a pinned public revision and keeps its license under the ignored vendor directory.

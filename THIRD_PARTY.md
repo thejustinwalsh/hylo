@@ -3,3 +3,32 @@
 The root Bun lockfile records development dependencies. The TypeScript adapter uses TypeScript 5.9.3 and follows the TypeScriptToLua convention of isolating compiler internals. Tests use Vitest, fast-check and Node. Stryker mutates selected source regions during a separate test run.
 
 Fallow and Bombadil use their own lockfile under `tools/quality`. The repository contains source and lockfiles. Local installs may download platform-specific executables. Dependencies retain their own licenses.
+
+## three.js
+
+The headless particle example and math checks use [three.js r184](https://github.com/mrdoob/three.js/tree/r184). The [optional Hermes build](scripts/build-hermes.sh) checks out a pinned revision and keeps the upstream license with the local tools.
+
+```text
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+```

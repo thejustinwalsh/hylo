@@ -19,7 +19,9 @@
     "review": "tools/quality/node_modules/.bin/fallow health --complexity --report-only",
     "test:docs": "bun scripts/test-docs.ts",
     "test:bun": "bun test packages/plugin-bun",
-    "test:plugins": "vitest run packages/plugin-vite && bun run test:bun"
+    "test:plugins": "vitest run packages/plugin-vite && bun run test:bun",
+    "test:three": "bun install --cwd examples/three --frozen-lockfile --ignore-scripts && bun run examples/three/verify.ts",
+    "setup:hermes": "bash scripts/build-hermes.sh"
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "^0.3.25",

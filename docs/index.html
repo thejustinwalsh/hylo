@@ -61,6 +61,7 @@ bun examples/optimizer/fold.ts</code></pre>
 <ul>
 <li><b>100 inputs</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-vite/test/adapter.test.ts">Rollup bundle</a> matched Node across numbers, strings, booleans, null and undefined.</span></li>
 <li><b>Line 2, column 9</b><span>The mapped operand in that bundle points to the original TypeScript input.</span></li>
+<li><b>−1434.254</b><span>With Hylo off and on, four Vite and Bun bundles matched the Node and Hermes checksum for a <a href="https://github.com/thejustinwalsh/hylo/tree/HEAD/examples/three">three.js scene</a> with 20,000 particles and 140 CPU steps.</span></li>
 <li><b>6 tests</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-bun/test/plugin.bun.test.ts">Bun suite</a> checks overrides, exclusions, loaders, declarations and decision records.</span></li>
 </ul>
 <p class="note">Both plugins leave JSX and TSX files to the host. Bun maps transformed modules to emitted JavaScript. Passes are opt-in.</p>
