@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you build on Hylo, cite the version or commit you used and name the part that informed your work."
+type: software
+license: MIT
+title: "Hylo"
+authors:
+  - family-names: "Walsh"
+    given-names: "Justin"
+repository-code: "https://github.com/thejustinwalsh/hylo"
+version: "0.1.0-experimental.0"
+keywords:
+  - TypeScript
+  - compiler optimization
+  - shader compilation
+  - SBBV

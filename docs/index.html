@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Hylo source map, experiments and reproducible checks for TypeScript optimization.">
+<title>Hylo · Repository map</title>
+<link rel="stylesheet" href="map.css">
+</head>
+<body>
+<header><div class="brand"><svg viewBox="0 0 32 32" width="34" height="34" fill="none" aria-hidden="true"><path d="M4 6v20M28 6v20" stroke="#38c7bd" stroke-width="4"/><path d="M4 10l12 6 12-6M4 22l12-6 12 6" stroke="#a85ff1" stroke-width="3"/></svg>Hylo</div>
+<span>Repository map</span><a href="https://github.com/thejustinwalsh/hylo">GitHub ↗</a></header>
+<main>
+<nav aria-label="Product index">
+<p>Products</p>
+<a href="#optimizer">Optimizer</a>
+<!-- index -->
+<p>Project</p>
+<a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute ↗</a>
+<a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo ↗</a>
+</nav>
+<div class="content">
+<h1>Compiler research</h1>
+<p class="lede">Experiments in transforming unmodified TypeScript and JavaScript.</p>
+<article id="optimizer">
+<h2>Optimizer</h2>
+<p>Rewrites source, emits JavaScript and records the evidence for each decision.</p>
+<h3>Quickstart</h3>
+<pre><code>bun run bootstrap
+bun examples/optimizer/fold.ts</code></pre>
+<p class="note">From a checkout with Bun 1.3.14 and Node 26.9.0.</p>
+<h3>Source</h3>
+<dl>
+<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/transform.ts">transform.ts</a></dt><dd>Runs the selected passes and returns code, decisions and a source map.</dd>
+<dt><a href="https://github.com/thejustinwalsh/hylo/tree/HEAD/packages/core/src/passes">passes/</a></dt><dd>Folds constants, inlines calls, unrolls loops and removes temporary objects.</dd>
+<dt><a href="https://github.com/thejustinwalsh/hylo/tree/HEAD/packages/core/src/analysis">analysis/</a></dt><dd>Tracks references, effects, escapes and object shape.</dd>
+<dt><a href="https://github.com/thejustinwalsh/hylo/tree/HEAD/packages/oracle-strada">oracle-strada/</a></dt><dd>Provides the TypeScript checker for each input.</dd>
+<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/p2-executable.ts">p2-executable.ts</a></dt><dd>Lowers supported programs to experimental executable IR.</dd>
+</dl>
+<h3>Experiments</h3>
+<ul>
+<li><b>6 × 7 → 42</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/optimizer/fold.ts">example</a> emits one constant and records the fold.</span></li>
+<li><b>72 cases</b><span>Compared signed arithmetic and loop boundaries against Node in <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/test/optimizer-properties.test.ts">seeded tests</a>.</span></li>
+<li><b>48 / 48</b><span>Tests caught mutations in <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/stryker.config.json">transform selection and number emission</a>.</span></li>
+</ul>
+<p class="note">Passes are opt-in. Multiple rounds return the last round’s source map.</p>
+</article>
+<!-- products -->
+<footer>Experimental · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/LICENSE">MIT</a> · Justin Walsh</footer>
+</div>
+</main>
+</body>
+</html>

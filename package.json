@@ -1,0 +1,32 @@
+{
+  "name": "hylo",
+  "version": "0.1.0-experimental.0",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "packageManager": "bun@1.3.14",
+  "scripts": {
+    "bootstrap": "bun install --frozen-lockfile",
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "test:properties": "vitest run packages/core/test/config-properties.test.ts packages/core/test/optimizer-properties.test.ts packages/core/test/numeric-emission.test.ts",
+    "test:mutation": "stryker run",
+    "lint": "oxlint packages scripts",
+    "verify": "bash scripts/check-ast-seam.sh && oxfmt --check packages && bun run lint && bun run build && bun run test",
+    "setup:quality": "bun install --cwd tools/quality --frozen-lockfile",
+    "review": "tools/quality/node_modules/.bin/fallow health --complexity --report-only",
+    "test:docs": "bun scripts/test-docs.ts"
+  },
+  "devDependencies": {
+    "@jridgewell/trace-mapping": "^0.3.25",
+    "@stryker-mutator/core": "10.2.0",
+    "@stryker-mutator/vitest-runner": "10.2.0",
+    "@types/node": "^22.10.0",
+    "fast-check": "4.11.1",
+    "oxfmt": "0.53.0",
+    "oxlint": "^1.0.0",
+    "typescript": "5.9.3",
+    "vitest": "3.2.6"
+  }
+}

@@ -1,0 +1,52 @@
+# Files still coupled directly to the TypeScript API.
+#
+# Stage 0 (docs/architecture.md) replaces this
+# coupling with the AST seam in packages/core/src/ast/. This file is the ratchet
+# that makes the migration finish: `scripts/check-ast-seam.sh` fails when a file
+# NOT listed here imports TypeScript, and equally when a file listed here no
+# longer does. So a bypass cannot land, and a migration cannot forget to delete
+# its line.
+#
+# Two kinds of entry, and they mean opposite things:
+#
+#   boundary: <path>   the seam's own adapter. TypeScript SHOULD be here. This
+#                      is the file that gets rewritten for TS 7.1 or oxc, and it
+#                      is the whole point of the seam. Permanent.
+#   <path>             migration debt. TypeScript should NOT be here. Delete the
+#                      line in the commit that migrates the file.
+#
+# The debt list only ever shrinks. When it is empty, only the boundary remains.
+#
+# History is why this is a gate and not a convention: packages/core/src/oracle.ts
+# was written on 2026-06-05 in 449dea9 claiming TypeScript was isolated behind
+# it, and 3d2fd52 began importing TypeScript directly into p2-executable.ts two
+# days later. oracle.ts has not been modified in the 113+ commits since, while
+# 5,912 direct ts.* references grew up around it. An interface that is merely
+# available gets bypassed; the bypass keeps compiling, so nothing complains.
+boundary: packages/core/src/ast/from-typescript.ts
+packages/core/src/analysis/assert.ts
+packages/core/src/analysis/candidates.ts
+packages/core/src/analysis/constant.ts
+packages/core/src/analysis/escape.ts
+packages/core/src/analysis/field-state.ts
+packages/core/src/analysis/material-slots.ts
+packages/core/src/analysis/module-graph.ts
+packages/core/src/analysis/no-transform.ts
+packages/core/src/analysis/purity.ts
+packages/core/src/analysis/references.ts
+packages/core/src/analysis/shader-aot-eligibility.ts
+packages/core/src/analysis/summaries.ts
+packages/core/src/analysis/usage.ts
+packages/core/src/artifact.ts
+packages/core/src/emit.ts
+packages/core/src/oracle.ts
+packages/core/src/p2-executable.ts
+packages/core/src/pass.ts
+packages/core/src/passes/command-buffer-sroa.ts
+packages/core/src/passes/hoist-reuse.ts
+packages/core/src/passes/inline.ts
+packages/core/src/passes/loop-bound-cache.ts
+packages/core/src/passes/loop-unroll.ts
+packages/core/src/passes/scratch-elision.ts
+packages/core/src/passes/shape-stabilization.ts
+packages/core/src/passes/simplify.ts
