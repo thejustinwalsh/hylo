@@ -1,0 +1,394 @@
+{
+  "abi": "hylo_gpu_metal",
+  "version": 1,
+  "target": "macos-64-bit",
+  "statuses": [
+    {
+      "name": "OK",
+      "value": 1,
+      "description": "Operation completed."
+    },
+    {
+      "name": "SKIP",
+      "value": 0,
+      "description": "Transient frame skip."
+    },
+    {
+      "name": "INVALID_ARGUMENT",
+      "value": -1,
+      "description": "Invalid arguments or extent."
+    },
+    {
+      "name": "INVALID_HANDLE",
+      "value": -2,
+      "description": "Malformed or stale handle or ticket."
+    },
+    {
+      "name": "WRONG_THREAD",
+      "value": -3,
+      "description": "Operation must run on the main thread."
+    },
+    {
+      "name": "UNSUPPORTED_SURFACE",
+      "value": -4,
+      "description": "Unsupported surface, format or copy usage."
+    },
+    {
+      "name": "TIMEOUT",
+      "value": -5,
+      "description": "Explicit wait deadline expired."
+    },
+    {
+      "name": "GPU_ERROR",
+      "value": -6,
+      "description": "GPU error."
+    },
+    {
+      "name": "SURFACE_LOST",
+      "value": -7,
+      "description": "Surface lost."
+    },
+    {
+      "name": "DEVICE_LOST",
+      "value": -8,
+      "description": "Device lost."
+    },
+    {
+      "name": "PANIC",
+      "value": -9,
+      "description": "Trapped Rust panic."
+    },
+    {
+      "name": "EXHAUSTED",
+      "value": -10,
+      "description": "Arena exhausted or allocation failed."
+    },
+    {
+      "name": "BUSY",
+      "value": -11,
+      "description": "Duplicate layer or reentrant state access."
+    },
+    {
+      "name": "ADAPTER_UNAVAILABLE",
+      "value": -12,
+      "description": "No surface-compatible adapter."
+    },
+    {
+      "name": "OWNER_MISMATCH",
+      "value": -13,
+      "description": "Resource or ticket belongs to a different context."
+    },
+    {
+      "name": "MAP_STATE",
+      "value": -14,
+      "description": "Buffer has an active map or ticket is already cancelled."
+    },
+    {
+      "name": "MAP_FAILED",
+      "value": -15,
+      "description": "Native asynchronous read mapping failed."
+    },
+    {
+      "name": "CONTEXT_HAS_PENDING",
+      "value": -16,
+      "description": "Context has an outstanding read ticket."
+    }
+  ],
+  "symbols": [
+    {
+      "name": "hylo_gpu_metal_create",
+      "returns": "u32",
+      "unsafe": true,
+      "description": "Create a context for a valid, caller-retained CAMetalLayer. Return a handle or zero on failure.",
+      "args": [
+        {
+          "name": "layer",
+          "type": "void_ptr"
+        },
+        {
+          "name": "width",
+          "type": "u32"
+        },
+        {
+          "name": "height",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "hylo_gpu_metal_resize",
+      "returns": "i32",
+      "unsafe": false,
+      "description": "Configure drawable pixel dimensions, or suspend if either dimension is zero.",
+      "args": [
+        {
+          "name": "handle",
+          "type": "u32"
+        },
+        {
+          "name": "width",
+          "type": "u32"
+        },
+        {
+          "name": "height",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "hylo_gpu_metal_clear",
+      "returns": "i32",
+      "unsafe": true,
+      "description": "Clear and present a surface. Write four RGBA8 bytes to caller-owned writable storage on success.",
+      "args": [
+        {
+          "name": "handle",
+          "type": "u32"
+        },
+        {
+          "name": "r",
+          "type": "f64"
+        },
+        {
+          "name": "g",
+          "type": "f64"
+        },
+        {
+          "name": "b",
+          "type": "f64"
+        },
+        {
+          "name": "a",
+          "type": "f64"
+        },
+        {
+          "name": "rgba_out",
+          "type": "u8_ptr"
+        },
+        {
+          "name": "out_len",
+          "type": "usize"
+        }
+      ]
+    },
+    {
+      "name": "hylo_gpu_metal_destroy",
+      "returns": "i32",
+      "unsafe": false,
+      "description": "Retire the context before the caller destroys its SDL view and window.",
+      "args": [
+        {
+          "name": "handle",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "hylo_gpu_metal_last_status",
+      "returns": "i32",
+      "unsafe": false,
+      "description": "Read the last operation status on this thread, including a failed create.",
+      "args": []
+    },
+    {
+      "name": "hylo_gpu_buffer_create",
+      "returns": "u32",
+      "unsafe": false,
+      "description": "Create an owned WebGPU buffer. Mapped-at-creation is not yet supported. Return a handle or zero.",
+      "args": [
+        {
+          "name": "ctx",
+          "type": "u32"
+        },
+        {
+          "name": "size",
+          "type": "u64"
+        },
+        {
+          "name": "usage",
+          "type": "u32"
+        },
+        {
+          "name": "mapped_at_creation",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "hylo_gpu_buffer_write",
+      "returns": "i32",
+      "unsafe": true,
+      "description": "Stage a write from caller-owned readable bytes into an unmapped COPY_DST buffer.",
+      "args": [
+        {
+          "name": "ctx",
+          "type": "u32"
+        },
+        {
+          "name": "buf",
+          "type": "u32"
+        },
+        {
+          "name": "offset",
+          "type": "u64"
+        },
+        {
+          "name": "data",
+          "type": "const_u8_ptr"
+        },
+        {
+          "name": "len",
+          "type": "usize"
+        }
+      ]
+    },
+    {
+      "name": "hylo_gpu_buffer_copy",
+      "returns": "i32",
+      "unsafe": false,
+      "description": "Submit a copy between two distinct unmapped buffers owned by the context.",
+      "args": [
+        {
+          "name": "ctx",
+          "type": "u32"
+        },
+        {
+          "name": "src",
+          "type": "u32"
+        },
+        {
+          "name": "src_offset",
+          "type": "u64"
+        },
+        {
+          "name": "dst",
+          "type": "u32"
+        },
+        {
+          "name": "dst_offset",
+          "type": "u64"
+        },
+        {
+          "name": "len",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "hylo_gpu_buffer_map_read",
+      "returns": "u32",
+      "unsafe": false,
+      "description": "Schedule a nonempty read mapping and return a ticket or zero on failure.",
+      "args": [
+        {
+          "name": "ctx",
+          "type": "u32"
+        },
+        {
+          "name": "buf",
+          "type": "u32"
+        },
+        {
+          "name": "offset",
+          "type": "u64"
+        },
+        {
+          "name": "len",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "hylo_gpu_poll",
+      "returns": "i32",
+      "unsafe": false,
+      "description": "Poll the device without waiting and settle delivered callbacks.",
+      "args": [
+        {
+          "name": "ctx",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "hylo_gpu_buffer_take_read",
+      "returns": "i32",
+      "unsafe": true,
+      "description": "Copy the exact requested range to caller-owned writable memory, unmap and consume the ticket. Return zero if pending.",
+      "args": [
+        {
+          "name": "ctx",
+          "type": "u32"
+        },
+        {
+          "name": "ticket",
+          "type": "u32"
+        },
+        {
+          "name": "out",
+          "type": "u8_ptr"
+        },
+        {
+          "name": "len",
+          "type": "usize"
+        }
+      ]
+    },
+    {
+      "name": "hylo_gpu_buffer_cancel_read",
+      "returns": "i32",
+      "unsafe": false,
+      "description": "Abandon a read; retain the native buffer and ticket until the callback settles.",
+      "args": [
+        {
+          "name": "ctx",
+          "type": "u32"
+        },
+        {
+          "name": "ticket",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "hylo_gpu_buffer_destroy",
+      "returns": "i32",
+      "unsafe": false,
+      "description": "Retire a context-owned buffer if it has no active read ticket.",
+      "args": [
+        {
+          "name": "ctx",
+          "type": "u32"
+        },
+        {
+          "name": "buf",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "hylo_gpu_buffer_count",
+      "returns": "i32",
+      "unsafe": false,
+      "description": "Return the count of live buffer resources owned by a context, or a negative status.",
+      "args": [
+        {
+          "name": "ctx",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "hylo_gpu_pending_count",
+      "returns": "i32",
+      "unsafe": false,
+      "description": "Return the count of active read tickets owned by a context, including cancelled and ready tickets, or a negative status.",
+      "args": [
+        {
+          "name": "ctx",
+          "type": "u32"
+        }
+      ]
+    }
+  ]
+}

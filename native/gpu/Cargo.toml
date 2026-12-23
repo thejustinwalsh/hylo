@@ -1,0 +1,23 @@
+[package]
+name = "hylo-gpu"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+metal = ["dep:wgpu"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "=30.0.2", default-features = false, features = ["std", "metal", "wgsl"], optional = true }
+
+[workspace]
+resolver = "3"
+
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"

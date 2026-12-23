@@ -8,6 +8,7 @@ dist/
 *.pem
 *.key
 native/target/
+native/gpu/target/
 native/shader/build/
 .zig-cache/
 .zig-global-cache/

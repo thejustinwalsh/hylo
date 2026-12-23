@@ -1,0 +1,9 @@
+{
+  "name": "hylo-gpu-webidl-codegen",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@webref/idl": "3.88.1",
+    "webidl2": "24.5.0"
+  }
+}
