@@ -1,0 +1,121 @@
+{
+  "node": "v26.9.0",
+  "three": "184",
+  "core": "packages/ubrowser/core.ts",
+  "coreSha256": "cd80ae62f821e5497faa34bb284060178e2a3c58517cdf280a9a822a7ec1bef2",
+  "experiments": {
+    "orbit": {
+      "mouse": {
+        "position": [
+          -2.079116908177593,
+          6.123233995736766e-16,
+          9.781476007338057
+        ],
+        "distance": 10
+      },
+      "gamepad": {
+        "position": [
+          -2.079116908177593,
+          6.123233995736766e-16,
+          9.781476007338057
+        ],
+        "distance": 10
+      },
+      "horizontalDragPixels": 20
+    },
+    "frame": [
+      "pump",
+      "pointer",
+      "keyboard",
+      "gamepad",
+      "resize",
+      "frame 16",
+      "present"
+    ],
+    "pointer": {
+      "idle": 0,
+      "callbacks": 21,
+      "trace": [
+        "canvas:pointermove",
+        "document:pointermove",
+        "window:pointermove",
+        "canvas:mousemove",
+        "document:mousemove",
+        "window:mousemove",
+        "canvas:pointerdown",
+        "document:pointerdown",
+        "window:pointerdown",
+        "canvas:mousedown",
+        "document:mousedown",
+        "window:mousedown",
+        "canvas:pointerup",
+        "document:pointerup",
+        "window:pointerup",
+        "canvas:mouseup",
+        "document:mouseup",
+        "window:mouseup",
+        "canvas:click",
+        "document:click",
+        "window:click"
+      ]
+    },
+    "inputs": {
+      "trace": [
+        "pointermove #1 x=405 button=-1 buttons=0",
+        "pointerdown #2 x=400 button=0 buttons=1",
+        "pointermove #2 x=410 button=-1 buttons=1",
+        "pointerup #2 x=410 button=0 buttons=0",
+        "pointerdown #2 x=400 button=2 buttons=2",
+        "pointermove #2 x=408 button=-1 buttons=2",
+        "wheel deltaY=-10",
+        "pointerup #2 x=408 button=2 buttons=0"
+      ],
+      "capture": [
+        [
+          1,
+          true
+        ],
+        [
+          1,
+          false
+        ]
+      ]
+    },
+    "resize": {
+      "staleEvent": [
+        100,
+        100
+      ],
+      "css": [
+        640,
+        360
+      ],
+      "dpr": 2,
+      "backing": [
+        1280,
+        720
+      ],
+      "trace": [
+        "canvas 1280 × 720"
+      ]
+    },
+    "queue": {
+      "afterFirst": [
+        "first 16"
+      ],
+      "trace": [
+        "first 16",
+        "next 32"
+      ]
+    },
+    "services": {
+      "trace": [
+        "before",
+        "present 1200",
+        "after"
+      ],
+      "reusedFetch": true,
+      "fallbackCalls": 0
+    }
+  }
+}

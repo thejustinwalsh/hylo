@@ -11,7 +11,9 @@ import { overviewPage } from "./overview-page.mjs";
 import { benchmarksPage } from "./benchmarks-page.mjs";
 import { nativeResearch, shaderResearch } from "./compiler-research.mjs";
 import { optimizerIntro } from "./optimizer-guide.mjs";
-import { summarizeTest262Inventory } from "../../packages/test262/src/index.ts";
+import { pluginResearch } from "./plugin-research.mjs";
+import { ubrowserResearch } from "./ubrowser-research.mjs";
+import { test262Research } from "./test262-research.mjs";
 const read = (path) => readFileSync(path, "utf8").trimEnd();
 const job = (label, input, output, result, why, highlight, mark) => ({
   label,
@@ -22,6 +24,18 @@ const job = (label, input, output, result, why, highlight, mark) => ({
   highlight,
   mark,
 });
+function featuredResearch(entries) {
+  const first = entries[0];
+  return {
+    demo: first.title,
+    demoId: first.id,
+    inLabel: first.inLabel,
+    outLabel: first.outLabel,
+    prompt: first.description,
+    cases: [job(first.title, first.input, first.output, first.impact, first.detail, /^$/, /^$/)],
+    research: entries,
+  };
+}
 export const pages = [
   overviewPage,
   {
@@ -78,95 +92,39 @@ export const pages = [
   {
     id: "plugins",
     nav: "Bundler plugins",
-    title: "Bundler plugins",
+    title: "Vite, Rollup and Bun plugins",
     intro:
-      "Hylo transforms JavaScript and TypeScript modules during Vite, Rollup and Bun builds. Add the plugin to your build to run the default optimization passes before the bundler emits its output. Use decision callbacks to inspect what changed.",
-    demo: "Configure a build",
-    inLabel: "Plugin setup",
-    outLabel: "Example result",
-    prompt:
-      "For a module containing <code>function add(value: number) { return value + (6 * 7); }</code>, the constant-fold pass can emit <code>return value + 42</code>. The examples below show how to enable the plugin and how to select a smaller pass set.",
-    cases: [
-      job(
-        "Vite",
-        `// vite.config.ts
-import { defineConfig } from "vite";
-import { hylo } from "hylo-optimizer/vite";
-
-export default defineConfig({
-  plugins: [hylo()],
-});`,
-        `// Emitted JavaScript excerpt
-function add(value) {
-  return value + 42;
-}`,
-        "The plugin transforms eligible modules before Vite bundles them.",
-        "Vite and Rollup use the same adapter. It returns transformed JavaScript and a source map for supported modules. JSX and TSX remain with the host loader.",
-        /hylo\(\)/,
-        /42/,
-      ),
-      job(
-        "Bun",
-        `import { hyloBun } from "hylo-optimizer/bun";
-
-const result = await Bun.build({
-  entrypoints: ["./src/main.ts"],
-  target: "browser",
-  plugins: [hyloBun()],
-});
-if (!result.success) {
-  throw new AggregateError(result.logs, "Build failed");
-}`,
-        `// Emitted JavaScript excerpt
-function add(value) {
-  return value + 42;
-}`,
-        "Bun loads transformed modules through its onLoad hook.",
-        "The Bun adapter uses the same selected passes and leaves excluded files, JSX and TSX to Bun or another loader.",
-        /hyloBun\(\)/,
-        /42/,
-      ),
-      job(
-        "Choose passes",
-        `// vite.config.ts
-import { defineConfig } from "vite";
-import { hylo } from "hylo-optimizer/vite";
-import { simplifyPass } from "hylo-optimizer";
-
-export default defineConfig({
-  plugins: [hylo({
-    passes: [simplifyPass],
-    onDecisions: (file, rows) => {
-      for (const row of rows)
-        console.log(file, row.optimization, row.status);
-    },
-  })],
-});`,
-        `// Decision for the example expression
-constant-fold applied`,
-        "An explicit passes array replaces the default set.",
-        "Use onDecisions to inspect applied and skipped candidates. An empty passes array disables optimization while retaining the transform pipeline. Scope modules with the config include and exclude options.",
-        /simplifyPass/,
-        /applied/,
-      ),
-    ],
-    finding: "What the build checks",
+      "Optimize the TypeScript and JavaScript in your application as part of your existing build. Hylo’s plugins run the optimizer on eligible modules before the bundler emits its output, with source maps, pass selection, module filters and compiler decisions available to developers.",
+    ...featuredResearch(pluginResearch),
+    researchTitle: "Build integration features",
+    finding: "Use the optimizer in a build",
     facts: [
-      "The vector example recorded four scratch-elision applications. Node returned 459736.60932793096 for both the original source and optimized Bun bundle.",
-      "The particle example built with Vite and Bun, with and without Hylo. All four bundles matched the Node reference for 20,000 particles over 140 steps. The optimized builds recorded scratch elision for dx, dy and dz.",
-      "The plugin tests cover source mapping, module selection and decision callbacks. Validate behavior and performance on your own application before shipping.",
+      "The Vite and Rollup adapter runs at the module transformation stage and returns transformed JavaScript with a source map. Bun uses an onLoad hook. Both enable the same eight default JavaScript passes and accept an explicit pass list.",
+      "Run the same application with and without the plugin. In the measured vector workload, Vite, Rollup and Bun each reported four scratch-elision sites and produced the same Node result. The source-level construction count, Node timing and interpreter GC events are recorded separately.",
+      "Application modules are eligible by default. JSX and TSX, excluded modules, declarations and assets remain with the host loaders. Dependencies require opt-in.",
     ],
     try: "Install the experimental release",
     requires:
-      "Install from the GitHub Release tarball. For a source checkout, run bun run bootstrap, then bun examples/plugins/optimize-vectors.ts to compare the original and optimized bundle in Node.",
+      'Install the package from the GitHub Release tarball in your project, then add the plugin shown under <a href="#build-adapters">Use the same optimizer in three bundlers</a>. The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/docs/optimizer-package.md">package guide</a> also covers programmatic use. From a Hylo checkout, the evidence script reproduces the build and timing comparisons.',
     cmd: "npm install -D https://github.com/thejustinwalsh/hylo/releases/download/optimizer-v0.1.0-experimental.0/hylo-optimizer-0.1.0-experimental.0.tgz",
     links: [
-      ["examples/plugins/optimize-vectors.ts", "Bun build and Node parity check"],
+      ["docs/optimizer-package.md", "Installed package API and adapters"],
+      [
+        "benchmarks/workloads/plugin-research/README.md",
+        "Comparison methodology and reproducible command",
+      ],
+      [
+        "benchmarks/workloads/plugin-research/reference.json",
+        "Recorded bundles, source maps, timings and GC",
+      ],
+      ["scripts/research/plugin-evidence.ts", "Build and measurement runner"],
+      ["examples/plugins/optimize-vectors.ts", "Focused Bun build and Node parity check"],
       ["examples/three/verify.ts", "Vite and Bun particle comparison"],
       ["packages/plugin-vite/src/index.ts", "Vite and Rollup adapter"],
       ["packages/plugin-bun/src/index.ts", "Bun adapter"],
-      ["packages/plugin-vite/test/adapter.test.ts", "Source map and module selection tests"],
     ],
+    investigation:
+      "Try the plugins in your real application, including modules that cross bundler boundaries. Share the emitted code, decisions, source map and result comparison if a module is skipped or a transformation needs improvement.",
   },
   {
     id: "shaders",
@@ -274,111 +232,62 @@ constant-fold applied`,
     id: "ubrowser",
     nav: "μBrowser",
     category: "Portable TypeScript library",
-    title: "μBrowser host runtime",
+    title: "μBrowser host library",
     intro:
-      "μBrowser supplies animation scheduling and input dispatch for browser-oriented 3D code running in another host. The host provides a canvas, window, document and platform services, then calls update once per frame.",
-    demo: "Dispatch a pointer move before rendering",
-    inLabel: "Headless host example",
-    outLabel: "Node event trace",
-    prompt:
-      "The headless example installs a host into an isolated globals object. The first update establishes the pointer position. After the pointer moves, the next update dispatches the event, runs the queued frame callback and presents the canvas.",
-    cases: [
-      job(
-        "Host update",
-        "const input = " +
-          read("examples/ubrowser/node.ts")
-            .split("const input = ")[1]
-            .split("assert.deepEqual(trace,")[0]
-            .trimEnd(),
-        "present → pointermove → frame 16 → present",
-        "The first update presents once. The next update dispatches pointermove before the callback receives timestamp 16, then presents again.",
-        "The example checks this exact order with a Node assertion. The host supplies the clock and the canvas presentation method.",
-        /session\.update|requestAnimationFrame/,
-        /pointermove/,
-      ),
-    ],
-    finding: "Host contract and limits",
+      "μBrowser is a TypeScript library for running browser-oriented graphics code inside a host application. Supply your host’s canvas, clock, input and platform services to reuse existing three.js controls, event handlers and animation callbacks.",
+    ...featuredResearch(ubrowserResearch),
+    researchTitle: "Host runtime features",
+    finding: "Integrate a host",
     facts: [
-      "Pass a Platform to install() with raf, window, document, navigator, canvas, images and net. Pass an empty globals object as the third argument to keep installation isolated. Omitting it writes to globalThis.",
-      "makeRaf() snapshots queued callback IDs on each drain. Callbacks scheduled during a drain wait for the next frame, while a callback can still cancel another pending callback in the current frame.",
-      "pointerFromState() turns position and button changes into pointer events. Hosts can also supply event feeds directly. Listener options are ignored and the location stub cannot navigate.",
-      "The library does not supply a renderer, image decoder or network transport. The host must implement the services its application uses. The headless example deliberately rejects image and network calls.",
+      "Pass a Platform to install() with raf, window, document, navigator, canvas, images and net. An optional third argument supplies an isolated globals object. Otherwise the library installs its browser-style interfaces on globalThis.",
+      "The headless three.js example provides ownerDocument and getRootNode on its canvas. The core handles pointer synthesis, event routing and animation scheduling. Hosts own rendering, native input acquisition, image decoding and network transports.",
+      "This surface is designed for application hosting. Listener options are currently ignored and the location stub cannot navigate. The core retains its BSD 3-Clause license.",
     ],
-    try: "Run the headless host",
+    try: "Run the three.js host experiment",
     requires:
-      "Use Node 26.9.0 from the Hylo checkout. The headless example imports the local TypeScript core and needs no runtime dependencies.",
-    cmd: "node examples/ubrowser/node.ts",
+      "Use Node 26.9.0 in a Hylo checkout. Bootstrap the locked three.js dependency, then run the headless host experiments. The script checks actual OrbitControls coordinates and prints the input and frame traces.",
+    cmd: "bun run bootstrap\nnode examples/ubrowser/research/measure.ts",
     links: [
-      ["packages/ubrowser/core.ts", "Platform, install and frame queue"],
-      ["examples/ubrowser/node.ts", "Complete headless host"],
-      ["packages/ubrowser/test/core.test.ts", "Frame and input behavior tests"],
+      ["examples/ubrowser/research/README.md", "Experiment method and host requirements"],
+      ["examples/ubrowser/research/measure.ts", "Actual three.js control and frame examples"],
+      ["examples/ubrowser/research/reference.json", "Recorded camera coordinates and event traces"],
+      ["packages/ubrowser/README.md", "Host library API"],
+      ["packages/ubrowser/core.ts", "Platform, install, input and frame queue"],
       ["packages/ubrowser/test/pointer-properties.test.ts", "Generated pointer sequence tests"],
       ["packages/ubrowser/LICENSE", "BSD 3-Clause license"],
     ],
+    investigation:
+      "Build a physical host around the library with your chosen graphics backend and input devices. Compare control behavior with a browser, record frame and event latency, and contribute missing compatibility behavior.",
   },
   {
     id: "test262",
     nav: "Test262",
     title: "Test262 inventory and report analysis",
     intro:
-      "Group Test262 file paths to see which JavaScript features a test inventory contains, or combine existing run reports to investigate failures. The tool reads names and JSON. It never executes the tests or establishes a conformance score.",
-    demo: "Count candidate tests without counting helpers",
-    inLabel: "Synthetic paths on standard input",
-    outLabel: "Inventory JSON",
-    prompt:
-      "A file list may contain duplicate paths and helper files. Compare the same list with a helper renamed as a test. The Array count changes while the Number group stays the same.",
-    cases: (() => {
-      const base = [
-        "test/built-ins/Array/map.js",
-        "test/built-ins/Array/map.js",
-        "test/built-ins/Array/data_FIXTURE.js",
-        "test/built-ins/Number/isFinite.js",
-      ];
-      const example = (paths, label, why) => ({
-        label,
-        input: paths.join("\n"),
-        output: JSON.stringify(summarizeTest262Inventory(paths), null, 2),
-        result:
-          label === "Helper renamed" ? "3 unique candidate paths" : "2 unique candidate paths",
-        why,
-        highlight: /data|map/,
-        mark: /rowCount/,
-      });
-      return [
-        example(
-          base,
-          "Helper and duplicate",
-          "The duplicate map.js counts once. The _FIXTURE.js suffix identifies a helper, so it does not count. Each group lists up to eight example paths.",
-        ),
-        example(
-          base.map((p) => p.replace("data_FIXTURE.js", "data.js")),
-          "Helper renamed",
-          "Without the helper suffix, data.js counts as another Array candidate. The tool only sees paths, so it cannot tell whether the file actually contains a test.",
-        ),
-      ];
-    })(),
-    finding: "Choose inventory or existing reports",
+      "Test262 is the ECMAScript language test suite. Hylo’s analysis tool helps compiler developers understand its inventory and prioritize implementation work. Classify candidate test files, merge existing execution reports and group related failures to find the shared compiler or runtime operation behind them.",
+    ...featuredResearch(test262Research),
+    researchTitle: "Inventory and report analysis features",
+    finding: "Interpret the inventory and run reports",
     facts: [
-      "For a real checkout, list tracked Test262 files and pipe the paths into the inventory command. Record the upstream commit with <code>git -C /path/to/test262 rev-parse HEAD</code> so later inventories can be compared at the same revision.",
-      "The inventory groups paths using naming rules. A path containing <code>bigint</code> takes the BigInt group before the Array rule is considered. These groups help select a slice to investigate. They cannot show which tests pass or whether one test exercises several features.",
-      "To combine existing observations, run <code>node packages/test262/src/cli.ts first.json second.json</code>. Each file needs a full <code>test262Revision</code> commit ID and a <code>rows</code> array. Each row needs a <code>file</code> under <code>test/</code>, a <code>verdict</code> such as <code>native-blocked</code>, and a <code>reason</code> string.",
-      "Report summaries recompute counts from rows and group non-passing rows by diagnostic and path. They reject mixed revisions and duplicate files. A <code>pass</code> counts in the totals but does not appear in failure clusters. Policy skips and unimplemented cases retain separate verdict counts.",
-      "Classification is heuristic and depends on the supplied diagnostic. A hard failure or a typed-lane boundary leak gets priority over a broader feature group. Inspect the original run and a minimal reproducer before choosing a fix. The execution harness and upstream suite are separate.",
+      "Test262 path classification is based on naming rules. Candidate counts include tests for drafts, policy boundaries and different configurations. Run admission, executed rows and passing results require the separate execution harness.",
+      "Reports carry a full upstream revision and a rows array. Each row includes a file, verdict and reason. Hylo recomputes outcome totals, retains separate verdicts and rejects duplicate observations or mismatched revisions. Correctness and representation-boundary failures are prioritized ahead of ordinary unsupported features.",
+      "Use the original observed diagnostics and test inputs to confirm a shared implementation area before modifying the compiler. The synthetic report examples exercise the analysis tool itself.",
     ],
-    try: "Classify a small file list",
+    try: "Analyze the sample reports",
     requires:
-      "Use Node 26.9.0 from the Hylo checkout. This synthetic example needs no upstream checkout or package installation. For a full inventory, replace the printf command with git -C /path/to/test262 ls-files -- 'test/*.js'.",
-    cmd: "printf '%s\\n' test/built-ins/Array/map.js test/built-ins/Array/map.js test/built-ins/Array/data_FIXTURE.js test/built-ins/Number/isFinite.js | node packages/test262/src/cli.ts --inventory",
+      "Use Node 26.9.0 from a Hylo checkout. The synthetic report experiment requires no upstream suite. To reproduce the complete candidate inventory, see the pinned upstream Test262 revision and separate command in the experiment README.",
+    cmd: "node examples/test262/research/reports.mjs",
     links: [
+      ["examples/test262/research/README.md", "Pinned inventory and sample report methods"],
+      ["examples/test262/research/inventory.json", "Complete upstream inventory counts"],
+      ["examples/test262/research/reports.json", "Actual synthetic report outputs"],
       ["packages/test262/README.md", "Inventory and report input formats"],
-      ["packages/test262/src/cli.ts", "CLI input and error handling"],
       ["packages/test262/src/index.ts", "Validation and summary API"],
       ["packages/test262/src/classifier.ts", "Path and diagnostic classification rules"],
-      ["packages/test262/test/inputs.test.ts", "Tests for duplicates, revisions and fixtures"],
       ["packages/test262/test/classifier.test.ts", "Tests for classification and priority"],
     ],
     investigation:
-      "If a path or diagnostic lands in an unhelpful group, share the path, verdict, reason and expected group. Include the Test262 revision and a regression test. Keep private reports out of public issues.",
+      "If a path or diagnostic lands in an unhelpful group, share its upstream revision, verdict, reason and expected classification. Add a regression showing the more useful grouping.",
   },
   benchmarksPage,
 ];

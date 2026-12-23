@@ -1,0 +1,77 @@
+{
+  "sharedDiagnostic": {
+    "input": "function sharedDiagnostic() {\n  const reason = \"ToNumber object conversion missing\";\n  const files = [\n    \"test/language/expressions/addition/coercion.js\",\n    \"test/language/expressions/subtraction/coercion.js\",\n    \"test/language/expressions/less-than/coercion.js\",\n    \"test/language/expressions/multiplication/coercion.js\",\n  ];\n  const report = {\n    test262Revision: \"a\".repeat(40),\n    rows: files.map((file) => ({ file, verdict: \"native-blocked\", reason })),\n  };\n  return summarizeTest262Reports([report]).clusters.map(({ id, reasonGroups }) => ({\n    id,\n    reasonGroups,\n  }));\n}",
+    "output": [
+      {
+        "id": "abstract-conversion-substrate",
+        "reasonGroups": [
+          {
+            "reason": "ToNumber object conversion missing",
+            "count": 4,
+            "files": [
+              "test/language/expressions/addition/coercion.js",
+              "test/language/expressions/less-than/coercion.js",
+              "test/language/expressions/multiplication/coercion.js",
+              "test/language/expressions/subtraction/coercion.js"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "prioritizeCorrectness": {
+    "input": "function prioritizeCorrectness() {\n  const blocked = Array.from({ length: 12 }, (_, i) => ({\n    file: `test/language/expressions/addition/conversion-${i}.js`,\n    verdict: \"native-blocked\",\n    reason: \"ToNumber object conversion missing\",\n  }));\n  const report = {\n    test262Revision: \"a\".repeat(40),\n    rows: [\n      ...blocked,\n      {\n        file: \"test/language/runtime/crash.js\",\n        verdict: \"native-crash\",\n        reason: \"process terminated\",\n      },\n      {\n        file: \"test/language/runtime/value.js\",\n        verdict: \"native-blocked\",\n        reason: \"HyloValue reached numeric op without dominating unbox guard\",\n      },\n    ],\n  };\n  return summarizeTest262Reports([report]).clusters.map(({ id, priority, rowCount }) => ({\n    id,\n    priority,\n    rowCount,\n  }));\n}",
+    "output": [
+      {
+        "id": "p0-hard-correctness-failure",
+        "priority": "P0",
+        "rowCount": 1
+      },
+      {
+        "id": "typed-lane-boundary-leak",
+        "priority": "P0",
+        "rowCount": 1
+      },
+      {
+        "id": "abstract-conversion-substrate",
+        "priority": "P1",
+        "rowCount": 12
+      }
+    ]
+  },
+  "mergeSlices": {
+    "input": "function mergeSlices() {\n  const test262Revision = \"a\".repeat(40);\n  const first = {\n    test262Revision,\n    counts: { pass: 100 }, // An intentionally stale aggregate.\n    rows: [\n      { file: \"test/language/a.js\", verdict: \"pass\", reason: \"ok\" },\n      { file: \"test/language/b.js\", verdict: \"native-incorrect\", reason: \"result mismatch\" },\n      { file: \"test/language/c.js\", verdict: \"adapter-failed\", reason: \"adapter error\" },\n    ],\n  };\n  const second = {\n    test262Revision,\n    rows: [\n      { file: \"test/language/d.js\", verdict: \"native-blocked\", reason: \"ToNumber missing\" },\n      { file: \"test/language/e.js\", verdict: \"native-crash\", reason: \"process terminated\" },\n      { file: \"test/language/f.js\", verdict: \"skipped-by-policy\", reason: \"non-strict-only\" },\n      { file: \"test/language/g.js\", verdict: \"skipped-unimplemented\", reason: \"async missing\" },\n    ],\n  };\n  const result = summarizeTest262Reports([first, second]);\n  return {\n    counts: result.counts,\n    classifiedNonPassRows: result.clusters.reduce((total, group) => total + group.rowCount, 0),\n  };\n}",
+    "output": {
+      "counts": {
+        "pass": 1,
+        "adapter-failed": 1,
+        "native-blocked": 1,
+        "native-incorrect": 1,
+        "native-crash": 1,
+        "skipped-by-policy": 1,
+        "skipped-unimplemented": 1
+      },
+      "classifiedNonPassRows": 6
+    }
+  },
+  "rejectInvalidMerges": {
+    "input": "function rejectInvalidMerges() {\n  const a = {\n    test262Revision: \"a\".repeat(40),\n    rows: [{ file: \"test/language/a.js\", verdict: \"pass\", reason: \"ok\" }],\n  };\n  const b = { test262Revision: \"b\".repeat(40), rows: [] };\n  const inputs = { mixedRevisions: [a, b], duplicateRows: [a, a] };\n  return Object.fromEntries(\n    Object.entries(inputs).map(([kind, reports]) => {\n      try {\n        summarizeTest262Reports(reports);\n        return [kind, \"accepted\"];\n      } catch (error) {\n        return [kind, error.message];\n      }\n    }),\n  );\n}",
+    "output": {
+      "mixedRevisions": "Mixed Test262 revisions",
+      "duplicateRows": "Duplicate test row test/language/a.js"
+    }
+  },
+  "filterInventory": {
+    "input": "function filterInventory() {\n  const paths = [\n    \"test/built-ins/Array/map.js\",\n    \"test/built-ins/Array/map.js\",\n    \"test/built-ins/Array/data_FIXTURE.js\",\n    \"test/built-ins/Number/isFinite.js\",\n    \"README.md\",\n  ];\n  return summarizeTest262Inventory(paths).map(({ id, rowCount }) => ({ id, rowCount }));\n}",
+    "output": [
+      {
+        "id": "array-builtins-inventory",
+        "rowCount": 1
+      },
+      {
+        "id": "numeric-builtins-inventory",
+        "rowCount": 1
+      }
+    ]
+  }
+}

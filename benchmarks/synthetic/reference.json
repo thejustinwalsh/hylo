@@ -1,0 +1,16 @@
+{
+  "node": "v26.9.0",
+  "workloads": [
+    "accumulate sum:49950000000",
+    "array_read sum:49999995000000",
+    "array_write checksum:9999999",
+    "fibonacci fib(40):102334155",
+    "json_roundtrip checksum:53735550",
+    "loop_data_dependent sum:2.5507960482823666",
+    "loop_overhead sum:100000000",
+    "math_intensive result:19.30474921829397",
+    "nested_loops sum:26991000000",
+    "object_create sum:1000000000000"
+  ],
+  "malformedOutputsRejected": 4
+}

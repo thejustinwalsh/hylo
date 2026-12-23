@@ -1022,3 +1022,44 @@ input[type="range"] {
 #native .lead .chart-result:not(:first-of-type) {
   margin-top: 15px;
 }
+
+#index .lead,
+#benchmarks .lead,
+#plugins .lead,
+#ubrowser .lead,
+#test262 .lead {
+  align-items: start;
+}
+#index .lead .chart-note,
+#benchmarks .lead .chart-note,
+#plugins .lead .chart-note,
+#ubrowser .lead .chart-note,
+#test262 .lead .chart-note {
+  font-size: 13px;
+  line-height: 1.55;
+}
+.overview-result {
+  display: grid;
+  gap: 5px;
+  margin-block: 18px;
+  text-decoration: none;
+}
+.overview-result strong {
+  color: var(--teal);
+  font-size: clamp(26px, 3vw, 34px);
+  line-height: 1.15;
+}
+.overview-result span {
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.overview-result:hover span {
+  text-decoration: underline;
+}
+.more a .product-finding {
+  display: block;
+  margin-top: 8px;
+  color: var(--teal);
+  font-size: 13px;
+}

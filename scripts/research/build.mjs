@@ -1,8 +1,11 @@
 // Run from the repository root. Rebuild the static site using the checked-out compiler.
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { pages } from "./pages.mjs";
-import { overviewCatalog } from "./overview-page.mjs";
+import { overviewCatalog, overviewHero } from "./overview-page.mjs";
 import { benchmarkComparison } from "./benchmarks-page.mjs";
+import { pluginHero } from "./plugin-research.mjs";
+import { ubrowserHero } from "./ubrowser-research.mjs";
+import { test262Hero } from "./test262-research.mjs";
 import { optimizerGroups, optimizerLineDiff, optimizerSetup } from "./optimizer-guide.mjs";
 import { performance, gcPerformance, gcEvidencePath } from "./vector-evidence.mjs";
 import { simulation } from "./scene.mjs";
@@ -56,7 +59,9 @@ function block(title, kind, source, mark, differences) {
   return `<div><div class="bar"><strong>${title}</strong>${kind}</div><pre tabindex="0" aria-label="${kind}"><code>${lines}</code></pre></div>`;
 }
 function view(page, c, i) {
-  const diff = page.id === "optimizer" ? optimizerLineDiff(c.input, c.output) : undefined;
+  const diff = ["index", "optimizer", "plugins"].includes(page.id)
+    ? optimizerLineDiff(c.input, c.output)
+    : undefined;
   return `<div data-example="${i}" ${i !== 0 ? "hidden" : ""}>
  <div class="pair${diff ? " code-diff" : ""}">${block(diff ? "Original" : "Input", page.inLabel, c.input, c.highlight, diff?.before)}${block("Output", page.outLabel, c.output, c.mark, diff?.after)}</div>
  <div class="result"><b class="${c.result.startsWith("Unsupported") || c.result.includes("did not") ? "keep" : ""}">${escape(c.result)}</b></div></div>`;
@@ -108,10 +113,14 @@ const particleInvestigation = `<section class="investigation">
   ${galaxy}
 </section>`;
 function hero(page) {
+  if (page.id === "index") return overviewHero();
   if (page.id === "benchmarks") return benchmarkComparison();
+  if (page.id === "plugins") return pluginHero();
+  if (page.id === "ubrowser") return ubrowserHero();
+  if (page.id === "test262") return test262Hero();
   if (page.id === "native") return nativeHero();
   if (page.id === "shaders") return shaderHero();
-  return ["index", "optimizer"].includes(page.id) ? vectorComparison() : "";
+  return page.id === "optimizer" ? vectorComparison() : "";
 }
 function catalogIndex(page) {
   if (!page.catalog) return "";
@@ -126,7 +135,7 @@ function catalogIndex(page) {
 }
 function researchIndex(page) {
   if (!page.research) return "";
-  return `<section class="catalog-index"><h2>Optimization features</h2>
+  return `<section class="catalog-index"><h2>${escape(page.researchTitle ?? "Optimization features")}</h2>
   <ul>${page.research.map((entry) => `<li><a href="#${entry.id}">${escape(entry.title)}</a></li>`).join("")}</ul></section>`;
 }
 function researchCatalog(page) {
@@ -145,7 +154,7 @@ function researchCatalog(page) {
     <div class="demo"><div class="pair">${block("Input", entry.inLabel, entry.input, /^$/)}${block("Output", entry.outLabel, entry.output, /^$/)}</div>
     <div class="result"><b>${escape(entry.impact)}</b></div></div>
     <p class="explain">${escape(entry.detail)}</p>
-    <p class="pass-link"><a href="${repo}/blob/HEAD/${entry.source}">Full input</a> · <a href="${repo}/blob/HEAD/${entry.reference}">Evidence</a></p></section>`,
+    <p class="pass-link"><a href="${repo}/blob/HEAD/${entry.source}">${["native", "shaders"].includes(page.id) ? "Full input" : "Source"}</a> · <a href="${repo}/blob/HEAD/${entry.reference}">Evidence</a></p></section>`,
     )
     .join("")}</div>`;
 }

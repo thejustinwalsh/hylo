@@ -1,0 +1,336 @@
+{
+  "environment": {
+    "cpu": "Apple M4",
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "v26.9.0",
+    "bun": "1.3.14",
+    "vite": "7.3.5",
+    "rollup": "4.61.0"
+  },
+  "method": {
+    "pairs": 3,
+    "warmup": 18,
+    "samples": 8,
+    "callsPerSample": 6
+  },
+  "workload": {
+    "name": "four-component vectors",
+    "loops": 262144,
+    "originalConstructions": 1048576,
+    "expected": 459736.60932793096
+  },
+  "results": {
+    "vite": {
+      "applied": {
+        "scratch-elision": 4
+      },
+      "scratchSites": 4,
+      "originalBytes": 1072,
+      "optimizedBytes": 1184,
+      "originalDigest": "257e5c3e244a982d11020574e78f0cb14ba91e1d9fef40124b46ae4108f366eb",
+      "optimizedDigest": "02a36437586b299242ab6b99826fd0475175522f3ffc65ba90b1a658ef1f7f8a",
+      "before": "  for (let s = 0; s < ITERS; s++) {\n    for (let i = 0; i < COUNT; i++) {\n      const a = {\n        x: Math.fround(i % 7 * 0.5),\n        y: Math.fround(i % 5 * 0.25),\n        z: Math.fround(i % 3 * 0.125),\n        w: Math.fround(i % 9 * 0.0625)\n      };\n      const b = {\n        x: Math.fround(s % 4 * 0.1),\n        y: Math.fround(s % 6 * 0.2),\n        z: Math.fround(s % 8 * 0.3),\n        w: Math.fround(s % 3 * 0.4)\n      };\n      const c = {\n        x: Math.fround(a.x + b.x),\n        y: Math.fround(a.y + b.y),\n        z: Math.fround(a.z + b.z),\n        w: Math.fround(a.w + b.w)\n      };\n      const d = {\n        x: Math.fround(c.x * 1.5),\n        y: Math.fround(c.y * 1.25),\n        z: Math.fround(c.z * 1.125),\n        w: Math.fround(c.w * 1.0625)\n      };\n      acc = acc + d.x * 0.5 + d.y * 0.25 + d.z * 0.125 + d.w * 0.0625;\n    }\n  }",
+      "after": "  for (let s = 0; s < ITERS; s++) {\n    for (let i = 0; i < COUNT; i++) {\n      let __hylo_s0_x = Math.fround(i % 7 * 0.5), __hylo_s0_y = Math.fround(i % 5 * 0.25), __hylo_s0_z = Math.fround(i % 3 * 0.125), __hylo_s0_w = Math.fround(i % 9 * 0.0625);\n      let __hylo_s1_x = Math.fround(s % 4 * 0.1), __hylo_s1_y = Math.fround(s % 6 * 0.2), __hylo_s1_z = Math.fround(s % 8 * 0.3), __hylo_s1_w = Math.fround(s % 3 * 0.4);\n      let __hylo_s2_x = Math.fround(__hylo_s0_x + __hylo_s1_x), __hylo_s2_y = Math.fround(__hylo_s0_y + __hylo_s1_y), __hylo_s2_z = Math.fround(__hylo_s0_z + __hylo_s1_z), __hylo_s2_w = Math.fround(__hylo_s0_w + __hylo_s1_w);\n      let __hylo_s3_x = Math.fround(__hylo_s2_x * 1.5), __hylo_s3_y = Math.fround(__hylo_s2_y * 1.25), __hylo_s3_z = Math.fround(__hylo_s2_z * 1.125), __hylo_s3_w = Math.fround(__hylo_s2_w * 1.0625);\n      acc = acc + __hylo_s3_x * 0.5 + __hylo_s3_y * 0.25 + __hylo_s3_z * 0.125 + __hylo_s3_w * 0.0625;\n    }\n  }",
+      "timing": {
+        "original": 4.264093749999999,
+        "optimized": 2.0291389166666676,
+        "samples": {
+          "original": [
+            4.0272638333333335,
+            4.578847166666667,
+            4.867777833333331,
+            4.416298499999996,
+            4.423472166666666,
+            5.058930666666673,
+            5.6754375000000055,
+            4.111889000000001,
+            5.365958333333332,
+            18.6659445,
+            1.5294514999999933,
+            1.0265833333333394,
+            1.3371320000000064,
+            1.7033333333333285,
+            1.5681458333333371,
+            1.9444583333333394,
+            3.1584305000000015,
+            5.933256833333331,
+            5.150257000000001,
+            5.088992999999998,
+            18.982888833333334,
+            2.4736458333333267,
+            2.2783124999999984,
+            2.253930500000005
+          ],
+          "optimized": [
+            8.453833333333334,
+            6.936416666666666,
+            1.6390763333333307,
+            2.020701333333335,
+            2.4516598333333377,
+            1.0073401666666655,
+            0.9556528333333318,
+            1.3468750000000018,
+            0.8215346666666695,
+            2.991194500000001,
+            1.5731805000000019,
+            2.099722166666666,
+            2.0375765,
+            2.1475555000000006,
+            1.0123820000000023,
+            2.1919791666666697,
+            2.2577570000000002,
+            1.380340333333334,
+            1.158361166666668,
+            2.106513833333333,
+            0.8304583333333326,
+            2.3901598333333354,
+            2.053312499999999,
+            1.947333333333333
+          ]
+        }
+      }
+    },
+    "bun": {
+      "applied": {
+        "scratch-elision": 4
+      },
+      "scratchSites": 4,
+      "originalBytes": 1109,
+      "optimizedBytes": 1221,
+      "originalDigest": "c2ef0af874024ac5d99d242a9767961849c773f79dbc90b6e49c6fbba1c767c3",
+      "optimizedDigest": "9abaf3ce4afc8442da568eaca312f61bdc47f351d6ad58c1e61d6a32beaa4365",
+      "before": "  for (let s = 0;s < ITERS; s++) {\n    for (let i = 0;i < COUNT; i++) {\n      const a = {\n        x: Math.fround(i % 7 * 0.5),\n        y: Math.fround(i % 5 * 0.25),\n        z: Math.fround(i % 3 * 0.125),\n        w: Math.fround(i % 9 * 0.0625)\n      };\n      const b = {\n        x: Math.fround(s % 4 * 0.1),\n        y: Math.fround(s % 6 * 0.2),\n        z: Math.fround(s % 8 * 0.3),\n        w: Math.fround(s % 3 * 0.4)\n      };\n      const c = {\n        x: Math.fround(a.x + b.x),\n        y: Math.fround(a.y + b.y),\n        z: Math.fround(a.z + b.z),\n        w: Math.fround(a.w + b.w)\n      };\n      const d = {\n        x: Math.fround(c.x * 1.5),\n        y: Math.fround(c.y * 1.25),\n        z: Math.fround(c.z * 1.125),\n        w: Math.fround(c.w * 1.0625)\n      };\n      acc = acc + d.x * 0.5 + d.y * 0.25 + d.z * 0.125 + d.w * 0.0625;\n    }\n  }",
+      "after": "  for (let s = 0;s < ITERS; s++) {\n    for (let i = 0;i < COUNT; i++) {\n      let __hylo_s0_x = Math.fround(i % 7 * 0.5), __hylo_s0_y = Math.fround(i % 5 * 0.25), __hylo_s0_z = Math.fround(i % 3 * 0.125), __hylo_s0_w = Math.fround(i % 9 * 0.0625);\n      let __hylo_s1_x = Math.fround(s % 4 * 0.1), __hylo_s1_y = Math.fround(s % 6 * 0.2), __hylo_s1_z = Math.fround(s % 8 * 0.3), __hylo_s1_w = Math.fround(s % 3 * 0.4);\n      let __hylo_s2_x = Math.fround(__hylo_s0_x + __hylo_s1_x), __hylo_s2_y = Math.fround(__hylo_s0_y + __hylo_s1_y), __hylo_s2_z = Math.fround(__hylo_s0_z + __hylo_s1_z), __hylo_s2_w = Math.fround(__hylo_s0_w + __hylo_s1_w);\n      let __hylo_s3_x = Math.fround(__hylo_s2_x * 1.5), __hylo_s3_y = Math.fround(__hylo_s2_y * 1.25), __hylo_s3_z = Math.fround(__hylo_s2_z * 1.125), __hylo_s3_w = Math.fround(__hylo_s2_w * 1.0625);\n      acc = acc + __hylo_s3_x * 0.5 + __hylo_s3_y * 0.25 + __hylo_s3_z * 0.125 + __hylo_s3_w * 0.0625;\n    }\n  }",
+      "timing": {
+        "original": 4.301663249999995,
+        "optimized": 1.544982583333334,
+        "samples": {
+          "original": [
+            6.220131999999997,
+            5.131041666666671,
+            3.7355625000000003,
+            4.394583333333334,
+            3.773617999999999,
+            2.877284666666663,
+            4.300659833333327,
+            3.383486166666671,
+            5.589367999999998,
+            4.299520833333332,
+            4.766347166666667,
+            4.4619304999999985,
+            5.130499999999993,
+            3.573388833333335,
+            4.302666666666663,
+            4.217125,
+            3.9825485,
+            4.792722166666668,
+            4.404180666666666,
+            4.246402666666664,
+            5.498451333333331,
+            4.122888999999996,
+            18.767527666666666,
+            1.9639028333333404
+          ],
+          "optimized": [
+            1.381492999999999,
+            1.5190625000000015,
+            1.2143750000000015,
+            1.2189306666666677,
+            1.2543888333333324,
+            1.4320070000000011,
+            2.076222333333334,
+            1.4839235000000006,
+            1.7577986666666672,
+            1.5709026666666663,
+            1.0255971666666663,
+            0.8462359999999999,
+            2.0063818333333336,
+            1.8319999999999983,
+            1.9338403333333336,
+            2.217055666666667,
+            1.3979651666666666,
+            1.1507499999999997,
+            14.237847166666663,
+            2.3272778333333313,
+            2.0391526666666664,
+            1.9334375000000013,
+            2.0733403333333342,
+            0.9089375000000027
+          ]
+        }
+      }
+    },
+    "rollup": {
+      "applied": {
+        "scratch-elision": 4
+      },
+      "scratchSites": 4,
+      "originalBytes": 1599,
+      "optimizedBytes": 1317,
+      "originalDigest": "e881f4f0d6429dcffcc41c53787f3f01b64077e065156684217ab046f5dfdd2c",
+      "optimizedDigest": "2d93687ec4009382aa657e58439e8a475bfcae2282e7460b5b2dde191615b86d",
+      "before": "    for (let s = 0; s < ITERS; s++) {\n        for (let i = 0; i < COUNT; i++) {\n            const a = {\n                x: Math.fround((i % 7) * 0.5),\n                y: Math.fround((i % 5) * 0.25),\n                z: Math.fround((i % 3) * 0.125),\n                w: Math.fround((i % 9) * 0.0625),\n            };\n            const b = {\n                x: Math.fround((s % 4) * 0.1),\n                y: Math.fround((s % 6) * 0.2),\n                z: Math.fround((s % 8) * 0.3),\n                w: Math.fround((s % 3) * 0.4),\n            };\n            // Component-wise add and a scale, every store rounded to f32.\n            const c = {\n                x: Math.fround(a.x + b.x),\n                y: Math.fround(a.y + b.y),\n                z: Math.fround(a.z + b.z),\n                w: Math.fround(a.w + b.w),\n            };\n            const d = {\n                x: Math.fround(c.x * 1.5),\n                y: Math.fround(c.y * 1.25),\n                z: Math.fround(c.z * 1.125),\n                w: Math.fround(c.w * 1.0625),\n            };\n            acc = acc + d.x * 0.5 + d.y * 0.25 + d.z * 0.125 + d.w * 0.0625;\n        }\n    }",
+      "after": "    for (let s = 0; s < ITERS; s++) {\n        for (let i = 0; i < COUNT; i++) {\n            let __hylo_s0_x = Math.fround((i % 7) * 0.5), __hylo_s0_y = Math.fround((i % 5) * 0.25), __hylo_s0_z = Math.fround((i % 3) * 0.125), __hylo_s0_w = Math.fround((i % 9) * 0.0625);\n            let __hylo_s1_x = Math.fround((s % 4) * 0.1), __hylo_s1_y = Math.fround((s % 6) * 0.2), __hylo_s1_z = Math.fround((s % 8) * 0.3), __hylo_s1_w = Math.fround((s % 3) * 0.4);\n            let __hylo_s2_x = Math.fround(__hylo_s0_x + __hylo_s1_x), __hylo_s2_y = Math.fround(__hylo_s0_y + __hylo_s1_y), __hylo_s2_z = Math.fround(__hylo_s0_z + __hylo_s1_z), __hylo_s2_w = Math.fround(__hylo_s0_w + __hylo_s1_w);\n            let __hylo_s3_x = Math.fround(__hylo_s2_x * 1.5), __hylo_s3_y = Math.fround(__hylo_s2_y * 1.25), __hylo_s3_z = Math.fround(__hylo_s2_z * 1.125), __hylo_s3_w = Math.fround(__hylo_s2_w * 1.0625);\n            acc = acc + __hylo_s3_x * 0.5 + __hylo_s3_y * 0.25 + __hylo_s3_z * 0.125 + __hylo_s3_w * 0.0625;\n        }\n    }",
+      "timing": {
+        "original": 2.9474131666666636,
+        "optimized": 1.737732583333333,
+        "samples": {
+          "original": [
+            5.639736000000002,
+            23.05170133333333,
+            1.5137083333333408,
+            1.3273124999999955,
+            0.8552638333333391,
+            1.5610278333333365,
+            1.5138195000000014,
+            1.6689305000000065,
+            4.696541666666666,
+            4.363083333333331,
+            4.2080763333333335,
+            4.158000000000001,
+            4.1749445,
+            4.5094306666666695,
+            4.1257568333333365,
+            3.559367999999997,
+            5.109152833333333,
+            26.44826383333333,
+            1.5251736666666698,
+            1.5325140000000015,
+            1.9249930000000006,
+            2.3354583333333303,
+            1.6860693333333263,
+            1.7368611666666613
+          ],
+          "optimized": [
+            1.975791666666666,
+            2.3764791666666674,
+            0.8297848333333325,
+            2.420263833333332,
+            3.4845486666666687,
+            2.0651805000000016,
+            2.432368166666668,
+            2.376638833333331,
+            2.0234375,
+            2.5550485000000003,
+            1.3413054999999996,
+            1.1701388333333327,
+            2.5926250000000004,
+            1.6744859999999993,
+            0.9307221666666644,
+            1.117812499999997,
+            1.7858680000000007,
+            2.0172570000000007,
+            1.2435833333333335,
+            1.0116111666666658,
+            1.223048666666666,
+            1.6895971666666654,
+            1.0156109999999998,
+            1.4552846666666663
+          ]
+        }
+      }
+    }
+  },
+  "gc": {
+    "bundler": "vite",
+    "method": {
+      "pairs": 3,
+      "warmup": 2,
+      "calls": 8,
+      "flags": [
+        "--jitless"
+      ]
+    },
+    "results": {
+      "original": [
+        {
+          "count": 1732,
+          "pauseMs": 103.18121337890625
+        },
+        {
+          "count": 1735,
+          "pauseMs": 103.82309937477112
+        },
+        {
+          "count": 1731,
+          "pauseMs": 96.29316139221191
+        }
+      ],
+      "optimized": [
+        {
+          "count": 1170,
+          "pauseMs": 52.52199935913086
+        },
+        {
+          "count": 1171,
+          "pauseMs": 54.88902735710144
+        },
+        {
+          "count": 1170,
+          "pauseMs": 55.10835337638855
+        }
+      ]
+    }
+  },
+  "maps": {
+    "input": "function add(value: number) {\n  return value + (6 * 7);\n}\n(globalThis as any).fn = add;",
+    "output": "(function () {\n  'use strict';\n\n  function add(value) {\n      return value + (42);\n  }\n  globalThis.fn = add;\n\n})();\n//# sourceMappingURL=source-map-example.js.map",
+    "generated": {
+      "line": 5,
+      "column": 13
+    },
+    "original": {
+      "line": 2,
+      "column": 9
+    },
+    "sourceContentPreserved": true,
+    "inputsMatched": 12,
+    "callbackId": "source-map-example.ts?t=42",
+    "optimization": "constant-fold",
+    "decisionSite": {
+      "line": 2,
+      "column": 19
+    },
+    "rounds": 1,
+    "totals": {
+      "candidates": 1,
+      "applied": 1,
+      "skipped": 0
+    }
+  },
+  "scope": {
+    "transformed": [
+      "message.ts"
+    ],
+    "delegated": [
+      "ignored.ts",
+      "widget.tsx",
+      "excluded.ts"
+    ],
+    "outputs": [
+      "36",
+      "42",
+      "7",
+      "section"
+    ],
+    "decision": {
+      "optimization": "constant-fold",
+      "status": "applied"
+    }
+  },
+  "selected": [
+    {
+      "passes": 0,
+      "applied": [],
+      "output": "42"
+    },
+    {
+      "passes": 1,
+      "applied": [
+        "constant-fold"
+      ],
+      "output": "42"
+    }
+  ]
+}

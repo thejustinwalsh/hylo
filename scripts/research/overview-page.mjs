@@ -1,91 +1,132 @@
-// Replace the index page object in pages.mjs with this export.
-// Render overviewCatalog after the lead and before demo(page) for the index page.
+import { readFileSync } from "node:fs";
 import { performance, gcPerformance, gcEvidencePath, evidencePath } from "./vector-evidence.mjs";
 import { reusePerformance, reuseEvidencePath } from "./reuse-evidence.mjs";
+import { vectorExample } from "./optimizations.mjs";
+import { pluginResearch } from "./plugin-research.mjs";
+import { ubrowserResearch } from "./ubrowser-research.mjs";
+import { test262Research } from "./test262-research.mjs";
+import { nativeResearch, shaderResearch } from "./compiler-research.mjs";
+
+const nativeStream = nativeResearch.find((row) => row.id === "stream");
+const nativeArena = nativeResearch.find((row) => row.id === "arena");
+const sharedShader = shaderResearch.find((row) => row.id === "shared");
+const shader = JSON.parse(
+  readFileSync("benchmarks/workloads/shader-research/reference.json", "utf8"),
+);
+const shared = shader.shaderCases.shared;
+const separate = shader.shaderCases.separate;
+const fewer = Math.round(
+  (1 - (shared.ops.FMul + shared.ops["GL.Sin"]) / (separate.ops.FMul + separate.ops["GL.Sin"])) *
+    100,
+);
+const count = (n) => n.toLocaleString("en-US");
 
 const tools = [
   [
     "optimizer",
     "TypeScript optimizer",
-    "Emit JavaScript with passes that remove temporary records, reuse scratch objects and simplify loops. Inspect applied and skipped decisions.",
+    "Remove temporary objects, reuse scratch storage and simplify computations in TypeScript and JavaScript.",
+    `${count(performance.objectConstructions)} temporary vector constructions removed per execution; ${performance.reduction}% less median Node execution time in the vector workload.`,
   ],
   [
     "plugins",
     "Bundler plugins",
-    "Run the JavaScript optimization pipeline during Vite, Rollup or Bun builds. Compare a bundled program with its original result and inspect source maps.",
-  ],
-  [
-    "shaders",
-    "Shader compiler",
-    "Bake eligible three.js TSL fragments to SPIR-V and translate them with optional tools. Unsupported graphs and stages stay on the runtime path.",
+    "Apply the optimizer during Vite, Rollup and Bun builds without changing application code.",
+    `${pluginResearch[0].impact} in Vite, Rollup and Bun. All builds match Node.`,
   ],
   [
     "native",
     "Native compiler",
-    "Build supported TypeScript functions through LLVM and the Zig runtime. Compare a deterministic integer result with Node. Known wrong results and crashes limit its use.",
+    "Compile TypeScript to native executables using LLVM and a Zig runtime, including arena allocation, SIMD and automatic parallel dispatch.",
+    `Numeric record streams measured ${nativeStream.impact}. Frame-local arrays measured ${nativeArena.impact}.`,
+  ],
+  [
+    "shaders",
+    "Shader compiler",
+    "Compile eligible three.js TSL material graphs to GPU shader binaries before rendering.",
+    `${sharedShader.impact}. Reuse precompiled shader artifacts through the runtime adapter.`,
   ],
   [
     "ubrowser",
     "μBrowser",
-    "Supply a browser-style frame queue and input events to code running in a host you provide. The library leaves rendering and network transport to that host.",
+    "Run browser-oriented graphics code inside an application host that supplies canvas, input, animation frames and platform services.",
+    ubrowserResearch[0].impact + " with unmodified three.js controls.",
   ],
   [
     "test262",
     "Test262 analysis",
-    "Group external JavaScript test paths or recorded failures by feature and reason. The tool reads paths and reports without running tests or scoring conformance.",
+    "Turn language test paths and recorded results into an inventory and a feature-level failure analysis.",
+    test262Research[0].impact + " in a pinned upstream checkout.",
   ],
   [
     "benchmarks",
-    "Benchmarks",
-    "Inspect measured vector and scratch-reuse workloads, or check ten synthetic kernels against fixed Node results. The synthetic checks establish reference results.",
+    "Compiler benchmarks",
+    "Measure the same workloads across compiler outputs and compare checksums, garbage collection, emitted operations and runtime timing.",
+    `${reusePerformance.collectionReduction}% fewer GC collections in the scratch-reuse experiment; source and raw observations are included.`,
   ],
 ];
 
 export const overviewCatalog = `<section class="more" aria-labelledby="overview-tools">
-  <h2 id="overview-tools">Choose a tool</h2>
-  ${tools.map(([id, title, description]) => `<a href="${id}.html"><b>${title}</b><span>${description}</span><span aria-hidden="true">→</span></a>`).join("")}
+  <h2 id="overview-tools">Explore the tools</h2>
+  ${tools.map(([id, title, description, result]) => `<a href="${id}.html"><b>${title}</b><span>${description}<span class="product-finding">${result}</span></span><span aria-hidden="true">→</span></a>`).join("")}
 </section>`;
+
+export function overviewHero() {
+  return `<figure class="vector-comparison overview-results"><figcaption class="chart-heading">Selected research results</figcaption>
+    <a class="overview-result" href="optimizer.html#scalar-replacement">
+      <strong>${count(performance.objectConstructions)}</strong>
+      <span>temporary vector constructions removed in one execution of the JavaScript workload</span>
+    </a>
+    <a class="overview-result" href="native.html#stream">
+      <strong>${nativeStream.impact.split(" · ")[0]}</strong>
+      <span>native execution of the numeric record stream compared with Node</span>
+    </a>
+    <a class="overview-result" href="shaders.html#shared">
+      <strong>${fewer}% fewer</strong>
+      <span>multiply and sine operations in the emitted shared-expression fragment shader</span>
+    </a>
+    <p class="chart-note">Each result links to the matching source, compiler output and recorded measurements.</p>
+  </figure>`;
+}
 
 export const overviewPage = {
   id: "index",
   nav: "Overview",
-  title: "Hylo compiler and runtime tools",
+  title: "TypeScript compiler and runtime toolkit",
   intro:
-    "Hylo is an experimental TypeScript and JavaScript toolchain for graphics and application developers. Optimize JavaScript in a build, bake supported three.js shaders or explore native compilation. The toolkit also includes a browser-style host library and tools for checking language tests and benchmarks.",
-  demo: "Run a small optimizer transformation",
-  inLabel: "TypeScript source",
-  outLabel: "Emitted JavaScript and decision",
+    "Hylo is an experimental toolchain for TypeScript and JavaScript graphics applications on the web and in native hosts. It optimizes JavaScript during builds, compiles TypeScript to native executables and bakes three.js materials into GPU shaders. The runtime library helps host browser-oriented applications, and the research tools measure correctness and performance.",
+  demo: "Optimize vector arithmetic",
+  inLabel: "TypeScript (loop body)",
+  outLabel: "Hylo-emitted JavaScript",
   prompt:
-    "The example enables the simplification pass. It can evaluate the constant multiplication before the program runs and records the decision. The core transform uses identity by default. The bundler plugins enable the JavaScript optimization pipeline.",
+    "Vector objects are common in graphics and physics code. The optimizer replaces four temporary objects per loop iteration with their fields, preserving the explicitly rounded calculations.",
   cases: [
     {
-      label: "Constant folding",
-      input: "export const answer: number = 6 * 7;",
-      output: "export const answer = 42;\nconstant-fold applied",
-      result: "The emitted value is 42",
-      why: "The type annotation is removed when TypeScript becomes JavaScript. Constant folding replaces the multiplication with its result.",
-      highlight: /6 \* 7/,
-      mark: /42|constant-fold/,
+      label: "Scalar replacement",
+      input: vectorExample.input,
+      output: vectorExample.output,
+      result: `${count(performance.objectConstructions)} temporary constructions removed per execution`,
+      why: `Across the checked vector workload, median execution time fell from ${performance.original.toFixed(2)} ms to ${performance.hylo.toFixed(2)} ms in Node. The emitted code and input produce the same floating-point result.`,
+      highlight: /const [abcd]/,
+      mark: /let __hylo_s/,
     },
   ],
-  finding: "What the measurements show",
+  finding: "Research results",
   facts: [
-    `In the vector example, scratch elision removed ${performance.objectConstructions.toLocaleString("en-US")} source-level vector constructions per execution. The chart compares JavaScript variants on ${performance.environment.cpu} with Node ${performance.environment.node}; every timed execution returned the same result. Compilation and startup are outside the interval.`,
-    `With Node's JIT disabled, the vector comparison recorded ${gcPerformance.collectionReduction}% fewer GC collections over eight executions per process. A separate scratch-reuse workload went from ${reusePerformance.original} to ${reusePerformance.hylo} collections, ${reusePerformance.collectionReduction}% fewer. These results describe the recorded workloads and environments.`,
-    "Strict ES2025 support is incomplete. Validate transformed programs with your own inputs and retain the original execution path where the experimental compiler cannot safely handle a case. The native guide documents known wrong results and crashes.",
+    `The vector workload compares identity emission with scratch elision on ${performance.environment.cpu}, Node ${performance.environment.node}. With JIT disabled, the same workload recorded ${gcPerformance.collectionReduction}% fewer GC collections. The scratch-reuse experiment recorded ${reusePerformance.collectionReduction}% fewer collections. <a href="benchmarks.html">Explore the measurements and reproduction commands.</a>`,
+    "The native compiler aims for broad strict ECMAScript semantics with sound static lowering, guarded specialization and a Zig dynamic runtime. Support remains experimental. The native guide records known failures, and the shader and host pages identify their current integration frontiers.",
   ],
-  try: "Try Hylo on a checkout",
+  try: "Run the optimized vector bundle",
   requires:
-    "Use Bun 1.3.14 and Node 26.9.0. Bootstrap the checkout, then run the example above. It prints the emitted JavaScript followed by the pass decision.",
-  cmd: "bun run bootstrap\nbun examples/optimizer/fold.ts",
+    "Use Bun 1.3.14 and Node 26.9.0 from a Hylo checkout. This example builds the same vector module with and without the plugin and compares the results in Node.",
+  cmd: "bun run bootstrap\nbun examples/plugins/optimize-vectors.ts",
   links: [
-    ["examples/optimizer/fold.ts", "Constant-folding example"],
+    ["examples/plugins/optimize-vectors.ts", "Vector bundler example"],
     ["packages/core/src/index.ts", "Core transform and passes"],
-    ["benchmarks/workloads/simd-vec4f/README.md", "Vector workload and measurement method"],
     [evidencePath, "Vector timing samples"],
     [gcEvidencePath, "Vector GC measurements"],
     [reuseEvidencePath, "Scratch-reuse GC measurements"],
-    ["native/README.md", "Native toolchain and known failures"],
-    ["CONTRIBUTING.md", "Contribute a regression or fix"],
+    ["docs/architecture.md", "Compiler and runtime architecture"],
+    ["CONTRIBUTING.md", "Contribute a regression or experiment"],
   ],
 };

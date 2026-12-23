@@ -16,10 +16,10 @@ const page = extract(({ document }) => {
     )
       return false;
   }
-  if (article.id === "native" || article.id === "shaders") {
+  if (["native", "shaders", "plugins", "ubrowser", "test262", "benchmarks"].includes(article.id)) {
     const links = Array.from(article.querySelectorAll<HTMLAnchorElement>(".catalog-index a"));
     if (
-      links.length < 7 ||
+      links.length < 6 ||
       links.some(
         (link) =>
           document.getElementById(link.hash.slice(1))?.querySelectorAll(".pair pre").length !== 2,

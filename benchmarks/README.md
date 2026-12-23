@@ -2,6 +2,10 @@
 
 [Vector arithmetic](workloads/simd-vec4f/README.md) compares scratch elision with measured Node and interpreter-only GC results. [Scratch object reuse](workloads/hoist-reuse/README.md) measures the effect of one reused object across 131,072 iterations.
 
+[Native research](workloads/native-research/README.md) compares native and Node timings and checks the integer results across compiler features and worker counts. [Shader research](workloads/shader-research/README.md) records fragment binary sizes, emitted operations and adapter behavior.
+
+The [benchmark page](../docs/benchmarks.html) brings these measurements together with the matching source, recorded results and methods.
+
 ## Synthetic benchmarks
 
 Ten TypeScript kernels check arithmetic, arrays, recursion, object creation and JSON processing. The [Node runner](check-synthetic.ts) compares each output with a fixed result. It keeps the input sizes intact and discards the elapsed time.
@@ -35,4 +39,4 @@ The kernels come from the [Perry benchmark suite at 1d46ef6](https://github.com/
 
 The object creation port constructs each point with a typed factory. Perry uses a class constructor. The same coordinates contribute to the checksum. The JSON input retains Perry’s literal `3.14159` because replacing it with `Math.PI` changes the serialized data.
 
-Run `node --test benchmarks/check-synthetic.test.ts` to exercise the kernels and verify rejection of malformed output and wrong checksums.
+Run `node --test benchmarks/check-synthetic.test.ts` to exercise the kernels and verify rejection of malformed output and wrong checksums. The [reference observations](synthetic/reference.json) record the ten checked lines and four malformed-input checks. Regenerate them with `node scripts/research/synthetic-evidence.mjs > benchmarks/synthetic/reference.json`.

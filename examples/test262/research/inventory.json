@@ -1,0 +1,119 @@
+{
+  "test262Revision": "9e61c12835c5e4a3bdba93850427e6742c4f64c4",
+  "trackedJavaScriptPaths": 53698,
+  "candidatePaths": 53414,
+  "fixturePaths": 284,
+  "familyCount": 22,
+  "families": [
+    {
+      "id": "async-generator-inventory",
+      "label": "Async, Promise, and generator inventory",
+      "rowCount": 7810
+    },
+    {
+      "id": "property-object-inventory",
+      "label": "Object, property, and prototype inventory",
+      "rowCount": 6764
+    },
+    {
+      "id": "language-surface-inventory",
+      "label": "Remaining language surface inventory",
+      "rowCount": 5696
+    },
+    {
+      "id": "iteration-destructuring-inventory",
+      "label": "Iteration, spread, rest, and destructuring",
+      "rowCount": 5343
+    },
+    {
+      "id": "date-temporal-intl-inventory",
+      "label": "Date, Temporal, and Intl inventory",
+      "rowCount": 5172
+    },
+    {
+      "id": "array-builtins-inventory",
+      "label": "Array and typed-array built-ins",
+      "rowCount": 4522
+    },
+    {
+      "id": "function-class-inventory",
+      "label": "Function, this, constructor, and class inventory",
+      "rowCount": 4117
+    },
+    {
+      "id": "expression-operators-inventory",
+      "label": "Expression operators and abstract conversions",
+      "rowCount": 3765
+    },
+    {
+      "id": "string-regexp-inventory",
+      "label": "String and RegExp inventory",
+      "rowCount": 2823
+    },
+    {
+      "id": "bigint-inventory",
+      "label": "BigInt inventory",
+      "rowCount": 1285
+    },
+    {
+      "id": "symbol-inventory",
+      "label": "Symbol inventory",
+      "rowCount": 1093
+    },
+    {
+      "id": "binary-buffer-concurrency-inventory",
+      "label": "Binary buffer and Atomics inventory",
+      "rowCount": 1068
+    },
+    {
+      "id": "collections-inventory",
+      "label": "Map, Set, WeakRef, and collection inventory",
+      "rowCount": 802
+    },
+    {
+      "id": "numeric-builtins-inventory",
+      "label": "Number and Math built-ins",
+      "rowCount": 795
+    },
+    {
+      "id": "iterator-protocol-inventory",
+      "label": "Iterator protocol and iterator built-ins",
+      "rowCount": 791
+    },
+    {
+      "id": "proxy-reflect-inventory",
+      "label": "Proxy and Reflect inventory",
+      "rowCount": 438
+    },
+    {
+      "id": "error-completion-inventory",
+      "label": "Error object and completion inventory",
+      "rowCount": 312
+    },
+    {
+      "id": "primitive-global-inventory",
+      "label": "Primitive wrapper and global intrinsic inventory",
+      "rowCount": 272
+    },
+    {
+      "id": "exception-inventory",
+      "label": "Exception and completion inventory",
+      "rowCount": 253
+    },
+    {
+      "id": "serialization-inventory",
+      "label": "JSON and structured data inventory",
+      "rowCount": 156
+    },
+    {
+      "id": "builtins-inventory",
+      "label": "Remaining built-ins inventory",
+      "rowCount": 81
+    },
+    {
+      "id": "eval-realm-policy-inventory",
+      "label": "Eval and realm policy inventory",
+      "rowCount": 56
+    }
+  ]
+}

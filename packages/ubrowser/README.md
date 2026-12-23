@@ -12,6 +12,8 @@ node examples/ubrowser/node.ts
 
 The first update samples the pointer. After the pointer moves, the second update dispatches the event and runs one callback. The example checks the order and prints `present → pointermove → frame 16 → present`.
 
+For a real control integration, the [headless three.js research examples](../../examples/ubrowser/research/README.md) run unmodified OrbitControls with mouse and gamepad inputs, then check the exact camera result and host frame traces. [Product page](https://tjw.dev/hylo/ubrowser.html).
+
 ## Library map
 
 Both `ubrowser` and `ubrowser/core` export [core.ts](core.ts).

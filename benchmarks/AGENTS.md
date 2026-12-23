@@ -2,7 +2,7 @@
 
 This folder contains fixed TypeScript workloads and their Node reference checks. `synthetic/` holds ten Perry ports and the upstream MIT notice. `check-synthetic.ts` runs each kernel separately and checks its complete result line. `check-synthetic.test.ts` covers malformed output and changed results.
 
-`workloads/simd-vec4f/` measures vector scratch elision. `workloads/hoist-reuse/` measures reuse of a point record. Each README describes the input, measurement method and recorded data.
+`workloads/simd-vec4f/` measures vector scratch elision. `workloads/hoist-reuse/` measures reuse of a point record. Each README describes the input, measurement method and recorded data. The native and shader research directories hold focused mechanism probes, emitted code and recorded results. Do not rerun timings merely to build the website.
 
 ## Checks
 
