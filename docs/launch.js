@@ -11,19 +11,22 @@ function choose(index) {
     .forEach((p) => (p.hidden = p.dataset.outcome !== index));
 }
 for (const button of choices) button.addEventListener("click", () => choose(button.dataset.choice));
-const copy = document.querySelector(".step button");
-copy?.addEventListener("click", async () => {
-  const command = document.querySelector(".step code");
-  try {
-    await navigator.clipboard.writeText(command.textContent);
-    copy.textContent = "Copied";
-  } catch {
-    const selection = window.getSelection();
-    selection.selectAllChildren(command);
-    copy.textContent = "Selected";
-  }
-  setTimeout(() => (copy.textContent = "Copy"), 1800);
-});
+for (const step of document.querySelectorAll(".step")) {
+  const copy = step.querySelector("button");
+  const command = step.querySelector("code");
+  if (!copy || !command) continue;
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(command.textContent);
+      copy.textContent = "Copied";
+    } catch {
+      const selection = window.getSelection();
+      selection.selectAllChildren(command);
+      copy.textContent = "Selected";
+    }
+    setTimeout(() => (copy.textContent = "Copy"), 1800);
+  });
+}
 const sample = document.querySelector("#uv");
 if (sample) {
   const update = () => {

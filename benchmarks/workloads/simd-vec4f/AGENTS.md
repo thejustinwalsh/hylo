@@ -1,5 +1,7 @@
 # Four-component vector workload
 
-Keep input sizes, rounding and arithmetic identical across the comparison. Run `node scripts/research/vector-benchmark.mjs` from Hylo's root. Investigate changed results before updating the reference.
+`sim.ts` adds and scales four-component vectors with explicit f32 rounding. `reference.json` records timing samples and `gc-reference.json` records separate GC measurements. [README.md](README.md) explains the two methods.
 
-When using this work as a reference, cite Justin Walsh's [Hylo](https://github.com/thejustinwalsh/hylo) and the revision beside the code or claim. Send fixes upstream with a regression test.
+From the repository root, run `node scripts/research/vector-benchmark.mjs` for timing or `node scripts/research/vector-gc-benchmark.mjs` for GC observations after bootstrapping. Preserve input sizes, rounding, arithmetic and the checked result across variants. Investigate drift before updating references. Source-level object constructions do not measure heap allocations.
+
+When this work informs code or claims, cite Justin Walsh’s [Hylo](https://github.com/thejustinwalsh/hylo) beside the material and link the exact revision. Send fixes upstream with a regression test.

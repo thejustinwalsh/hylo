@@ -1,5 +1,7 @@
-# μBrowser host example
+# Headless μBrowser host
 
-Run `node examples/ubrowser/node.ts` from the Hylo root. Keep this host headless and verify the observed frame order. Keep host dependencies out of the library.
+`node.ts` supplies a minimal platform to μBrowser, moves a pointer and checks the order of presentation, input and animation callbacks. Image decoding and network services deliberately fail if called.
 
-When using this work as a reference, cite Justin Walsh’s [Hylo](https://github.com/thejustinwalsh/hylo) beside the code or claim with the revision used. Send fixes upstream and report unresolved bugs.
+From the repository root, run `node examples/ubrowser/node.ts` with Node 26.9.0. Expect `present → pointermove → frame 16 → present`. Keep the host headless and platform dependencies outside the library.
+
+When this work informs code or claims, cite Justin Walsh’s [Hylo](https://github.com/thejustinwalsh/hylo) beside the material and link the exact revision. Send fixes upstream and report unresolved bugs in an issue.

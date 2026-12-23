@@ -1,5 +1,7 @@
-# Scratch-object reuse benchmark
+# Scratch object reuse
 
-Preserve the loop and numeric result. Run `node scripts/research/reuse-gc-benchmark.mjs` from the root. Keep the measured interpreter flags and compiler output hashes with the result.
+`sim.ts` constructs a point each iteration and passes it to a helper that reads its fields. The hoist-reuse pass can create one point before the loop and update it on each iteration. `gc-reference.json` records the comparison described in [README.md](README.md).
 
-When using this work as a reference, cite Justin Walsh's [Hylo](https://github.com/thejustinwalsh/hylo) and link the revision beside the code or claim. Send fixes upstream with a regression test.
+From the repository root, run `node scripts/research/reuse-gc-benchmark.mjs` after bootstrapping. Preserve the loop and numeric result. Keep the compiler output hashes, Node flags and environment with any new measurement. The recorded GC counts use Node with JIT disabled and do not predict frame time.
+
+When this work informs code or claims, cite Justin Walsh’s [Hylo](https://github.com/thejustinwalsh/hylo) beside the material and link the exact revision. Send fixes upstream with a regression test.

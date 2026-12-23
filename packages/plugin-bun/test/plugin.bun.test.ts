@@ -16,6 +16,29 @@ function run(code: string) {
 }
 
 describe("Bun adapter", () => {
+  it("runs the default optimization pipeline and permits opting out of its passes", async () => {
+    const source = "const answer: number = 6 * 7; console.log(answer);";
+    for (const enabled of [true, false]) {
+      const decisions: DecisionRecord[] = [];
+      const result = await Bun.build({
+        entrypoints: [fixture],
+        files: { [fixture]: source },
+        target: "node",
+        plugins: [
+          hyloBun({
+            ...(enabled ? {} : { passes: [] }),
+            onDecisions: (_, rows) => decisions.push(...rows),
+          }),
+        ],
+      });
+      expect(result.success).toBe(true);
+      expect(run(await result.outputs[0]!.text())).toBe("42\n");
+      expect(
+        decisions.some((row) => row.optimization === "constant-fold" && row.status === "applied"),
+      ).toBe(enabled);
+    }
+  });
+
   it("preserves the typed fixture through the default pipeline", async () => {
     const result = await Bun.build({
       entrypoints: [fixture],

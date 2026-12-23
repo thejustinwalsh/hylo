@@ -30,6 +30,26 @@ async function buildAndRun(entryCode: string): Promise<unknown> {
 }
 
 describe("hylo() vite/rollup plugin", () => {
+  it("optimizes the default Vite transform and accepts an empty pass override", () => {
+    const source = "export const answer: number = 6 * 7;";
+    const decisions: string[] = [];
+    const plugin = hylo({
+      onDecisions: (_, rows) =>
+        decisions.push(
+          ...rows.filter((row) => row.status === "applied").map((row) => row.optimization),
+        ),
+    });
+    const hook = plugin.transform as (
+      code: string,
+      id: string,
+    ) => { code: string; map: string | null };
+    const optimized = hook(source, resolve("src/entry.ts"));
+    expect(optimized.code).toContain("answer = 42");
+    expect(decisions).toContain("constant-fold");
+    const disabled = hylo({ passes: [] }).transform as typeof hook;
+    expect(disabled(source, resolve("src/entry.ts")).code).toContain("6 * 7");
+  });
+
   it("transforms a typed entry and preserves its behavior", async () => {
     const result = await buildAndRun(`
       function mul(a: number, b: number): number { return a * b; }

@@ -38,7 +38,9 @@
     "test262:inventory": "node packages/test262/src/cli.ts --inventory",
     "test:benchmarks": "node --test benchmarks/check-synthetic.test.ts && node benchmarks/check-synthetic.ts",
     "docs:build": "node scripts/research/build.mjs",
-    "docs:check": "node scripts/research/build.mjs --check && node scripts/research/scene.mjs && bun examples/plugins/optimize-vectors.ts"
+    "docs:check": "node scripts/research/build.mjs --check && node scripts/research/scene.mjs && bun examples/plugins/optimize-vectors.ts",
+    "package:optimizer": "node scripts/package-optimizer.mjs",
+    "test:optimizer-package": "node scripts/test-optimizer-package.mjs"
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "^0.3.25",

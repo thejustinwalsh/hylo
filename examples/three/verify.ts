@@ -4,31 +4,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { build } from "vite";
-import {
-  shapeStabilizationPass,
-  commandBufferSroaPass,
-  scratchElisionPass,
-  loopBoundCachePass,
-  loopUnrollPass,
-  inlinePass,
-  hoistReusePass,
-  simplifyPass,
-  type DecisionRecord,
-} from "../../packages/core/src/index.ts";
+import type { DecisionRecord } from "../../packages/core/src/index.ts";
 import { hylo } from "../../packages/plugin-vite/src/index.ts";
 import { hyloBun } from "../../packages/plugin-bun/src/index.ts";
 
 const entry = join(import.meta.dir, "scene.mjs");
-const passes = [
-  shapeStabilizationPass,
-  commandBufferSroaPass,
-  scratchElisionPass,
-  loopBoundCachePass,
-  loopUnrollPass,
-  inlinePass,
-  hoistReusePass,
-  simplifyPass,
-];
 
 const node = process.env.HYLO_NODE ?? "node";
 const hermes = process.env.HYLO_HERMES;
@@ -50,7 +30,6 @@ console.log(
 );
 
 type BuildOptions = {
-  passes: typeof passes;
   onDecisions: (id: string, rows: readonly DecisionRecord[]) => void;
 };
 
@@ -107,7 +86,6 @@ async function verifyBundler(name: string, bundle: typeof viteBuild) {
   checkOutput(name, await bundle());
   const decisions: DecisionRecord[] = [];
   const code = await bundle({
-    passes,
     onDecisions(id, rows) {
       if (basename(id) === "sim.ts") decisions.push(...rows);
     },

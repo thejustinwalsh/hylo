@@ -1,6 +1,9 @@
 // Run from the repository root. Rebuild the static site using the checked-out compiler.
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { pages } from "./pages.mjs";
+import { overviewCatalog } from "./overview-page.mjs";
+import { benchmarkComparison } from "./benchmarks-page.mjs";
+import { optimizerGroups, optimizerLineDiff, optimizerSetup } from "./optimizer-guide.mjs";
 import { performance, gcPerformance, gcEvidencePath } from "./vector-evidence.mjs";
 import { simulation } from "./scene.mjs";
 import { reusePerformance, reuseEvidencePath } from "./reuse-evidence.mjs";
@@ -32,17 +35,25 @@ function paint(line) {
     })
     .join("");
 }
-function block(title, kind, source, mark) {
-  const lines = source
-    .trimEnd()
-    .split("\n")
-    .map((line) => `<span class="line${mark.test(line) ? " diff" : ""}">${paint(line)}</span>`)
+function block(title, kind, source, mark, differences) {
+  const lines = (
+    differences ??
+    source
+      .trimEnd()
+      .split("\n")
+      .map((line) => ({
+        line,
+        changed: mark.test(line),
+      }))
+  )
+    .map(({ line, changed }) => `<span class="line${changed ? " diff" : ""}">${paint(line)}</span>`)
     .join("");
   return `<div><div class="bar"><strong>${title}</strong>${kind}</div><pre tabindex="0" aria-label="${kind}"><code>${lines}</code></pre></div>`;
 }
 function view(page, c, i) {
+  const diff = page.id === "optimizer" ? optimizerLineDiff(c.input, c.output) : undefined;
   return `<div data-example="${i}" ${i !== 0 ? "hidden" : ""}>
- <div class="pair">${block(page.id === "optimizer" ? "Before" : "Input", page.inLabel, c.input, c.highlight)}${block(page.id === "optimizer" ? "After" : "Output", page.outLabel, c.output, c.mark)}</div>
+ <div class="pair${diff ? " code-diff" : ""}">${block(diff ? "Original" : "Input", page.inLabel, c.input, c.highlight, diff?.before)}${block("Output", page.outLabel, c.output, c.mark, diff?.after)}</div>
  <div class="result"><b class="${c.result.startsWith("Unsupported") || c.result.includes("did not") ? "keep" : ""}">${escape(c.result)}</b></div></div>`;
 }
 function demo(page) {
@@ -92,30 +103,34 @@ const particleInvestigation = `<section class="investigation">
   ${galaxy}
 </section>`;
 function hero(page) {
-  return ["index", "optimizer", "benchmarks"].includes(page.id) ? vectorComparison() : "";
+  if (page.id === "benchmarks") return benchmarkComparison();
+  return ["index", "optimizer"].includes(page.id) ? vectorComparison() : "";
 }
 function catalogIndex(page) {
   if (!page.catalog) return "";
-  const items = [
-    { id: "scalar-replacement", title: "Scalar replacement of local objects" },
-    ...page.catalog,
-    ...(page.additional
-      ? [
-          {
-            id: "additional-patterns",
-            title: `Additional supported patterns (${page.additional.length})`,
-          },
-        ]
-      : []),
-  ];
-  return `<section class="catalog-index"><h2>Optimization features</h2><p class="optimization-description">${1 + page.catalog.length + (page.additional?.length ?? 0)} checked code examples across the nine passes. Allocation elimination and reuse come first.</p><ul>${items.map((e) => `<li><a href="#${e.id}">${escape(e.title)}</a></li>`).join("")}</ul></section>`;
+  const items = new Map([
+    ["scalar-replacement", "Scalar replacement of local objects"],
+    ...page.catalog.map((entry) => [entry.id, entry.title]),
+  ]);
+  return `<section class="catalog-index"><h2>Optimization features</h2>
+  <p class="optimization-description">${1 + page.catalog.length + (page.additional?.length ?? 0)} checked examples. Each code comparison shows the actual emitted JavaScript.</p>
+  <div class="feature-groups">${optimizerGroups.map((group) => `<div><h3>${escape(group.title)}</h3><ul>${group.ids.map((id) => `<li><a href="#${id}">${escape(items.get(id))}</a></li>`).join("")}</ul></div>`).join("")}</div>
+  ${page.additional ? `<p><a href="#additional-patterns">Additional supported patterns (${page.additional.length})</a></p>` : ""}</section>`;
+}
+function setup(page) {
+  if (page.id !== "optimizer") return "";
+  return `<section class="optimizer-setup"><h2>${escape(optimizerSetup.title)}</h2><p>${escape(optimizerSetup.description)}</p>
+  <div class="step"><pre><code class="setup-code">${optimizerSetup.code.split("\n").map(paint).join("\n")}</code></pre><button type="button" aria-label="Copy Vite configuration">Copy</button></div>
+  <p>${escape(optimizerSetup.followup)} <a href="${optimizerSetup.link}">${escape(optimizerSetup.linkLabel)} ↗</a>.</p></section>`;
 }
 function optimizationCard(e, heading = "h2") {
+  const shader = e.id === "shader-eligibility";
+  const diff = shader ? undefined : optimizerLineDiff(e.input, e.output);
   return `<section class="optimization-item" id="${e.id}">
     <${heading}>${escape(e.title)}</${heading}>
     <p class="optimization-description">${escape(e.description)}</p>
     <div class="demo">
-      <div class="pair">${block("Before", "TypeScript", e.input, /$^/)}${block(e.id === "shader-eligibility" ? "Analysis result" : "After", e.id === "shader-eligibility" ? "Eligibility decision" : "Emitted JavaScript (formatted)", e.output, /$^/)}</div>
+      <div class="pair${shader ? "" : " code-diff"}">${block("Original", "TypeScript", e.input, /TSL|material|Fn/, diff?.before)}${block(shader ? "Analysis result" : "Output", shader ? "Eligibility decision" : "Emitted JavaScript (formatted)", e.output, /"status"|"reason"|"optimization"/, diff?.after)}</div>
       <div class="result"><b>${escape(e.impact)}</b><span>${escape(e.result)}</span></div>
     </div>
 ${e.id === "scratch-reuse" ? `<div class="reuse-result"><strong>${reusePerformance.collectionReduction}% fewer GC collections</strong><p>Node --jitless on ${reusePerformance.environment.cpu}. ${reusePerformance.original} to ${reusePerformance.hylo} GC collections, with median observed pause time ${reusePerformance.originalPause.toFixed(2)} ms to ${reusePerformance.hyloPause.toFixed(2)} ms across eight executions. <a href="${repo}/blob/HEAD/${reuseEvidencePath}">Measurements</a> · <a href="${repo}/blob/HEAD/scripts/research/reuse-gc-benchmark.mjs">Run the benchmark</a>.</p></div>` : ""}
@@ -149,30 +164,12 @@ function catalog(page) {
       ${groups.map((g) => `<section class="pattern-group" id="${g.id}"><h2>${g.title}</h2>${g.examples.map((e) => optimizationCard(e, "h3")).join("")}</section>`).join("")}
     </section></div>`;
 }
-const jobs = [
-  [
-    "optimizer",
-    "TypeScript optimizer",
-    "Remove unnecessary computation and temporary objects from JS.",
-  ],
-  ["plugins", "Bundler plugins", "Run compiler passes through Bun, Vite or Rollup."],
-  ["shaders", "Shader compiler", "Compile three.js materials into GPU programs before runtime."],
-  ["native", "Native compiler", "Compile TypeScript through LLVM and link the Zig runtime."],
-  ["ubrowser", "μBrowser", "Host browser-style input and animations in your application."],
-  ["test262", "Test262 analysis", "Group language test cases and analyze failure reports."],
-  [
-    "benchmarks",
-    "Benchmarks",
-    "Measure compiler performance against reproducible reference results.",
-  ],
-];
 function paths(page) {
   for (const [file] of page.links) if (!existsSync(file)) throw new Error("Missing source " + file);
   return page.links
     .map(([file, title]) => `<li><a href="${repo}/blob/HEAD/${file}">${title}</a></li>`)
     .join("");
 }
-const explore = `<section class="more"><h2>Products and research tools</h2>${jobs.map(([slug, goal, desc]) => `<a href="${slug}.html"><b>${goal}</b><span>${desc}</span><span aria-hidden="true">→</span></a>`).join("")}</section>`;
 function pageHTML(page, i) {
   const next = pages[(i + 1) % pages.length];
   const first = page.id === "index";
@@ -183,7 +180,7 @@ function pageHTML(page, i) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="${escape(page.intro)}">
-<title>Hylo · ${first ? "Experimental TypeScript compiler" : page.nav}</title>
+<title>Hylo · ${escape(page.title)}</title>
 <link rel="stylesheet" href="launch.css">
 <script src="launch.js" defer></script>
 ${first ? '<script src="simulation.js" defer></script>' : ""}
@@ -195,9 +192,12 @@ ${first ? '<script src="simulation.js" defer></script>' : ""}
 <nav aria-label="Products">${pages.map((item) => `<a href="${item.id}.html"${page === item ? ' aria-current="page"' : ""}>${item.nav}</a>`).join("")}</nav></div></header>
 <main class="wrap"><article id="${page.id}">
 <div class="lead${visual ? "" : " single"}">
- <div><h1>${escape(page.title)}</h1><p>${page.intro}</p></div>
+ <div><h1>${escape(page.title)}</h1><p>${page.intro}</p>
+${first ? '<div class="lead-actions"><a href="optimizer.html">Explore the optimizer →</a><a href="plugins.html#try">Install the plugins</a></div>' : page.id === "optimizer" ? '<div class="lead-actions"><a href="plugins.html#try">Install the optimizer →</a><a href="#scalar-replacement">See emitted code</a></div>' : ""}</div>
 ${visual ? `<div>${visual}</div>` : ""}
 </div>
+${first ? overviewCatalog : ""}
+${setup(page)}
 ${catalogIndex(page)}
 ${demo(page)}
 ${catalog(page)}
@@ -207,7 +207,7 @@ ${catalog(page)}
 <details><summary>Explore the source</summary><ul>${paths(page)}</ul></details>
 ${page.investigation ? `<h2>Open investigation</h2><p>${page.investigation} <a href="${repo}/issues">Contribute an experiment or fix.</a></p>` : ""}</div>
 </article>
-${first ? explore + particleInvestigation : ""}
+${first ? particleInvestigation : ""}
 <footer><span>Justin Walsh · <a href="${repo}/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="${repo}/blob/HEAD/CONTRIBUTING.md">Contribute a test or fix ↗</a>
 <a href="${next.id}.html">${next.nav} →</a></footer>
 </main></body></html>\n`;

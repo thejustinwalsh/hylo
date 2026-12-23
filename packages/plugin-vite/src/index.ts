@@ -10,6 +10,7 @@ import type {
   TransformTiming,
 } from "@hylo/core";
 import {
+  defaultOptimizationPasses,
   isDeclarationInput,
   hasIgnoreDirective,
   resolveConfig,
@@ -21,7 +22,7 @@ import { createStradaOracle } from "@hylo/oracle-strada";
 export interface HyloPluginOptions {
   /** Scope config (include/exclude globs, per-dependency opt-in). Spec 12.4. */
   readonly config?: Partial<HyloConfig>;
-  /** The optimization pipeline. Defaults to the identity pass when omitted. */
+  /** The JavaScript optimization pipeline. Pass [] to emit with no optimization. */
   readonly passes?: readonly Pass[];
   /** Optimization scheduling strategy. Defaults to the core single-pass path. */
   readonly strategy?: TransformOptions["strategy"];
@@ -57,7 +58,7 @@ export function hylo(options: HyloPluginOptions = {}): Plugin {
         {
           createOracle: createStradaOracle,
           config,
-          ...(options.passes ? { passes: options.passes } : {}),
+          passes: options.passes ?? defaultOptimizationPasses,
           ...(options.strategy ? { strategy: options.strategy } : {}),
           ...(options.maxRounds !== undefined ? { maxRounds: options.maxRounds } : {}),
         },
