@@ -1,8 +1,9 @@
 // Run from the repository root. Rebuild the static site using the checked-out compiler.
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { pages } from "./pages.mjs";
-import { performance } from "./vector-evidence.mjs";
+import { performance, gcPerformance, gcEvidencePath } from "./vector-evidence.mjs";
 import { simulation } from "./scene.mjs";
+import { reusePerformance, reuseEvidencePath } from "./reuse-evidence.mjs";
 import { shaderPreview } from "./figures.mjs";
 const repo = "https://github.com/thejustinwalsh/hylo";
 const escape = (s) =>
@@ -67,13 +68,21 @@ function vectorComparison() {
   const { original, hylo, reduction, speedup, environment } = performance;
   return `<figure class="vector-comparison">
     <figcaption class="chart-heading">Vector arithmetic in Node</figcaption>
-    <div class="chart-result"><strong>${reduction}%</strong><span>less execution time</span></div>
+    <div class="allocation-result"><strong>${performance.objectConstructions.toLocaleString("en-US")}</strong><span>temporary vector constructions removed per execution</span></div>
+    <div class="chart-result compact"><strong>${reduction}%</strong><span>less execution time</span></div>
     <div class="bar-label"><span>Original JavaScript</span><strong>${original.toFixed(2)} ms</strong></div>
     <div class="comparison-track"><div class="comparison-bar before" style="width:100%"></div></div>
     <div class="bar-label"><span>Hylo</span><strong>${hylo.toFixed(2)} ms</strong></div>
     <div class="comparison-track"><div class="comparison-bar after" style="width:${((100 * hylo) / original).toFixed(2)}%"></div></div>
     <div class="chart-note">${environment.cpu}, Node ${environment.node.slice(1)} · Median per execution</div>
-    <a class="chart-link" href="${repo}/blob/HEAD/benchmarks/workloads/simd-vec4f/reference.json">${speedup.toFixed(2)}× speedup · View measurements ↗</a>
+    <a class="chart-link" href="${repo}/blob/HEAD/benchmarks/workloads/simd-vec4f/reference.json">${speedup.toFixed(2)}× speedup · All timing samples ↗</a>
+    <div class="gc-results">
+      <strong>${gcPerformance.collectionReduction}% fewer GC collections</strong>
+      <span>${gcPerformance.originalCollections.toLocaleString("en-US")} to ${gcPerformance.hyloCollections.toLocaleString("en-US")} per eight executions with Node --jitless</span>
+      <strong>${gcPerformance.pauseReduction}% less time in GC pauses</strong>
+      <span>${gcPerformance.originalPause.toFixed(2)} ms to ${gcPerformance.hyloPause.toFixed(2)} ms over eight executions</span>
+      <a class="chart-link" href="${repo}/blob/HEAD/${gcEvidencePath}">GC measurements ↗</a>
+    </div>
   </figure>`;
 }
 const particleInvestigation = `<section class="investigation">
@@ -90,25 +99,55 @@ function catalogIndex(page) {
   const items = [
     { id: "scalar-replacement", title: "Scalar replacement of local objects" },
     ...page.catalog,
+    ...(page.additional
+      ? [
+          {
+            id: "additional-patterns",
+            title: `Additional supported patterns (${page.additional.length})`,
+          },
+        ]
+      : []),
   ];
-  return `<section class="catalog-index"><h2>Optimization passes</h2><ul>${items.map((e) => `<li><a href="#${e.id}">${escape(e.title)}</a></li>`).join("")}</ul></section>`;
+  return `<section class="catalog-index"><h2>Optimization features</h2><p class="optimization-description">${1 + page.catalog.length + (page.additional?.length ?? 0)} checked code examples across the nine passes. Allocation elimination and reuse come first.</p><ul>${items.map((e) => `<li><a href="#${e.id}">${escape(e.title)}</a></li>`).join("")}</ul></section>`;
 }
-function catalog(page) {
-  if (!page.catalog) return "";
-  return `<div class="optimization-list">${page.catalog
-    .map(
-      (e) => `<section class="optimization-item" id="${e.id}">
-    <h2>${escape(e.title)}</h2>
+function optimizationCard(e, heading = "h2") {
+  return `<section class="optimization-item" id="${e.id}">
+    <${heading}>${escape(e.title)}</${heading}>
     <p class="optimization-description">${escape(e.description)}</p>
     <div class="demo">
       <div class="pair">${block("Before", "TypeScript", e.input, /$^/)}${block(e.id === "shader-eligibility" ? "Analysis result" : "After", e.id === "shader-eligibility" ? "Eligibility decision" : "Emitted JavaScript (formatted)", e.output, /$^/)}</div>
       <div class="result"><b>${escape(e.impact)}</b><span>${escape(e.result)}</span></div>
     </div>
+${e.id === "scratch-reuse" ? `<div class="reuse-result"><strong>${reusePerformance.collectionReduction}% fewer GC collections</strong><p>Node --jitless on ${reusePerformance.environment.cpu}. ${reusePerformance.original} to ${reusePerformance.hylo} GC collections, with median observed pause time ${reusePerformance.originalPause.toFixed(2)} ms to ${reusePerformance.hyloPause.toFixed(2)} ms across eight executions. <a href="${repo}/blob/HEAD/${reuseEvidencePath}">Measurements</a> · <a href="${repo}/blob/HEAD/scripts/research/reuse-gc-benchmark.mjs">Run the benchmark</a>.</p></div>` : ""}
     <p class="explain">${escape(e.condition)}</p>
     <p class="pass-link"><a href="${repo}/blob/HEAD/packages/core/src/passes/${e.pass}.ts">${e.pass}</a></p>
-    </section>`,
-    )
-    .join("")}</div>`;
+  </section>`;
+}
+const patternGroups = [
+  ["scratch-elision", "Local objects and tuples"],
+  ["shape-stabilization", "Object initialization"],
+  ["inline", "Inlining and evaluation order"],
+  ["loop-unroll", "Fixed-trip loops"],
+  ["loop-bound-cache", "Loop bounds"],
+  ["simplify", "Simplification"],
+];
+function catalog(page) {
+  if (!page.catalog) return "";
+  const additional = page.additional ?? [];
+  const groups = patternGroups
+    .map(([pass, title]) => ({
+      id: "patterns-" + pass,
+      title,
+      examples: additional.filter((e) => e.pass === pass),
+    }))
+    .filter((group) => group.examples.length);
+  return `<div class="optimization-list">${page.catalog.map((e) => optimizationCard(e)).join("")}
+    <section id="additional-patterns" class="additional-patterns">
+      <h2>Additional supported patterns</h2>
+      <p class="optimization-description">The same passes handle these ${additional.length} additional program shapes, including field writes, effectful arguments and loop bounds. Each example runs the actual compiler and checks the result in Node.</p>
+      <ul class="pattern-index">${groups.map((g) => `<li><a href="#${g.id}">${g.title}</a></li>`).join("")}</ul>
+      ${groups.map((g) => `<section class="pattern-group" id="${g.id}"><h2>${g.title}</h2>${g.examples.map((e) => optimizationCard(e, "h3")).join("")}</section>`).join("")}
+    </section></div>`;
 }
 const jobs = [
   [

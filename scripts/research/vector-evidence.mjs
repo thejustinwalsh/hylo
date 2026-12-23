@@ -57,3 +57,39 @@ export const performance = {
   iterations,
   objectConstructions,
 };
+
+export const gcEvidencePath = "benchmarks/workloads/simd-vec4f/gc-reference.json";
+const gc = JSON.parse(readFileSync(gcEvidencePath, "utf8"));
+assert.deepEqual(gc.digests, digests, "GC measurements must correspond to the same programs.");
+assert.deepEqual(gc.workload, { count, iterations, objectConstructions, expected });
+assert.deepEqual(gc.method.nodeFlags, ["--jitless"]);
+for (const runs of Object.values(gc.runs)) {
+  assert.equal(runs.length, gc.method.pairs);
+  for (const run of runs) {
+    assert.equal(run.value, expected);
+    assert.equal(run.durations.length, gc.method.samples);
+    assert.ok(run.durations.every((t) => Number.isFinite(t) && t > 0));
+    assert.ok(Number.isInteger(run.collectionCount) && run.collectionCount >= 0);
+    assert.ok(Number.isFinite(run.gcPauseMs) && run.gcPauseMs >= 0);
+  }
+}
+const originalCollections = median(gc.runs.original.map((r) => r.collectionCount));
+const hyloCollections = median(gc.runs.hylo.map((r) => r.collectionCount));
+const originalPause = median(gc.runs.original.map((r) => r.gcPauseMs));
+const hyloPause = median(gc.runs.hylo.map((r) => r.gcPauseMs));
+const originalTime = median(gc.runs.original.flatMap((r) => r.durations));
+const hyloTime = median(gc.runs.hylo.flatMap((r) => r.durations));
+export const gcPerformance = {
+  originalCollections,
+  hyloCollections,
+  originalPause,
+  hyloPause,
+  originalTime,
+  hyloTime,
+  collectionReduction: Math.round((1 - hyloCollections / originalCollections) * 100),
+  pauseReduction: Math.round((1 - hyloPause / originalPause) * 100),
+  pairs: gc.method.pairs,
+  samples: gc.method.samples,
+  warmup: gc.method.warmup,
+  environment: gc.environment,
+};

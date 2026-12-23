@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
-import { vectorExample, optimizationExamples, shaderExample } from "./optimizations.mjs";
+import {
+  vectorExample,
+  optimizationExamples,
+  additionalOptimizationExamples,
+  shaderExample,
+} from "./optimizations.mjs";
 import { excerpts } from "./vector-workload.mjs";
-import { evidencePath, performance } from "./vector-evidence.mjs";
+import { evidencePath, performance, gcPerformance, gcEvidencePath } from "./vector-evidence.mjs";
+import { reusePerformance, reuseEvidencePath } from "./reuse-evidence.mjs";
 import { summarizeTest262Inventory } from "../../packages/test262/src/index.ts";
 import { makeRaf } from "../../packages/ubrowser/core.ts";
 const read = (path) => readFileSync(path, "utf8").trimEnd();
@@ -95,6 +101,8 @@ export const pages = [
     finding: "Vector arithmetic benchmark",
     facts: [
       `<strong>${performance.reduction}% less execution time.</strong> The median fell from ${performance.original.toFixed(2)} ms to ${performance.hylo.toFixed(2)} ms per execution on an ${performance.environment.cpu} running Node ${performance.environment.node}. Both configurations start from the same TypeScript, with scratch elision enabled for the optimized build.`,
+      `With JIT disabled in Node, median GC collection count fell from ${gcPerformance.originalCollections.toLocaleString("en-US")} to ${gcPerformance.hyloCollections.toLocaleString("en-US")} across eight executions per process. Median total observed GC pause time fell from ${gcPerformance.originalPause.toFixed(2)} ms to ${gcPerformance.hyloPause.toFixed(2)} ms. This isolates a runtime without JIT optimization.`,
+      `Scratch reuse is a second allocation optimization. The measured helper loop reuses one object across ${reusePerformance.workload.count.toLocaleString("en-US")} iterations. With Node --jitless, GC collections fell from ${reusePerformance.original} to ${reusePerformance.hylo} (${reusePerformance.collectionReduction}% fewer), and observed GC pause time fell from ${reusePerformance.originalPause.toFixed(2)} ms to ${reusePerformance.hyloPause.toFixed(2)} ms across eight executions. <a href="optimizer.html#scratch-reuse">See the transformation.</a>`,
       `Every execution returned <code>${performance.expected}</code>. Each configuration includes ${performance.samples} timing samples over ${performance.processes} separate processes. Each sample averages ${performance.callsPerSample} executions after ${performance.warmup} warm-up calls. The comparison uses JavaScript output in both variants.`,
     ],
     try: "Run the benchmark",
@@ -105,6 +113,10 @@ export const pages = [
       ["benchmarks/workloads/simd-vec4f/sim.ts", "Vector workload"],
       [evidencePath, "All timing samples"],
       ["scripts/research/vector-benchmark.mjs", "Measurement runner"],
+      [gcEvidencePath, "Interpreter-only GC measurements"],
+      [reuseEvidencePath, "Scratch-reuse GC measurements"],
+      ["scripts/research/reuse-gc-benchmark.mjs", "Measure scratch object reuse"],
+      ["scripts/research/vector-gc-benchmark.mjs", "Measure GC collections and pauses"],
       ["packages/core/src/passes/scratch-elision.ts", "Scratch elision pass"],
     ],
   },
@@ -113,7 +125,7 @@ export const pages = [
     nav: "Optimizer",
     title: "TypeScript optimizer",
     intro:
-      "Hylo rewrites JavaScript and TypeScript before bundling. It removes temporary objects, stabilizes object shapes, specializes small loops and simplifies expressions. Each pass records the rewrites it applied or skipped.",
+      "Hylo rewrites TypeScript and JavaScript before bundling to reduce allocations and operations in application code. It eliminates temporary objects, reduces property reads and calls, and simplifies arithmetic and loops. Both source-level work removed and measured runtime cost are useful results.",
     demo: "Scalar replacement of local objects",
     demoId: "scalar-replacement",
     inLabel: "TypeScript (loop body)",
@@ -131,7 +143,12 @@ export const pages = [
         /let __hylo_s/,
       ),
     ],
-    catalog: [...optimizationExamples, shaderExample],
+    catalog: [
+      optimizationExamples.find((e) => e.id === "scratch-reuse"),
+      ...optimizationExamples.filter((e) => e.id !== "scratch-reuse"),
+      shaderExample,
+    ],
+    additional: additionalOptimizationExamples,
     finding: "Use the optimizer",
     facts: [
       "Each pass is opt-in. Choose the transformations for your workload using the core API or a bundler plugin. Hylo records why a pass applies or skips a site.",
@@ -147,6 +164,10 @@ export const pages = [
       ["benchmarks/workloads/simd-vec4f/README.md", "Vector arithmetic benchmark"],
       [evidencePath, "Vector benchmark measurements"],
       ["packages/core/src/passes/scratch-elision.ts", "Scalar replacement implementation"],
+      [gcEvidencePath, "Interpreter-only GC measurements"],
+      [reuseEvidencePath, "Scratch-reuse GC measurements"],
+      ["scripts/research/reuse-gc-benchmark.mjs", "Measure scratch object reuse"],
+      ["scripts/research/vector-gc-benchmark.mjs", "GC measurement runner"],
     ],
     investigation:
       "Try the passes on a representative hot loop in your project. Share the original and emitted JavaScript, exact output comparison, and per-frame timing distribution. If the pass skips a safe transformation, include its decision record and a minimal regression.",

@@ -1,6 +1,6 @@
 # Benchmarks
 
-[Vector arithmetic](workloads/simd-vec4f/README.md) compares the same workload before and after scratch elision with measured Node results.
+[Vector arithmetic](workloads/simd-vec4f/README.md) compares scratch elision with measured Node and interpreter-only GC results. [Scratch object reuse](workloads/hoist-reuse/README.md) measures the effect of one reused object across 131,072 iterations.
 
 ## Synthetic benchmarks
 

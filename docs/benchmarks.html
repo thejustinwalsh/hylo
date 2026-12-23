@@ -19,13 +19,21 @@
  <div><h1>Benchmarks</h1><p>The vector arithmetic workload took 33% less time with scratch elision in our Node measurement. The repository also provides ten TypeScript kernels ported from Perry with checked Node reference results for compiler comparisons.</p></div>
 <div><figure class="vector-comparison">
     <figcaption class="chart-heading">Vector arithmetic in Node</figcaption>
-    <div class="chart-result"><strong>33%</strong><span>less execution time</span></div>
+    <div class="allocation-result"><strong>1,048,576</strong><span>temporary vector constructions removed per execution</span></div>
+    <div class="chart-result compact"><strong>33%</strong><span>less execution time</span></div>
     <div class="bar-label"><span>Original JavaScript</span><strong>2.03 ms</strong></div>
     <div class="comparison-track"><div class="comparison-bar before" style="width:100%"></div></div>
     <div class="bar-label"><span>Hylo</span><strong>1.37 ms</strong></div>
     <div class="comparison-track"><div class="comparison-bar after" style="width:67.26%"></div></div>
     <div class="chart-note">Apple M4, Node 26.9.0 · Median per execution</div>
-    <a class="chart-link" href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/reference.json">1.49× speedup · View measurements ↗</a>
+    <a class="chart-link" href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/reference.json">1.49× speedup · All timing samples ↗</a>
+    <div class="gc-results">
+      <strong>32% fewer GC collections</strong>
+      <span>1,732 to 1,171 per eight executions with Node --jitless</span>
+      <strong>24% less time in GC pauses</strong>
+      <span>44.35 ms to 33.67 ms over eight executions</span>
+      <a class="chart-link" href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/gc-reference.json">GC measurements ↗</a>
+    </div>
   </figure></div>
 </div>
 

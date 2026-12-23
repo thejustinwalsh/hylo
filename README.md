@@ -1,6 +1,6 @@
 # Hylo
 
-An experimental TypeScript and JavaScript compiler. In the [vector arithmetic benchmark](benchmarks/workloads/simd-vec4f/README.md), scratch elision reduced median execution time from 2.03 ms to 1.37 ms on Node (Apple M4). Each pass records where it ran, what it changed and which checks blocked a rewrite. Strict ES2025 behavior is a research target. Validate transformed programs on real inputs before relying on them.
+An experimental TypeScript and JavaScript compiler. In the [vector arithmetic benchmark](benchmarks/workloads/simd-vec4f/README.md), scratch elision reduced median execution time from 2.03 ms to 1.37 ms on Node (Apple M4). With JIT disabled the same vector workload recorded 32% fewer GC collections. [Scratch object reuse](benchmarks/workloads/hoist-reuse/README.md) recorded 53% fewer GC collections and reduced 131,072 temporary record constructions to one. Each pass records where it ran, what it changed and which checks blocked a rewrite. Strict ES2025 behavior is a research target. Validate transformed programs on real inputs before relying on them.
 
 [Live compiler experiments](https://tjw.dev/hylo/) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md)
 

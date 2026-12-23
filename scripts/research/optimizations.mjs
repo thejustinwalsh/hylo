@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { stripTypeScriptTypes } from "node:module";
+import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { readdirSync } from "node:fs";
@@ -16,6 +17,7 @@ import {
   shaderAotGatePass,
 } from "../../packages/core/src/index.ts";
 import { createStradaOracle } from "../../packages/oracle-strada/src/index.ts";
+import { additionalCases } from "./optimization-cases.mjs";
 import { input as vectorInput, variants } from "./vector-workload.mjs";
 
 function compile(code, passes) {
@@ -51,8 +53,10 @@ function example({
   const original = new Function(stripTypeScriptTypes(source) + "\nreturn run;")();
   const optimized = new Function(result.code + "\nreturn run;")();
   const formatted = new Function(display + "\nreturn run;")();
+  let observed;
   for (const args of inputs) {
     const expected = original(...args);
+    observed = expected;
     assert.deepEqual(optimized(...args), expected, id + " parity");
     assert.deepEqual(formatted(...args), expected, id + " formatted parity");
   }
@@ -65,7 +69,7 @@ function example({
     impact,
     input: source,
     output: display,
-    result: `Node returned ${JSON.stringify(original(...inputs.at(-1)))} for run(${inputs.at(-1).join(", ")}).`,
+    result: `Node returned ${JSON.stringify(observed)} for run(${inputs.at(-1).join(", ")}).`,
     decisions: result.decisions
       .filter((row) => row.status === "applied")
       .map((row) => row.optimization),
@@ -136,24 +140,14 @@ function run(count: number) {
   }),
   example({
     id: "scratch-reuse",
-    impact: "64 temporary object constructions reduced to one scratch object in run(64).",
+    impact: "131,072 temporary object constructions reduced to one scratch object in run(131072).",
     title: "Reuse temporary objects across iterations",
     pass: hoistReusePass,
     description:
       "When a helper only reads a temporary record during its call, Hylo can allocate one scratch object before the loop and overwrite its fields on each iteration.",
     condition: "The callee must not retain the object or observe its identity.",
-    source: `function magnitude2(p: { x: number; y: number }) {
-  return p.x * p.x + p.y * p.y;
-}
-function run(count: number) {
-  let total = 0;
-  for (let i = 0; i < count; i++) {
-    const point = { x: i, y: i + 1 };
-    total += magnitude2(point);
-  }
-  return total;
-}`,
-    inputs: [[0], [1], [64]],
+    source: readFileSync("benchmarks/workloads/hoist-reuse/sim.ts", "utf8").trimEnd(),
+    inputs: [[0], [1], [64], [131072]],
   }),
   example({
     id: "tuple-replacement",
@@ -278,6 +272,8 @@ function run(a: number, b: number) {
   }),
 ];
 
+export const additionalOptimizationExamples = additionalCases.map(example);
+
 const shaderInput = `import { MeshBasicNodeMaterial } from "three/webgpu";
 import { mix, color, uv } from "three/tsl";
 function buildMaterial() {
@@ -319,7 +315,11 @@ export const shaderExample = {
 // The catalog follows the actual exported pass implementations, including the
 // shader eligibility analysis and suboperations of scratch elision and simplify.
 assert.deepEqual(
-  new Set([...optimizationExamples, shaderExample].map((example) => example.pass)),
+  new Set(
+    [...optimizationExamples, ...additionalOptimizationExamples, shaderExample].map(
+      (example) => example.pass,
+    ),
+  ),
   new Set(
     readdirSync("packages/core/src/passes")
       .filter((file) => file.endsWith(".ts"))
@@ -328,6 +328,6 @@ assert.deepEqual(
   "Document each pass in the optimizer catalog.",
 );
 if (import.meta.main) {
-  for (const e of [...optimizationExamples, shaderExample])
+  for (const e of [...optimizationExamples, ...additionalOptimizationExamples, shaderExample])
     console.log(e.title + "\n" + e.output + "\n" + e.result + "\n");
 }

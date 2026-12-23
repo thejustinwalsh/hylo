@@ -19,13 +19,21 @@
  <div><h1>Experimental TypeScript compiler</h1><p>Hylo is a collection of compiler and runtime tools for TypeScript, games and Canvas applications on the web and on native hosts. Optimize JavaScript in your bundler, compile supported TypeScript functions to native executables, bake three.js shaders and supply browser-style animation and input through μBrowser.</p></div>
 <div><figure class="vector-comparison">
     <figcaption class="chart-heading">Vector arithmetic in Node</figcaption>
-    <div class="chart-result"><strong>33%</strong><span>less execution time</span></div>
+    <div class="allocation-result"><strong>1,048,576</strong><span>temporary vector constructions removed per execution</span></div>
+    <div class="chart-result compact"><strong>33%</strong><span>less execution time</span></div>
     <div class="bar-label"><span>Original JavaScript</span><strong>2.03 ms</strong></div>
     <div class="comparison-track"><div class="comparison-bar before" style="width:100%"></div></div>
     <div class="bar-label"><span>Hylo</span><strong>1.37 ms</strong></div>
     <div class="comparison-track"><div class="comparison-bar after" style="width:67.26%"></div></div>
     <div class="chart-note">Apple M4, Node 26.9.0 · Median per execution</div>
-    <a class="chart-link" href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/reference.json">1.49× speedup · View measurements ↗</a>
+    <a class="chart-link" href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/reference.json">1.49× speedup · All timing samples ↗</a>
+    <div class="gc-results">
+      <strong>32% fewer GC collections</strong>
+      <span>1,732 to 1,171 per eight executions with Node --jitless</span>
+      <strong>24% less time in GC pauses</strong>
+      <span>44.35 ms to 33.67 ms over eight executions</span>
+      <a class="chart-link" href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/gc-reference.json">GC measurements ↗</a>
+    </div>
   </figure></div>
 </div>
 
@@ -38,11 +46,11 @@
  <div class="result"><b class="">1,048,576 temporary vector constructions removed per run</b></div></div></section>
  <div aria-live="polite"><p class="explain" data-outcome="0" >The optimizer replaces the fields of all four vector records with local variables, keeping the arithmetic and f32 rounding intact. The emitted values use the compiler's generated names.</p></div>
 
-<div class="body"><h2>Vector arithmetic benchmark</h2><p><strong>33% less execution time.</strong> The median fell from 2.03 ms to 1.37 ms per execution on an Apple M4 running Node v26.9.0. Both configurations start from the same TypeScript, with scratch elision enabled for the optimized build.</p><p>Every execution returned <code>459736.60932793096</code>. Each configuration includes 144 timing samples over 12 separate processes. Each sample averages 8 executions after 20 warm-up calls. The comparison uses JavaScript output in both variants.</p>
+<div class="body"><h2>Vector arithmetic benchmark</h2><p><strong>33% less execution time.</strong> The median fell from 2.03 ms to 1.37 ms per execution on an Apple M4 running Node v26.9.0. Both configurations start from the same TypeScript, with scratch elision enabled for the optimized build.</p><p>With JIT disabled in Node, median GC collection count fell from 1,732 to 1,171 across eight executions per process. Median total observed GC pause time fell from 44.35 ms to 33.67 ms. This isolates a runtime without JIT optimization.</p><p>Scratch reuse is a second allocation optimization. The measured helper loop reuses one object across 131,072 iterations. With Node --jitless, GC collections fell from 105 to 49 (53% fewer), and observed GC pause time fell from 4.99 ms to 2.43 ms across eight executions. <a href="optimizer.html#scratch-reuse">See the transformation.</a></p><p>Every execution returned <code>459736.60932793096</code>. Each configuration includes 144 timing samples over 12 separate processes. Each sample averages 8 executions after 20 warm-up calls. The comparison uses JavaScript output in both variants.</p>
 <h2 id="try">Run the benchmark</h2><p>Use Bun 1.3.14 and Node 26.9.0 from the Hylo checkout. The benchmark alternates original and optimized processes and checks the result of every timed call.</p>
 <div class="step"><pre><code>bun run bootstrap
 node scripts/research/vector-benchmark.mjs</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/sim.ts">Vector workload</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/reference.json">All timing samples</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/vector-benchmark.mjs">Measurement runner</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/scratch-elision.ts">Scratch elision pass</a></li></ul></details>
+<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/sim.ts">Vector workload</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/reference.json">All timing samples</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/vector-benchmark.mjs">Measurement runner</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/gc-reference.json">Interpreter-only GC measurements</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/hoist-reuse/gc-reference.json">Scratch-reuse GC measurements</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/reuse-gc-benchmark.mjs">Measure scratch object reuse</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/vector-gc-benchmark.mjs">Measure GC collections and pauses</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/scratch-elision.ts">Scratch elision pass</a></li></ul></details>
 </div>
 </article>
 <section class="more"><h2>Products and research tools</h2><a href="optimizer.html"><b>TypeScript optimizer</b><span>Remove unnecessary computation and temporary objects from JS.</span><span aria-hidden="true">→</span></a><a href="plugins.html"><b>Bundler plugins</b><span>Run compiler passes through Bun, Vite or Rollup.</span><span aria-hidden="true">→</span></a><a href="shaders.html"><b>Shader compiler</b><span>Compile three.js materials into GPU programs before runtime.</span><span aria-hidden="true">→</span></a><a href="native.html"><b>Native compiler</b><span>Compile TypeScript through LLVM and link the Zig runtime.</span><span aria-hidden="true">→</span></a><a href="ubrowser.html"><b>μBrowser</b><span>Host browser-style input and animations in your application.</span><span aria-hidden="true">→</span></a><a href="test262.html"><b>Test262 analysis</b><span>Group language test cases and analyze failure reports.</span><span aria-hidden="true">→</span></a><a href="benchmarks.html"><b>Benchmarks</b><span>Measure compiler performance against reproducible reference results.</span><span aria-hidden="true">→</span></a></section><section class="investigation">
