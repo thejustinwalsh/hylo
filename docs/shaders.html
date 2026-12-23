@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Hylo takes a material written in the three.js Shading Language and compiles supported fragments into GPU programs during your build. Here’s a material that fades from blue to orange.">
+<meta name="description" content="Hylo compiles supported three.js Shading Language (TSL) fragments to GPU programs ahead of time. The gradient below compiles to a 684-byte SPIR-V binary, which can be translated to four other shader formats.">
 <title>Hylo · Shaders</title>
 <link rel="stylesheet" href="launch.css">
 <script src="launch.js" defer></script>
@@ -16,7 +16,7 @@
 <nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html" aria-current="page">Shaders</a><a href="native.html">Native compiler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
 <main class="wrap"><article id="shaders">
 <div class="lead">
- <div><h1>Shader compiler</h1><p>Hylo takes a material written in the three.js Shading Language and compiles supported fragments into GPU programs during your build. Here’s a material that fades from blue to orange.</p></div>
+ <div><h1>Shader compiler</h1><p>Hylo compiles supported three.js Shading Language (TSL) fragments to GPU programs ahead of time. The gradient below compiles to a 684-byte SPIR-V binary, which can be translated to four other shader formats.</p></div>
  <div><figure><svg viewBox="0 0 450 234" width="450" height="234" aria-hidden="true" fill="#bac8d9" font-family="ui-monospace,monospace" font-size="12" text-anchor="middle">
     <defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".75" fill="#364050"/></pattern></defs>
     <rect width="450" height="234" fill="url(#grid)"/><path d="M0 9H18M9 0V18M432 9H450M441 0V18M0 225H18M9 216V234M432 225H450M441 216V234" stroke="#596575"/><defs><linearGradient id="mix"><stop stop-color="rgb(10%,20%,90%)"/><stop offset="1" stop-color="rgb(100%,45%,10%)"/></linearGradient></defs>
@@ -34,10 +34,11 @@
  <div class="pair"><div><div class="bar"><strong>Input</strong>three.js TSL</div><pre tabindex="0" aria-label="three.js TSL"><code><span class="line diff">T.<span class="f">mix</span>(T.<span class="f">vec3</span>(<span class="n">0.1</span>, <span class="n">0.2</span>, <span class="n">0.9</span>), T.<span class="f">vec3</span>(<span class="n">1.0</span>, <span class="n">0.45</span>, <span class="n">0.1</span>), T.<span class="f">uv</span>().x);</span></code></pre></div><div><div class="bar"><strong>Output</strong>Compiler output</div><pre tabindex="0" aria-label="Compiler output"><code><span class="line diff">cannot bake vertex with the fragment emitter</span></code></pre></div></div>
  <div class="result"><b class="keep">Unsupported stage</b></div></div></section>
  <div aria-live="polite"><p class="explain" data-outcome="0" >This excerpt from the compiler’s intermediate code copies the horizontal coordinate into all three color channels. The mix operation uses that vector. The preview above computes the color formula on the CPU.</p><p class="explain" data-outcome="1" hidden>The same graph requested as a vertex shader is rejected. Keep the runtime path available for unsupported graphs.</p></div>
-<div class="body"><h2>Target formats</h2><p>The gradient compiled to <strong>684 bytes of SPIR-V</strong>. After validation, SPIRV-Cross produced GLSL, ESSL, HLSL and MSL. The GLSL file contained <code>vec3(vUv.x)</code>. DXIL was skipped because DXC was unavailable.</p><p>These are offline results. We haven’t compared pixels on a GPU or measured scene startup. Vertex and compute baking, derivatives and some index operations remain incomplete.</p>
+<div class="body"><h2>Target formats</h2><p>The gradient compiled to <strong>684 bytes of SPIR-V</strong>. After validation, SPIRV-Cross produced GLSL, ESSL, HLSL and MSL. The GLSL file contained <code>vec3(vUv.x)</code>.</p>
 <h2 id="try">Bake the gradient</h2><p>Use a bootstrapped checkout on macOS with LLVM 22, MLIR and Zig 0.15. Baking executes the supplied module. Use sources you trust.</p>
 <div class="step"><pre><code>bun run example:shader</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/testdata/bake-scene.ts">Open the gradient source</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/README.md">Install the toolchain and inspect the manifest</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/optional-tools.md">Add validation and translation tools</a></li></ul></details></div>
+<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/testdata/bake-scene.ts">Open the gradient source</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/README.md">Install the toolchain and inspect the manifest</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/optional-tools.md">Add validation and translation tools</a></li></ul></details>
+<h2>Open investigation</h2><p>Try validating DXIL with DXC, or run the baked fragment and three.js runtime material on the same GPU and compare their pixels. Help extend the fragment emitter to vertex and compute stages, derivatives and index operations. <a href="https://github.com/thejustinwalsh/hylo/issues">Contribute an experiment or fix.</a></p></div>
 </article>
 
 <footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute a test or fix ↗</a>

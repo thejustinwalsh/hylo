@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { scratch } from "./scratch.mjs";
-import { snippets } from "./scene.mjs";
+import { excerpts } from "./vector-workload.mjs";
+import { evidencePath, performance } from "./vector-evidence.mjs";
 import { summarizeTest262Inventory } from "../../packages/test262/src/index.ts";
 import { makeRaf } from "../../packages/ubrowser/core.ts";
 const read = (path) => readFileSync(path, "utf8").trimEnd();
@@ -87,49 +88,39 @@ export const pages = [
   {
     id: "index",
     nav: "Overview",
-    category: "Experimental TypeScript compiler",
-    title: "Experimental TypeScript optimizer",
+    title: "Experimental TypeScript compiler",
     intro:
-      "Hylo optimizes TypeScript and JavaScript before bundling. We are researching ways to remove unnecessary computation and temporary allocations from real applications while preserving their behavior. Hylo also includes an experimental native compiler and a shader compiler.",
-    caption: "20,000 particles · Live simulation",
-    demo: "One update per particle",
-    inLabel: "Your TypeScript",
-    outLabel: "Emitted JavaScript",
+      "Hylo is a collection of compiler and runtime tools for TypeScript, games and Canvas applications on the web and on native hosts. Optimize JavaScript in your bundler, compile supported TypeScript functions to native executables, bake three.js shaders and supply browser-style animation and input through μBrowser.",
+    demo: "Vector addition",
+    inLabel: "TypeScript excerpt",
+    outLabel: "Emitted JavaScript excerpt",
     prompt:
-      "Games and interactive applications allocate temporary objects during each frame, which can add pressure to the garbage collector. Over 140 steps this simulation evaluates its direction object literal 2.8 million times. Hylo can remove it.",
+      "Vector arithmetic often creates temporary objects during each update. Hylo can eliminate them when only their fields are used. This benchmark creates four vectors in each of 262,144 loop iterations.",
     cases: [
       job(
-        "Original",
-        snippets[0],
-        snippets[0],
-        "One temporary per particle per step",
-        "The source builds an object for each update. At 140 steps, that expression runs 2.8 million times. The JavaScript engine can still optimize it internally.",
-        /const d/,
-        /const d/,
-      ),
-      job(
-        "With Hylo",
-        snippets[0],
-        snippets[1].replaceAll(", ", ",\n    "),
-        "No direction object in the emitted loop",
-        "Hylo found every use of the direction object. Only its three numbers were read, so the compiler could replace the object with three variables. The simulation above runs the selected version.",
-        /const d/,
-        /__/,
+        "Scratch elision",
+        excerpts.input,
+        excerpts.output,
+        `${performance.objectConstructions.toLocaleString("en-US")} temporary vector constructions removed per run`,
+        "The optimizer replaces the fields of all four vector records with local variables, keeping the arithmetic and f32 rounding intact. The emitted values use the compiler's generated names.",
+        /(?:const c|Math.fround)/,
+        /__hylo_s2_/,
       ),
     ],
-    finding: "Results",
+    finding: "Vector arithmetic benchmark",
     facts: [
-      "<strong>No.</strong> We ran both versions from the same seed in Node. All 20,000 positions matched after each of 140 steps. The sum of the final coordinates rounded to three decimals was <code>−1434.254</code> in both runs.",
-      "That tells us we removed an operation from the source while preserving these positions. We haven’t established that either engine allocates less memory or renders a frame faster.",
+      `<strong>${performance.reduction}% less execution time.</strong> The median fell from ${performance.original.toFixed(2)} ms to ${performance.hylo.toFixed(2)} ms per execution on an ${performance.environment.cpu} running Node ${performance.environment.node}. Both configurations start from the same TypeScript, with scratch elision enabled for the optimized build.`,
+      `Every execution returned <code>${performance.expected}</code>. Each configuration includes ${performance.samples} timing samples over ${performance.processes} separate processes. Each sample averages ${performance.callsPerSample} executions after ${performance.warmup} warm-up calls. The comparison uses JavaScript output in both variants.`,
     ],
-    try: "Check the positions yourself",
+    try: "Run the benchmark",
     requires:
-      "From a checkout with Bun 1.3.14 and Node 26.9.0. The check stops at the first differing coordinate.",
-    cmd: "bun run bootstrap\nnode scripts/research/scene.mjs",
+      "Use Bun 1.3.14 and Node 26.9.0 from the Hylo checkout. The benchmark alternates original and optimized processes and checks the result of every timed call.",
+    cmd: "bun run bootstrap\nnode scripts/research/vector-benchmark.mjs",
     links: [
-      ["examples/three/sim.ts", "Read the particle simulation"],
-      ["scripts/research/scene.mjs", "Compare every step in Node"],
-      ["packages/core/src/passes/scratch-elision.ts", "Inspect the optimization rule"],
+      ["benchmarks/workloads/simd-vec4f/sim.ts", "Vector workload"],
+      [evidencePath, "All timing samples"],
+      ["scripts/research/vector-benchmark.mjs", "Measurement runner"],
+      ["packages/core/src/passes/scratch-elision.ts", "Scratch elision pass"],
     ],
   },
   {
@@ -137,8 +128,7 @@ export const pages = [
     nav: "Optimizer",
     category: "TypeScript to JavaScript",
     title: "TypeScript optimizer",
-    intro:
-      "The optimizer transforms TypeScript into JavaScript and records which rewrites it applied or skipped. Use it to move computations and temporary allocations out of your application code where the compiler can prove the change preserves behavior.",
+    intro: `The optimizer transforms TypeScript into JavaScript. It can eliminate temporary records, fold constants, inline functions and simplify loops. In our four-component vector benchmark, replacing four local records reduced median execution time by ${performance.reduction}% on Node.`,
     caption: "One object · Two possible uses",
     demo: "Does the caller get a reference?",
     inLabel: "TypeScript",
@@ -207,7 +197,7 @@ export const pages = [
     category: "three.js shader compiler",
     title: "Shader compiler",
     intro:
-      "Hylo takes a material written in the three.js Shading Language and compiles supported fragments into GPU programs during your build. Here’s a material that fades from blue to orange.",
+      "Hylo compiles supported three.js Shading Language (TSL) fragments to GPU programs ahead of time. The gradient below compiles to a 684-byte SPIR-V binary, which can be translated to four other shader formats.",
     caption: "Color interpolation · CPU preview",
     demo: "What can we bake ahead of time?",
     inLabel: "three.js TSL",
@@ -236,9 +226,10 @@ export const pages = [
     ],
     finding: "Target formats",
     facts: [
-      "The gradient compiled to <strong>684 bytes of SPIR-V</strong>. After validation, SPIRV-Cross produced GLSL, ESSL, HLSL and MSL. The GLSL file contained <code>vec3(vUv.x)</code>. DXIL was skipped because DXC was unavailable.",
-      "These are offline results. We haven’t compared pixels on a GPU or measured scene startup. Vertex and compute baking, derivatives and some index operations remain incomplete.",
+      "The gradient compiled to <strong>684 bytes of SPIR-V</strong>. After validation, SPIRV-Cross produced GLSL, ESSL, HLSL and MSL. The GLSL file contained <code>vec3(vUv.x)</code>.",
     ],
+    investigation:
+      "Try validating DXIL with DXC, or run the baked fragment and three.js runtime material on the same GPU and compare their pixels. Help extend the fragment emitter to vertex and compute stages, derivatives and index operations.",
     try: "Bake the gradient",
     requires:
       "Use a bootstrapped checkout on macOS with LLVM 22, MLIR and Zig 0.15. Baking executes the supplied module. Use sources you trust.",
@@ -285,11 +276,13 @@ export const pages = [
     finding: "Native output",
     facts: [
       "The frontend initially emitted a loop with a multiplication and an addition. After optimization, the native entry point returned <code>55</code> directly. We changed the expected result to 56 and found the same return instruction.",
-      "This experiment uses a synchronous function with no arguments and a safe integer result. A separate captured-string conversion produced −1 instead of 1. Another program crashed while reading a string length. The CLI compares return values and leaves other effects unchecked.",
+      "The CLI compares the integer return values of a synchronous zero-argument function.",
     ],
+    investigation:
+      "A captured-string conversion returned −1 instead of 1, and a length read after a nullish string selection crashed. Read the known cases in the native compiler guide and contribute a minimal regression or runtime fix.",
     try: "Compile and run the function",
     requires:
-      "Use trusted code. The command runs the input in Node and runs a native executable. Install Rust, LLVM 22 and Zig 0.15 before using a bootstrapped checkout.",
+      "Use trusted code in a test environment. The experimental compiler has known wrong results and crashes. The command runs the input in Node and runs a native executable. Install Rust, LLVM 22 and Zig 0.15 before using a bootstrapped checkout.",
     cmd: "bun run native-run --entry packages/cli/examples/squares.ts",
     links: [
       ["packages/cli/README.md", "Build without executing the file"],
@@ -315,8 +308,10 @@ export const pages = [
     finding: "Frame scheduling",
     facts: [
       "We take a snapshot of the scheduled IDs so a callback can’t run its own replacement immediately. We look each ID up again before calling it, so a cancellation still takes effect during that frame.",
-      "The standalone headless host produced <code>present → pointermove → frame 16 → present</code>. It supplies the platform interfaces. The library includes no GPU backend, image decoder or network transport.",
+      "The standalone headless host produced <code>present → pointermove → frame 16 → present</code>. The host supplies the platform interfaces.",
     ],
+    investigation:
+      "Build a graphics host that implements the platform interfaces, or contribute a host for image and network services.",
     try: "Drive two frames in Node",
     requires: "Use Node 26.9.0 from the repository root. This example has no runtime dependencies.",
     cmd: "node examples/ubrowser/node.ts",
@@ -344,8 +339,10 @@ export const pages = [
     finding: "Inventory counts",
     facts: [
       "The inventory ignores duplicate paths and files ending in <code>_FIXTURE.js</code>. On these two synthetic paths the count changes from one to two when the suffix changes.",
-      "The tool never executes a test. Feature grouping is heuristic. The report reader rejects mixed Test262 revisions and keeps unimplemented rows separate. None of these counts measure ECMAScript conformance.",
+      "The report reader rejects mixed Test262 revisions and keeps unimplemented rows separate. The path inventory counts candidates using feature heuristics.",
     ],
+    investigation:
+      "Contribute a misclassified path with its expected feature group. The inventory and report tools classify tests and observations from external runs, while the full native execution scorer remains under development.",
     try: "Classify the two paths",
     requires: "Use Node 26.9.0. No upstream checkout is needed for this example.",
     cmd: "printf '%s\\n' test/built-ins/Array/{map,data_FIXTURE}.js | node packages/test262/src/cli.ts --inventory",
@@ -358,9 +355,8 @@ export const pages = [
     id: "benchmarks",
     nav: "Benchmarks",
     category: "Benchmark inputs",
-    title: "Synthetic benchmarks",
-    intro:
-      "Hylo’s benchmark runner checks ten TypeScript programs against fixed Node results. Use the inputs to check a compiler change before comparing performance.",
+    title: "Benchmarks",
+    intro: `The vector arithmetic workload took ${performance.reduction}% less time with scratch elision in our Node measurement. The repository also provides ten TypeScript kernels ported from Perry with checked Node reference results for compiler comparisons.`,
     caption: "Recursive calls for fib(5) · Illustrative tree",
     demo: "What counts as the answer?",
     inLabel: "TypeScript excerpt",
@@ -382,8 +378,10 @@ export const pages = [
     finding: "Checksum verification",
     facts: [
       "All ten inputs matched their fixed Node results. A test changed the last printed digit of a floating-point result from 6 to 5. The runner rejected it. A different elapsed time passed.",
-      "These kernels are ports from Perry. The object creation case uses a typed factory in place of a class. The results establish a reference for these inputs. They tell us nothing about which compiler is fastest.",
+      "These kernels are ports from Perry. The object creation case uses a typed factory in place of a class. Use their reference results when trying a compiler comparison.",
     ],
+    investigation:
+      "Bring a small self-contained workload from a real application, with its source, reference result and reproducible measurement. We are particularly interested in game loops and graphics kernels.",
     try: "Check all ten inputs",
     requires: "Use Node 26.9.0. The largest array cases allocate ten million entries each.",
     cmd: "node benchmarks/check-synthetic.ts",

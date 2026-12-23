@@ -1,4 +1,8 @@
-# Synthetic benchmarks
+# Benchmarks
+
+[Vector arithmetic](workloads/simd-vec4f/README.md) compares the same workload before and after scratch elision with measured Node results.
+
+## Synthetic benchmarks
 
 Ten TypeScript kernels check arithmetic, arrays, recursion, object creation and JSON processing. The [Node runner](check-synthetic.ts) compares each output with a fixed result. It keeps the input sizes intact and discards the elapsed time.
 

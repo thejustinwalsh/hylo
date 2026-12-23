@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="The optimizer transforms TypeScript into JavaScript and records which rewrites it applied or skipped. Use it to move computations and temporary allocations out of your application code where the compiler can prove the change preserves behavior.">
+<meta name="description" content="The optimizer transforms TypeScript into JavaScript. It can eliminate temporary records, fold constants, inline functions and simplify loops. In our four-component vector benchmark, replacing four local records reduced median execution time by 33% on Node.">
 <title>Hylo · Optimizer</title>
 <link rel="stylesheet" href="launch.css">
 <script src="launch.js" defer></script>
@@ -16,11 +16,17 @@
 <nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html" aria-current="page">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html">Shaders</a><a href="native.html">Native compiler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
 <main class="wrap"><article id="optimizer">
 <div class="lead">
- <div><h1>TypeScript optimizer</h1><p>The optimizer transforms TypeScript into JavaScript and records which rewrites it applied or skipped. Use it to move computations and temporary allocations out of your application code where the compiler can prove the change preserves behavior.</p></div>
- <div><figure><svg viewBox="0 0 450 234" width="450" height="234" aria-hidden="true" fill="#bac8d9" font-family="ui-monospace,monospace" font-size="12" text-anchor="middle">
-    <defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".75" fill="#364050"/></pattern></defs>
-    <rect width="450" height="234" fill="url(#grid)"/><path d="M0 9H18M9 0V18M432 9H450M441 0V18M0 225H18M9 216V234M432 225H450M441 216V234" stroke="#596575"/><path stroke="#567791" fill="none" d="M70 103H380M144 97l6 6-6 6M300 97l6 6-6 6"/><circle cx="73" cy="103" r="48" fill="#151d27" stroke="#be90ff"/><text x="73" y="107" fill="#be90ff">Local</text><text x="73" y="179">d.dx</text><circle cx="225" cy="103" r="48" fill="#151d27" stroke="#71d1f8"/><text x="225" y="107" fill="#71d1f8">Read</text><text x="225" y="179">number</text><circle cx="377" cy="103" r="48" fill="#151d27" stroke="#57e4c6"/><text x="377" y="107" fill="#57e4c6">Save</text><text x="377" y="179">object</text></svg>
-    <figcaption>One object · Two possible uses</figcaption></figure></div>
+ <div><h1>TypeScript optimizer</h1><p>The optimizer transforms TypeScript into JavaScript. It can eliminate temporary records, fold constants, inline functions and simplify loops. In our four-component vector benchmark, replacing four local records reduced median execution time by 33% on Node.</p></div>
+ <div><figure class="vector-comparison">
+    <figcaption class="chart-heading">Vector arithmetic in Node</figcaption>
+    <div class="chart-result"><strong>33%</strong><span>less execution time</span></div>
+    <div class="bar-label"><span>Original JavaScript</span><strong>2.03 ms</strong></div>
+    <div class="comparison-track"><div class="comparison-bar before" style="width:100%"></div></div>
+    <div class="bar-label"><span>Hylo</span><strong>1.37 ms</strong></div>
+    <div class="comparison-track"><div class="comparison-bar after" style="width:67.26%"></div></div>
+    <div class="chart-note">Apple M4, Node 26.9.0 · Median per execution</div>
+    <a class="chart-link" href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/reference.json">1.49× speedup · View measurements ↗</a>
+  </figure></div>
 </div>
 <p class="intro">A loop squares two equal values. We expect the sum to stay the same even when we save the objects. <strong>Can Hylo still remove them?</strong></p>
  <section class="demo" aria-label="Does the caller get a reference?">
@@ -34,7 +40,8 @@
 <div class="body"><h2>Object identity</h2><p>For <code>[3, 3]</code>, the original and emitted functions both returned <strong>18</strong>. With logging enabled, both left two distinct objects in the array. Reusing one object would have returned the right number and changed the program.</p><p>Hylo records a reason for each decision. Here it stopped because the object <code>escapes via a call argument</code>. This example enables the scratch-elision pass explicitly. The default pipeline performs no optional rewrites.</p>
 <h2 id="try">Run both cases</h2><p>From the checkout after <code>bun run bootstrap</code>. Node checks the returned value, saved fields and distinct object count on three input arrays.</p>
 <div class="step"><pre><code>node scripts/research/scratch.mjs</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/transform.ts">Choose optimizer passes</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/scratch.mjs">Run the displayed inputs</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/analysis/escape.ts">Trace escaping references</a></li></ul></details></div>
+<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/transform.ts">Choose optimizer passes</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/scratch.mjs">Run the displayed inputs</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/analysis/escape.ts">Trace escaping references</a></li></ul></details>
+</div>
 </article>
 
 <footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute a test or fix ↗</a>
