@@ -21,3 +21,4 @@ jobs:
       - run: bun run verify
       - run: bun run test:mutation
       - run: bun run test:three
+      - run: bun run docs:check

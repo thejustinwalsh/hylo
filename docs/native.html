@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Hylo’s native compiler uses LLVM and a Zig runtime to build a program you can run outside Node. Start with a small calculation. How many instructions should survive if every input is known?">
+<title>Hylo · Native compiler</title>
+<link rel="stylesheet" href="launch.css">
+<script src="launch.js" defer></script>
+
+</head>
+<body><header><div class="wrap"><div class="mast">
+ <a class="brand" href="index.html"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true" fill="none"><path d="M4 3v26M28 3v26" stroke="#58dfcc" stroke-width="4"/><path d="M4 8l12 8 12-8M4 24l12-8 12 8" stroke="#bb89ff" stroke-width="3.5"/></svg> Hylo<span>Compiler research</span></a>
+ <div class="utility"><a href="#try">Quickstart</a><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute</a><a class="source" href="https://github.com/thejustinwalsh/hylo">GitHub ↗</a></div>
+</div>
+<nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html">Shaders</a><a href="native.html" aria-current="page">Native compiler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
+<main class="wrap"><article id="native">
+<div class="lead">
+ <div><h1>Native compiler</h1><p>Hylo’s native compiler uses LLVM and a Zig runtime to build a program you can run outside Node. Start with a small calculation. How many instructions should survive if every input is known?</p></div>
+ <div><figure><svg viewBox="0 0 450 234" width="450" height="234" aria-hidden="true" fill="#bac8d9" font-family="ui-monospace,monospace" font-size="12" text-anchor="middle">
+    <defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".75" fill="#364050"/></pattern></defs>
+    <rect width="450" height="234" fill="url(#grid)"/><path d="M0 9H18M9 0V18M432 9H450M441 0V18M0 225H18M9 216V234M432 225H450M441 216V234" stroke="#596575"/><rect x="40" width="54" height="6" y="174" fill="#ad82f6"/>
+      <text x="67" y="162">1</text><text x="67" y="203">1²</text><rect x="118" width="54" height="24" y="156" fill="#9393f8"/>
+      <text x="145" y="144">4</text><text x="145" y="203">2²</text><rect x="196" width="54" height="54" y="126" fill="#64bafa"/>
+      <text x="223" y="114">9</text><text x="223" y="203">3²</text><rect x="274" width="54" height="96" y="84" fill="#41d8ea"/>
+      <text x="301" y="72">16</text><text x="301" y="203">4²</text><rect x="352" width="54" height="150" y="30" fill="#55e8c7"/>
+      <text x="379" y="18">25</text><text x="379" y="203">5²</text></svg>
+    <figcaption>Sum of squares · 1 + 4 + 9 + 16 + 25 = 55</figcaption></figure></div>
+</div>
+<p class="intro">The loop adds the squares of the first five integers. <strong>We expect the compiler to work out the answer before the program runs.</strong></p>
+ <section class="demo" aria-label="Where did the loop go?">
+ <div class="toolbar"><h2>Where did the loop go?</h2><div class="controls" role="group" aria-label="Compare examples"><button type="button" data-choice="0" aria-pressed="true">Check against Node</button><button type="button" data-choice="1" aria-pressed="false">Expect 56</button></div></div>
+ <div data-example="0" >
+ <div class="pair"><div><div class="bar"><strong>Input</strong>TypeScript</div><pre tabindex="0" aria-label="TypeScript"><code><span class="line"><span class="k">export</span> <span class="k">function</span> <span class="f">main</span>(): <span class="k">number</span> {</span><span class="line">  <span class="k">let</span> sum = <span class="n">0</span>;</span><span class="line diff">  <span class="k">for</span> (<span class="k">let</span> i = <span class="n">1</span>; i &lt;= <span class="n">5</span>; i++) sum += i * i;</span><span class="line">  <span class="k">return</span> sum;</span><span class="line">}</span></code></pre></div><div><div class="bar"><strong>Output</strong>Optimized LLVM IR</div><pre tabindex="0" aria-label="Optimized LLVM IR"><code><span class="line">entry:</span><span class="line diff">  <span class="k">ret</span> <span class="k">double</span> <span class="n">5.500000e+01</span>, !dbg !<span class="n">6</span></span></code></pre></div></div>
+ <div class="result"><b class="">Native 55   ·   Node 55</b></div></div><div data-example="1" hidden>
+ <div class="pair"><div><div class="bar"><strong>Input</strong>TypeScript</div><pre tabindex="0" aria-label="TypeScript"><code><span class="line"><span class="k">export</span> <span class="k">function</span> <span class="f">main</span>(): <span class="k">number</span> {</span><span class="line">  <span class="k">let</span> sum = <span class="n">0</span>;</span><span class="line diff">  <span class="k">for</span> (<span class="k">let</span> i = <span class="n">1</span>; i &lt;= <span class="n">5</span>; i++) sum += i * i;</span><span class="line">  <span class="k">return</span> sum;</span><span class="line">}</span></code></pre></div><div><div class="bar"><strong>Output</strong>Optimized LLVM IR</div><pre tabindex="0" aria-label="Optimized LLVM IR"><code><span class="line">entry:</span><span class="line diff">  <span class="k">ret</span> <span class="k">double</span> <span class="n">5.500000e+01</span>, !dbg !<span class="n">6</span></span></code></pre></div></div>
+ <div class="result"><b class="keep">Native result 55 did not match expected 56.</b></div></div></section>
+ <div aria-live="polite"><p class="explain" data-outcome="0" >The optimized entry block returns a constant. The loop is gone. The compiler’s intermediate code uses scientific notation for 55.</p><p class="explain" data-outcome="1" hidden>Changing the expected value changed the check. The compiler still emitted 55 and the command exited with status 1.</p></div>
+<div class="body"><h2>Native output</h2><p>The frontend initially emitted a loop with a multiplication and an addition. After optimization, the native entry point returned <code>55</code> directly. We changed the expected result to 56 and found the same return instruction.</p><p>This experiment uses a synchronous function with no arguments and a safe integer result. A separate captured-string conversion produced −1 instead of 1. Another program crashed while reading a string length. The CLI compares return values and leaves other effects unchecked.</p>
+<h2 id="try">Compile and run the function</h2><p>Use trusted code. The command runs the input in Node and runs a native executable. Install Rust, LLVM 22 and Zig 0.15 before using a bootstrapped checkout.</p>
+<div class="step"><pre><code>bun run native-run --entry packages/cli/examples/squares.ts</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/cli/README.md">Build without executing the file</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/README.md">Install the native tools and review known failures</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/compiler/src/inkwell_backend.rs">Inspect LLVM emission</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/runtime/src/hylo_arena.zig">Read the arena allocator</a></li></ul></details></div>
+</article>
+
+<footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute a test or fix ↗</a>
+<a href="ubrowser.html">μBrowser →</a></footer>
+</main></body></html>

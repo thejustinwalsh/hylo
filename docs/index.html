@@ -3,114 +3,43 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Hylo source map, experiments and reproducible checks for TypeScript optimization.">
-<title>Hylo · Repository map</title>
-<link rel="stylesheet" href="map.css">
+<meta name="description" content="Hylo optimizes TypeScript and JavaScript before bundling. We are researching ways to remove unnecessary computation and temporary allocations from real applications while preserving their behavior. Hylo also includes an experimental native compiler and a shader compiler.">
+<title>Hylo · Experimental TypeScript optimizer</title>
+<link rel="stylesheet" href="launch.css">
+<script src="launch.js" defer></script>
+<script src="simulation.js" defer></script>
 </head>
-<body>
-<header><div class="brand"><svg viewBox="0 0 32 32" width="34" height="34" fill="none" aria-hidden="true"><path d="M4 6v20M28 6v20" stroke="#38c7bd" stroke-width="4"/><path d="M4 10l12 6 12-6M4 22l12-6 12 6" stroke="#a85ff1" stroke-width="3"/></svg>Hylo</div>
-<span>Repository map</span><a href="https://github.com/thejustinwalsh/hylo">GitHub ↗</a></header>
-<main>
-<nav aria-label="Product index">
-<p>Products</p>
-<a href="#optimizer">Optimizer</a>
-<a href="#plugins">Bundler plugins</a>
-<a href="#shaders">Shader compiler</a>
-<a href="#native">Native compiler</a>
-<!-- index -->
-<p>Project</p>
-<a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute ↗</a>
-<a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo ↗</a>
-</nav>
-<div class="content">
-<h1>Compiler research</h1>
-<p class="lede">Experiments in transforming unmodified TypeScript and JavaScript.</p>
-<article id="optimizer">
-<h2>Optimizer</h2>
-<p>Rewrites source, emits JavaScript and records the evidence for each decision.</p>
-<h3>Quickstart</h3>
-<pre><code>bun run bootstrap
-bun examples/optimizer/fold.ts</code></pre>
-<p class="note">From a checkout with Bun 1.3.14 and Node 26.9.0.</p>
-<h3>Source</h3>
-<dl>
-<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/transform.ts">transform.ts</a></dt><dd>Runs the selected passes and returns code, decisions and a source map.</dd>
-<dt><a href="https://github.com/thejustinwalsh/hylo/tree/HEAD/packages/core/src/passes">passes/</a></dt><dd>Folds constants, inlines calls, unrolls loops and removes temporary objects.</dd>
-<dt><a href="https://github.com/thejustinwalsh/hylo/tree/HEAD/packages/core/src/analysis">analysis/</a></dt><dd>Tracks references, effects, escapes and object shape.</dd>
-<dt><a href="https://github.com/thejustinwalsh/hylo/tree/HEAD/packages/oracle-strada">oracle-strada/</a></dt><dd>Provides the TypeScript checker for each input.</dd>
-<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/p2-executable.ts">p2-executable.ts</a></dt><dd>Lowers supported programs to experimental executable IR.</dd>
-</dl>
-<h3>Experiments</h3>
-<ul>
-<li><b>6 × 7 → 42</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/optimizer/fold.ts">example</a> emits one constant and records the fold.</span></li>
-<li><b>72 cases</b><span>Compared signed arithmetic and loop boundaries against Node in <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/test/optimizer-properties.test.ts">seeded tests</a>.</span></li>
-<li><b>48 / 48</b><span>Tests caught mutations in <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/stryker.config.json">transform selection and number emission</a>.</span></li>
-</ul>
-<p class="note">Passes are opt-in. Multiple rounds return the last round’s source map.</p>
-</article>
-<article id="plugins">
-<h2>Bundler plugins</h2>
-<p>Run the optimizer inside a Vite, Rollup or Bun build.</p>
-<h3>Quickstart</h3>
-<pre><code>bun examples/plugins/build.ts</code></pre>
-<p class="note">The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/plugins/build.ts">Bun example</a> folds a typed expression to 42 before bundling.</p>
-<h3>Source</h3>
-<dl>
-<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-vite/src/index.ts">hylo()</a></dt><dd>Runs before Vite or Rollup transforms and returns JavaScript with a source map.</dd>
-<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-bun/src/index.ts">hyloBun()</a></dt><dd>Loads files and in-memory inputs through Bun’s build API.</dd>
-</dl>
-<h3>Experiments</h3>
-<ul>
-<li><b>100 inputs</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-vite/test/adapter.test.ts">Rollup bundle</a> matched Node across numbers, strings, booleans, null and undefined.</span></li>
-<li><b>Line 2, column 9</b><span>The mapped operand in that bundle points to the original TypeScript input.</span></li>
-<li><b>−1434.254</b><span>With Hylo off and on, four Vite and Bun bundles matched the Node and Hermes checksum for a <a href="https://github.com/thejustinwalsh/hylo/tree/HEAD/examples/three">three.js scene</a> with 20,000 particles and 140 CPU steps.</span></li>
-<li><b>6 tests</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-bun/test/plugin.bun.test.ts">Bun suite</a> checks overrides, exclusions, loaders, declarations and decision records.</span></li>
-</ul>
-<p class="note">Both plugins leave JSX and TSX files to the host. Bun maps transformed modules to emitted JavaScript. Passes are opt-in.</p>
-</article>
-<article id="shaders">
-<h2>Shader compiler</h2>
-<p>Captures eligible three.js TSL fragment graphs and emits SPIR-V through MLIR.</p>
-<h3>Quickstart</h3>
-<pre><code>bun run example:shader</code></pre>
-<p class="note">After bootstrap on macOS with <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/README.md">LLVM 22, MLIR and Zig 0.15</a>. The gradient manifest lands in <code>.reports/gradient/</code>.</p>
-<h3>Source</h3>
-<dl>
-<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/capture/capture-graph.ts">capture-graph.ts</a></dt><dd>Collects the graph key, operations and inputs.</dd>
-<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/emit/compose.ts">compose.ts</a></dt><dd>Combines supported operations into an MLIR fragment module.</dd>
-<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/runtime/resolver.ts">resolver.ts</a></dt><dd>Looks up a target file and checks its digest.</dd>
-</dl>
-<h3>Experiments</h3>
-<ul>
-<li><b>684 bytes</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/testdata/gradient.json">gradient</a> emitted SPIR-V, validated by spirv-val on macOS arm64.</span></li>
-<li><b>5 formats</b><span>SPIR-V, GLSL, ESSL, HLSL and MSL via <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/optional-tools.md">optional tools</a>. DXIL skipped.</span></li>
-<li><b>387 / 631</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/coverage/coverage.json">r184 matrix</a> marks 387 TSL exports verified for at least one input shape and 244 blocked.</span></li>
-</ul>
-<p class="note">Offline checks only. No pixel comparisons. Vertex and compute baking remain unsupported.</p>
-</article>
-<article id="native">
-<h2>Native compiler</h2>
-<p>Compiles executable IR to native code with LLVM and links a Zig runtime.</p>
-<h3>Quickstart</h3>
-<pre><code>bun run example:native</code></pre>
-<p class="note">Install <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/README.md">Rust, LLVM 22 and Zig 0.15</a> first. Use trusted inputs.</p>
-<h3>Source</h3>
-<dl>
-<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/compiler/src/frontend_program.rs">frontend_program.rs</a></dt><dd>Converts frontend JSON to the backend’s instruction set.</dd>
-<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/compiler/src/value_lane.rs">value_lane.rs</a></dt><dd>Checks the boundaries between dynamic values and typed operations.</dd>
-<dt><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/compiler/src/inkwell_backend.rs">inkwell_backend.rs</a></dt><dd>Emits LLVM instructions, vector operations, guards and runtime calls.</dd>
-<dt><a href="https://github.com/thejustinwalsh/hylo/tree/HEAD/native/runtime/src">runtime/src/</a></dt><dd>Implements tagged values, dynamic objects, strings, arenas and parallel work.</dd>
-</dl>
-<h3>Experiments</h3>
-<ul>
-<li><b>47</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/compiler/testdata/native-exec/arithmetic.v0.json">arithmetic fixture</a> compiled, linked and returned the expected integer on macOS arm64.</span></li>
-<li><b>30 calls</b><span>The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/compiler/testdata/host-calls.zig">Zig probe</a> matched the host manifest across all seven metadata fields.</span></li>
-</ul>
-<p class="note">Known failures include a captured string conversion that returns −1 instead of 1 and a crash reading a string length after nullish selection.</p>
-</article>
-<!-- products -->
-<footer>Experimental · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/LICENSE">MIT</a> · Justin Walsh</footer>
+<body><header><div class="wrap"><div class="mast">
+ <a class="brand" href="index.html"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true" fill="none"><path d="M4 3v26M28 3v26" stroke="#58dfcc" stroke-width="4"/><path d="M4 8l12 8 12-8M4 24l12-8 12 8" stroke="#bb89ff" stroke-width="3.5"/></svg> Hylo<span>Compiler research</span></a>
+ <div class="utility"><a href="#try">Quickstart</a><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute</a><a class="source" href="https://github.com/thejustinwalsh/hylo">GitHub ↗</a></div>
 </div>
-</main>
-</body>
-</html>
+<nav aria-label="Products"><a href="index.html" aria-current="page">Overview</a><a href="optimizer.html">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html">Shaders</a><a href="native.html">Native compiler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
+<main class="wrap"><article id="index">
+<div class="lead">
+ <div><h1>Experimental TypeScript optimizer</h1><p>Hylo optimizes TypeScript and JavaScript before bundling. We are researching ways to remove unnecessary computation and temporary allocations from real applications while preserving their behavior. Hylo also includes an experimental native compiler and a shader compiler.</p></div>
+ <div><figure class="galaxy">
+ <div class="simulation-choice controls" role="group" aria-label="Select simulation code"><button type="button" data-choice="0" aria-pressed="false">Original</button><button type="button" data-choice="1" aria-pressed="true">With Hylo</button></div>
+ <canvas id="galaxy" width="900" height="468" aria-label="20,000 particles orbit a common center. Move the step slider to advance time.">Particle simulation</canvas>
+ <figcaption><p>20,000 particles in a live CPU simulation</p><div class="playline"><button type="button" id="play">Replay</button>
+ <input aria-label="Simulation step" id="tick" type="range" min="0" max="140" value="140"><span>Step <span id="step">140</span></span></div>
+ <div class="metrics"><div>Direction object constructions<strong id="objects">0</strong></div><div>Position checksum<strong id="checksum">-1434.254</strong></div></div></figcaption></figure></div>
+</div>
+<p class="intro">Games and interactive applications allocate temporary objects during each frame, which can add pressure to the garbage collector. Over 140 steps this simulation evaluates its direction object literal 2.8 million times. Hylo can remove it.</p>
+ <section class="demo" aria-label="One update per particle">
+ <div class="toolbar"><h2>One update per particle</h2></div>
+ <div data-example="0" hidden>
+ <div class="pair"><div><div class="bar"><strong>Input</strong>Your TypeScript</div><pre tabindex="0" aria-label="Your TypeScript"><code><span class="line diff"><span class="k">const</span> d = { dx: -b.x, dy: -b.y, dz: -b.z };</span></code></pre></div><div><div class="bar"><strong>Output</strong>Emitted JavaScript</div><pre tabindex="0" aria-label="Emitted JavaScript"><code><span class="line diff"><span class="k">const</span> d = { dx: -b.x, dy: -b.y, dz: -b.z };</span></code></pre></div></div>
+ <div class="result"><b class="">One temporary per particle per step</b></div></div><div data-example="1" >
+ <div class="pair"><div><div class="bar"><strong>Input</strong>Your TypeScript</div><pre tabindex="0" aria-label="Your TypeScript"><code><span class="line diff"><span class="k">const</span> d = { dx: -b.x, dy: -b.y, dz: -b.z };</span></code></pre></div><div><div class="bar"><strong>Output</strong>Emitted JavaScript</div><pre tabindex="0" aria-label="Emitted JavaScript"><code><span class="line diff"><span class="k">let</span> __hylo_s0_dx = -b.x,</span><span class="line diff">    __hylo_s0_dy = -b.y,</span><span class="line diff">    __hylo_s0_dz = -b.z;</span></code></pre></div></div>
+ <div class="result"><b class="">No direction object in the emitted loop</b></div></div></section>
+ <div aria-live="polite"><p class="explain" data-outcome="0" hidden>The source builds an object for each update. At 140 steps, that expression runs 2.8 million times. The JavaScript engine can still optimize it internally.</p><p class="explain" data-outcome="1" >Hylo found every use of the direction object. Only its three numbers were read, so the compiler could replace the object with three variables. The simulation above runs the selected version.</p></div>
+<div class="body"><h2>Results</h2><p><strong>No.</strong> We ran both versions from the same seed in Node. All 20,000 positions matched after each of 140 steps. The sum of the final coordinates rounded to three decimals was <code>−1434.254</code> in both runs.</p><p>That tells us we removed an operation from the source while preserving these positions. We haven’t established that either engine allocates less memory or renders a frame faster.</p>
+<h2 id="try">Check the positions yourself</h2><p>From a checkout with Bun 1.3.14 and Node 26.9.0. The check stops at the first differing coordinate.</p>
+<div class="step"><pre><code>bun run bootstrap
+node scripts/research/scene.mjs</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/three/sim.ts">Read the particle simulation</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/scene.mjs">Compare every step in Node</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/scratch-elision.ts">Inspect the optimization rule</a></li></ul></details></div>
+</article>
+<section class="more"><h2>What do you want to build?</h2><a href="optimizer.html"><b>Optimize a loop</b><span>See when an object can safely disappear.</span><span aria-hidden="true">→</span></a><a href="plugins.html"><b>Bundle an app</b><span>Pass TypeScript to Bun, Vite or Rollup.</span><span aria-hidden="true">→</span></a><a href="shaders.html"><b>Bake a shader</b><span>Turn a three.js material into a GPU program.</span><span aria-hidden="true">→</span></a><a href="native.html"><b>Build an executable</b><span>Compile a TypeScript function and check it against Node.</span><span aria-hidden="true">→</span></a><a href="ubrowser.html"><b>Host an animation</b><span>Drive browser callbacks in your own app.</span><span aria-hidden="true">→</span></a><a href="test262.html"><b>Count language tests</b><span>Separate test cases from their helpers.</span><span aria-hidden="true">→</span></a><a href="benchmarks.html"><b>Check a benchmark</b><span>Catch a wrong answer before measuring speed.</span><span aria-hidden="true">→</span></a></section>
+<footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute a test or fix ↗</a>
+<a href="optimizer.html">Optimizer →</a></footer>
+</main></body></html>

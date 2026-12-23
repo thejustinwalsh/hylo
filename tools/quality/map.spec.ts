@@ -2,20 +2,22 @@ import { always } from "@antithesishq/bombadil";
 import { extract } from "@antithesishq/bombadil/browser";
 export * from "@antithesishq/bombadil/browser/defaults";
 
-const map = extract(({ document }) => {
-  const products = Array.from(document.querySelectorAll("article[id]"));
+const page = extract(({ document }) => {
+  const article = document.querySelector("article[id]");
+  if (!article?.querySelector("h1")?.textContent?.trim()) return false;
+  if (article.querySelectorAll(".step pre").length !== 1) return false;
+  const selected = document.querySelector("[data-choice][aria-pressed=true]");
+  const examples = Array.from(document.querySelectorAll<HTMLElement>("[data-example]"));
+  const visible = examples.filter((example) => !example.hidden);
   return (
-    products.length > 0 &&
-    products.every(
-      (product) =>
-        product.querySelector("h2")?.textContent?.trim() &&
-        product.querySelectorAll("pre").length === 1 &&
-        product.querySelectorAll("a[href]").length > 0,
-    ) &&
+    visible.length === 1 &&
+    visible[0]?.querySelectorAll(".pair pre").length === 2 &&
+    (!selected ||
+      selected.getAttribute("data-choice") === visible[0]?.getAttribute("data-example")) &&
     Array.from(document.querySelectorAll('a[href^="#"]')).every(
       (link) => document.getElementById(link.getAttribute("href")!.slice(1)) !== null,
     )
   );
 });
 
-export const eachProductHasOneQuickstartAndAWorkingAnchor = always(() => map.current);
+export const productHasOneVisibleExampleAndQuickstart = always(() => page.current);

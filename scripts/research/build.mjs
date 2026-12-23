@@ -1,0 +1,139 @@
+// Run from the repository root. Rebuild the static site using the checked-out compiler.
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { pages } from "./pages.mjs";
+import { simulation } from "./scene.mjs";
+import { figure } from "./figures.mjs";
+const repo = "https://github.com/thejustinwalsh/hylo";
+const escape = (s) =>
+  s
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+function paint(line) {
+  const tokens =
+    /("[^"]*"|\/\/.*$|\b(?:const|function|let|return|for|of|export|number|object|double|ret|new|if)\b|\b\d+(?:\.\d+)?(?:e[+-]?\d+)?\b|[a-zA-Z_$][\w$]*(?=\())/g;
+  return line
+    .split(tokens)
+    .map((s, i) => {
+      if (!(i % 2)) return escape(s);
+      const key = s.startsWith('"')
+        ? "s"
+        : s.startsWith("/")
+          ? "c"
+          : /^\d/.test(s)
+            ? "n"
+            : /^(const|function|let|return|for|of|export|number|object|double|ret|new|if)$/.test(s)
+              ? "k"
+              : "f";
+      return `<span class="${key}">${escape(s)}</span>`;
+    })
+    .join("");
+}
+function block(title, kind, source, mark) {
+  const lines = source
+    .trimEnd()
+    .split("\n")
+    .map((line) => `<span class="line${mark.test(line) ? " diff" : ""}">${paint(line)}</span>`)
+    .join("");
+  return `<div><div class="bar"><strong>${title}</strong>${kind}</div><pre tabindex="0" aria-label="${kind}"><code>${lines}</code></pre></div>`;
+}
+function view(page, c, i) {
+  return `<div data-example="${i}" ${i !== (page.id === "index" ? 1 : 0) ? "hidden" : ""}>
+ <div class="pair">${block("Input", page.inLabel, c.input, c.highlight)}${block("Output", page.outLabel, c.output, c.mark)}</div>
+ <div class="result"><b class="${c.result.startsWith("Unsupported") || c.result.includes("did not") ? "keep" : ""}">${escape(c.result)}</b></div></div>`;
+}
+function demo(page) {
+  const controls =
+    page.id !== "index" && page.cases.length > 1
+      ? `<div class="controls" role="group" aria-label="Compare examples">${page.cases.map((c, i) => `<button type="button" data-choice="${i}" aria-pressed="${!i}">${escape(c.label)}</button>`).join("")}</div>`
+      : "";
+  return `<p class="intro">${page.prompt}</p>
+ <section class="demo" aria-label="${page.demo}">
+ <div class="toolbar"><h2>${page.demo}</h2>${controls}</div>
+ ${page.cases.map((c, i) => view(page, c, i)).join("")}</section>
+ <div aria-live="polite">${page.cases.map((c, i) => `<p class="explain" data-outcome="${i}" ${i !== (page.id === "index" ? 1 : 0) ? "hidden" : ""}>${c.why}</p>`).join("")}</div>`;
+}
+const galaxy = `<figure class="galaxy">
+ <div class="simulation-choice controls" role="group" aria-label="Select simulation code"><button type="button" data-choice="0" aria-pressed="false">Original</button><button type="button" data-choice="1" aria-pressed="true">With Hylo</button></div>
+ <canvas id="galaxy" width="900" height="468" aria-label="20,000 particles orbit a common center. Move the step slider to advance time.">Particle simulation</canvas>
+ <figcaption><p>20,000 particles in a live CPU simulation</p><div class="playline"><button type="button" id="play">Replay</button>
+ <input aria-label="Simulation step" id="tick" type="range" min="0" max="140" value="140"><span>Step <span id="step">140</span></span></div>
+ <div class="metrics"><div>Direction object constructions<strong id="objects">0</strong></div><div>Position checksum<strong id="checksum">-1434.254</strong></div></div></figcaption></figure>`;
+const logo = `<svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true" fill="none"><path d="M4 3v26M28 3v26" stroke="#58dfcc" stroke-width="4"/><path d="M4 8l12 8 12-8M4 24l12-8 12 8" stroke="#bb89ff" stroke-width="3.5"/></svg>`;
+function hero(page) {
+  if (page.id === "index") return galaxy;
+  const art = figure(page.id, page.caption);
+  if (page.id === "shaders")
+    return (
+      art +
+      `<div class="uv"><input type="range" id="uv" aria-label="Horizontal texture coordinate" value="50" min="0" max="100"><output id="rgb" for="uv">RGB 0.550 0.325 0.500</output></div>`
+    );
+  return art;
+}
+const jobs = [
+  ["optimizer", "Optimize a loop", "See when an object can safely disappear."],
+  ["plugins", "Bundle an app", "Pass TypeScript to Bun, Vite or Rollup."],
+  ["shaders", "Bake a shader", "Turn a three.js material into a GPU program."],
+  ["native", "Build an executable", "Compile a TypeScript function and check it against Node."],
+  ["ubrowser", "Host an animation", "Drive browser callbacks in your own app."],
+  ["test262", "Count language tests", "Separate test cases from their helpers."],
+  ["benchmarks", "Check a benchmark", "Catch a wrong answer before measuring speed."],
+];
+function paths(page) {
+  for (const [file] of page.links) if (!existsSync(file)) throw new Error("Missing source " + file);
+  return page.links
+    .map(([file, title]) => `<li><a href="${repo}/blob/HEAD/${file}">${title}</a></li>`)
+    .join("");
+}
+const explore = `<section class="more"><h2>What do you want to build?</h2>${jobs.map(([slug, goal, desc]) => `<a href="${slug}.html"><b>${goal}</b><span>${desc}</span><span aria-hidden="true">→</span></a>`).join("")}</section>`;
+function pageHTML(page, i) {
+  const next = pages[(i + 1) % pages.length];
+  const first = page.id === "index";
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="${escape(page.intro)}">
+<title>Hylo · ${first ? "Experimental TypeScript optimizer" : page.nav}</title>
+<link rel="stylesheet" href="launch.css">
+<script src="launch.js" defer></script>
+${first ? '<script src="simulation.js" defer></script>' : ""}
+</head>
+<body><header><div class="wrap"><div class="mast">
+ <a class="brand" href="index.html">${logo} Hylo<span>Compiler research</span></a>
+ <div class="utility"><a href="#try">Quickstart</a><a href="${repo}/blob/HEAD/CONTRIBUTING.md">Contribute</a><a class="source" href="${repo}">GitHub ↗</a></div>
+</div>
+<nav aria-label="Products">${pages.map((item) => `<a href="${item.id}.html"${page === item ? ' aria-current="page"' : ""}>${item.nav}</a>`).join("")}</nav></div></header>
+<main class="wrap"><article id="${page.id}">
+<div class="lead">
+ <div><h1>${escape(page.title)}</h1><p>${page.intro}</p></div>
+ <div>${hero(page)}</div>
+</div>
+${demo(page)}
+<div class="body"><h2>${page.finding}</h2>${page.facts.map((p) => `<p>${p}</p>`).join("")}
+<h2 id="try">${page.try}</h2><p>${page.requires}</p>
+<div class="step"><pre><code>${escape(page.cmd)}</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+<details><summary>Explore the source</summary><ul>${paths(page)}</ul></details></div>
+</article>
+${first ? explore : ""}
+<footer><span>Justin Walsh · <a href="${repo}/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="${repo}/blob/HEAD/CONTRIBUTING.md">Contribute a test or fix ↗</a>
+<a href="${next.id}.html">${next.nav} →</a></footer>
+</main></body></html>\n`;
+}
+function emit(name, s) {
+  const path = "docs/" + name;
+  if (process.argv.includes("--check")) {
+    if (readFileSync(path, "utf8") !== s)
+      throw new Error(path + " is stale. Run bun run docs:build.");
+  } else writeFileSync(path, s);
+}
+pages.forEach((p, i) => emit(p.id + ".html", pageHTML(p, i)));
+emit(
+  "simulation.js",
+  "// Generated by scripts/research/build.mjs from examples/three/sim.ts\n" +
+    simulation +
+    "\n" +
+    readFileSync("scripts/research/galaxy.js", "utf8"),
+);

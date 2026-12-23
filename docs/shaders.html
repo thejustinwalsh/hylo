@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Hylo takes a material written in the three.js Shading Language and compiles supported fragments into GPU programs during your build. Here’s a material that fades from blue to orange.">
+<title>Hylo · Shaders</title>
+<link rel="stylesheet" href="launch.css">
+<script src="launch.js" defer></script>
+
+</head>
+<body><header><div class="wrap"><div class="mast">
+ <a class="brand" href="index.html"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true" fill="none"><path d="M4 3v26M28 3v26" stroke="#58dfcc" stroke-width="4"/><path d="M4 8l12 8 12-8M4 24l12-8 12 8" stroke="#bb89ff" stroke-width="3.5"/></svg> Hylo<span>Compiler research</span></a>
+ <div class="utility"><a href="#try">Quickstart</a><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute</a><a class="source" href="https://github.com/thejustinwalsh/hylo">GitHub ↗</a></div>
+</div>
+<nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html" aria-current="page">Shaders</a><a href="native.html">Native compiler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
+<main class="wrap"><article id="shaders">
+<div class="lead">
+ <div><h1>Shader compiler</h1><p>Hylo takes a material written in the three.js Shading Language and compiles supported fragments into GPU programs during your build. Here’s a material that fades from blue to orange.</p></div>
+ <div><figure><svg viewBox="0 0 450 234" width="450" height="234" aria-hidden="true" fill="#bac8d9" font-family="ui-monospace,monospace" font-size="12" text-anchor="middle">
+    <defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".75" fill="#364050"/></pattern></defs>
+    <rect width="450" height="234" fill="url(#grid)"/><path d="M0 9H18M9 0V18M432 9H450M441 0V18M0 225H18M9 216V234M432 225H450M441 216V234" stroke="#596575"/><defs><linearGradient id="mix"><stop stop-color="rgb(10%,20%,90%)"/><stop offset="1" stop-color="rgb(100%,45%,10%)"/></linearGradient></defs>
+    <rect x="35" y="38" width="380" height="144" fill="url(#mix)"/><circle id="mixPoint" cx="225" cy="110" r="8" stroke="white" stroke-width="2" fill="none"/>
+    <path d="M35 182v7M225 182v7M415 182v7" stroke="#bdc7da"/>
+    <text x="35" y="208">0</text><text x="225" y="208">uv.x = 0.5</text><text x="415" y="208">1</text></svg>
+    <figcaption>Color interpolation · CPU preview</figcaption></figure><div class="uv"><input type="range" id="uv" aria-label="Horizontal texture coordinate" value="50" min="0" max="100"><output id="rgb" for="uv">RGB 0.550 0.325 0.500</output></div></div>
+</div>
+<p class="intro">Drag across the gradient. The color changes with the horizontal coordinate, but <strong>the program that mixes the colors can stay the same</strong>.</p>
+ <section class="demo" aria-label="What can we bake ahead of time?">
+ <div class="toolbar"><h2>What can we bake ahead of time?</h2><div class="controls" role="group" aria-label="Compare examples"><button type="button" data-choice="0" aria-pressed="true">Fragment</button><button type="button" data-choice="1" aria-pressed="false">Vertex</button></div></div>
+ <div data-example="0" >
+ <div class="pair"><div><div class="bar"><strong>Input</strong>three.js TSL</div><pre tabindex="0" aria-label="three.js TSL"><code><span class="line">T.<span class="f">mix</span>(T.<span class="f">vec3</span>(<span class="n">0.1</span>, <span class="n">0.2</span>, <span class="n">0.9</span>),</span><span class="line">      T.<span class="f">vec3</span>(<span class="n">1.0</span>, <span class="n">0.45</span>, <span class="n">0.1</span>),</span><span class="line diff">      T.<span class="f">uv</span>().x);</span></code></pre></div><div><div class="bar"><strong>Output</strong>Compiler output</div><pre tabindex="0" aria-label="Compiler output"><code><span class="line">%v3 = spirv.CompositeConstruct</span><span class="line diff">  %v2, %v2, %v2 :</span><span class="line">  (f32, f32, f32) -&gt; vector&lt;3xf32&gt;</span></code></pre></div></div>
+ <div class="result"><b class="">SPIR-V   ·   684 bytes</b></div></div><div data-example="1" hidden>
+ <div class="pair"><div><div class="bar"><strong>Input</strong>three.js TSL</div><pre tabindex="0" aria-label="three.js TSL"><code><span class="line diff">T.<span class="f">mix</span>(T.<span class="f">vec3</span>(<span class="n">0.1</span>, <span class="n">0.2</span>, <span class="n">0.9</span>), T.<span class="f">vec3</span>(<span class="n">1.0</span>, <span class="n">0.45</span>, <span class="n">0.1</span>), T.<span class="f">uv</span>().x);</span></code></pre></div><div><div class="bar"><strong>Output</strong>Compiler output</div><pre tabindex="0" aria-label="Compiler output"><code><span class="line diff">cannot bake vertex with the fragment emitter</span></code></pre></div></div>
+ <div class="result"><b class="keep">Unsupported stage</b></div></div></section>
+ <div aria-live="polite"><p class="explain" data-outcome="0" >This excerpt from the compiler’s intermediate code copies the horizontal coordinate into all three color channels. The mix operation uses that vector. The preview above computes the color formula on the CPU.</p><p class="explain" data-outcome="1" hidden>The same graph requested as a vertex shader is rejected. Keep the runtime path available for unsupported graphs.</p></div>
+<div class="body"><h2>Target formats</h2><p>The gradient compiled to <strong>684 bytes of SPIR-V</strong>. After validation, SPIRV-Cross produced GLSL, ESSL, HLSL and MSL. The GLSL file contained <code>vec3(vUv.x)</code>. DXIL was skipped because DXC was unavailable.</p><p>These are offline results. We haven’t compared pixels on a GPU or measured scene startup. Vertex and compute baking, derivatives and some index operations remain incomplete.</p>
+<h2 id="try">Bake the gradient</h2><p>Use a bootstrapped checkout on macOS with LLVM 22, MLIR and Zig 0.15. Baking executes the supplied module. Use sources you trust.</p>
+<div class="step"><pre><code>bun run example:shader</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/testdata/bake-scene.ts">Open the gradient source</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/native/shader/README.md">Install the toolchain and inspect the manifest</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/optional-tools.md">Add validation and translation tools</a></li></ul></details></div>
+</article>
+
+<footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute a test or fix ↗</a>
+<a href="native.html">Native compiler →</a></footer>
+</main></body></html>

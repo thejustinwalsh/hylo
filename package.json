@@ -36,7 +36,9 @@
     "native-run": "bash scripts/native-toolchain.sh node packages/cli/src/main.ts run",
     "test:native-cli": "bash scripts/native-toolchain.sh node --test packages/cli/test/roundtrip.ts",
     "test262:inventory": "node packages/test262/src/cli.ts --inventory",
-    "test:benchmarks": "node --test benchmarks/check-synthetic.test.ts && node benchmarks/check-synthetic.ts"
+    "test:benchmarks": "node --test benchmarks/check-synthetic.test.ts && node benchmarks/check-synthetic.ts",
+    "docs:build": "node scripts/research/build.mjs",
+    "docs:check": "node scripts/research/build.mjs --check && node scripts/research/scene.mjs"
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "^0.3.25",

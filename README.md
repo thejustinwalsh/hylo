@@ -2,7 +2,7 @@
 
 An experimental TypeScript and JavaScript compiler. Each pass records where it ran, what it changed and which checks blocked a rewrite. Strict ES2025 behavior is a research target. Validate transformed programs on real inputs before relying on them.
 
-[Repository map](https://tjw.dev/hylo/) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md)
+[Live compiler experiments](https://tjw.dev/hylo/) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md)
 
 ## Quickstart
 

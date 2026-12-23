@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Hylo’s benchmark runner checks ten TypeScript programs against fixed Node results. Use the inputs to check a compiler change before comparing performance.">
+<title>Hylo · Benchmarks</title>
+<link rel="stylesheet" href="launch.css">
+<script src="launch.js" defer></script>
+
+</head>
+<body><header><div class="wrap"><div class="mast">
+ <a class="brand" href="index.html"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true" fill="none"><path d="M4 3v26M28 3v26" stroke="#58dfcc" stroke-width="4"/><path d="M4 8l12 8 12-8M4 24l12-8 12 8" stroke="#bb89ff" stroke-width="3.5"/></svg> Hylo<span>Compiler research</span></a>
+ <div class="utility"><a href="#try">Quickstart</a><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute</a><a class="source" href="https://github.com/thejustinwalsh/hylo">GitHub ↗</a></div>
+</div>
+<nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html">Shaders</a><a href="native.html">Native compiler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html" aria-current="page">Benchmarks</a></nav></div></header>
+<main class="wrap"><article id="benchmarks">
+<div class="lead">
+ <div><h1>Synthetic benchmarks</h1><p>Hylo’s benchmark runner checks ten TypeScript programs against fixed Node results. Use the inputs to check a compiler change before comparing performance.</p></div>
+ <div><figure><svg viewBox="0 0 450 234" width="450" height="234" aria-hidden="true" fill="#bac8d9" font-family="ui-monospace,monospace" font-size="12" text-anchor="middle">
+    <defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".75" fill="#364050"/></pattern></defs>
+    <rect width="450" height="234" fill="url(#grid)"/><path d="M0 9H18M9 0V18M432 9H450M441 0V18M0 225H18M9 216V234M432 225H450M441 216V234" stroke="#596575"/><path d="M124 69L225 22L326 69" stroke="#7587ad" fill="none"/><path d="M73.5 116L124 69L174.5 116" stroke="#7587ad" fill="none"/><path d="M48.25 163L73.5 116L98.75 163" stroke="#7587ad" fill="none"/><path d="M35.625 210L48.25 163L60.875 210" stroke="#7587ad" fill="none"/><circle cx="35.625" cy="210" r="14" fill="#151d27" stroke="#59dfcc"/><text x="35.625" y="214" fill="#59dfcc">1</text><circle cx="60.875" cy="210" r="14" fill="#151d27" stroke="#b984fa"/><text x="60.875" y="214" fill="#b984fa">0</text><circle cx="48.25" cy="163" r="14" fill="#151d27" stroke="#80d8f7"/><text x="48.25" y="167" fill="#80d8f7">2</text><circle cx="98.75" cy="163" r="14" fill="#151d27" stroke="#59dfcc"/><text x="98.75" y="167" fill="#59dfcc">1</text><circle cx="73.5" cy="116" r="14" fill="#151d27" stroke="#80d8f7"/><text x="73.5" y="120" fill="#80d8f7">3</text><path d="M149.25 163L174.5 116L199.75 163" stroke="#7587ad" fill="none"/><circle cx="149.25" cy="163" r="14" fill="#151d27" stroke="#59dfcc"/><text x="149.25" y="167" fill="#59dfcc">1</text><circle cx="199.75" cy="163" r="14" fill="#151d27" stroke="#b984fa"/><text x="199.75" y="167" fill="#b984fa">0</text><circle cx="174.5" cy="116" r="14" fill="#151d27" stroke="#80d8f7"/><text x="174.5" y="120" fill="#80d8f7">2</text><circle cx="124" cy="69" r="14" fill="#151d27" stroke="#80d8f7"/><text x="124" y="73" fill="#80d8f7">4</text><path d="M275.5 116L326 69L376.5 116" stroke="#7587ad" fill="none"/><path d="M250.25 163L275.5 116L300.75 163" stroke="#7587ad" fill="none"/><circle cx="250.25" cy="163" r="14" fill="#151d27" stroke="#59dfcc"/><text x="250.25" y="167" fill="#59dfcc">1</text><circle cx="300.75" cy="163" r="14" fill="#151d27" stroke="#b984fa"/><text x="300.75" y="167" fill="#b984fa">0</text><circle cx="275.5" cy="116" r="14" fill="#151d27" stroke="#80d8f7"/><text x="275.5" y="120" fill="#80d8f7">2</text><circle cx="376.5" cy="116" r="14" fill="#151d27" stroke="#59dfcc"/><text x="376.5" y="120" fill="#59dfcc">1</text><circle cx="326" cy="69" r="14" fill="#151d27" stroke="#80d8f7"/><text x="326" y="73" fill="#80d8f7">3</text><circle cx="225" cy="22" r="14" fill="#151d27" stroke="#80d8f7"/><text x="225" y="26" fill="#80d8f7">5</text></svg>
+    <figcaption>Recursive calls for fib(5) · Illustrative tree</figcaption></figure></div>
+</div>
+<p class="intro">Two runs often take different amounts of time. <strong>The result of the calculation should stay the same.</strong></p>
+ <section class="demo" aria-label="What counts as the answer?">
+ <div class="toolbar"><h2>What counts as the answer?</h2></div>
+ <div data-example="0" >
+ <div class="pair"><div><div class="bar"><strong>Input</strong>TypeScript excerpt</div><pre tabindex="0" aria-label="TypeScript excerpt"><code><span class="line"><span class="k">function</span> <span class="f">fib</span>(n: <span class="k">number</span>): <span class="k">number</span> {</span><span class="line">  <span class="k">if</span> (n &lt;= <span class="n">1</span>) <span class="k">return</span> n;</span><span class="line">  <span class="k">return</span> <span class="f">fib</span>(n - <span class="n">1</span>) + <span class="f">fib</span>(n - <span class="n">2</span>);</span><span class="line">}</span><span class="line diff"><span class="k">const</span> N = <span class="n">40</span>;</span><span class="line">…</span><span class="line"><span class="k">const</span> result = <span class="f">fib</span>(N);</span></code></pre></div><div><div class="bar"><strong>Output</strong>Checked output</div><pre tabindex="0" aria-label="Checked output"><code><span class="line diff">fibonacci <span class="f">fib</span>(<span class="n">40</span>):<span class="n">102334155</span></span></code></pre></div></div>
+ <div class="result"><b class="">Node   ·   102,334,155</b></div></div></section>
+ <div aria-live="polite"><p class="explain" data-outcome="0" >Each call splits into two smaller calls until the input reaches zero or one. The check compares the exact integer and ignores the timing line.</p></div>
+<div class="body"><h2>Checksum verification</h2><p>All ten inputs matched their fixed Node results. A test changed the last printed digit of a floating-point result from 6 to 5. The runner rejected it. A different elapsed time passed.</p><p>These kernels are ports from Perry. The object creation case uses a typed factory in place of a class. The results establish a reference for these inputs. They tell us nothing about which compiler is fastest.</p>
+<h2 id="try">Check all ten inputs</h2><p>Use Node 26.9.0. The largest array cases allocate ten million entries each.</p>
+<div class="step"><pre><code>node benchmarks/check-synthetic.ts</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/README.md">Trace each port to its Perry source</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/check-synthetic.test.ts">Try an incorrect result</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/synthetic/LICENSE">Read the Perry notice</a></li></ul></details></div>
+</article>
+
+<footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute a test or fix ↗</a>
+<a href="index.html">Overview →</a></footer>
+</main></body></html>

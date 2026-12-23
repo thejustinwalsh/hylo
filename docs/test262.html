@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Hylo’s Test262 tool groups JavaScript language tests by feature. Use it to see what a suite covers before running it, or to organize failures from an existing run.">
+<title>Hylo · Test262</title>
+<link rel="stylesheet" href="launch.css">
+<script src="launch.js" defer></script>
+
+</head>
+<body><header><div class="wrap"><div class="mast">
+ <a class="brand" href="index.html"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true" fill="none"><path d="M4 3v26M28 3v26" stroke="#58dfcc" stroke-width="4"/><path d="M4 8l12 8 12-8M4 24l12-8 12 8" stroke="#bb89ff" stroke-width="3.5"/></svg> Hylo<span>Compiler research</span></a>
+ <div class="utility"><a href="#try">Quickstart</a><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute</a><a class="source" href="https://github.com/thejustinwalsh/hylo">GitHub ↗</a></div>
+</div>
+<nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html">Shaders</a><a href="native.html">Native compiler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html" aria-current="page">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
+<main class="wrap"><article id="test262">
+<div class="lead">
+ <div><h1>Test262 analysis</h1><p>Hylo’s Test262 tool groups JavaScript language tests by feature. Use it to see what a suite covers before running it, or to organize failures from an existing run.</p></div>
+ <div><figure><svg viewBox="0 0 450 234" width="450" height="234" aria-hidden="true" fill="#bac8d9" font-family="ui-monospace,monospace" font-size="12" text-anchor="middle">
+    <defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".75" fill="#364050"/></pattern></defs>
+    <rect width="450" height="234" fill="url(#grid)"/><path d="M0 9H18M9 0V18M432 9H450M441 0V18M0 225H18M9 216V234M432 225H450M441 216V234" stroke="#596575"/><path stroke="#567791" fill="none" d="M70 103H380M144 97l6 6-6 6M300 97l6 6-6 6"/><circle cx="73" cy="103" r="48" fill="#151d27" stroke="#be90ff"/><text x="73" y="107" fill="#be90ff">2 paths</text><text x="73" y="179">map.js</text><circle cx="225" cy="103" r="48" fill="#151d27" stroke="#71d1f8"/><text x="225" y="107" fill="#71d1f8">−1 helper</text><text x="225" y="179">_FIXTURE.js</text><circle cx="377" cy="103" r="48" fill="#151d27" stroke="#57e4c6"/><text x="377" y="107" fill="#57e4c6">1 case</text><text x="377" y="179">map.js</text></svg>
+    <figcaption>A two-path example with one helper</figcaption></figure></div>
+</div>
+<p class="intro">One file tests an array method. Another supplies data. <strong>Counting both as tests would double the inventory.</strong></p>
+ <section class="demo" aria-label="Which paths count?">
+ <div class="toolbar"><h2>Which paths count?</h2><div class="controls" role="group" aria-label="Compare examples"><button type="button" data-choice="0" aria-pressed="true">With a helper</button><button type="button" data-choice="1" aria-pressed="false">Two test files</button></div></div>
+ <div data-example="0" >
+ <div class="pair"><div><div class="bar"><strong>Input</strong>Synthetic paths</div><pre tabindex="0" aria-label="Synthetic paths"><code><span class="line">test/built-ins/Array/map.js</span><span class="line diff">test/built-ins/Array/data_FIXTURE.js</span></code></pre></div><div><div class="bar"><strong>Output</strong>Inventory JSON</div><pre tabindex="0" aria-label="Inventory JSON"><code><span class="line">[</span><span class="line">  {</span><span class="line">    <span class="s">&quot;id&quot;</span>: <span class="s">&quot;array-builtins-inventory&quot;</span>,</span><span class="line">    <span class="s">&quot;label&quot;</span>: <span class="s">&quot;Array and typed-array built-ins&quot;</span>,</span><span class="line diff">    <span class="s">&quot;rowCount&quot;</span>: <span class="n">1</span>,</span><span class="line">    <span class="s">&quot;examples&quot;</span>: [</span><span class="line">      <span class="s">&quot;test/built-ins/Array/map.js&quot;</span></span><span class="line">    ]</span><span class="line">  }</span><span class="line">]</span></code></pre></div></div>
+ <div class="result"><b class="">1 counted   ·   0 executed</b></div></div><div data-example="1" hidden>
+ <div class="pair"><div><div class="bar"><strong>Input</strong>Synthetic paths</div><pre tabindex="0" aria-label="Synthetic paths"><code><span class="line">test/built-ins/Array/map.js</span><span class="line diff">test/built-ins/Array/data.js</span></code></pre></div><div><div class="bar"><strong>Output</strong>Inventory JSON</div><pre tabindex="0" aria-label="Inventory JSON"><code><span class="line">[</span><span class="line">  {</span><span class="line">    <span class="s">&quot;id&quot;</span>: <span class="s">&quot;array-builtins-inventory&quot;</span>,</span><span class="line">    <span class="s">&quot;label&quot;</span>: <span class="s">&quot;Array and typed-array built-ins&quot;</span>,</span><span class="line diff">    <span class="s">&quot;rowCount&quot;</span>: <span class="n">2</span>,</span><span class="line">    <span class="s">&quot;examples&quot;</span>: [</span><span class="line">      <span class="s">&quot;test/built-ins/Array/data.js&quot;</span>,</span><span class="line">      <span class="s">&quot;test/built-ins/Array/map.js&quot;</span></span><span class="line">    ]</span><span class="line">  }</span><span class="line">]</span></code></pre></div></div>
+ <div class="result"><b class="">2 counted   ·   0 executed</b></div></div></section>
+ <div aria-live="polite"><p class="explain" data-outcome="0" >The suffix identifies support code. Counting every JavaScript file in this directory would double the apparent test count.</p><p class="explain" data-outcome="1" hidden>Removing the helper suffix gives the inventory two candidate paths. The classifier knows nothing about the assertions inside.</p></div>
+<div class="body"><h2>Inventory counts</h2><p>The inventory ignores duplicate paths and files ending in <code>_FIXTURE.js</code>. On these two synthetic paths the count changes from one to two when the suffix changes.</p><p>The tool never executes a test. Feature grouping is heuristic. The report reader rejects mixed Test262 revisions and keeps unimplemented rows separate. None of these counts measure ECMAScript conformance.</p>
+<h2 id="try">Classify the two paths</h2><p>Use Node 26.9.0. No upstream checkout is needed for this example.</p>
+<div class="step"><pre><code>printf '%s\n' test/built-ins/Array/{map,data_FIXTURE}.js | node packages/test262/src/cli.ts --inventory</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/test262/README.md">Use an external checkout</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/test262/src/classifier.ts">Inspect the grouping rules</a></li></ul></details></div>
+</article>
+
+<footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute a test or fix ↗</a>
+<a href="benchmarks.html">Benchmarks →</a></footer>
+</main></body></html>
