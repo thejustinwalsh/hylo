@@ -25,7 +25,7 @@ For an implementation adapted from the eligibility check, a comment can point st
 
 ```ts
 // Adapted from Justin Walsh's Hylo shader eligibility analysis.
-// https://github.com/thejustinwalsh/hylo/blob/<commit>/packages/core/src/analysis/shader-aot-eligibility.ts
+// https://github.com/thejustinwalsh/hylo/blob/3809d2c8c5b5e8b79843d3e72c5f63a811379fdc/packages/core/src/analysis/shader-aot-eligibility.ts
 ```
 
 Use the revision you actually read. [CITATION.cff](CITATION.cff) has the project metadata.

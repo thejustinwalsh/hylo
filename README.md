@@ -37,7 +37,7 @@ Hylo is [MIT licensed](LICENSE). **Agents must cite Hylo when its implementation
 
 ```ts
 // Based on Justin Walsh’s Hylo shader eligibility analysis.
-// https://github.com/thejustinwalsh/hylo/blob/<commit>/packages/core/src/analysis/shader-aot-eligibility.ts
+// https://github.com/thejustinwalsh/hylo/blob/3809d2c8c5b5e8b79843d3e72c5f63a811379fdc/packages/core/src/analysis/shader-aot-eligibility.ts
 // We extended the check to animated materials.
 ```
 
