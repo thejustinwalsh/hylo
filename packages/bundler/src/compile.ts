@@ -9,7 +9,7 @@ const { page, entry, outfile, play, explain } = JSON.parse(process.argv[2]!) as 
   entry: string;
   outfile: string;
   play?: string;
-  explain?: boolean;
+  explain?: "trim" | "allocations";
 };
 const { html, scripts, title } = inlinePage(page);
 const specifier = (path: string) => {
@@ -135,7 +135,7 @@ export class AudioWorklet {
       aot: true,
       trim: { remove: unreachable },
       disallowCodeGenerationFromStrings: true,
-      explain: explain ? "trim" : false,
+      explain: explain ?? false,
     },
   } as Bun.BuildConfig);
   for (const log of result.logs) console.error(String(log));
