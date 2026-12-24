@@ -14,7 +14,7 @@ With an empty Metal cache, the first use of each pipeline stalls a frame while M
 
 The build therefore runs the app once, off screen, with `--hylo-record-shaders`. The run lasts as long as the `--play` script, or `--shader-seconds` (4 by default, 0 to skip). [shaders.m](../../examples/ubrowser/webgpu/shaders.m) keeps each Metal shader source that wgpu compiles and adds each pipeline to a Metal binary archive. [src/shaders.ts](src/shaders.ts) packs them into the app's `shaders` folder with a manifest of SHA-256 hashes.
 
-The app compiles the packed sources on other threads as it starts, and takes pipelines from the archive. A shader that the recording did not reach compiles as before. So does one whose file is missing or changed, and the whole folder when the system build or the GPU differs. The report of a run has the counts under `shaders`. Pass `--hylo-no-shaders` to run without them and `--hylo-trace` to see what each slow frame spent its time on.
+The app compiles the packed sources on other threads as it starts, and takes pipelines from the archive. A shader that the recording did not reach compiles as before. So does one whose file is missing or changed. The archive only works on the GPU and system build that made it. On any other Mac the app still compiles the packed sources early, and Metal builds the pipelines from them. The report of a run has the counts under `shaders`. Pass `--hylo-no-shaders` to run without them and `--hylo-trace` to see what each slow frame spent its time on.
 
 `--metallib` also compiles the sources with Xcode's Metal toolchain, so that the app compiles nothing. Without the toolchain the build says so and packs the sources. This path has not run on a machine with the toolchain yet.
 

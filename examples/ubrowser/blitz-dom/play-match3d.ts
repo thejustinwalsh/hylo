@@ -20,7 +20,11 @@ export default async function ({ document, sleep, press, point }: any) {
     if (score < games.at(-1)!.score) games.push({ score, lines });
     else games[games.length - 1] = { score, lines };
   };
-  for (const column of [0, 1, 2, 3, 4, 5, 0, 2, 4, 1, 3, 5, 2, 0, 4, 3]) {
+  const matched = () => games.some(({ lines }) => lines);
+  const columns = [0, 1, 2, 3, 4, 5, 0, 2, 4, 1, 3, 5, 2, 0, 4, 3];
+  // The pieces are random. If one pass makes no match, keep playing for two more.
+  for (let drop = 0; drop < columns.length * (matched() ? 1 : 3); drop++) {
+    const column = columns[drop % columns.length]!;
     for (let i = 0; i < 6; i++) {
       const at = state()?.falling?.x;
       if (at == null || at === column) break;
@@ -35,6 +39,6 @@ export default async function ({ document, sleep, press, point }: any) {
   }
   await sleep(800);
   record();
-  if (!games.some(({ lines }) => lines)) throw new Error("No match was made");
+  if (!matched()) throw new Error("No match was made");
   return { games, hud: document.querySelector(".m3d-score-value").textContent };
 }

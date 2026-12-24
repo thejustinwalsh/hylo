@@ -218,9 +218,10 @@ assert.equal(counts.librariesCompiled, 0, "the source of the entry is prepared i
 counts = damaged(
   "other-system",
   (folder) => rewrite(folder, (copy) => void (copy.os = "0A000")),
-  /built for/,
+  /archive built for/,
 );
-assert.deepEqual([counts.pipelinesFromArchive, counts.librariesLoaded], [0, 0]);
+assert.equal(counts.pipelinesFromArchive, 0);
+assert.equal(counts.librariesCompiled, 0, "the libraries are still prepared on another system");
 
 counts = damaged(
   "no-manifest",
