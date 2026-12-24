@@ -5,6 +5,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { build as viteBuild, createServer, type BuildOptions, type ServerOptions } from "vite";
 import { native, PAGE_BUILD } from "../src/vite.ts";
 
+// The first real Vite build takes about 3 seconds, and longer on a busy computer.
+vi.setConfig({ testTimeout: 30_000 });
+
 const { build, unsupported, openDevApp } = vi.hoisted(() => ({
   build: vi.fn(),
   unsupported: vi.fn(),
