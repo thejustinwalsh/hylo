@@ -18,8 +18,13 @@ data-url = "=0.3.2"
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 peniko = "=0.6.1"
 pollster = "0.4"
+style = { package = "stylo", version = "=0.26.0" }
 vello_gpu = "=0.5.0"
 wgpu_context = "=0.11.0"
+
+# patch-crates.sh makes this folder. See blitz-paint.patch.
+[patch.crates-io]
+blitz-paint = { path = "vendor/blitz-paint" }
 
 [profile.release]
 debug = 0

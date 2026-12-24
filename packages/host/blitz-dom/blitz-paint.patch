@@ -1,0 +1,102 @@
+--- a/src/render.rs
++++ b/src/render.rs
+@@ -669,41 +669,43 @@
+                 // Save it so that the mask can be drawn untransformed by scroll offsets.
+                 let unscrolled_transform = cx.transform;
+ 
++                // CSS does not clip what sticks out of a group with opacity or a filter. So the
++                // group covers the visible area as well as the border box.
+                 let border_box = cx.frame.border_box_path().bounding_box();
+-                let filter = convert_filters(&effects.filter.0, border_box).map(Arc::new);
++                let visible_area = cx.transform.inverse().transform_rect_bbox(clip_rect);
++                let effect_area = if visible_area.is_finite() {
++                    border_box.union(visible_area)
++                } else {
++                    border_box
++                };
++                let filter = convert_filters(&effects.filter.0, effect_area).map(Arc::new);
+                 let backdrop_filter =
+                     convert_filters(&effects.backdrop_filter.0, border_box).map(Arc::new);
+ 
+-                // Adjust effect layer clip by filter expansion area
+-                //
+-                // Returns a rectangle centered at the origin representing how much the filter
+-                // expands the processing region in each direction. The rect coordinates are:
+-                // - x0: negative left expansion
+-                // - y0: negative top expansion
+-                // - x1: positive right expansion
+-                // - y1: positive bottom expansion
+-                let filter_expansion_area = filter
+-                    .as_ref()
+-                    .map(|f| f.expansion_rect())
+-                    .unwrap_or(Rect::ZERO);
+-
+-                let mut effect_layer_clip = border_box;
+-                effect_layer_clip.x0 += filter_expansion_area.x0;
+-                effect_layer_clip.y0 += filter_expansion_area.y0;
+-                effect_layer_clip.x1 += filter_expansion_area.x1;
+-                effect_layer_clip.y1 += filter_expansion_area.y1;
++                // The backdrop filter applies inside the rounded border box, and the content is
++                // not clipped to it. So it has a layer of its own, below the content.
++                let backdrop_layer_pushed = self.layer_manager.maybe_push_layer(
++                    scene,
++                    backdrop_filter.is_some(),
++                    BlendMode::default(),
++                    opacity,
++                    cx.transform,
++                    &cx.frame.border_box_path(),
++                    None,
++                    backdrop_filter,
++                );
++                self.layer_manager.maybe_pop_layer(scene, backdrop_layer_pushed);
+ 
+                 // Opacity/Filter layer if box has opacity or a filter.
+-                // Clipped to border-box as it needs to include the background and borders.
+                 self.layer_manager.maybe_with_layer(
+                     scene,
+-                    has_opacity || filter.is_some() || backdrop_filter.is_some(),
++                    has_opacity || filter.is_some(),
+                     BlendMode::default(),
+                     opacity,
+                     cx.transform,
+-                    &effect_layer_clip,
++                    &effect_area,
+                     filter,
+-                    backdrop_filter,
++                    None,
+                     |scene| {
+                         if paints_own_box {
+                             cx.draw_background(scene);
+@@ -741,6 +743,8 @@
+                                 };
+ 
+                                 cx.transform = self.scrolled_transform(node, cx.transform);
++                                // These are above the background and below all other content.
++                                cx.draw_negative_children(scene, cx.transform, child_clip_rect);
+                                 cx.draw_image(scene);
+                                 #[cfg(feature = "svg")]
+                                 cx.draw_svg(scene);
+@@ -1225,7 +1229,7 @@
+         }
+     }
+ 
+-    fn draw_children(
++    fn draw_negative_children(
+         &self,
+         scene: &mut impl PaintScene,
+         parent_style_transform: Affine,
+@@ -1248,7 +1252,14 @@
+                 );
+             }
+         }
++    }
+ 
++    fn draw_children(
++        &self,
++        scene: &mut impl PaintScene,
++        parent_style_transform: Affine,
++        clip_rect: Rect,
++    ) {
+         // Regular children
+         if let Some(children) = &*self.node.paint_children.borrow() {
+             for child_id in children {

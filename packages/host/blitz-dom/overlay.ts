@@ -60,7 +60,10 @@ struct Blur { direction: vec2f, deviation: f32, radius: f32 }
 }`;
 // Puts the filtered picture back over its area.
 const restore = `
-struct Restore { origin: vec2f, size: vec2f, color: mat4x4f, constant: vec3f, opacity: f32 }
+struct Restore {
+  origin: vec2f, size: vec2f, color: mat4x4f, constant: vec3f, opacity: f32,
+  shape: vec4f, radii: vec4f, axes: vec4f, offset: vec2f,
+}
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var mirrored: sampler;
 @group(0) @binding(2) var<uniform> restore: Restore;
@@ -70,7 +73,16 @@ struct Restore { origin: vec2f, size: vec2f, color: mat4x4f, constant: vec3f, op
 @fragment fn fragment(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let source = textureSampleLevel(picture, mirrored, (at.xy - restore.origin) / restore.size, 0.0);
   let color = (restore.color * vec4f(source.rgb, 1.0)).rgb + restore.constant;
-  return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)) * restore.opacity, restore.opacity);
+  // The distance to the element's rounded border box.
+  let local = restore.axes.xy * at.x + restore.axes.zw * at.y + restore.offset;
+  let half = (restore.shape.zw - restore.shape.xy) * 0.5;
+  let middle = local - restore.shape.xy - half;
+  let side = select(restore.radii.wz, restore.radii.xy, middle.y < 0.0);
+  let radius = select(side.y, side.x, middle.x < 0.0);
+  let edge = abs(middle) - half + radius;
+  let away = length(max(edge, vec2f(0.0))) + min(max(edge.x, edge.y), 0.0) - radius;
+  let cover = saturate(0.5 - away / max(fwidth(away), 1e-6)) * restore.opacity;
+  return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)) * cover, cover);
 }`;
 
 const over: GPUBlendState = {
@@ -312,6 +324,7 @@ export class Overlay {
         // WGSL stores a matrix by column. The picture is opaque.
         ...[0, 1, 2, 3].flatMap((column) => [0, 1, 2, 3].map((row) => c[row * 5 + column]!)),
         ...[c[4]!, c[9]!, c[14]!, backdrop.opacity],
+        ...[...backdrop.shape, ...backdrop.radii, ...backdrop.inverse, 0, 0],
       ]);
       this.#scratch[index] = { key, copy, owned, steps, last: bind(filters.restore, one, values) };
     }
