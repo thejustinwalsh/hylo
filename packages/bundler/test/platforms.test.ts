@@ -21,6 +21,8 @@ import { isPublished, planFor } from "../native/publish.mjs";
 // @ts-expect-error plain JavaScript without types
 import { needsBuild } from "../native/release-plan.mjs";
 // @ts-expect-error plain JavaScript without types
+import { checkReport, projectManifest } from "../native/e2e/run.mjs";
+// @ts-expect-error plain JavaScript without types
 import { closure, relativeImports } from "../native/stage.mjs";
 // @ts-expect-error plain JavaScript without types
 import { folderOf } from "../native/unpack.mjs";
@@ -420,5 +422,44 @@ describe("the staged main package", () => {
     expect(files).toContain("packages/host/webgpu/native-window.ts");
     expect(files).toContain("packages/ubrowser/core.ts");
     expect(files.every((file: string) => !file.includes("node_modules"))).toBe(true);
+  });
+});
+
+describe("the end-to-end test", () => {
+  it("installs the command and takes every platform package from its file", () => {
+    const manifest = projectManifest({ name: "game", devDependencies: { vite: "1.0.0" } }, [
+      { path: "/t/main.tgz", name: "main", platform: false },
+      { path: "C:\\t\\main-win32-x64.tgz", name: "main-win32-x64", platform: true },
+    ]);
+    expect(manifest.devDependencies).toEqual({ vite: "1.0.0", main: "file:/t/main.tgz" });
+    expect(manifest.overrides).toEqual({ "main-win32-x64": "file:C:/t/main-win32-x64.tgz" });
+    expect(manifest.optionalDependencies).toEqual(manifest.overrides);
+    expect(() => projectManifest({}, [])).toThrow("one tarball of the main package");
+  });
+
+  const report = (errors: string[], presented = 30) =>
+    JSON.stringify({ errors, presented, target: "texture 4x4" });
+  const script = (before: number[], after: number[], score = 1) =>
+    "script: " + JSON.stringify({ before, after, score, text: String(score) });
+
+  it("accepts a green and then pink backdrop with one point", () => {
+    const output = ["noise", script([8, 103, 34], [103, 8, 34]), report([])].join("\n");
+    expect(checkReport(output)).toMatchObject({ score: 1, presented: 30 });
+  });
+
+  it("refuses errors, wrong colors, a wrong score and a run without frames", () => {
+    const good = script([8, 103, 34], [103, 8, 34]);
+    expect(() => checkReport([good, report(["boom"])].join("\n"))).toThrow("boom");
+    expect(() => checkReport(report([]))).toThrow("no result");
+    expect(() => checkReport([script([0, 0, 0], [103, 8, 34]), report([])].join("\n"))).toThrow(
+      "not green and then pink",
+    );
+    expect(() => checkReport([script([8, 103, 34], [8, 103, 34]), report([])].join("\n"))).toThrow(
+      "not green and then pink",
+    );
+    expect(() =>
+      checkReport([script([8, 103, 34], [103, 8, 34], 2), report([])].join("\n")),
+    ).toThrow("not 1");
+    expect(() => checkReport([good, report([], 0)].join("\n"))).toThrow("no frame");
   });
 });

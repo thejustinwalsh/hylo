@@ -1,0 +1,117 @@
+name: Build a Hylo native app
+description: >
+  Builds a Vite game into a native app for the runner's own system and uploads
+  the app folder. Run it once per system in a matrix. The game lists the Hylo
+  bundler as a dev dependency, so each build uses the version that the game pins.
+inputs:
+  folder:
+    description: The game's folder, with its package.json and Vite config.
+    default: "."
+  name:
+    description: The name of the executable. The default is the folder's name.
+    default: ""
+  play:
+    description: A play script to compile into the app, from the game's folder.
+    default: ""
+  arguments:
+    description: More arguments for `hylo build`, such as --optimize game.
+    default: ""
+  runner:
+    description: How to run the installed command, npx or bunx.
+    default: npx
+  install:
+    description: Install the game's dependencies first, from its lockfile.
+    default: "true"
+  node-version:
+    description: The Node.js to set up. Leave empty when the job has set one up, 22.14 or later.
+    default: "24"
+  artifact:
+    description: >
+      The name of the uploaded artifact. The default is the app's name with the
+      system, as in game-linux-x64. Leave empty to upload nothing.
+    default: auto
+  retention-days:
+    description: How long to keep the artifact.
+    default: "14"
+outputs:
+  app:
+    description: The folder with the app, in the game's folder.
+    value: ${{ steps.build.outputs.app }}
+  artifact:
+    description: The name of the uploaded artifact.
+    value: ${{ steps.build.outputs.artifact }}
+runs:
+  using: composite
+  steps:
+    - if: inputs.node-version != ''
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        package-manager-cache: false
+    - name: Install a display and a software Vulkan driver
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        # The build runs the app once, off screen, to record its pipelines.
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends xvfb libvulkan1 mesa-vulkan-drivers libfontconfig1
+    - name: Install the game's dependencies
+      if: inputs.install == 'true'
+      shell: bash
+      working-directory: ${{ inputs.folder }}
+      run: |
+        if [[ -f bun.lock || -f bun.lockb ]]; then bun install --frozen-lockfile
+        elif [[ -f package-lock.json ]]; then npm ci
+        else npm install
+        fi
+    - name: Build the app
+      id: build
+      shell: bash
+      working-directory: ${{ inputs.folder }}
+      env:
+        HYLO_NAME: ${{ inputs.name }}
+        HYLO_PLAY: ${{ inputs.play }}
+        HYLO_ARGUMENTS: ${{ inputs.arguments }}
+        HYLO_RUNNER: ${{ inputs.runner }}
+        HYLO_ARTIFACT: ${{ inputs.artifact }}
+      run: |
+        case "$HYLO_RUNNER" in
+          npx) hylo=(npx --no-install hylo) ;;
+          bunx) hylo=(bunx --no-install hylo) ;;
+          *) echo "runner must be npx or bunx" >&2; exit 1 ;;
+        esac
+        display=()
+        if [[ "$RUNNER_OS" == Linux ]]; then
+          display=(xvfb-run -a)
+          # Runners for arm64 have no Google Chrome.
+          command -v google-chrome >/dev/null || "${hylo[@]}" browser --with-deps
+        fi
+        name="${HYLO_NAME:-$(basename "$PWD")}"
+        arguments=(build . --out dist-native --name "$name")
+        if [[ -n "$HYLO_PLAY" ]]; then arguments+=(--play "$HYLO_PLAY"); fi
+        # Split the extra arguments at spaces, as a shell would.
+        read -r -a more <<< "$HYLO_ARGUMENTS"
+        ${display[@]+"${display[@]}"} "${hylo[@]}" "${arguments[@]}" ${more[@]+"${more[@]}"}
+        system="$(node -p 'process.platform + "-" + process.arch')"
+        if [[ "$HYLO_ARTIFACT" == auto ]]; then HYLO_ARTIFACT="$name-$system"; fi
+        app="$PWD/dist-native"
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          app="$(cygpath -m "$app")"
+          upload="$app"
+        else
+          # An artifact does not keep file modes, so pack the app first.
+          upload="$RUNNER_TEMP/$name-$system.tar.gz"
+          tar -czf "$upload" -C "$app" .
+        fi
+        {
+          echo "app=$app"
+          echo "artifact=$HYLO_ARTIFACT"
+          echo "upload=$upload"
+        } >> "$GITHUB_OUTPUT"
+    - if: steps.build.outputs.artifact != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.build.outputs.artifact }}
+        path: ${{ steps.build.outputs.upload }}
+        if-no-files-found: error
+        retention-days: ${{ inputs.retention-days }}

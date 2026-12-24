@@ -1,7 +1,7 @@
 // Runs in the pinned Bun: compiles a built page and the native host into one
 // executable. build.ts passes the options as JSON.
 import { rmSync } from "node:fs";
-import { relative, dirname, join } from "node:path";
+import { relative, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inlinePage } from "../../host/blitz-dom/inline-page.ts";
 import { platformOf } from "./platforms.ts";
@@ -30,7 +30,9 @@ const {
 };
 const { html, scripts, title } = inlinePage(page);
 const specifier = (path: string) => {
+  // On Windows a file on another drive has no relative path.
   const from = relative(dirname(entry), path).replaceAll("\\", "/");
+  if (isAbsolute(from)) return JSON.stringify(from);
   return JSON.stringify(from.startsWith(".") ? from : "./" + from);
 };
 const source = `

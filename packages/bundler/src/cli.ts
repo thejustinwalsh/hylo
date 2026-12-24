@@ -3,6 +3,7 @@ import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { build, describe, unsupported } from "./build.ts";
 import { serve } from "./dev.ts";
+import { installBrowser } from "./native-app.ts";
 import { record } from "./record.ts";
 import { previewSplash, readSplash } from "./splash.ts";
 
@@ -10,10 +11,12 @@ const usage = `Usage: hylo dev [folder]
        hylo build [folder] [--out folder] [--name name] [--title title] [--optimize none|game|all] [--explain trim|allocations] [--shader-seconds N] [--metallib] [--splash file|none] [--no-scene-precache]
        hylo record [folder] [--scripts] [--play script]... [--seconds N] [--check | --replace]
        hylo splash [folder] [--splash file] [--shot out.png]
+       hylo browser [--with-deps]
 
 hylo dev starts the game's Vite dev server and opens the game in a native window, with hot updates.
 
-hylo build makes a native macOS app folder from a Vite game. The game's files don't change.
+hylo build makes a native app folder from a Vite game, for the system that it runs on:
+macOS on arm64, Linux on x64 or arm64, or Windows on x64. The game's files don't change.
 --optimize runs the Hylo optimizer on the game's code, or also on three.js.
 --shader-seconds is how long the build runs the app to record its shaders. The default is 4, and 0 records none.
 --metallib also compiles the recorded shaders with Xcode's Metal toolchain. This path is not verified yet.
@@ -30,7 +33,10 @@ Later builds compile everything in that folder. Record as many sessions as you l
 --check writes nothing and fails if the sessions use a pipeline that is not recorded yet.
 --replace drops the earlier recordings, for example after a three.js update.
 
-hylo splash shows the splash page with made-up progress. --shot writes one frame to a PNG instead.`;
+hylo splash shows the splash page with made-up progress. --shot writes one frame to a PNG instead.
+
+hylo browser downloads a Chromium for builds on a system without Google Chrome.
+--with-deps also installs the system packages that it needs.`;
 
 try {
   const { values, positionals } = parseArgs({
@@ -51,6 +57,7 @@ try {
       title: { type: "string" },
       shot: { type: "string" },
       "no-scene-precache": { type: "boolean" },
+      "with-deps": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -61,6 +68,8 @@ try {
     const reason = unsupported();
     if (reason) throw new Error(reason);
     await serve(root);
+  } else if (command === "browser") {
+    if (!installBrowser(!!values["with-deps"])) process.exitCode = 1;
   } else if (command === "record") {
     const { play = [], seconds, check = false } = values;
     if (check && values.replace) throw new Error(usage);
