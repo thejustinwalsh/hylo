@@ -2,6 +2,7 @@
 // Prepares the main package for `npm pack`: writes dist/, which mirrors the
 // part of this repository that a native build uses. The files keep their
 // paths, so every relative import and path works as it does in a checkout.
+// The installed package has no ubrowser package, so its imports become relative.
 //
 // dist/packages/bundler/src/*.js     the command and both plugins, bundled for Node
 // dist/packages/bundler/src/...      compile.ts and what it imports, for the pinned Bun
@@ -32,6 +33,20 @@ const entries = [
 /** What Node or Bun runs: the command, the plugins, and the modules that the Vite plugin loads by address. */
 const commands = ["cli.ts", "vite.ts", "bun.ts", "build.ts", "dev.ts", "oxlint.ts"];
 
+/** The files behind the imports of μBrowser by name. */
+const ubrowser = { "ubrowser/core": "packages/ubrowser/core.ts" };
+const byName = /(\bfrom\s*|\bimport\s*|\bimport\(\s*)["'](ubrowser(?:\/[^"']+)?)["']/g;
+
+/** The source of the file at `path`, with each import of μBrowser by name as a relative import. */
+export function withRelativeUbrowser(path, text) {
+  return text.replace(byName, (_, before, name) => {
+    if (!Object.hasOwn(ubrowser, name))
+      throw new Error(`${path} imports ${name}, which is not packed`);
+    const target = relative(dirname(path), ubrowser[name]).replaceAll("\\", "/");
+    return before + JSON.stringify(target.startsWith(".") ? target : "./" + target);
+  });
+}
+
 /** The relative imports of a source text, including `new URL("./x", import.meta.url)`. */
 export function relativeImports(text) {
   const found = new Set();
@@ -57,7 +72,7 @@ export function closure(
     if (seen.has(path) || !isFile(join(root, path))) return;
     seen.add(path);
     if (!/\.(?:ts|tsx|mjs|js)$/.test(path)) return;
-    for (const specifier of relativeImports(read(join(root, path)))) {
+    for (const specifier of relativeImports(withRelativeUbrowser(path, read(join(root, path))))) {
       const target = relative(root, resolve(root, dirname(path), specifier)).replaceAll("\\", "/");
       if (target.startsWith(".."))
         throw new Error(`${path} imports ${specifier}, outside the repository`);
@@ -91,7 +106,13 @@ if (process.argv[1] !== fileURLToPath(import.meta.url)) {
 } else {
   rmSync(dist, { recursive: true, force: true });
   const files = closure(repository, entries);
-  for (const file of files) cpSync(join(repository, file), join(dist, file));
+  for (const file of files) {
+    cpSync(join(repository, file), join(dist, file));
+    if (!/\.(?:ts|mjs|js)$/.test(file)) continue;
+    const text = readFileSync(join(repository, file), "utf8");
+    const packed = withRelativeUbrowser(file, text);
+    if (packed !== text) writeFileSync(join(dist, file), packed);
+  }
   // Files that the sources read by path, not by import.
   for (const entry of readdirSync(join(bundler, "src"), { withFileTypes: true }))
     if (entry.isFile() && !/\.ts$/.test(entry.name))

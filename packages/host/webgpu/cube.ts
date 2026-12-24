@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { readTexture, encodePng, type IPixelData } from "./binding.ts";
-import { install } from "../../../packages/ubrowser/core.ts";
+import { install } from "ubrowser/core";
 import { createHost } from "./host.ts";
 import { reportDirectory } from "./host-paths.ts";
 

@@ -23,7 +23,7 @@ import { needsBuild } from "../native/release-plan.mjs";
 // @ts-expect-error plain JavaScript without types
 import { checkReport, projectManifest } from "../native/e2e/run.mjs";
 // @ts-expect-error plain JavaScript without types
-import { closure, relativeImports } from "../native/stage.mjs";
+import { closure, relativeImports, withRelativeUbrowser } from "../native/stage.mjs";
 // @ts-expect-error plain JavaScript without types
 import { folderOf } from "../native/unpack.mjs";
 
@@ -412,6 +412,16 @@ describe("the staged main package", () => {
     ]);
     expect(() => closure("/r", ["x/escape.ts"], read, isFile)).toThrow("outside the repository");
     expect(() => closure("/r", ["x/missing.ts"], read, isFile)).toThrow("does not exist");
+  });
+
+  it("packs imports of μBrowser by name as relative imports", () => {
+    const pack = (text: string) => withRelativeUbrowser("packages/host/webgpu/host.ts", text);
+    expect(pack('import { install } from "ubrowser/core";')).toBe(
+      'import { install } from "../../ubrowser/core.ts";',
+    );
+    expect(pack('await import("ubrowser/core")')).toBe('await import("../../ubrowser/core.ts")');
+    expect(pack('import "./ubrowser/core";')).toBe('import "./ubrowser/core";');
+    expect(() => pack('import "ubrowser/other";')).toThrow("not packed");
   });
 
   it("includes the host and the files of the platform table", () => {
