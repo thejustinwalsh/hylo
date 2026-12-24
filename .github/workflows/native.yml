@@ -209,7 +209,9 @@ jobs:
             echo "== $flags"
             # shellcheck disable=SC2086
             xvfb-run -a gdb -batch -ex "handle SIGPWR SIGXCPU SIGUSR1 nostop noprint" -ex run \
-              -ex "info sharedlibrary" -ex bt -ex "thread apply all bt 12" --args ./game $flags 2>&1 | tail -150 || true
+              -ex bt -ex "info sharedlibrary" --args ./game $flags > "$RUNNER_TEMP/gdb.txt" 2>&1 || true
+            grep -n -A70 "SIGSEGV\|SIGILL\|SIGABRT\|SIGBUS" "$RUNNER_TEMP/gdb.txt" | cut -c1-220 | head -150
+            tail -5 "$RUNNER_TEMP/gdb.txt"
           done
       - name: Install the test game with bun
         run: node packages/bundler/native/e2e/run.mjs prepare --tarballs "$RUNNER_TEMP/tarballs" --work "$RUNNER_TEMP/game-bun" --manager bun
