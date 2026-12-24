@@ -19,7 +19,7 @@ import {
 import type { StepReport } from "./script.ts";
 
 const runner = fileURLToPath(
-  new URL("../../../examples/ubrowser/blitz-dom/run.sh", import.meta.url),
+  new URL("../../../packages/host/blitz-dom/run.sh", import.meta.url),
 );
 
 export interface RecordOptions {

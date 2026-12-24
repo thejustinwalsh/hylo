@@ -37,8 +37,8 @@ import { PAGE_BUILD } from "./vite.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
 
 const repository = fileURLToPath(new URL("../../..", import.meta.url));
-const host = join(repository, "examples/ubrowser/blitz-dom");
-const webgpu = join(repository, "examples/ubrowser/webgpu");
+const host = join(repository, "packages/host/blitz-dom");
+const webgpu = join(repository, "packages/host/webgpu");
 
 /** Which code the Hylo optimizer changes: none, the game's, or also three.js. */
 export type Optimize = "none" | "game" | "all";

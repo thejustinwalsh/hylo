@@ -54,7 +54,7 @@ export function generate() {
   // What the host imports when an app is compiled, at the versions that the
   // examples in this repository pin.
   const read = (path) => JSON.parse(readFileSync(join(repository, path), "utf8"));
-  const audio = read("examples/ubrowser/webgpu/audio/package.json").dependencies;
+  const audio = read("packages/host/webgpu/audio/package.json").dependencies;
   const page = read("examples/ubrowser/dom-composition/package.json").devDependencies;
   const dependencies = {
     "node-web-audio-api": audio["node-web-audio-api"],

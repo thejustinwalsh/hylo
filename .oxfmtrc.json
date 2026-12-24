@@ -1,3 +1,8 @@
 {
-  "ignorePatterns": ["**/AGENTS.md", "vendor/**", ".stryker-tmp/**"]
+  "ignorePatterns": [
+    "**/AGENTS.md",
+    "vendor/**",
+    ".stryker-tmp/**",
+    "packages/host/**"
+  ]
 }

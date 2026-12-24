@@ -1,5 +1,5 @@
 // Packs the Metal shaders that a recording run of the app compiled. The app
-// loads them from its `shaders` folder: see examples/ubrowser/webgpu/shaders.m.
+// loads them from its `shaders` folder: see packages/host/webgpu/shaders.m.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";

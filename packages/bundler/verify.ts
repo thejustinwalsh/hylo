@@ -30,7 +30,7 @@ try {
     root,
     out: join(folder, "built"),
     name: "match3d",
-    play: join(repository, "examples/ubrowser/blitz-dom/play-match3d.ts"),
+    play: join(repository, "packages/host/blitz-dom/play-match3d.ts"),
     // Only the menu. The recordings in the game's folder have to cover the rest.
     shaderSeconds: 1,
   });

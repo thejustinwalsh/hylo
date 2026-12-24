@@ -14,7 +14,7 @@ The first update samples the pointer. After the pointer moves, the second update
 
 For a real control integration, the [headless three.js research examples](../../examples/ubrowser/research/README.md) run unmodified OrbitControls with mouse and gamepad inputs, then check the exact camera result and host frame traces. [Product page](https://tjw.dev/hylo/ubrowser.html).
 
-For a visible native window, the optional [SDL3 Metal WebGPU prototype](../../examples/ubrowser/webgpu/README.md) exercises the unmodified three.js WebGPURenderer r184 through a real swapchain. That host is separate from this dependency-free library.
+For a visible native window, the optional [SDL3 Metal WebGPU prototype](../../packages/host/webgpu/README.md) exercises the unmodified three.js WebGPURenderer r184 through a real swapchain. That host is separate from this dependency-free library.
 
 ## Library map
 
@@ -36,4 +36,4 @@ People and agents are welcome. **Agents must cite Justin Walsh’s [Hylo](https:
 
 **Send fixes [upstream](https://github.com/thejustinwalsh/hylo/pulls) with a failing regression test.** For unresolved bugs, [open an issue](https://github.com/thejustinwalsh/hylo/issues) with the host, input sequence and expected and observed events. See [Contributing](../../CONTRIBUTING.md).
 
-The optional [native WebAudio example](../../examples/ubrowser/webgpu/audio/README.md) supplies the Rust audio engine through the `AudioModule` constructor contract. The same host runs an ordinary Three.js positional-audio scene on Metal and as a Bun AOT executable.
+The optional [native WebAudio example](../../packages/host/webgpu/audio/README.md) supplies the Rust audio engine through the `AudioModule` constructor contract. The same host runs an ordinary Three.js positional-audio scene on Metal and as a Bun AOT executable.

@@ -2,7 +2,7 @@
 
 `bun run hylo build <folder>` builds a Vite game with its own Vite and config, then compiles the page and the native host into a macOS arm64 app folder. The game's files must not change.
 
-[src/build.ts](src/build.ts) runs the steps. [src/window-access.ts](src/window-access.ts) resolves `window.x` to `globalThis.x` so that Bun can trim the runtime. [src/compile.ts](src/compile.ts) runs in the pinned Bun. The host lives in [examples/ubrowser/blitz-dom](../../examples/ubrowser/blitz-dom/README.md). Follow its setup steps first.
+[src/build.ts](src/build.ts) runs the steps. [src/window-access.ts](src/window-access.ts) resolves `window.x` to `globalThis.x` so that Bun can trim the runtime. [src/compile.ts](src/compile.ts) runs in the pinned Bun. The host lives in [packages/host/blitz-dom](../../packages/host/blitz-dom/README.md). Follow its setup steps first.
 
 ## Vite plugin
 
@@ -41,13 +41,13 @@ One run cannot reach every shader, so record the game first and build from the r
 
 A recording is JSON with WGSL and complete WebGPU pipeline descriptors under SHA-256 keys ([src/recordings.ts](src/recordings.ts)). It names no GPU, system or Metal output, so sessions from different machines merge. A pipeline whose layout came from `getBindGroupLayout` cannot be recorded and is counted as `skipped`.
 
-`hylo build` runs the app once, off screen, for `--shader-seconds` (4 by default, 0 to skip) or as long as the `--play` script, and then creates every recorded pipeline. [shaders.m](../../examples/ubrowser/webgpu/shaders.m) keeps each Metal shader source that wgpu compiles and adds each pipeline to a Metal binary archive. [src/shaders.ts](src/shaders.ts) packs them into the app's `shaders` folder with a manifest of SHA-256 hashes.
+`hylo build` runs the app once, off screen, for `--shader-seconds` (4 by default, 0 to skip) or as long as the `--play` script, and then creates every recorded pipeline. [shaders.m](../../packages/host/webgpu/shaders.m) keeps each Metal shader source that wgpu compiles and adds each pipeline to a Metal binary archive. [src/shaders.ts](src/shaders.ts) packs them into the app's `shaders` folder with a manifest of SHA-256 hashes.
 
 The app compiles the packed sources on other threads as it starts, and takes pipelines from the archive. A shader that the recording did not reach compiles as before. So does one whose file is missing or changed. The archive only works on the GPU and system build that made it. On any other Mac the app still compiles the packed sources early, and Metal builds the pipelines from them. The report of a run has the counts under `shaders`. Pass `--hylo-no-shaders` to run without them and `--hylo-trace` to see what each slow frame spent its time on.
 
 The app also ships the recording as `shaders/pipelines.json`. Before the game's code loads, it makes every recorded pipeline on other threads with a device of its own. Metal keeps the result, so the game's own pipelines are ready on any GPU and system build.
 
-`createRenderPipelineAsync` and `createComputePipelineAsync` are real here: [async-pipelines.ts](../../examples/ubrowser/webgpu/async-pipelines.ts) makes them on other threads, while wgpu-bun would block. While recording they block, so that every pipeline is seen.
+`createRenderPipelineAsync` and `createComputePipelineAsync` are real here: [async-pipelines.ts](../../packages/host/webgpu/async-pipelines.ts) makes them on other threads, while wgpu-bun would block. While recording they block, so that every pipeline is seen.
 
 [src/scene-precache.ts](src/scene-precache.ts) changes three.js's WebGPU module in the build. After a render it looks for objects that the scene has but does not show, because they are hidden or out of view, and passes them to `compileAsync`. `--no-scene-precache` turns it off. It does not cover an object that is added in view, a material that changes later, shadow passes, or a scene with its own `onBeforeRender`. A recording covers those.
 
@@ -78,7 +78,7 @@ The page is HTML and CSS without scripts. Its images (PNG, JPEG, WebP), fonts (T
 
 [src/fonts.ts](src/fonts.ts) downloads the Google Fonts stylesheets that the page or its code names, and their fonts, into the app. The app itself loads no style or font from the network. If the download fails, the build warns and the app uses the system's fonts. A stylesheet URL that the code puts together at run time is not found. Check that each font's license allows a copy in an app.
 
-`backdrop-filter` works over the game's canvas. Blitz's renderer ignores it, so [backdrop.rs](../../examples/ubrowser/blitz-dom/src/backdrop.rs) splits the painted page there and [overlay.ts](../../examples/ubrowser/blitz-dom/overlay.ts) filters the picture between the layers. The filtered area is the element's box without its rounded corners. An element inside a group with opacity, a filter or a blend mode has no backdrop.
+`backdrop-filter` works over the game's canvas. Blitz's renderer ignores it, so [backdrop.rs](../../packages/host/blitz-dom/src/backdrop.rs) splits the painted page there and [overlay.ts](../../packages/host/blitz-dom/overlay.ts) filters the picture between the layers. The filtered area is the element's box without its rounded corners. An element inside a group with opacity, a filter or a blend mode has no backdrop.
 
 ## Tests
 

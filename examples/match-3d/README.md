@@ -13,7 +13,7 @@ npm run dev
 
 ## Native app
 
-This needs macOS on arm64. First follow the setup steps in the [native host](../ubrowser/blitz-dom/README.md). Then run this from the repository root:
+This needs macOS on arm64. First follow the setup steps in the [native host](../../packages/host/blitz-dom/README.md). Then run this from the repository root:
 
 ```sh
 npm --prefix examples/match-3d ci
