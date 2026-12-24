@@ -6,15 +6,15 @@ on:
     paths:
       - .github/workflows/native.yml
       - packages/bundler/**
-      - examples/ubrowser/webgpu/**
-      - examples/ubrowser/blitz-dom/**
+      - packages/host/webgpu/**
+      - packages/host/blitz-dom/**
       - "!**/*.md"
   pull_request:
     paths:
       - .github/workflows/native.yml
       - packages/bundler/**
-      - examples/ubrowser/webgpu/**
-      - examples/ubrowser/blitz-dom/**
+      - packages/host/webgpu/**
+      - packages/host/blitz-dom/**
       - "!**/*.md"
   workflow_dispatch:
   workflow_call:
@@ -91,7 +91,7 @@ jobs:
           path: |
             .reports/native/${{ matrix.key }}/blitz-target
             .reports/native/cargo-registry
-          key: native-${{ matrix.key }}-${{ hashFiles('examples/ubrowser/blitz-dom/Cargo.lock', 'packages/bundler/native/versions.sh', 'packages/bundler/native/linux-builder.Dockerfile') }}
+          key: native-${{ matrix.key }}-${{ hashFiles('packages/host/blitz-dom/Cargo.lock', 'packages/bundler/native/versions.sh', 'packages/bundler/native/linux-builder.Dockerfile') }}
       - name: Install the pinned Rust
         if: runner.os != 'Linux'
         env:

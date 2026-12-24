@@ -2,7 +2,7 @@
 // executable. build.ts passes the options as JSON.
 import { rmSync } from "node:fs";
 import { relative, dirname } from "node:path";
-import { inlinePage } from "../../../examples/ubrowser/blitz-dom/inline-page.ts";
+import { inlinePage } from "../../../packages/host/blitz-dom/inline-page.ts";
 
 const {
   page,

@@ -62,7 +62,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.argv.slice(2);
   if (!targets[key])
     throw new Error("usage: licenses.mjs <" + Object.keys(targets).join("|") + ">");
-  const manifest = join(here, "../../../examples/ubrowser/blitz-dom/Cargo.toml");
+  const manifest = join(here, "../../../packages/host/blitz-dom/Cargo.toml");
   const metadata = JSON.parse(
     execFileSync(
       "cargo",

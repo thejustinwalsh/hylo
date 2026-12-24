@@ -51,7 +51,7 @@ try {
     root: join(repository, "examples/match-3d"),
     out: app,
     name: "match3d",
-    play: join(repository, "examples/ubrowser/blitz-dom/play-match3d.ts"),
+    play: join(repository, "packages/host/blitz-dom/play-match3d.ts"),
   });
   if (typeof result.shaders === "string") throw new Error(result.shaders);
   const prepared: ReturnType<typeof play>[] = [];

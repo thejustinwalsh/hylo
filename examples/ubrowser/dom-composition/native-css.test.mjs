@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { transformNativeCss } from "./native-css.mjs";
+import { transformNativeCss } from "../../../packages/host/dom-composition/native-css.mjs";
 
 test("form controls get border-box sizing that the page can override", () => {
   const { css } = transformNativeCss("button { box-sizing: content-box }");

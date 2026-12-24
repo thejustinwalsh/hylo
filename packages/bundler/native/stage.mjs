@@ -28,9 +28,9 @@ const repository = resolve(bundler, "../..");
 const entries = [
   "packages/bundler/src/compile.ts",
   "packages/bundler/src/script.ts",
-  "examples/ubrowser/blitz-dom/page.ts",
-  "examples/ubrowser/blitz-dom/run.ts",
-  "examples/ubrowser/blitz-dom/bake.mjs",
+  "packages/host/blitz-dom/page.ts",
+  "packages/host/blitz-dom/run.ts",
+  "packages/host/blitz-dom/bake.mjs",
 ];
 
 /** The relative imports of a source text, including `new URL("./x", import.meta.url)`. */

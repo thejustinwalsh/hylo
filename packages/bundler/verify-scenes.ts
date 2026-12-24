@@ -22,7 +22,7 @@ try {
     const { stdout, stderr } = spawnSync(
       "bash",
       [
-        join(repository, "examples/ubrowser/blitz-dom/run.sh"),
+        join(repository, "packages/host/blitz-dom/run.sh"),
         join(dist, "index.html"),
         "--offscreen",
         "--play=" + join(repository, "packages/bundler/test/fixtures/hidden-objects/reveal.ts"),

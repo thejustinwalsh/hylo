@@ -21,7 +21,7 @@ bun run bootstrap
 bun run verify:webgpu:metal
 ```
 
-All three proofs open a visible window and exit after a bounded sequence. This includes the 360-frame Three.js run, the 60-frame React Three Fiber run and the Rust bridge smoke test. A missing display or unavailable surface causes a clear failure or a bounded skip and recovery. The script builds optional local binaries and writes screenshots and JSON observations under `.reports/`. To run only the Three.js prototype, use `examples/ubrowser/webgpu/run.sh --frames=360` after setup. For the React Three Fiber scene, use `examples/ubrowser/webgpu/run.sh --r3f`. For the direct Rust experiment, use `examples/ubrowser/webgpu/run-rust-clear.sh`.
+All three proofs open a visible window and exit after a bounded sequence. This includes the 360-frame Three.js run, the 60-frame React Three Fiber run and the Rust bridge smoke test. A missing display or unavailable surface causes a clear failure or a bounded skip and recovery. The script builds optional local binaries and writes screenshots and JSON observations under `.reports/`. To run only the Three.js prototype, use `packages/host/webgpu/run.sh --frames=360` after setup. For the React Three Fiber scene, use `packages/host/webgpu/run.sh --r3f`. For the direct Rust experiment, use `packages/host/webgpu/run-rust-clear.sh`.
 
 The [recorded Metal evidence](reference-metal.json) contains the actual results including frame, pixel, resource and buffer-transfer checks.
 
@@ -40,9 +40,9 @@ The wgpu-bun experiment remains a comparison and feasibility harness. Its surfac
 Bun 1.5.0 can compile the Three.js application and its JavaScript dependencies to machine code ahead of time. From the repository root:
 
 ```sh
-bash examples/ubrowser/webgpu/setup.sh
-bash examples/ubrowser/webgpu/build-executable.sh aot
-examples/ubrowser/webgpu/.reports/standalone-aot/hylo-three --frames=360
+bash packages/host/webgpu/setup.sh
+bash packages/host/webgpu/build-executable.sh aot
+packages/host/webgpu/.reports/standalone-aot/hylo-three --frames=360
 ```
 
 The executable and the four adjacent `lib/` dynamic libraries form the local macOS arm64 application. The build copies SDL3, wgpu-native, its ABI shim and the Hylo window bridge into this directory and links the bridge using relative library paths. No Bun installation or project source is needed to launch it. Keep the adjacent libraries with the executable. Screenshots and result JSON are written to `.reports/` in the launcher's working directory.

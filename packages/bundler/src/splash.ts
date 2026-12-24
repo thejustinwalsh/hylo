@@ -68,7 +68,7 @@ export function inlineSplash(html: string, path: string): string {
 /** Open the page in a window with made-up progress, or write one frame of it to a PNG. */
 export function previewSplash(html: string, title: string, shot?: string): void {
   const runner = fileURLToPath(
-    new URL("../../../examples/ubrowser/blitz-dom/run.sh", import.meta.url),
+    new URL("../../../packages/host/blitz-dom/run.sh", import.meta.url),
   );
   const { status } = spawnSync("bash", [runner, "--splash-preview"], {
     input: JSON.stringify({

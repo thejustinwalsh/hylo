@@ -415,9 +415,9 @@ describe("the staged main package", () => {
   it("includes the host and the files of the platform table", () => {
     const files = closure(join(__dirname, "../../.."), [
       "packages/bundler/src/compile.ts",
-      "examples/ubrowser/blitz-dom/page.ts",
+      "packages/host/blitz-dom/page.ts",
     ]);
-    expect(files).toContain("examples/ubrowser/webgpu/native-window.ts");
+    expect(files).toContain("packages/host/webgpu/native-window.ts");
     expect(files).toContain("packages/ubrowser/core.ts");
     expect(files.every((file: string) => !file.includes("node_modules"))).toBe(true);
   });

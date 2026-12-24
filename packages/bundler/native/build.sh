@@ -85,11 +85,11 @@ cmake --install "$work/sdl-build" --config Release
 
 cmake -S "$here" -B "$work/window-build" -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="$work/sdl" -DHYLO_WGPU="$work/wgpu" \
-  -DHYLO_WINDOW_SOURCE="$repository/examples/ubrowser/webgpu" ${cmake_options[@]+"${cmake_options[@]}"}
+  -DHYLO_WINDOW_SOURCE="$repository/packages/host/webgpu" ${cmake_options[@]+"${cmake_options[@]}"}
 cmake --build "$work/window-build" --config Release --parallel "$jobs"
 
 CARGO_TARGET_DIR="$work/blitz-target" cargo build --release --locked --jobs "$jobs" \
-  --manifest-path "$repository/examples/ubrowser/blitz-dom/Cargo.toml"
+  --manifest-path "$repository/packages/host/blitz-dom/Cargo.toml"
 
 case $system in
   darwin)
