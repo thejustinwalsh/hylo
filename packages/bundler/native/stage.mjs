@@ -30,7 +30,7 @@ const entries = [
 ];
 
 /** What Node or Bun runs: the command, the plugins, and the modules that the Vite plugin loads by address. */
-const commands = ["cli.ts", "vite.ts", "bun.ts", "build.ts", "dev.ts"];
+const commands = ["cli.ts", "vite.ts", "bun.ts", "build.ts", "dev.ts", "oxlint.ts"];
 
 /** The relative imports of a source text, including `new URL("./x", import.meta.url)`. */
 export function relativeImports(text) {

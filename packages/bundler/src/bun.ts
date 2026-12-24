@@ -40,7 +40,7 @@ function scenePrecache(root: string): Record<string, string> {
 /** Bundle the page for the app with the settings of the web build. */
 const bunPage =
   (config: BuildConfig): PageBundler =>
-  async (root, dist, { optimize, scenes, onDecisions, script }) => {
+  async (root, dist, { optimize, scenes, onDecisions, source, script }) => {
     const { entrypoints: _, plugins = [], ...settings } = config;
     // Assets sit beside the page, but the code moves into the executable.
     const name = "[name]-[hash].[ext]";
@@ -54,6 +54,16 @@ const bunPage =
       naming: { entry: "[name].[ext]", chunk: name, asset: name },
       files: { ...settings.files, ...(scenes && scenePrecache(root)) },
       plugins: [
+        {
+          name: "hylo:sources",
+          setup(build) {
+            // Without a result, Bun asks the next plugin or loads the file itself.
+            build.onLoad({ filter: /\.(css|html|[cm]?[jt]sx?)$/ }, ({ path }) => {
+              source(path);
+              return undefined;
+            });
+          },
+        },
         ...plugins.filter((plugin) => plugin.name !== NAME),
         ...(optimize === "none"
           ? []
