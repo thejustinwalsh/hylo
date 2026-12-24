@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { librariesIn } from "../src/native-files.ts";
 import { platforms } from "../src/platforms.ts";
 
 const bundler = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -40,7 +41,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const folder = join(bundler, "platforms", platform.key);
     const manifest = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
     const expected = [
-      ...Object.values(platform.libraries).map((file) => "lib/" + file),
+      ...Object.values(librariesIn(join(folder, "lib"), platform)).map((file) => "lib/" + file),
       "LICENSE",
       "LICENSE-SDL3.txt",
       "THIRD-PARTY-LICENSES.txt",

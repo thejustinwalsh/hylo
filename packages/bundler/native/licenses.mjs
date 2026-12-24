@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // Writes THIRD-PARTY-LICENSES.txt for a platform package: the license of every
-// Rust crate that is linked into the Blitz DOM library for that system.
+// Rust crate that is linked into the Blitz DOM library for that system. When the
+// built package has a wgpu-native of its own, that is the library with Blitz in it.
 // Usage: node licenses.mjs <key> [output file]
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { librariesIn } from "../src/native-files.ts";
+import { platforms } from "../src/platforms.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const targets = {
@@ -62,7 +65,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.argv.slice(2);
   if (!targets[key])
     throw new Error("usage: licenses.mjs <" + Object.keys(targets).join("|") + ">");
-  const manifest = join(here, "../../../packages/host/blitz-dom/Cargo.toml");
+  const platform = platforms.find((item) => item.key === key);
+  const { dom } = librariesIn(join(here, "../platforms", key, "lib"), platform);
+  const crate = dom === platform.wgpuLibraries.native ? "one-wgpu" : "blitz-dom";
+  const manifest = join(here, "../../host", crate, "Cargo.toml");
   const metadata = JSON.parse(
     execFileSync(
       "cargo",
@@ -97,5 +103,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   });
   if (missing.length) throw new Error("No license found for " + missing.join(", "));
   writeFileSync(output, text);
-  console.log(`${output}: ${crates.length} crates`);
+  console.log(`${output}: ${crates.length} crates of ${crate}`);
 }
