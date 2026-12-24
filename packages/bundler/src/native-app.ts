@@ -21,8 +21,8 @@ export function nativeFiles(): NativeFiles {
 export function copyLibraries(native: NativeFiles, folder: string): void {
   mkdirSync(folder, { recursive: true });
   const { libraries, wgpuLibraries } = native.platform;
-  for (const file of Object.values(wgpuLibraries))
-    cpSync(join(native.wgpu, file), join(folder, file));
+  cpSync(join(native.wgpu, wgpuLibraries.native), join(folder, wgpuLibraries.native));
+  cpSync(native.shim, join(folder, wgpuLibraries.shim));
   // Last, because the platform package can have a wgpu-native that replaces the one above.
   for (const file of Object.values(libraries))
     cpSync(join(native.libraries, file), join(folder, file));
@@ -38,7 +38,15 @@ export function hostCommand(script: string, libraries: string) {
   return {
     command: native.bun,
     script: join(hostFolder, script),
-    env: { ...process.env, HYLO_NATIVE_LIB: libraries },
+    // A run from source loads the audio binding through audio/native-binding.ts.
+    arguments: native.audio
+      ? ["--preload", join(hostFolder, "webgpu/audio/native-binding.ts")]
+      : [],
+    env: {
+      ...process.env,
+      HYLO_NATIVE_LIB: libraries,
+      ...(native.audio && { HYLO_AUDIO_BINDING: native.audio }),
+    },
   };
 }
 

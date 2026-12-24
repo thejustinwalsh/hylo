@@ -1,0 +1,7 @@
+# linkage v1
+format elf
+needed libc.so.6
+needed libdl.so.2
+needed libgcc_s.so.1
+needed libpthread.so.0
+glibc 2.30

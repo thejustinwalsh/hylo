@@ -509,6 +509,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
           ...(options.play && { play: resolve(options.play) }),
           aot,
           ...(windows && { windows }),
+          audio: native.audio ?? null,
           ...(options.explain && { explain: options.explain }),
         }),
       ],
