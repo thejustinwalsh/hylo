@@ -16,6 +16,7 @@ export interface NativeGpu {
 }
 
 export interface NativeAdapter {
+  readonly info?: { readonly type?: string; readonly description?: string; readonly device?: string };
   requestDevice(descriptor?: GPUDeviceDescriptor): Promise<NativeDevice>;
   release(): void;
 }

@@ -9,7 +9,7 @@ configureNativeLibraries();
 let found: { type: string; name: string } | null = null;
 try {
   const adapter = await create(["backend=" + platform.backend]).requestAdapter();
-  const info = adapter?.info as { type?: string; description?: string; device?: string } | undefined;
+  const info = adapter?.info;
   if (info) found = { type: info.type ?? "unknown", name: info.description || info.device || "" };
 } catch {
   // No driver, or no loader for one.
