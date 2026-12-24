@@ -3,7 +3,12 @@ import type { Artifact } from "../artifact.ts";
 import type { Pass } from "../pass.ts";
 import { recordDecision, siteOf } from "../artifact.ts";
 import { ProofBuilder } from "../analysis/proof.ts";
-import { isDirectEval, requiresReference, valueSymbol } from "../analysis/references.ts";
+import {
+  isDirectEval,
+  requiresReference,
+  unchangedSince,
+  valueSymbol,
+} from "../analysis/references.ts";
 import { integerConstantValue, numberExpression } from "../analysis/constant.ts";
 import { isInsideNoTransform, isNoTransformRoot } from "../analysis/no-transform.ts";
 import { buildCandidateIndex } from "../analysis/candidates.ts";
@@ -143,11 +148,14 @@ export const loopUnrollPass: Pass = {
     const candidateIndex = buildCandidateIndex(sourceFile, checker);
 
     const plans = new Map<ts.ForStatement, UnrollPlan>();
+    const unchanged = unchangedSince(artifact.sourceFile, sourceFile);
     const collect = (): void => {
       for (const candidate of rankByProfitability(candidateIndex.loops, loopProfitability)) {
         const node = candidate.node;
         if (!ts.isForStatement(node)) continue;
         if (isInsideNoTransform(node, artifact.noTransformNodes)) continue;
+        // The plan reads the loop as parsed, so the loop must still be that.
+        if (!unchanged(node)) continue;
         const { plan, blocked } = planUnroll(node, checker);
         const profitability = loopProfitability(candidate);
         if (plan) {

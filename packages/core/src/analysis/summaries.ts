@@ -1,5 +1,5 @@
 import * as ts from "typescript";
-import { findReferences } from "./references.ts";
+import { findReferences, isDirectEval, isInNestedFunction } from "./references.ts";
 
 // Interprocedural escape/effect summaries (the audit's backlog 1, "what to build" 2
 // and 5). For each same-module function declaration we compute, per parameter,
@@ -24,6 +24,12 @@ export interface FunctionSummary {
   readonly paramReflects: readonly boolean[];
   /** By parameter index: the first reflection reason, or undefined when it is not reflected. */
   readonly reflectReasons: readonly (string | undefined)[];
+  /**
+   * By parameter index: every property the callee, or a callee it forwards the
+   * parameter to, reads or writes on it by a fixed name. Undefined when the
+   * parameter leaks or a property is chosen at run time.
+   */
+  readonly paramKeys: readonly (ReadonlySet<string> | undefined)[];
 }
 
 type SummaryLookup = (fn: ts.Symbol) => FunctionSummary | undefined;
@@ -37,7 +43,7 @@ function isEqualityOperator(kind: ts.SyntaxKind): boolean {
   );
 }
 
-function isTruthinessCondition(parent: ts.Node, ref: ts.Identifier): boolean {
+function isTruthinessCondition(parent: ts.Node, ref: ts.Node): boolean {
   if (ts.isForStatement(parent)) return parent.condition === ref;
   if (ts.isConditionalExpression(parent)) return parent.condition === ref;
   return (
@@ -46,25 +52,32 @@ function isTruthinessCondition(parent: ts.Node, ref: ts.Identifier): boolean {
   );
 }
 
-function isValueOnlyUse(ref: ts.Identifier): boolean {
-  const parent = ref.parent;
-  if (isTruthinessCondition(parent, ref)) return true;
+/**
+ * Is the value of `node` only tested, never handed on? `p || q` and `q && p`
+ * evaluate to `p` itself, so they count only when their own result is only
+ * tested. `p && q` never evaluates to an object `p`.
+ */
+function isValueOnlyUse(node: ts.Node): boolean {
+  const parent = node.parent;
+  if (ts.isParenthesizedExpression(parent)) return isValueOnlyUse(parent);
+  if (isTruthinessCondition(parent, node)) return true;
   if (
     ts.isPrefixUnaryExpression(parent) &&
     parent.operator === ts.SyntaxKind.ExclamationToken &&
-    parent.operand === ref
+    parent.operand === node
   ) {
     return true;
   }
   if (ts.isBinaryExpression(parent)) {
     const op = parent.operatorToken.kind;
+    if (isEqualityOperator(op)) return true;
+    if (op === ts.SyntaxKind.AmpersandAmpersandToken && parent.left === node) return true;
     if (
-      isEqualityOperator(op) ||
       op === ts.SyntaxKind.AmpersandAmpersandToken ||
       op === ts.SyntaxKind.BarBarToken ||
       op === ts.SyntaxKind.QuestionQuestionToken
     ) {
-      return parent.left === ref || parent.right === ref;
+      return isValueOnlyUse(parent);
     }
   }
   return false;
@@ -110,6 +123,28 @@ function directReflectiveUseReason(ref: ts.Identifier): string | undefined {
   return undefined;
 }
 
+/** Why no parameter of `decl` can be tracked by name, if that is so. */
+function opaqueFrameReason(decl: ts.FunctionDeclaration): string | undefined {
+  if (decl.asteriskToken) return "generator keeps its arguments after the call returns";
+  if (decl.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) {
+    return "async function keeps its arguments after the call returns";
+  }
+  let reason: string | undefined;
+  const visit = (node: ts.Node): void => {
+    if (reason) return;
+    if (isDirectEval(node)) reason = "direct eval can read every parameter";
+    else if (
+      ts.isIdentifier(node) &&
+      node.text === "arguments" &&
+      !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)
+    ) {
+      reason = "the arguments object exposes every parameter";
+    } else node.forEachChild(visit);
+  };
+  visit(decl);
+  return reason;
+}
+
 /** The reason `param` is reflectively observed, or undefined if it provably is not. */
 function paramReflectReason(
   param: ts.Symbol,
@@ -141,19 +176,25 @@ function paramReflectReason(
   return undefined;
 }
 
-/** The reason `param` escapes the callee, or undefined if it provably does not. */
+/**
+ * The reason `param` escapes the callee, or undefined if it provably does not.
+ * `keys` collects the properties the callee names on it.
+ */
 function paramLeakReason(
   param: ts.Symbol,
   declName: ts.Identifier,
   body: ts.Node,
   checker: ts.TypeChecker,
   lookup: SummaryLookup,
+  keys: { names: Set<string>; open: boolean },
 ): string | undefined {
   for (const ref of findReferences(param, body, checker)) {
     if (ref === declName) continue;
     const parent = ref.parent;
     const directReflection = directReflectiveUseReason(ref);
     if (directReflection) return directReflection;
+    // A closure can outlive the call and read the parameter then.
+    if (isInNestedFunction(ref, body)) return "captured by a closure";
 
     // `param.x` / `param[i]`: a field read or write does not leak param, unless it
     // is the receiver of a method call (this = param) or a delete (shape mutation).
@@ -169,6 +210,13 @@ function paramLeakReason(
         return "used as a method receiver";
       }
       if (ts.isDeleteExpression(grand)) return "shape mutated by delete";
+      if (ts.isPropertyAccessExpression(parent)) keys.names.add(parent.name.text);
+      else if (
+        ts.isStringLiteral(parent.argumentExpression) ||
+        ts.isNumericLiteral(parent.argumentExpression)
+      ) {
+        keys.names.add(parent.argumentExpression.text);
+      } else keys.open = true;
       continue;
     }
 
@@ -187,6 +235,9 @@ function paramLeakReason(
       const summary = callee ? lookup(callee) : undefined;
       const index = parent.arguments!.indexOf(ref as ts.Expression);
       if (summary && index < summary.paramLeaks.length && !summary.paramLeaks[index]) {
+        const forwarded = summary.paramKeys[index];
+        if (forwarded) for (const name of forwarded) keys.names.add(name);
+        else keys.open = true;
         continue;
       }
       if (summary && index < summary.paramReflects.length && summary.paramReflects[index]) {
@@ -293,30 +344,37 @@ export function computeSummaries(
       const leakReasons: (string | undefined)[] = [];
       const paramReflects: boolean[] = [];
       const reflectReasons: (string | undefined)[] = [];
+      const paramKeys: (ReadonlySet<string> | undefined)[] = [];
+      // These reach every argument without naming a parameter, or keep the
+      // frame alive after the call returns.
+      const opaque = opaqueFrameReason(decl);
       for (const param of decl.parameters) {
-        if (!ts.isIdentifier(param.name)) {
+        const symbol = ts.isIdentifier(param.name)
+          ? checker.getSymbolAtLocation(param.name)
+          : undefined;
+        if (!ts.isIdentifier(param.name) || !symbol || opaque) {
           paramLeaks.push(true);
-          leakReasons.push("non-identifier parameter");
+          leakReasons.push(
+            opaque ??
+              (ts.isIdentifier(param.name) ? "unresolved parameter" : "non-identifier parameter"),
+          );
           paramReflects.push(false);
           reflectReasons.push(undefined);
+          paramKeys.push(undefined);
           continue;
         }
-        const symbol = checker.getSymbolAtLocation(param.name);
-        if (!symbol) {
-          paramLeaks.push(true);
-          leakReasons.push("unresolved parameter");
-          paramReflects.push(false);
-          reflectReasons.push(undefined);
-          continue;
-        }
-        const reflectReason = paramReflectReason(symbol, param.name, decl.body!, checker, lookup);
-        const reason = paramLeakReason(symbol, param.name, decl.body!, checker, lookup);
+        // A later parameter's default value can read this one, so search the
+        // whole declaration and not only the body.
+        const keys = { names: new Set<string>(), open: false };
+        const reflectReason = paramReflectReason(symbol, param.name, decl, checker, lookup);
+        const reason = paramLeakReason(symbol, param.name, decl, checker, lookup, keys);
         paramLeaks.push(reason !== undefined);
         leakReasons.push(reason);
         paramReflects.push(reflectReason !== undefined);
         reflectReasons.push(reflectReason);
+        paramKeys.push(reason === undefined && !keys.open ? keys.names : undefined);
       }
-      return { paramLeaks, leakReasons, paramReflects, reflectReasons };
+      return { paramLeaks, leakReasons, paramReflects, reflectReasons, paramKeys };
     }
 
     for (const decl of declarations) {

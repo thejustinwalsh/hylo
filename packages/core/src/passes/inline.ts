@@ -3,7 +3,8 @@ import { relative } from "node:path";
 import type { Artifact } from "../artifact.ts";
 import type { Pass } from "../pass.ts";
 import { recordDecision, siteOf } from "../artifact.ts";
-import { isProvablyPure } from "../analysis/purity.ts";
+import { isDuplicable, isProvablyPure } from "../analysis/purity.ts";
+import { unchangedSince, valueSymbol, writtenSymbols } from "../analysis/references.ts";
 import { ProofBuilder } from "../analysis/proof.ts";
 import { isInsideNoTransform, isNoTransformRoot } from "../analysis/no-transform.ts";
 import { buildCandidateIndex } from "../analysis/candidates.ts";
@@ -37,6 +38,20 @@ interface InlinableFunction {
 interface InlineApplyPlan {
   readonly target: InlinableFunction;
   readonly argumentMode: "pure" | "single-use" | "if-condition-temps" | "statement-prefix";
+  /** By argument: is it evaluated once into a temporary before the statement? */
+  readonly hoisted: readonly boolean[];
+}
+
+/** How often inlining writes out each argument, and whether a copy would be unsound. */
+interface ArgumentUses {
+  /** By parameter: uses of the whole argument. */
+  readonly whole: readonly number[];
+  /** By parameter: does one use sit where it may not be evaluated? */
+  readonly conditional: readonly boolean[];
+  /** By parameter: is a field of an object literal argument written out more than once? */
+  readonly repeatedField: readonly boolean[];
+  /** A local of the callee that creates a value would be written out more than once. */
+  readonly repeatedLocal: boolean;
 }
 
 function moduleId(fileName: string): string {
@@ -61,6 +76,10 @@ function resolveCallTarget(
   const decl = targetSymbol.valueDeclaration;
   if (!decl || !ts.isFunctionDeclaration(decl)) return undefined;
   if (!projectSourceInGraph(decl, artifact)) return undefined;
+  // The name must always mean this one body: JavaScript allows a second
+  // declaration of the same name and an assignment to it.
+  if (targetSymbol.declarations?.length !== 1) return undefined;
+  if (writtenSymbols(decl.getSourceFile(), checker).has(targetSymbol)) return undefined;
   return { symbol: targetSymbol, declaration: decl };
 }
 
@@ -187,6 +206,198 @@ function countParamUses(
   return counts;
 }
 
+function bindsLater(node: ts.Node): boolean {
+  return (
+    node.kind === ts.SyntaxKind.ThisKeyword ||
+    node.kind === ts.SyntaxKind.SuperKeyword ||
+    ts.isFunctionLike(node) ||
+    ts.isClassLike(node) ||
+    (ts.forEachChild(node, bindsLater) ?? false)
+  );
+}
+
+function unwrapped(node: ts.Expression): ts.Expression {
+  let current = node;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isNonNullExpression(current) ||
+    ts.isTypeAssertionExpression(current) ||
+    ts.isSatisfiesExpression(current)
+  )
+    current = current.expression;
+  return current;
+}
+
+/**
+ * `f(x)()` calls its result with no receiver, and `delete f(x)` deletes
+ * nothing. An inlined `(x.m)()` or `delete (x.m)` would use `x`.
+ */
+function resultIsUsedAsReference(node: ts.CallExpression): boolean {
+  let current: ts.Node = node;
+  while (
+    ts.isParenthesizedExpression(current.parent) ||
+    ts.isAsExpression(current.parent) ||
+    ts.isNonNullExpression(current.parent) ||
+    ts.isTypeAssertionExpression(current.parent) ||
+    ts.isSatisfiesExpression(current.parent)
+  )
+    current = current.parent;
+  const parent = current.parent;
+  return (
+    (ts.isCallExpression(parent) && parent.expression === current) ||
+    (ts.isTaggedTemplateExpression(parent) && parent.tag === current) ||
+    ts.isDeleteExpression(parent)
+  );
+}
+
+/** Would an argument written into the callee's block read one of the block's own locals? */
+function argumentNamesCollide(
+  args: readonly ts.Expression[],
+  body: readonly ts.Statement[],
+): boolean {
+  const declared = new Set<string>();
+  const collect = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && isDeclarationName(node)) declared.add(node.text);
+    node.forEachChild(collect);
+  };
+  body.forEach(collect);
+  if (declared.size === 0) return false;
+  const reads = (node: ts.Node): boolean =>
+    (ts.isIdentifier(node) && declared.has(node.text)) || (ts.forEachChild(node, reads) ?? false);
+  return args.some(reads);
+}
+
+function enclosingStatement(node: ts.Node): ts.Statement | undefined {
+  let current: ts.Node | undefined = node.parent;
+  while (current && !ts.isStatement(current)) current = current.parent;
+  return current;
+}
+
+/** A value that reads the same wherever it is written: a literal, or a binding nothing assigns. */
+function isStableArgument(
+  node: ts.Expression,
+  checker: ts.TypeChecker,
+  written: ReadonlySet<ts.Symbol>,
+): boolean {
+  const value = unwrapped(node);
+  if (
+    ts.isNumericLiteral(value) ||
+    ts.isStringLiteral(value) ||
+    ts.isBigIntLiteral(value) ||
+    ts.isNoSubstitutionTemplateLiteral(value) ||
+    value.kind === ts.SyntaxKind.TrueKeyword ||
+    value.kind === ts.SyntaxKind.FalseKeyword ||
+    value.kind === ts.SyntaxKind.NullKeyword ||
+    value.kind === ts.SyntaxKind.ThisKeyword
+  ) {
+    return true;
+  }
+  if (ts.isPrefixUnaryExpression(value) && ts.isNumericLiteral(value.operand)) {
+    return (
+      value.operator === ts.SyntaxKind.MinusToken || value.operator === ts.SyntaxKind.PlusToken
+    );
+  }
+  if (!ts.isIdentifier(value)) return false;
+  const symbol = checker.getSymbolAtLocation(value);
+  return symbol !== undefined && !written.has(symbol);
+}
+
+/** Count how the inlined expression would use each argument of this call. */
+function argumentUses(
+  target: InlinableFunction,
+  args: readonly ts.Expression[],
+  checker: ts.TypeChecker,
+): ArgumentUses {
+  const params = target.paramSymbols;
+  const locals = target.localInits;
+  const whole = new Map<ts.Symbol, number>();
+  const fields = new Map<ts.Symbol, Map<string, number>>();
+  const conditional = params.map(() => false);
+  const valueOf = (symbol: ts.Symbol): ts.Expression | undefined => {
+    const param = params.indexOf(symbol);
+    if (param >= 0) return args[param];
+    return locals.find((local) => local.symbol === symbol)?.initializer;
+  };
+  const count = (node: ts.Node, times: number, maybeSkipped: boolean): void => {
+    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
+      const symbol = checker.getSymbolAtLocation(node.expression);
+      const value = symbol ? valueOf(symbol) : undefined;
+      if (symbol && value && objectLiteralFields(value)?.has(node.name.text)) {
+        const byName = fields.get(symbol) ?? new Map<string, number>();
+        byName.set(node.name.text, (byName.get(node.name.text) ?? 0) + times);
+        fields.set(symbol, byName);
+        return;
+      }
+    }
+    if (ts.isIdentifier(node)) {
+      const symbol = isPropertyNameReference(node)
+        ? ts.isShorthandPropertyAssignment(node.parent)
+          ? valueSymbol(node, checker)
+          : undefined
+        : checker.getSymbolAtLocation(node);
+      if (symbol && valueOf(symbol)) {
+        whole.set(symbol, (whole.get(symbol) ?? 0) + times);
+        const param = params.indexOf(symbol);
+        if (param >= 0 && maybeSkipped) conditional[param] = true;
+      }
+      return;
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      (node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
+        node.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
+        node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)
+    ) {
+      count(node.left, times, maybeSkipped);
+      count(node.right, times, true);
+      return;
+    }
+    if (ts.isConditionalExpression(node)) {
+      count(node.condition, times, maybeSkipped);
+      count(node.whenTrue, times, true);
+      count(node.whenFalse, times, true);
+      return;
+    }
+    const skipped =
+      maybeSkipped ||
+      ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+        node.questionDotToken !== undefined);
+    node.forEachChild((child) => count(child, times, skipped || maybeSkipped));
+  };
+
+  count(target.returnExpression!, 1, false);
+  let repeatedLocal = false;
+  // A local reads only parameters and earlier locals, so walking them last to
+  // first reaches every use of each one before it is expanded.
+  for (let index = locals.length - 1; index >= 0; index--) {
+    const local = locals[index]!;
+    const uses = whole.get(local.symbol) ?? 0;
+    if (uses > 1 && !isDuplicable(local.initializer, checker)) repeatedLocal = true;
+    if (uses > 0) count(local.initializer, uses, true);
+    const literal = objectLiteralFields(local.initializer);
+    for (const [name, times] of fields.get(local.symbol) ?? []) {
+      const init = literal?.get(name);
+      if (!init) continue;
+      if (times > 1 && !isDuplicable(init, checker)) repeatedLocal = true;
+      count(init, times, true);
+    }
+  }
+  return {
+    whole: params.map((param) => whole.get(param) ?? 0),
+    conditional,
+    repeatedField: params.map((param, index) => {
+      const literal = objectLiteralFields(args[index]!);
+      for (const [name, times] of fields.get(param) ?? []) {
+        const init = literal?.get(name);
+        if (init && times > 1 && !isDuplicable(init, checker)) return true;
+      }
+      return false;
+    }),
+    repeatedLocal,
+  };
+}
+
 function callIsWholeIfCondition(node: ts.CallExpression): boolean {
   return ts.isIfStatement(node.parent) && node.parent.expression === node;
 }
@@ -284,6 +495,10 @@ function analyzeFunction(
   checker: ts.TypeChecker,
 ): InlinableFunction | undefined {
   if (!fn.body || fn.body.statements.length === 0) return undefined;
+  // A generator call runs none of its body, and an async call returns a promise.
+  if (fn.asteriskToken || fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) {
+    return undefined;
+  }
 
   const paramSymbols: ts.Symbol[] = [];
   const paramSet = new Set<ts.Symbol>();
@@ -337,6 +552,11 @@ function analyzeFunction(
   }
 
   if (!returnExpression || !isInlinePureExpression(returnExpression, checker, localObjects)) {
+    return undefined;
+  }
+  // `this` means something else at the call site, and a closure would read the
+  // argument expression each time it runs instead of the value passed once.
+  if (bindsLater(returnExpression) || localInits.some((local) => bindsLater(local.initializer))) {
     return undefined;
   }
 
@@ -393,6 +613,8 @@ export const inlinePass: Pass = {
       return result ?? undefined;
     };
 
+    const unchanged = unchangedSince(artifact.sourceFile, sourceFile);
+    const written = writtenSymbols(artifact.sourceFile, checker);
     const applyMap = new Map<ts.CallExpression, InlineApplyPlan>();
     for (const candidate of rankByProfitability(candidateIndex.calls, callProfitability)) {
       const node = candidate.node;
@@ -410,7 +632,12 @@ export const inlinePass: Pass = {
           );
           const profitability = callProfitability(candidate);
           let blocking: string | undefined;
-          if (node.questionDotToken) {
+          let argumentMode: InlineApplyPlan["argumentMode"] = "pure";
+          let hoisted: boolean[] = [];
+          const statement = enclosingStatement(node);
+          if (!statement || !unchanged(statement)) {
+            blocking = "an earlier pass rewrote the statement around this call";
+          } else if (node.questionDotToken) {
             blocking = "optional call short-circuits";
           } else if (node.arguments.some((a) => ts.isSpreadElement(a))) {
             blocking = "spread argument";
@@ -423,37 +650,65 @@ export const inlinePass: Pass = {
             blocking = "void body call result is used";
           } else if (node.arguments.length !== target.paramSymbols.length) {
             blocking = "argument count differs from the parameter count";
-          } else {
-            const pureArguments = node.arguments.every((a) => isProvablyPure(a, checker));
-            const singleUseImpureArgument =
-              target.shape === "single-return" &&
-              target.paramSymbols.length === 1 &&
-              target.paramUseCounts[0] === 1;
-            const statementTemps =
-              target.shape !== "void-body" && !pureArguments && callIsWholeIfCondition(node);
-            const statementPrefix =
-              target.shape !== "void-body" &&
-              !pureArguments &&
-              callSupportsStatementPrefixTemps(node);
-            if (!pureArguments && !singleUseImpureArgument && !statementTemps && !statementPrefix) {
+          } else if (target.shape === "void-body") {
+            if (!node.arguments.every((a) => isProvablyPure(a, checker))) {
               blocking = "an argument is not provably pure (inlining could double-evaluate it)";
+            } else if (argumentNamesCollide(node.arguments, target.bodyStatements!)) {
+              blocking = "an argument uses a name that the callee body declares";
+            } else {
+              // The body has effects between its uses of a parameter, so only a
+              // value that cannot change may be written out at each use.
+              hoisted = node.arguments.map((a) => !isStableArgument(a, checker, written));
+            }
+          } else if (resultIsUsedAsReference(node)) {
+            blocking = "call result is called, tagged or deleted";
+          } else {
+            const args = node.arguments;
+            const impure = args.map((a) => !isProvablyPure(a, checker));
+            const uses = argumentUses(target, args, checker);
+            const lastImpure = impure.lastIndexOf(true);
+            // An argument is evaluated once and before the later ones. Writing
+            // it out in the callee's expression keeps that only if it has no
+            // effect, cannot be changed by a later argument, and is not copied
+            // when a copy would be a second value.
+            const needsTemp = args.map(
+              (a, index) =>
+                impure[index]! ||
+                (index < lastImpure && !isStableArgument(a, checker, written)) ||
+                (uses.whole[index]! > 1 && !isDuplicable(a, checker)) ||
+                uses.repeatedField[index]!,
+            );
+            const singleUse =
+              target.shape === "single-return" &&
+              args.length === 1 &&
+              impure[0]! &&
+              uses.whole[0] === 1 &&
+              !uses.conditional[0] &&
+              !ts.isObjectLiteralExpression(unwrapped(args[0]!));
+            if (uses.repeatedLocal) {
+              blocking = "inlining would copy a value that the callee creates once";
+            } else if (!needsTemp.some(Boolean)) {
+              argumentMode = "pure";
+              hoisted = needsTemp;
+            } else if (singleUse) {
+              argumentMode = "single-use";
+              hoisted = [false];
+            } else if (callIsWholeIfCondition(node)) {
+              argumentMode = "if-condition-temps";
+              hoisted = needsTemp;
+            } else if (callSupportsStatementPrefixTemps(node)) {
+              argumentMode = "statement-prefix";
+              hoisted = needsTemp;
+            } else {
+              blocking = impure.some(Boolean)
+                ? "an argument is not provably pure (inlining could double-evaluate it)"
+                : "inlining would copy an argument that creates a value";
             }
           }
 
           if (target && blocking === undefined) {
-            const pureArguments = node.arguments.every((a) => isProvablyPure(a, checker));
-            const singleUseImpureArgument =
-              target.shape === "single-return" &&
-              target.paramSymbols.length === 1 &&
-              target.paramUseCounts[0] === 1;
-            const argumentMode = pureArguments
-              ? "pure"
-              : singleUseImpureArgument
-                ? "single-use"
-                : callIsWholeIfCondition(node)
-                  ? "if-condition-temps"
-                  : "statement-prefix";
-            applyMap.set(node, { target, argumentMode });
+            const plan: InlineApplyPlan = { target, argumentMode, hoisted };
+            applyMap.set(node, plan);
             recordDecision(artifact, {
               site: siteOf(node),
               optimization: "inline",
@@ -569,7 +824,7 @@ export const inlinePass: Pass = {
       const values = new Map<ts.Symbol, ts.Expression>();
       plan.target.paramSymbols.forEach((param, index) => {
         const argument = call.arguments[index]!;
-        if (isProvablyPure(argument, checker)) {
+        if (!plan.hoisted[index]) {
           values.set(param, argument);
           return;
         }
@@ -691,11 +946,17 @@ export const inlinePass: Pass = {
         applyMap.get(node.expression)?.target.shape === "void-body"
       ) {
         const call = node.expression;
-        const target = applyMap.get(call)!.target;
-        const valuesBySymbol = new Map<ts.Symbol, ts.Expression>();
-        target.paramSymbols.forEach((p, i) => valuesBySymbol.set(p, call.arguments[i]!));
+        const plan = applyMap.get(call)!;
+        const target = plan.target;
+        const prefix = statementPrefixTemps(call, plan);
+        const valuesBySymbol = prefix.values;
         const foreign = target.bodyStatements![0]?.getSourceFile() !== sourceFile;
         const substitute: ts.Visitor = (n) => {
+          if (ts.isShorthandPropertyAssignment(n)) {
+            const s = checker.getShorthandAssignmentValueSymbol(n);
+            const value = s ? valuesBySymbol.get(s) : undefined;
+            if (value) return factory.createPropertyAssignment(n.name, value);
+          }
           if (ts.isIdentifier(n)) {
             const s = checker.getSymbolAtLocation(n);
             const value = s ? valuesBySymbol.get(s) : undefined;
@@ -705,7 +966,12 @@ export const inlinePass: Pass = {
           return foreign ? detached(next) : next;
         };
         return factory.createBlock(
-          target.bodyStatements!.map((stmt) => ts.visitNode(stmt, substitute, ts.isStatement)!),
+          [
+            ...prefix.statements,
+            ...target.bodyStatements!.map(
+              (stmt) => ts.visitNode(stmt, substitute, ts.isStatement)!,
+            ),
+          ],
           true,
         );
       }
