@@ -49,6 +49,7 @@ enum {
     ARTIFACTS_REJECTED,
     LIBRARY_MICROSECONDS,
     PIPELINE_MICROSECONDS,
+    LIBRARIES_HYLO,
     COUNTS
 };
 
@@ -73,6 +74,9 @@ static NSString *directory;
 // Use: library key -> HyloLibrary, not changed after open. Record: key -> description.
 static NSMutableDictionary<NSString *, id> *libraries;
 static NSMutableArray<NSString *> *recorded_keys;
+// Key of a library naga wrote -> [source, entry point] from the Hylo shader
+// compiler, which was checked to draw the same pixels. Not changed after open.
+static NSMutableDictionary<NSString *, NSArray<NSString *> *> *replacements;
 static NSCondition *prepared;
 static NSMutableArray *jobs;
 // Use: verified archive files.
@@ -81,6 +85,8 @@ static NSMutableArray<NSURL *> *archive_files;
 static NSMutableArray<id<MTLDevice>> *devices;
 static NSMutableArray<id> *device_archives;
 static NSMutableArray<NSNumber *> *recorded_pipelines;
+// While recording: each pipeline with the keys of the libraries compiled for it.
+static NSMutableArray<NSDictionary *> *recorded_stages;
 static char note[1024];
 static _Thread_local bool inside;
 
@@ -186,6 +192,29 @@ static id archives_for(id<MTLDevice> device) {
     return result;
 }
 
+// wgpu compiles the libraries of a pipeline and then makes its state, all on
+// one thread. So the libraries a thread compiled since its last pipeline are
+// that pipeline's stages, in the order vertex, fragment.
+static NSMutableArray<NSString *> *thread_keys(void) {
+    NSMutableDictionary *local = NSThread.currentThread.threadDictionary;
+    NSMutableArray *keys = local[@"hylo.shader.keys"];
+    if (!keys) local[@"hylo.shader.keys"] = keys = [NSMutableArray array];
+    return keys;
+}
+
+static void record_stages(NSString *kind, NSString *label) {
+    NSMutableArray<NSString *> *keys = thread_keys();
+    NSDictionary *stages = @{
+        @"kind" : kind,
+        @"label" : label ?: @"",
+        @"libraries" : [[keys copy] autorelease],
+    };
+    [keys removeAllObjects];
+    os_unfair_lock_lock(&lock);
+    [recorded_stages addObject:stages];
+    os_unfair_lock_unlock(&lock);
+}
+
 static void count_recorded(id<MTLDevice> device) {
     os_unfair_lock_lock(&lock);
     NSUInteger index = [devices indexOfObjectIdenticalTo:device];
@@ -199,6 +228,26 @@ static void finish(HyloLibrary *ready, id<MTLLibrary> library) {
     ready->state = DONE;
     [prepared broadcast];
     [prepared unlock];
+}
+
+// Compile the library for a key: the Hylo compiler's source when hylo.json has
+// one for it, else the source wgpu gave. A Hylo source that does not compile,
+// or lacks the entry point, is rejected and wgpu's source is compiled.
+static id<MTLLibrary> compile_library(id<MTLDevice> device, NSString *key, NSString *source,
+                                      MTLCompileOptions *options, NSError **error) {
+    LibraryFn original = originals(device)->library;
+    SEL selector = @selector(newLibraryWithSource:options:error:);
+    NSArray<NSString *> *replacement = replacements[key];
+    if (replacement) {
+        id<MTLLibrary> library = original(device, selector, replacement[0], options, NULL);
+        if (library && [library.functionNames containsObject:replacement[1]]) {
+            __atomic_add_fetch(&counts[LIBRARIES_HYLO], 1, __ATOMIC_RELAXED);
+            return library;
+        }
+        [library release];
+        reject([NSString stringWithFormat:@"hylo/%@.metal: did not compile", key]);
+    }
+    return original(device, selector, source, options, error);
 }
 
 static id library_hook(id<MTLDevice> self, SEL _cmd, NSString *source, MTLCompileOptions *options,
@@ -218,7 +267,7 @@ static id library_hook(id<MTLDevice> self, SEL _cmd, NSString *source, MTLCompil
         while (!mine && ready->state != DONE) [prepared wait];
         [prepared unlock];
         if (mine) {
-            id<MTLLibrary> library = original(self, _cmd, source, options, NULL);
+            id<MTLLibrary> library = compile_library(self, key, source, options, NULL);
             finish(ready, library);
             [library release];
         }
@@ -229,10 +278,11 @@ static id library_hook(id<MTLDevice> self, SEL _cmd, NSString *source, MTLCompil
         }
         start = mach_absolute_time();
     }
-    id library = original(self, _cmd, source, options, error);
+    id library = compile_library(self, key, source, options, error);
     __atomic_add_fetch(&counts[LIBRARY_MICROSECONDS], microseconds(start), __ATOMIC_RELAXED);
     __atomic_add_fetch(&counts[LIBRARIES_COMPILED], 1, __ATOMIC_RELAXED);
     if (recording && library) {
+        [thread_keys() addObject:key];
         os_unfair_lock_lock(&lock);
         if (!libraries[key]) [recorded_keys addObject:key];
         if (!libraries[key])
@@ -270,6 +320,7 @@ static id render_hook(id<MTLDevice> self, SEL _cmd, MTLRenderPipelineDescriptor 
         __atomic_add_fetch(&counts[PIPELINES_COMPILED], 1, __ATOMIC_RELAXED);
     }
     __atomic_add_fetch(&counts[PIPELINE_MICROSECONDS], microseconds(start), __ATOMIC_RELAXED);
+    if (recording) record_stages(@"render", descriptor.label);
     if (recording && state && archives &&
         [(id<MTLBinaryArchive>)archives addRenderPipelineFunctionsWithDescriptor:descriptor
                                                                            error:NULL])
@@ -300,6 +351,7 @@ static id compute_hook(id<MTLDevice> self, SEL _cmd, MTLComputePipelineDescripto
         __atomic_add_fetch(&counts[PIPELINES_COMPILED], 1, __ATOMIC_RELAXED);
     }
     __atomic_add_fetch(&counts[PIPELINE_MICROSECONDS], microseconds(start), __ATOMIC_RELAXED);
+    if (recording) record_stages(@"compute", descriptor.label);
     if (recording && state && archives &&
         [(id<MTLBinaryArchive>)archives addComputePipelineFunctionsWithDescriptor:descriptor
                                                                             error:NULL])
@@ -408,7 +460,7 @@ static void prepare(id<MTLDevice> device, NSString *key, NSDictionary *entry) {
     if (!source || !options || ![library_key(source, options) isEqualToString:key])
         return reject([msl[@"file"] stringByAppendingString:@": does not match its key"]);
     libraries[key] = ready;
-    [jobs addObject:@[ ready, source, options ]];
+    [jobs addObject:@[ ready, source, options, key ]];
 }
 
 // Compile the recorded sources in the order of first use, a few at a time.
@@ -428,10 +480,8 @@ static void start_jobs(void) {
                   if (mine) ready->state = COMPILING;
                   [prepared unlock];
                   if (!mine) continue;
-                  LibraryFn original = originals(ready->device)->library;
                   id<MTLLibrary> library =
-                      original(ready->device, @selector(newLibraryWithSource:options:error:),
-                               list[i][1], list[i][2], NULL);
+                      compile_library(ready->device, list[i][3], list[i][1], list[i][2], NULL);
                   finish(ready, library);
                   [library release];
               }
@@ -468,6 +518,32 @@ static void read_manifest(id<MTLDevice> device) {
     }
 }
 
+// hylo.json lists the libraries that the Hylo shader compiler replaces. It is
+// optional, and read when recording too, so that an archive can be recorded
+// with the pipelines these libraries make.
+static void read_replacements(void) {
+    NSData *json =
+        [NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:@"hylo.json"]];
+    if (!json) return;
+    NSDictionary *listed = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
+    if (![listed isKindOfClass:NSDictionary.class] || ![listed[@"version"] isEqual:@1])
+        return reject(@"hylo.json: not a version 1 list");
+    NSArray *entries = listed[@"libraries"];
+    for (NSDictionary *entry in [entries isKindOfClass:NSArray.class] ? entries : @[]) {
+        NSString *key = [entry isKindOfClass:NSDictionary.class] ? entry[@"key"] : nil;
+        NSString *function = key ? entry[@"entry"] : nil;
+        if (![key isKindOfClass:NSString.class] || ![function isKindOfClass:NSString.class]) {
+            reject(@"hylo.json: bad entry");
+            continue;
+        }
+        NSData *bytes = verified(entry, key);
+        NSString *source =
+            bytes ? [[[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding] autorelease]
+                  : nil;
+        if (source) replacements[key] = @[ source, function ];
+    }
+}
+
 /// Replace the Metal methods. Reads `directory/manifest.json`, or records into
 /// `directory` when `record` is set. Returns 0 when Metal cannot be hooked.
 int32_t hylo_shaders_open(const char *path, int32_t record) {
@@ -480,14 +556,17 @@ int32_t hylo_shaders_open(const char *path, int32_t record) {
         libraries = [NSMutableDictionary new];
         archive_files = [NSMutableArray new];
         recorded_keys = [NSMutableArray new];
+        replacements = [NSMutableDictionary new];
         prepared = [NSCondition new];
         jobs = [NSMutableArray new];
         devices = [NSMutableArray new];
         device_archives = [NSMutableArray new];
         recorded_pipelines = [NSMutableArray new];
+        recorded_stages = [NSMutableArray new];
         int32_t installed = 0;
         for (id<MTLDevice> device in all) installed += hook(device);
         if (!installed) return 0;
+        read_replacements();
         // wgpu picks the system default device, which is listed first.
         if (!recording) {
             read_manifest([MTLCreateSystemDefaultDevice() autorelease] ?: all[0]);
@@ -499,7 +578,7 @@ int32_t hylo_shaders_open(const char *path, int32_t record) {
 
 /// libraries compiled, libraries loaded, pipelines from the archive, pipelines
 /// compiled, artifacts rejected, microseconds in library compiles, microseconds
-/// in pipeline creation.
+/// in pipeline creation, libraries compiled from the Hylo shader compiler's source.
 void hylo_shaders_counts(uint64_t *out) {
     for (int i = 0; i < COUNTS; i++) out[i] = __atomic_load_n(&counts[i], __ATOMIC_RELAXED);
 }
@@ -547,12 +626,14 @@ int32_t hylo_shaders_save(void) {
             gpu = devices[i].name;
             [archives addObject:@{ @"file" : file, @"pipelines" : recorded_pipelines[i] }];
         }
+        NSArray *stages = [[recorded_stages copy] autorelease];
         os_unfair_lock_unlock(&lock);
         NSDictionary *capture = @{
             @"os" : system_build(),
             @"gpu" : gpu,
             @"libraries" : listed,
             @"archives" : archives,
+            @"pipelines" : stages,
         };
         NSData *json = [NSJSONSerialization dataWithJSONObject:capture
                                                        options:NSJSONWritingPrettyPrinted
