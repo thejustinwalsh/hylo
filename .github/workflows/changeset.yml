@@ -1,0 +1,33 @@
+name: Generate Changeset
+# Writes a changeset from the commits of a pull request that start with
+# feat:, fix:, perf: or refactor:. See .changeset/README.md.
+on:
+  pull_request:
+    branches: [release]
+    types: [opened, synchronize]
+permissions:
+  contents: read
+concurrency:
+  group: changeset-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  changeset:
+    # The job pushes to the branch, which a pull request from a fork does not allow.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.9.0
+          package-manager-cache: false
+      - uses: thejustinwalsh/workflows/generate-changesets@d79b5b56107dfcc13c27777a31daec0d2e3aaf16 # v1
+        with:
+          base: origin/release
+          copilot-pat: ${{ secrets.COPILOT_PAT }}

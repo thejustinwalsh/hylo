@@ -12,25 +12,19 @@ FROM ${BASE}
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# The SDK has the compiler, cmake and the run-time libraries. These are the
-# headers that SDL3 needs for X11, Wayland and audio.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates \
-    curl \
-    libasound2-dev \
-    libdrm-dev \
-    libgbm-dev \
-    libpulse-dev \
-    libwayland-dev \
-    libx11-dev \
-    libxcursor-dev \
-    libxext-dev \
-    libxfixes-dev \
-    libxi-dev \
-    libxkbcommon-dev \
-    libxrandr-dev \
-    pkg-config \
-    && rm -rf /var/lib/apt/lists/*
+# The SDK has the compiler, cmake and most headers. Install only what is
+# missing of the headers that SDL3 needs for X11, Wayland and audio.
+RUN missing=""; \
+    for package in curl libasound2-dev libdrm-dev libgbm-dev libpulse-dev libwayland-dev \
+        libx11-dev libxcursor-dev libxext-dev libxfixes-dev libxi-dev libxkbcommon-dev \
+        libxrandr-dev pkg-config; do \
+      dpkg -s "$package" >/dev/null 2>&1 || missing="$missing $package"; \
+    done; \
+    if [ -n "$missing" ]; then \
+      echo "installing:$missing" \
+      && apt-get update && apt-get install -y --no-install-recommends $missing \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 
 ARG RUSTUP_VERSION=1.28.2
 ARG RUSTUP_TARGET=x86_64-unknown-linux-gnu

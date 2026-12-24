@@ -22,16 +22,18 @@ copy(files.wgpu, platform.wgpuLibraries);
 const report: Record<string, unknown> = { platform: platform.key, bun: Bun.version };
 try {
   // Windows looks for a DLL's imports beside the executable, not beside the
-  // DLL, so load them first. A loaded DLL satisfies a later import by name.
-  if (platform.os === "win32")
-    for (const name of [platform.wgpuLibraries.native, platform.libraries.sdl])
-      dlopen(join(folder, name), {});
+  // DLL. SDL and wgpu load first, and then satisfy the window library by name.
+  const sdl = dlopen(join(folder, platform.libraries.sdl), {
+    SDL_GetVersion: { args: [], returns: "i32" },
+  }).symbols;
+  report.sdl = sdl.SDL_GetVersion();
   const wgpu = dlopen(join(folder, platform.wgpuLibraries.native), {
+    wgpuGetVersion: { args: [], returns: "u32" },
     wgpuCreateInstance: { args: ["ptr"], returns: "ptr" },
     wgpuInstanceRelease: { args: ["ptr"], returns: "void" },
     wgpuAdapterRelease: { args: ["ptr"], returns: "void" },
   }).symbols;
-  dlopen(join(folder, platform.wgpuLibraries.shim), {});
+  report.wgpu = "0x" + wgpu.wgpuGetVersion().toString(16);
   const window = dlopen(join(folder, platform.libraries.window), {
     hylo_window_error: { args: [], returns: "cstring" },
     hylo_window_create: { args: ["ptr", "ptr", "i32", "i32"], returns: "ptr" },

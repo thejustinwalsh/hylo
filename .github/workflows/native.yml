@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: native-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-native-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   package:
@@ -115,6 +115,7 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then run=(xvfb-run -a); fi
           ${run[@]+"${run[@]}"} "$bun" packages/bundler/native/smoke.ts "$project/package.json"
       - name: Check how the libraries link
+        if: ${{ !cancelled() }}
         run: |
           node packages/bundler/native/linkage.mjs check "packages/bundler/platforms/$KEY/lib" \
             --key "$KEY" ${{ runner.os == 'Linux' && '--max-glibc 2.31' || '' }}

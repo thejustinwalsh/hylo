@@ -1,0 +1,13 @@
+# linkage v1
+format macho
+id @rpath/libhylo_webgpu_window.dylib
+load /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+load /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+load /System/Library/Frameworks/Metal.framework/Versions/A/Metal
+load /usr/lib/libSystem.B.dylib
+load /usr/lib/libobjc.A.dylib
+load @rpath/libSDL3.0.dylib
+load @rpath/libwgpu_native.dylib
+rpath @loader_path
+minos 13.0
+codesign present
