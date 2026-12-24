@@ -1,5 +1,6 @@
-// Builds a game with Vite and the plugin, as a game's own build script does,
-// and runs the app that it makes.
+// Builds a game with the Vite plugin and with the Bun plugin, as a game's own
+// build script does, and runs the app that each makes.
+// Usage: verify-vite.ts [vite | bun]
 import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
@@ -17,34 +18,55 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repository = fileURLToPath(new URL("../..", import.meta.url));
-const folder = mkdtempSync(join(tmpdir(), "hylo-vite-"));
-try {
-  const game = join(folder, "game");
-  cpSync(join(repository, "packages/bundler/test/fixtures/hidden-objects"), game, {
-    recursive: true,
-  });
-  symlinkSync(join(repository, "examples/match-3d/node_modules"), join(game, "node_modules"));
-  rmSync(join(game, "vite.config.js"));
-  writeFileSync(
-    join(game, "vite.config.ts"),
-    `import { native } from ${JSON.stringify(join(repository, "packages/bundler/src/vite.ts"))};
+const tools = process.argv.slice(2);
+for (const tool of tools.length ? tools : ["vite", "bun"]) verify(tool);
+
+function verify(tool: string) {
+  const folder = mkdtempSync(join(tmpdir(), `hylo-${tool}-`));
+  try {
+    const game = join(folder, "game");
+    cpSync(join(repository, "packages/bundler/test/fixtures/hidden-objects"), game, {
+      recursive: true,
+    });
+    symlinkSync(join(repository, "examples/match-3d/node_modules"), join(game, "node_modules"));
+    rmSync(join(game, "vite.config.js"));
+    const plugin = JSON.stringify(join(repository, `packages/bundler/src/${tool}.ts`));
+    if (tool === "bun")
+      writeFileSync(
+        join(game, "build.ts"),
+        `import { native } from ${plugin};
+await Bun.build({
+  entrypoints: ["index.html"],
+  outdir: "dist",
+  minify: true,
+  splitting: true,
+  define: { WIDTH: "123" },
+  plugins: [native({ name: "game", shaderSeconds: 1 })],
+});
+`,
+      );
+    else
+      writeFileSync(
+        join(game, "vite.config.ts"),
+        `import { native } from ${plugin};
 export default {
   build: { target: "esnext" },
+  define: { WIDTH: "123" },
   plugins: [native({ name: "game", shaderSeconds: 1 })],
 };
 `,
-  );
-  // Vite links the styles of a module that the game imports later, and waits for them.
-  mkdirSync(join(game, "panel"));
-  writeFileSync(join(game, "panel/panel.css"), ".panel { width: 123px; height: 45px }\n");
-  writeFileSync(
-    join(game, "panel/panel.js"),
-    `import "./panel.css";
+      );
+    // Vite links the styles of a module that the game imports later, and waits for them.
+    mkdirSync(join(game, "panel"));
+    writeFileSync(join(game, "panel/panel.css"), ".panel { width: 123px; height: 45px }\n");
+    writeFileSync(
+      join(game, "panel/panel.js"),
+      `import "./panel.css";
 const panel = document.createElement("div");
 panel.className = "panel";
 document.body.appendChild(panel);
 const { width, height } = panel.getBoundingClientRect();
-if (width !== 123 || height !== 45) throw new Error("The panel is " + width + " by " + height);
+if (width !== WIDTH || height !== 45) throw new Error("The panel is " + width + " by " + height);
 // The build saves how wide this text is, and the host has no 2D renderer to measure it.
 if (!document.fonts.check("20px Arial")) throw new Error("The fonts are not ready");
 const canvas = document.createElement("canvas");
@@ -55,36 +77,43 @@ context.fillText("Hylo", (64 - context.measureText("Hylo").width) / 2, 40);
 window.__label(canvas);
 console.log("panel styled");
 `,
-  );
-  appendFileSync(
-    join(game, "main.js"),
-    `window.__label = (canvas) =>
+    );
+    appendFileSync(
+      join(game, "main.js"),
+      `window.__label = (canvas) =>
   scene.add(new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas) })));
 await import("./panel/panel.js");
 `,
-  );
-  execFileSync(process.execPath, [join(game, "node_modules/vite/bin/vite.js"), "build"], {
-    cwd: game,
-    stdio: ["ignore", "ignore", "inherit"],
-    timeout: 120_000,
-  });
-  if (!existsSync(join(game, "dist/index.html"))) throw new Error("There is no web build");
-  const left = readdirSync(game).filter((name) => name.startsWith("dist-native."));
-  if (left.length) throw new Error("The build left " + left.join(", "));
+    );
+    const command =
+      tool === "bun"
+        ? ["bun", "build.ts"]
+        : [process.execPath, join(game, "node_modules/vite/bin/vite.js"), "build"];
+    execFileSync(command[0]!, command.slice(1), {
+      cwd: game,
+      stdio: ["ignore", "ignore", "inherit"],
+      timeout: 120_000,
+    });
+    if (!existsSync(join(game, "dist/index.html"))) throw new Error("There is no web build");
+    const left = readdirSync(game).filter((name) => name.startsWith("dist-native."));
+    if (left.length) throw new Error("The build left " + left.join(", "));
 
-  const output = execFileSync(
-    join(game, "dist-native/game"),
-    ["--hylo-offscreen", "--hylo-seconds=2"],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 },
-  );
-  const report = JSON.parse(output.trim().split("\n").at(-1)!) as {
-    presented: number;
-    errors: string[];
-  };
-  if (report.errors.length) throw new Error(report.errors.join("\n"));
-  if (!output.includes("panel styled")) throw new Error("The game's lazy styles did not load");
-  if (!report.presented) throw new Error("The app drew no frame");
-  console.log(`vite build made the web page and an app that drew ${report.presented} frames`);
-} finally {
-  rmSync(folder, { recursive: true, force: true });
+    const output = execFileSync(
+      join(game, "dist-native/game"),
+      ["--hylo-offscreen", "--hylo-seconds=2"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 },
+    );
+    const report = JSON.parse(output.trim().split("\n").at(-1)!) as {
+      presented: number;
+      errors: string[];
+    };
+    if (report.errors.length) throw new Error(report.errors.join("\n"));
+    if (!output.includes("panel styled")) throw new Error("The game's lazy styles did not load");
+    if (!report.presented) throw new Error("The app drew no frame");
+    console.log(
+      `${tool}: one build made the web page and an app that drew ${report.presented} frames`,
+    );
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }

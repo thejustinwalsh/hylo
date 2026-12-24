@@ -3,7 +3,7 @@
 // part of this repository that a native build uses. The files keep their
 // paths, so every relative import and path works as it does in a checkout.
 //
-// dist/packages/bundler/src/*.js     the command and the Vite plugin, bundled for Node
+// dist/packages/bundler/src/*.js     the command and both plugins, bundled for Node
 // dist/packages/bundler/src/...      compile.ts and what it imports, for the pinned Bun
 // dist/packages/host/...             the host that is compiled into each app
 //
@@ -27,8 +27,8 @@ const entries = [
   "packages/host/blitz-dom/bake.mjs",
 ];
 
-/** What Node runs: the command, and the modules that the Vite plugin loads by address. */
-const commands = ["cli.ts", "vite.ts", "build.ts", "dev.ts"];
+/** What Node or Bun runs: the command, the plugins, and the modules that the Vite plugin loads by address. */
+const commands = ["cli.ts", "vite.ts", "bun.ts", "build.ts", "dev.ts"];
 
 /** The relative imports of a source text, including `new URL("./x", import.meta.url)`. */
 export function relativeImports(text) {

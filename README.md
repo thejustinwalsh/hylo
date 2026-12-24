@@ -31,17 +31,17 @@ The [package guide](docs/optimizer-package.md) contains the Bun, Vite and direct
 
 ## Tools
 
-| Tool | Purpose | Start here |
-| --- | --- | --- |
-| JavaScript optimizer | Analyze and transform typed or inferred JavaScript code, then emit JavaScript and source locations. | [Core](packages/core), [optimizer examples](examples/optimizer) |
-| Vite and Rollup | Run the optimizer during module transformation. | [Vite plugin](packages/plugin-vite) |
-| Bun | Run the optimizer as an onLoad plugin during Bun builds. | [Bun plugin](packages/plugin-bun), [plugin examples](examples/plugins) |
-| Shader compiler | Bake supported three.js TSL fragment graphs to SPIR-V and optionally translate them to other shader formats. | [Shader compiler](native/shader/README.md) |
-| Native compiler | Lower supported TypeScript functions through executable IR and LLVM, then link them with the Zig runtime. | [Native compiler](native/README.md), [CLI](packages/cli/README.md) |
-| μBrowser | Supply browser-style input, animation callbacks and canvas presentation through a host implementation. | [μBrowser](packages/ubrowser/README.md) |
-| App bundler | Build a WebGPU game made with Vite into a macOS app without changing its source. | [App bundler](packages/bundler/AGENTS.md), [example game](examples/match-3d) |
-| Test262 analysis | Classify external test paths and aggregate recorded failure reports. | [Test262](packages/test262/README.md) |
-| Benchmarks | Compare optimized code with Node reference results, timing and garbage collection measurements. | [Benchmarks](benchmarks/README.md) |
+| Tool                 | Purpose                                                                                                      | Start here                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| JavaScript optimizer | Analyze and transform typed or inferred JavaScript code, then emit JavaScript and source locations.          | [Core](packages/core), [optimizer examples](examples/optimizer)              |
+| Vite and Rollup      | Run the optimizer during module transformation.                                                              | [Vite plugin](packages/plugin-vite)                                          |
+| Bun                  | Run the optimizer as an onLoad plugin during Bun builds.                                                     | [Bun plugin](packages/plugin-bun), [plugin examples](examples/plugins)       |
+| Shader compiler      | Bake supported three.js TSL fragment graphs to SPIR-V and optionally translate them to other shader formats. | [Shader compiler](native/shader/README.md)                                   |
+| Native compiler      | Lower supported TypeScript functions through executable IR and LLVM, then link them with the Zig runtime.    | [Native compiler](native/README.md), [CLI](packages/cli/README.md)           |
+| μBrowser             | Supply browser-style input, animation callbacks and canvas presentation through a host implementation.       | [μBrowser](packages/ubrowser/README.md)                                      |
+| App bundler          | Build a WebGPU game made with Vite or Bun into a macOS app without changing its source.                      | [App bundler](packages/bundler/AGENTS.md), [example game](examples/match-3d) |
+| Test262 analysis     | Classify external test paths and aggregate recorded failure reports.                                         | [Test262](packages/test262/README.md)                                        |
+| Benchmarks           | Compare optimized code with Node reference results, timing and garbage collection measurements.              | [Benchmarks](benchmarks/README.md)                                           |
 
 The native compiler is experimental and has documented wrong results and crashes. Its checked CLI compares a single integer result with Node. The [native guide](native/README.md#known-wrong-results-and-crashes) records known failures. Shader baking supports a subset of fragment graphs. μBrowser relies on the host for rendering and other platform services.
 

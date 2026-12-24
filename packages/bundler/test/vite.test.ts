@@ -11,7 +11,12 @@ const { build, unsupported, openDevApp } = vi.hoisted(() => ({
   openDevApp: vi.fn(),
 }));
 vi.mock("../src/dev.ts", () => ({ openDevApp }));
-vi.mock("../src/build.ts", () => ({ build, unsupported, describe: () => "built" }));
+vi.mock("../src/build.ts", async (original) => ({
+  fromRoot: (await original<typeof import("../src/build.ts")>()).fromRoot,
+  build,
+  unsupported,
+  describe: () => "built",
+}));
 
 let root: string;
 beforeEach(() => {
