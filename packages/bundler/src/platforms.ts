@@ -17,6 +17,12 @@ export interface NativePlatform {
   readonly libraries: { readonly window: string; readonly sdl: string; readonly dom: string };
   /** Copied from the wgpu package into the app. */
   readonly wgpuLibraries: { readonly native: string; readonly shim: string };
+  /**
+   * Whether the platform package has its own builds of the wgpu-bun shim and
+   * of the audio binding. The published Linux ones need glibc 2.34 and 2.35,
+   * and the Steam Runtime 3 has 2.31.
+   */
+  readonly rebuilt: boolean;
   /** Added to the app's name. */
   readonly executableSuffix: string;
   /** The graphics API that the window uses. */
@@ -46,6 +52,7 @@ export const platforms: readonly NativePlatform[] = [
     wgpu: "@wgpu-bun/darwin-arm64",
     audio: "node-web-audio-api.darwin-arm64.node",
     backend: "metal",
+    rebuilt: false,
     ...unix("dylib", "libSDL3.0.dylib"),
   },
   {
@@ -57,6 +64,7 @@ export const platforms: readonly NativePlatform[] = [
     wgpu: "@wgpu-bun/linux-x64",
     audio: "node-web-audio-api.linux-x64-gnu.node",
     backend: "vulkan",
+    rebuilt: true,
     ...unix("so", "libSDL3.so.0"),
   },
   {
@@ -68,6 +76,7 @@ export const platforms: readonly NativePlatform[] = [
     wgpu: "@wgpu-bun/linux-arm64",
     audio: "node-web-audio-api.linux-arm64-gnu.node",
     backend: "vulkan",
+    rebuilt: true,
     ...unix("so", "libSDL3.so.0"),
   },
   {
@@ -78,6 +87,7 @@ export const platforms: readonly NativePlatform[] = [
     wgpu: "@wgpu-bun/win32-x64",
     audio: "node-web-audio-api.win32-x64-msvc.node",
     backend: "d3d12",
+    rebuilt: false,
     libraries: {
       window: "libhylo_webgpu_window.dll",
       sdl: "SDL3.dll",

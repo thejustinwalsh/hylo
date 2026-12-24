@@ -39,10 +39,10 @@ export function linkedCrates(metadata) {
 }
 
 /** One text: the crates with their license names, then each distinct license text once. */
-export function report(crates, textsOf) {
+export function report(crates, textsOf, library = "The Blitz DOM library") {
   const texts = new Map();
   const lines = [
-    "The Blitz DOM library contains these Rust crates. Each license text below is given once,",
+    library + " contains these Rust crates. Each license text below is given once,",
     "with the crates that carry it.",
     "",
   ];
@@ -69,25 +69,27 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { dom } = librariesIn(join(here, "../platforms", key, "lib"), platform);
   const crate = dom === platform.wgpuLibraries.native ? "one-wgpu" : "blitz-dom";
   const manifest = join(here, "../../host", crate, "Cargo.toml");
-  const metadata = JSON.parse(
-    execFileSync(
-      "cargo",
-      [
-        "metadata",
-        "--format-version",
-        "1",
-        "--locked",
-        "--filter-platform",
-        targets[key],
-        "--manifest-path",
-        manifest,
-      ],
-      { encoding: "utf8", maxBuffer: 1 << 28 },
-    ),
-  );
-  const crates = linkedCrates(metadata);
+  const cratesOf = (manifest) =>
+    linkedCrates(
+      JSON.parse(
+        execFileSync(
+          "cargo",
+          [
+            "metadata",
+            "--format-version",
+            "1",
+            "--locked",
+            "--filter-platform",
+            targets[key],
+            "--manifest-path",
+            manifest,
+          ],
+          { encoding: "utf8", maxBuffer: 1 << 28 },
+        ),
+      ),
+    );
   const missing = [];
-  const text = report(crates, (crate) => {
+  const textsOf = (crate) => {
     const folder = dirname(crate.manifest_path);
     const files = readdirSync(folder).filter((name) =>
       /^(?:licen[cs]e|copying|notice|unlicense|copyright)/i.test(name),
@@ -100,7 +102,25 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         return []; // a folder of licenses
       }
     });
-  });
+  };
+  const crates = cratesOf(manifest);
+  let text = report(crates, textsOf);
+  if (key.startsWith("linux-")) {
+    // build.sh builds these two from their sources, which it leaves in its work folder.
+    const work = process.env.HYLO_NATIVE_WORK ?? join(here, "../../../.reports/native", key);
+    const rule = "\n" + "#".repeat(78) + "\n";
+    const audio = cratesOf(join(work, "audio-source/Cargo.toml"));
+    crates.push(...audio);
+    text +=
+      rule +
+      "libwgpu_bun_shim.so is built from the shim of wgpu-bun (https://github.com/argon-chat/wgpu).\n\n" +
+      readFileSync(join(work, "wgpu-source/LICENSE"), "utf8") +
+      rule +
+      "The audio binding is built from node-web-audio-api (https://github.com/ircam-ismm/node-web-audio-api).\n\n" +
+      readFileSync(join(work, "audio-source/LICENSE"), "utf8") +
+      rule +
+      report(audio, textsOf, "The audio binding");
+  }
   if (missing.length) throw new Error("No license found for " + missing.join(", "));
   writeFileSync(output, text);
   console.log(`${output}: ${crates.length} crates of ${crate}`);

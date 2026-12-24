@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the native libraries of this system's platform package:
-# SDL3, the window library and the Blitz DOM library.
+# SDL3, the window library and the Blitz DOM library, and on Linux also the
+# wgpu-bun shim and the audio binding.
 # Usage: build.sh [output folder]   (default: ../platforms/<system>-<cpu>/lib)
 # HYLO_ONE_WGPU=1 builds wgpu-native from source with the Blitz DOM library inside it, see
 # ../../host/one-wgpu. That also needs libclang.
@@ -125,7 +126,26 @@ case $system in
     # cp follows the links to the one real file, which is loaded by its SONAME.
     cp -fL "$work/sdl/lib/libSDL3.so.0" "$work/window-build/libhylo_webgpu_window.so" "$out/"
     cp -f "$built.so" "$out/$dom.so"
-    strip --strip-unneeded "$out"/*.so*
+    # The published wgpu-bun shim and audio binding need a newer glibc than
+    # this container has, so build both from their sources.
+    fetch "https://github.com/argon-chat/wgpu/archive/$WGPU_SOURCE_COMMIT.tar.gz" \
+      "$WGPU_SOURCE_SHA256" "$work/wgpu-source.tar.gz"
+    fetch "https://github.com/ircam-ismm/node-web-audio-api/archive/$AUDIO_SOURCE_COMMIT.tar.gz" \
+      "$AUDIO_SOURCE_SHA256" "$work/audio-source.tar.gz"
+    rm -rf "$work/wgpu-source" "$work/audio-source"
+    mkdir -p "$work/wgpu-source" "$work/audio-source"
+    tar -xzf "$work/wgpu-source.tar.gz" -C "$work/wgpu-source" --strip-components 1
+    tar -xzf "$work/audio-source.tar.gz" -C "$work/audio-source" --strip-components 1
+    CARGO_TARGET_DIR="$work/shim-target" cargo build --release --locked --jobs "$jobs" \
+      --manifest-path "$work/wgpu-source/shim/Cargo.toml"
+    # The project has no lock file. Ours pins every crate.
+    cp -f "$here/audio/Cargo.lock" "$work/audio-source/Cargo.lock"
+    CARGO_TARGET_DIR="$work/audio-target" cargo build --release --locked --jobs "$jobs" \
+      --manifest-path "$work/audio-source/Cargo.toml"
+    cp -f "$work/shim-target/release/libwgpu_bun_shim.so" "$out/"
+    if [[ $cpu == x64 ]]; then audio=node-web-audio-api.linux-x64-gnu.node; else audio=node-web-audio-api.linux-arm64-gnu.node; fi
+    cp -f "$work/audio-target/release/libnode_web_audio_api.so" "$out/$audio"
+    strip --strip-unneeded "$out"/*.so* "$out"/*.node
     ;;
   win32)
     cp -f "$work/sdl/bin/SDL3.dll" "$work/window-build/Release/libhylo_webgpu_window.dll" "$out/"

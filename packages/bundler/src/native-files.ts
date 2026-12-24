@@ -18,6 +18,10 @@ export interface NativeFiles {
   readonly libraries: string;
   /** The folder with the wgpu libraries. */
   readonly wgpu: string;
+  /** The wgpu-bun shim: the platform package's own build, or the one of the wgpu package. */
+  readonly shim: string;
+  /** The platform package's own build of the audio binding, where it has one. */
+  readonly audio?: string;
   /** The pinned Bun. */
   readonly bun: string;
 }
@@ -62,15 +66,20 @@ export function findNativeFiles(manifest: string, system: System = currentSystem
   const own = folder(wanted);
   const fromPlatform = createRequire(join(own, "package.json"));
   const libraries = librariesIn(join(own, "lib"), platform);
+  const wgpu = join(folder(platform.wgpu, fromPlatform), "lib");
   const files: NativeFiles = {
     platform: libraries === platform.libraries ? platform : { ...platform, libraries },
     libraries: join(own, "lib"),
-    wgpu: join(folder(platform.wgpu, fromPlatform), "lib"),
+    wgpu,
+    shim: join(platform.rebuilt ? join(own, "lib") : wgpu, platform.wgpuLibraries.shim),
+    ...(platform.rebuilt && { audio: join(own, "lib", platform.audio) }),
     bun: join(folder(platform.bun.package, fromPlatform), platform.bun.executable),
   };
   const expected = [
     ...Object.values(files.platform.libraries).map((file) => join(files.libraries, file)),
-    ...Object.values(platform.wgpuLibraries).map((file) => join(files.wgpu, file)),
+    join(files.wgpu, platform.wgpuLibraries.native),
+    files.shim,
+    ...(files.audio ? [files.audio] : []),
     files.bun,
   ];
   for (const file of expected)

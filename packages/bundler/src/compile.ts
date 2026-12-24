@@ -23,6 +23,7 @@ const {
   workers,
   wasm,
   interpret,
+  audio,
   splash,
   title: named,
   id,
@@ -42,6 +43,8 @@ const {
   wasm: string[];
   /** Keep the interpreter, for workers whose code only exists at run time. */
   interpret: boolean;
+  /** The platform package's own build of the audio binding, or null for the package's. */
+  audio: string | null;
   /** The splash page, or null for none. */
   splash: string | null;
   title: string | null;
@@ -186,7 +189,7 @@ try {
           // The package names the binary of every platform, and each would be embedded.
           build.onLoad({ filter: /node-web-audio-api[\\/]load-native\.js$/ }, () => ({
             loader: "js",
-            contents: `import native from "./${platformOf().audio}";\nexport default native;`,
+            contents: `import native from ${JSON.stringify(audio ?? "./" + platformOf().audio)};\nexport default native;`,
           }));
           // A worklet starts a worker from a file and imports a run-time URL into it.
           build.onLoad({ filter: /node-web-audio-api[\\/]js[\\/]AudioWorklet\.js$/ }, () => ({
