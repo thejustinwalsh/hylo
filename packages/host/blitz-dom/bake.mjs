@@ -26,8 +26,10 @@ const server = createServer((request, response) => {
 await new Promise((ready) => server.once("listening", ready));
 
 // HYLO_CHROME names a browser. Otherwise use the Chrome that is installed.
+// Then the Chromium that `playwright-core install chromium` downloads.
 const browser = await chromium
   .launch(process.env.HYLO_CHROME ? { executablePath: process.env.HYLO_CHROME } : { channel: "chrome" })
+  .catch((error) => (process.env.HYLO_CHROME ? Promise.reject(error) : chromium.launch()))
   .catch((error) => {
     throw new Error(
       "Google Chrome is needed to draw the page's canvas textures. Install it, or set HYLO_CHROME " +

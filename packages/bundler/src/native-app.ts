@@ -1,7 +1,9 @@
 // Where the native files and the host's sources are, and how to run the host
 // from source with the pinned Bun.
+import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findNativeFiles, type NativeFiles } from "./native-files.ts";
 
@@ -37,4 +39,16 @@ export function hostCommand(script: string, libraries: string) {
     script: join(hostFolder, script),
     env: { ...process.env, HYLO_NATIVE_LIB: libraries },
   };
+}
+
+/**
+ * Download the Chromium that draws canvas textures during a build, for a
+ * system without Google Chrome. `dependencies` also installs its system
+ * packages, which needs administrator rights on Linux.
+ */
+export function installBrowser(dependencies: boolean): boolean {
+  const require = createRequire(join(hostFolder, "blitz-dom/bake.mjs"));
+  const cli = join(dirname(require.resolve("playwright-core/package.json")), "cli.js");
+  const args = ["install", ...(dependencies ? ["--with-deps"] : []), "chromium"];
+  return spawnSync(process.execPath, [cli, ...args], { stdio: "inherit" }).status === 0;
 }
