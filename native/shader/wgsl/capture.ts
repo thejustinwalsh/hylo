@@ -36,8 +36,11 @@ interface PagePipeline {
 /** Every stage library of the page's render pipelines, compiled where the compiler can. */
 export function compileCapture(directory: string): StageLibrary[] {
   const capture = JSON.parse(readFileSync(join(directory, "capture.json"), "utf8")) as Capture;
-  const page = JSON.parse(readFileSync(join(directory, "pipelines.json"), "utf8")) as PagePipeline[];
-  if (!capture.pipelines) throw new Error("The recording does not say which libraries each pipeline compiled");
+  const page = JSON.parse(
+    readFileSync(join(directory, "pipelines.json"), "utf8"),
+  ) as PagePipeline[];
+  if (!capture.pipelines)
+    throw new Error("The recording does not say which libraries each pipeline compiled");
   const libraries = new Map(capture.libraries.map((library) => [library.key, library]));
   // The host draws the page's HTML with pipelines of its own. Labels tell them apart.
   const recorded = new Map<string, (typeof capture.pipelines)[number][]>();
@@ -56,7 +59,12 @@ export function compileCapture(directory: string): StageLibrary[] {
       [pipeline.vertex.module, "vertex", stages.libraries[0]!, pipeline.vertex.entryPoint],
     ];
     if (pipeline.fragment)
-      pairs.push([pipeline.fragment.module, "fragment", stages.libraries[1]!, pipeline.fragment.entryPoint]);
+      pairs.push([
+        pipeline.fragment.module,
+        "fragment",
+        stages.libraries[1]!,
+        pipeline.fragment.entryPoint,
+      ]);
     for (const [module, stage, key, entryPoint] of pairs) {
       const known = found.get(key);
       if (known) {
@@ -74,7 +82,12 @@ export function compileCapture(directory: string): StageLibrary[] {
       if (stage === "vertex") refused = "vertex stage";
       else
         try {
-          hylo = emitMsl(parse(readFileSync(wgsl, "utf8")), "fragment", readSlots(naga, "fragment"), entryPoint);
+          hylo = emitMsl(
+            parse(readFileSync(wgsl, "utf8")),
+            "fragment",
+            readSlots(naga, "fragment"),
+            entryPoint,
+          );
         } catch (error) {
           if (!(error instanceof UnsupportedWgsl)) throw error;
           refused = error.message;
@@ -98,8 +111,12 @@ export function compileCapture(directory: string): StageLibrary[] {
 if (import.meta.main) {
   const list = compileCapture(process.argv[2]!);
   const fragments = list.filter((library) => library.stage === "fragment");
-  console.log(`${list.length} stage libraries, ${fragments.length} fragment, ${fragments.filter((library) => library.hylo).length} compiled`);
+  console.log(
+    `${list.length} stage libraries, ${fragments.length} fragment, ${fragments.filter((library) => library.hylo).length} compiled`,
+  );
   const reasons = new Map<string, number>();
-  for (const library of fragments) if (library.refused) reasons.set(library.refused, (reasons.get(library.refused) ?? 0) + 1);
-  for (const [reason, count] of [...reasons].sort((a, b) => b[1] - a[1])) console.log(`  ${count} refused: ${reason}`);
+  for (const library of fragments)
+    if (library.refused) reasons.set(library.refused, (reasons.get(library.refused) ?? 0) + 1);
+  for (const [reason, count] of [...reasons].sort((a, b) => b[1] - a[1]))
+    console.log(`  ${count} refused: ${reason}`);
 }

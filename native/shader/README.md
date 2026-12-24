@@ -41,6 +41,42 @@ The emitter refuses a graph that it cannot compile correctly, with an `Unsupport
 
 ## Shaders of a native build
 
-`hylo build` records the WGSL modules and pipelines that a game creates. `bun native/shader/inventory.ts <folder>` lists them and names what stops the emitter for each. Match-3D creates 49 modules and 33 pipelines, and the emitter can compile none of them. The game uses the built-in three.js materials, and three.js generates one module for a whole material. 47 of the modules read a uniform struct with several members, 21 are vertex shaders, and others need control flow, integers, more varyings or derivatives.
+`hylo build` records the WGSL modules and pipelines that a game creates. Match-3D creates 49 modules, which make 29 fragment libraries and 20 vertex libraries in 33 pipelines. The game uses the built-in three.js materials, and three.js generates one WGSL module for a whole material. The TSL emitter above compiles none of them. `bun native/shader/inventory.ts <folder>` names what stops it for each.
 
-The native app still precompiles all of them, from the Metal source that its own naga generates. See the [bundler notes](../../packages/bundler/AGENTS.md).
+[wgsl/](wgsl/) is a second route for these shaders. It reads the WGSL that three.js generated and writes Metal source directly.
+
+| Source                        | Role                                                                         |
+| ----------------------------- | ---------------------------------------------------------------------------- |
+| [Parser](wgsl/parse.ts)       | Reads the WGSL that three.js writes into a syntax tree.                      |
+| [Metal back end](wgsl/msl.ts) | Checks types and writes one Metal library for a fragment entry point.        |
+| [Pairing](wgsl/capture.ts)    | Matches each recorded pipeline with the libraries that naga compiled for it. |
+| [Comparison](wgsl/verify.ts)  | Renders naga's library and Hylo's on the GPU and compares every value.       |
+| [GPU tool](wgsl/metal-diff.m) | The Metal program that the comparison runs.                                  |
+
+WGSL is the input because it is what the app holds at run time. It covers every three.js version and material, and naga's library for the same text defines the interface that the replacement must keep. A TSL graph of a whole material would need the lights, fog, tone mapping and instancing of the renderer to be rebuilt first.
+
+The output takes the place of naga's library in [shaders.m](../../examples/ubrowser/webgpu/shaders.m). It has the same entry point, buffer, texture and sampler slots, struct layouts, loop bounds, index clamps and integer rules. The slots are read from the library that naga wrote.
+
+```sh
+bun native/shader/wgsl/verify.ts <shaders folder> [--out <shaders folder>] [--timing 5] [--json]
+```
+
+The comparison draws both libraries into 32-bit float targets with 12 sets of random uniforms, varyings and textures. A library passes only when every value of every target has the same bits in every set. `--out` writes the libraries that pass, and `hylo.json`, for the app to compile in place of naga's. Everything else stays on naga.
+
+```sh
+bun native/shader/wgsl/apply.ts <app folder> <executable name>
+```
+
+This does the whole step for an app that `hylo build` made. It records the app, runs the comparison, records again with the libraries that passed so that the archive holds their pipelines, and packs the result into the app. `hylo build` does not call it yet.
+
+On the Match-3D recording, 25 of the 29 fragment libraries pass, and 28 of the 33 pipelines then use a Hylo fragment library. Three large lit materials differ from naga by one unit in the last place in 1 to 3 of the 12 sets, so they stay on naga. Metal's fast math regroups their arithmetic in a different way. One module has an array constant, which the compiler refuses. No vertex library is compiled yet.
+
+The compiler refuses with `UnsupportedWgsl` instead of guessing. It refuses the vertex and compute stages, storage buffers, runtime-sized arrays, struct parameters, interpolation other than the default and flat, `textureLoad`, texture offsets, and any function or directive that it does not know.
+
+Measured on an Apple M4, Hylo's libraries give no gain over naga's today. Metal takes the same time to compile them, within noise: 67 and 55 ms for one material, 141 and 158 ms for another. The GPU time of a draw is the same, for example 31.3 and 31.6 ms for the heaviest material of the comparison. The source is about 9% longer. The compiler translates statement by statement and does not fold constants or remove dead code yet. Its use so far is that the app's shaders come from a compiler that this project can change.
+
+The vertex stage needs the layout of each pipeline's vertex buffers, because wgpu on Metal reads vertex buffers by hand in the shader. The recording does not keep those layouts yet.
+
+`bun native/shader/wgsl/msl.test.ts` checks the compiler without a GPU. `bun native/shader/wgsl/verify.test.ts` runs the comparison on [three recorded pipelines](testdata/wgsl-capture/) and checks that a changed shader fails it. Both run in `bun run test:shader`.
+
+The native app still precompiles every shader, whichever compiler wrote it. See the [bundler notes](../../packages/bundler/AGENTS.md).

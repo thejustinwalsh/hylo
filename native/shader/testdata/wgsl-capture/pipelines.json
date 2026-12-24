@@ -1,0 +1,57 @@
+[
+ {
+  "kind": "render",
+  "label": "renderPipeline_Bloom_highPass_59",
+  "vertex": {
+   "module": 0,
+   "entryPoint": "main"
+  },
+  "fragment": {
+   "module": 1,
+   "entryPoint": "main"
+  },
+  "vertexBuffers": 2,
+  "targets": [
+   "rgba16float"
+  ],
+  "topology": "triangle-list",
+  "samples": 1
+ },
+ {
+  "kind": "render",
+  "label": "renderPipeline_MeshLambertMaterial_20",
+  "vertex": {
+   "module": 2,
+   "entryPoint": "main"
+  },
+  "fragment": {
+   "module": 3,
+   "entryPoint": "main"
+  },
+  "vertexBuffers": 2,
+  "targets": [
+   "rgba16float"
+  ],
+  "topology": "triangle-list",
+  "depthFormat": "depth24plus",
+  "samples": 1
+ },
+ {
+  "kind": "render",
+  "label": "renderPipeline_SpriteNodeMaterial_43",
+  "vertex": {
+   "module": 4,
+   "entryPoint": "main"
+  },
+  "fragment": {
+   "module": 5,
+   "entryPoint": "main"
+  },
+  "vertexBuffers": 5,
+  "targets": [
+   "rgba16float"
+  ],
+  "depthFormat": "depth24plus",
+  "samples": 1
+ }
+]

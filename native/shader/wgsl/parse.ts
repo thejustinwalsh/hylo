@@ -39,7 +39,7 @@ export type Statement =
   | {
       readonly kind: "if";
       readonly test: Expr;
-      readonly then: readonly Statement[];
+      readonly accept: readonly Statement[];
       readonly otherwise?: readonly Statement[];
     }
   | {
@@ -135,9 +135,13 @@ function tokenize(source: string): Token[] {
       let depth = 1;
       at += 2;
       while (depth > 0 && at < source.length) {
-        if (source.startsWith("/*", at)) (depth++, (at += 2));
-        else if (source.startsWith("*/", at)) (depth--, (at += 2));
-        else at++;
+        if (source.startsWith("/*", at)) {
+          depth++;
+          at += 2;
+        } else if (source.startsWith("*/", at)) {
+          depth--;
+          at += 2;
+        } else at++;
       }
     } else if (/[A-Za-z_]/.test(char)) {
       const text = /^[A-Za-z_][A-Za-z0-9_]*/.exec(source.slice(at))![0];
@@ -145,7 +149,9 @@ function tokenize(source: string): Token[] {
       at += text.length;
     } else if (/[0-9]/.test(char) || (char === "." && /[0-9]/.test(source[at + 1] ?? ""))) {
       const text = (/^0[xX][0-9a-fA-F]+[iu]?/.exec(source.slice(at)) ??
-        /^(?:[0-9]+\.[0-9]*|\.[0-9]+|[0-9]+)(?:[eE][+-]?[0-9]+)?[iufh]?/.exec(source.slice(at)))![0];
+        /^(?:[0-9]+\.[0-9]*|\.[0-9]+|[0-9]+)(?:[eE][+-]?[0-9]+)?[iufh]?/.exec(
+          source.slice(at),
+        ))![0];
       tokens.push({ kind: "number", text, at });
       at += text.length;
     } else {
@@ -159,8 +165,7 @@ function tokenize(source: string): Token[] {
 }
 
 // A `<` after one of these names opens a template list, not a comparison.
-const generic =
-  /^(vec[234]|mat[234]x[234]|array|ptr|atomic|bitcast|texture_\w+|binding_array)$/;
+const generic = /^(vec[234]|mat[234]x[234]|array|ptr|atomic|bitcast|texture_\w+|binding_array)$/;
 
 const precedence: Readonly<Record<string, number>> = {
   "||": 1, "&&": 2, "|": 3, "^": 4, "&": 5, "==": 6, "!=": 6, "<": 7, ">": 7, "<=": 7, ">=": 7,
@@ -223,7 +228,8 @@ export function parse(source: string): Module {
     if (token.kind === "number") {
       position++;
       const hex = /^0[xX]/.test(token.text);
-      const suffix = /[iufh]$/.test(token.text) && !(hex && /f$/i.test(token.text)) ? token.text.at(-1)! : "";
+      const suffix =
+        /[iufh]$/.test(token.text) && !(hex && /f$/i.test(token.text)) ? token.text.at(-1)! : "";
       const text = suffix ? token.text.slice(0, -1) : token.text;
       if (suffix === "f" || suffix === "h" || (!hex && /[.eE]/.test(text)))
         return { kind: "float", text, suffix: suffix as "" | "f" | "h" };
@@ -330,10 +336,10 @@ export function parse(source: string): Module {
     if (is("{")) return { kind: "block", body: block() };
     if (take("if")) {
       const test = expression();
-      const then = block();
-      if (!take("else")) return { kind: "if", test, then };
+      const accept = block();
+      if (!take("else")) return { kind: "if", test, accept };
       const otherwise = is("if") ? [statement()!] : block();
-      return { kind: "if", test, then, otherwise };
+      return { kind: "if", test, accept, otherwise };
     }
     if (take("for")) {
       expect("(");
@@ -344,7 +350,13 @@ export function parse(source: string): Module {
       const update = is(")") ? undefined : simple();
       expect(")");
       const body = block();
-      return { kind: "for", ...(init && { init }), ...(test && { test }), ...(update && { update }), body };
+      return {
+        kind: "for",
+        ...(init && { init }),
+        ...(test && { test }),
+        ...(update && { update }),
+        body,
+      };
     }
     if (take("while")) return { kind: "while", test: expression(), body: block() };
     if (take("loop")) {
@@ -394,7 +406,8 @@ export function parse(source: string): Module {
     if (take("break")) result = { kind: "break" };
     else if (take("continue")) result = { kind: "continue" };
     else if (take("discard")) result = { kind: "discard" };
-    else if (take("return")) result = is(";") ? { kind: "return" } : { kind: "return", value: expression() };
+    else if (take("return"))
+      result = is(";") ? { kind: "return" } : { kind: "return", value: expression() };
     else result = simple();
     expect(";");
     return result;

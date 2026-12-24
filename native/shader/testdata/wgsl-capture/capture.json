@@ -1,0 +1,69 @@
+{
+ "os": "25G241",
+ "gpu": "Apple M4",
+ "libraries": [
+  {
+   "key": "72c05842175bbf3b67294db9ef27b2d872c2acb1f0bfdac77b1b217f8fe703ae",
+   "languageVersion": 196610,
+   "options": "196610.1.1.0",
+   "msl": "msl/72c05842175bbf3b67294db9ef27b2d872c2acb1f0bfdac77b1b217f8fe703ae.metal"
+  },
+  {
+   "key": "46b21d6117d7e85dd84b80e27128f76861085f4f3f3426fc1d0c208e3f4512f5",
+   "languageVersion": 196610,
+   "options": "196610.1.1.0",
+   "msl": "msl/46b21d6117d7e85dd84b80e27128f76861085f4f3f3426fc1d0c208e3f4512f5.metal"
+  },
+  {
+   "key": "9adf137439bd69cdca3987fd3c8e10c8d20633fbc0c20ea2459d122ad8ce3862",
+   "languageVersion": 196610,
+   "options": "196610.1.1.0",
+   "msl": "msl/9adf137439bd69cdca3987fd3c8e10c8d20633fbc0c20ea2459d122ad8ce3862.metal"
+  },
+  {
+   "key": "27305fcd6a5691a74ac3fe491e793f837cda63f99b1aad1db306705a00e6da44",
+   "languageVersion": 196610,
+   "options": "196610.1.1.0",
+   "msl": "msl/27305fcd6a5691a74ac3fe491e793f837cda63f99b1aad1db306705a00e6da44.metal"
+  },
+  {
+   "key": "d7adf83a0b82c526b30fbed7ef92c4f82eff999b40293e240659e1cdf38bed4c",
+   "languageVersion": 196610,
+   "options": "196610.1.1.0",
+   "msl": "msl/d7adf83a0b82c526b30fbed7ef92c4f82eff999b40293e240659e1cdf38bed4c.metal"
+  },
+  {
+   "key": "7e72cd36718d243ecd56883138974d9483feadc5245d7ec724da224e1127eb1c",
+   "languageVersion": 196610,
+   "options": "196610.1.1.0",
+   "msl": "msl/7e72cd36718d243ecd56883138974d9483feadc5245d7ec724da224e1127eb1c.metal"
+  }
+ ],
+ "archives": [],
+ "pipelines": [
+  {
+   "kind": "render",
+   "label": "renderPipeline_Bloom_highPass_59",
+   "libraries": [
+    "72c05842175bbf3b67294db9ef27b2d872c2acb1f0bfdac77b1b217f8fe703ae",
+    "46b21d6117d7e85dd84b80e27128f76861085f4f3f3426fc1d0c208e3f4512f5"
+   ]
+  },
+  {
+   "kind": "render",
+   "label": "renderPipeline_MeshLambertMaterial_20",
+   "libraries": [
+    "9adf137439bd69cdca3987fd3c8e10c8d20633fbc0c20ea2459d122ad8ce3862",
+    "27305fcd6a5691a74ac3fe491e793f837cda63f99b1aad1db306705a00e6da44"
+   ]
+  },
+  {
+   "kind": "render",
+   "label": "renderPipeline_SpriteNodeMaterial_43",
+   "libraries": [
+    "d7adf83a0b82c526b30fbed7ef92c4f82eff999b40293e240659e1cdf38bed4c",
+    "7e72cd36718d243ecd56883138974d9483feadc5245d7ec724da224e1127eb1c"
+   ]
+  }
+ ]
+}
