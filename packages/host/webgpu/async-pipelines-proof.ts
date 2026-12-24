@@ -1,7 +1,7 @@
 // Checks the pipelines made on other threads: they draw what the others draw,
 // their errors reach only their promise, and the main thread keeps running.
 import { create, globals as untyped } from "./binding.ts";
-import { configureNativeLibraries } from "./host-paths.ts";
+import { configureNativeLibraries, domLibrary } from "./host-paths.ts";
 import { GPUPipelineError, installAsyncPipelines } from "./async-pipelines.ts";
 import "./wgpu-source.ts";
 
@@ -113,6 +113,42 @@ check(
 await good;
 check((await device.popErrorScope()) === null, "its error does not reach a scope of this thread");
 check(!uncaptured.length, "no error is left uncaptured");
+
+// Many valid and invalid pipelines at once, while this thread has scopes and errors of its own.
+// wgpu-native 29 has one stack of scopes for all threads and cannot pass this.
+if (domLibrary === process.env.WGPU_NATIVE_LIB || process.argv.includes("--scopes")) {
+  const wrong: string[] = [];
+  const jobs = Array.from({ length: 48 }, async (_, i) => {
+    const entry = i % 2 ? `missing_${i}_` : "f";
+    const result = await device
+      .createRenderPipelineAsync(descriptor(modules[i % modules.length]!, entry))
+      .then(
+        () => "",
+        (reason: Error) => reason.message,
+      );
+    const right = i % 2 ? result.includes(entry) : result === "";
+    if (!right) wrong.push(`pipeline ${i}: ${result || "no error"}`);
+  });
+  let pending = true;
+  const all = Promise.all(jobs).then(() => (pending = false));
+  let scopes = 0;
+  for (; pending; scopes++) {
+    const bad = scopes % 2 === 1;
+    device.pushErrorScope("validation");
+    await Bun.sleep(1);
+    if (bad) device.createBuffer({ label: `page_${scopes}_`, size: 4, usage: 0 });
+    await Bun.sleep(1);
+    const message = (await device.popErrorScope())?.message ?? "";
+    if (bad ? !message.includes(`page_${scopes}_`) : message)
+      wrong.push(`scope ${scopes}: ${message || "no error"}`);
+  }
+  await all;
+  if (wrong.length) console.error(wrong.slice(0, 6).join("\n"));
+  check(scopes > 3, `this thread used ${scopes} scopes meanwhile`);
+  check(!wrong.length, `each error reaches its own pipeline or scope (${wrong.length} did not)`);
+  check(!uncaptured.length, "still no error is left uncaptured");
+} else console.log("not checked: wgpu-native 29 mixes the error scopes of threads");
+
 const compute = await device.createComputePipelineAsync({
   layout: "auto",
   compute: {
