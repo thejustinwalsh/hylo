@@ -23,6 +23,8 @@ The other way round, `wgpu-native` on version 29 for both, is not possible: vell
 
 wgpu-native has no release for wgpu 30. The source is the head of [gfx-rs/wgpu-native#630](https://github.com/gfx-rs/wgpu-native/pull/630) by Inner-Daemons and Matt Hargett, which is not merged. It targets a development version between wgpu 30 and 31, and needs four small changes for 30.0.2.
 
+Our patch also gives each thread its own stack of error scopes. wgpu-native has one for the device, in version 29 too, so pipelines that are made on several threads at once can get each other's errors. `../webgpu/run.sh --async-pipelines` checks it.
+
 ## Differences in the C interface
 
 wgpu-bun 29.1.0 is written for wgpu-native 29 and refuses version 30 unless `WGPU_BUN_ALLOW_UNTESTED_GENERATION=1` is set. The host sets it for this library only. The headers and exported functions of 29.0.1.1 and the port were compared for that:
