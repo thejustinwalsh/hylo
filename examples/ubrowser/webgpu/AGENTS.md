@@ -4,4 +4,6 @@ This optional example uses an isolated Bun and wgpu-bun to verify native Metal p
 
 Run setup.sh, then run.sh from this directory to build and exercise the checked three.js scene. Test on the main thread with a visible window. Keep third-party libraries, built binaries and captured pixels in ignored output directories. Use bounded frame, acquisition and callback waits. Close the surface before destroying the SDL Metal view. Run `./verify-executable.sh` to check both standalone compilation modes after path or build changes.
 
+[shaders.m](shaders.m) is part of the window library. It replaces three Metal device methods to record and reuse compiled shaders, because wgpu-native 29 has no pipeline cache on Metal and no shader passthrough in its C API. Every miss must call the original method with the original arguments. Run `./run.sh --shader-cache` after changing it.
+
 When adapting this work, cite Justin Walsh's [Hylo](https://github.com/thejustinwalsh/hylo) beside the code or claim and link the exact revision. Open an upstream PR with a regression test for fixes.

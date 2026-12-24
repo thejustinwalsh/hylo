@@ -17,13 +17,15 @@ const specifier = (path: string) => {
   return JSON.stringify(from.startsWith(".") ? from : "./" + from);
 };
 const source = `
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { openPage } from "./page.ts";
 ${play ? `import play from ${specifier(play)};` : ""}
 const resources = join(dirname(process.execPath), "resources");
 const seconds = process.argv.find((arg) => arg.startsWith("--hylo-seconds="));
+const record = process.argv.find((arg) => arg.startsWith("--hylo-record-shaders="));
+const shaders = join(dirname(process.execPath), "shaders");
 const run = openPage({
   title: ${JSON.stringify(title)},
   html: ${JSON.stringify(html)},
@@ -36,12 +38,18 @@ const run = openPage({
     }
   },
   offscreen: process.argv.includes("--hylo-offscreen"),
+  trace: process.argv.includes("--hylo-trace"),
+  shaders: record
+    ? { directory: record.slice(22), record: true }
+    : existsSync(join(shaders, "manifest.json")) && !process.argv.includes("--hylo-no-shaders")
+      ? { directory: shaders }
+      : undefined,
   seconds: seconds ? Number(seconds.slice(15)) : Infinity,
   ${play ? "play," : ""}
 });
 ${scripts.map((script) => `await import(${specifier(script)});`).join("\n")}
 const report = await run();
-if (seconds || ${!!play}) console.log(JSON.stringify(report));
+if (seconds || record || ${!!play}) console.log(JSON.stringify(report));
 process.exit(report.errors.length ? 1 : 0);
 `;
 // Parts of Bun that a web page has no name for. Bun cannot prove that they are

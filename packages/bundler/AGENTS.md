@@ -8,8 +8,20 @@
 
 `compile.ts` removes the parts of Bun that a web page has no name for. A call to a removed part throws `ERR_FEATURE_REMOVED`. Bun removes other unused APIs only when it can see every use, so never store the global object, pass it to a function, define an accessor on it or read it by a run-time name. Run `hylo build --explain trim` to see what is kept and why.
 
+## Shaders
+
+With an empty Metal cache, the first use of each pipeline stalls a frame while Metal compiles it. In Match-3D that is 1.5 s in the first frame and 0.6 s when the game starts. Almost all of it is the compile of the shader source, not of the pipeline.
+
+The build therefore runs the app once, off screen, with `--hylo-record-shaders`. The run lasts as long as the `--play` script, or `--shader-seconds` (4 by default, 0 to skip). [shaders.m](../../examples/ubrowser/webgpu/shaders.m) keeps each Metal shader source that wgpu compiles and adds each pipeline to a Metal binary archive. [src/shaders.ts](src/shaders.ts) packs them into the app's `shaders` folder with a manifest of SHA-256 hashes.
+
+The app compiles the packed sources on other threads as it starts, and takes pipelines from the archive. A shader that the recording did not reach compiles as before. So does one whose file is missing or changed, and the whole folder when the system build or the GPU differs. The report of a run has the counts under `shaders`. Pass `--hylo-no-shaders` to run without them and `--hylo-trace` to see what each slow frame spent its time on.
+
+`--metallib` also compiles the sources with Xcode's Metal toolchain, so that the app compiles nothing. Without the toolchain the build says so and packs the sources. This path has not run on a machine with the toolchain yet.
+
+The build prints which compiler made each shader. Today all of them come from the naga inside wgpu-native. The [Hylo shader compiler](../../native/shader/README.md) cannot compile a shader of a whole three.js material yet.
+
 ## Tests
 
-Run `bunx vitest run packages/bundler` for the unit tests. `bun run test:bundler` also builds [Match-3D](../../examples/match-3d/README.md), checks the executable's size, moves the app to another folder and plays it there. It needs the host's setup steps and `npm --prefix examples/match-3d ci`. For another game pass `--play script.ts` and run the output with `--hylo-offscreen`. A page or library error gives a non-zero exit code.
+Run `bunx vitest run packages/bundler` for the unit tests. `bun run test:bundler` also builds [Match-3D](../../examples/match-3d/README.md), checks the executable's size, moves the app to another folder and plays it there. It also checks that the moved app uses its packed shaders and rejects a damaged archive. It needs the host's setup steps and `npm --prefix examples/match-3d ci`. `bun run verify:webgpu:shaders` compares the pixels of precompiled and normally compiled shaders and damages each kind of file. For another game pass `--play script.ts` and run the output with `--hylo-offscreen`. A page or library error gives a non-zero exit code.
 
 Not built yet: a dev server, the Hylo optimizer passes, workers and WebGL.

@@ -13,6 +13,13 @@ import { createRequire } from "node:module";
 import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { hylo } from "@hylo/plugin-vite";
+import {
+  describeShaders,
+  metalToolchain,
+  NO_METAL_TOOLCHAIN,
+  packShaders,
+  type ShaderSummary,
+} from "./shaders.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
 
 const repository = fileURLToPath(new URL("../../..", import.meta.url));
@@ -30,6 +37,16 @@ export interface BuildOptions {
   /** Test input compiled into the executable. */
   readonly play?: string;
   readonly optimize?: Optimize;
+  /**
+   * Run the app once and pack the Metal shaders that it compiles. The run
+   * lasts as long as `play`, or else this many seconds. 0 packs no shaders.
+   */
+  readonly shaderSeconds?: number;
+  /**
+   * Also compile the recorded shaders to .metallib files with Xcode's Metal
+   * toolchain. Without the toolchain the build says so and packs the source.
+   */
+  readonly metallib?: boolean;
   /** Print what Bun keeps of the runtime, or where each object is allocated. */
   readonly explain?: "trim" | "allocations";
 }
@@ -42,6 +59,45 @@ export interface BuildResult {
   readonly dynamic: readonly (DynamicAccess & { readonly file: string })[];
   /** The number of changes that each optimizer pass made. */
   readonly optimizations: Readonly<Record<string, number>>;
+  /** The packed shaders, or why there are none. */
+  readonly shaders: ShaderSummary | string;
+}
+
+/** Run the app off screen and pack the shaders that it compiles into its folder. */
+function recordShaders(
+  app: string,
+  name: string,
+  capture: string,
+  seconds: number | undefined,
+  metallib: boolean,
+) {
+  let failure: string | undefined;
+  try {
+    execFileSync(
+      join(app, name),
+      [
+        "--hylo-offscreen",
+        "--hylo-record-shaders=" + capture,
+        ...(seconds === undefined ? [] : ["--hylo-seconds=" + seconds]),
+      ],
+      { stdio: ["ignore", "ignore", "pipe"], timeout: 180_000 },
+    );
+  } catch (error) {
+    const output = String((error as { stderr?: Buffer }).stderr ?? "").trim();
+    failure = "the recording run failed: " + (output.split("\n").at(-1) || String(error));
+  }
+  // A run that fails late, such as a play script, has still recorded its shaders.
+  if (!existsSync(join(capture, "capture.json"))) return failure ?? "the run recorded nothing";
+  const compiler = metallib ? metalToolchain() : undefined;
+  const summary = packShaders(
+    capture,
+    join(app, "shaders"),
+    compiler ? { metallib: compiler } : {},
+  );
+  const notes = [failure, metallib && !compiler && NO_METAL_TOOLCHAIN].filter(
+    (note): note is string => !!note,
+  );
+  return { ...summary, notes: [...summary.notes, ...notes] };
 }
 
 /** Build the page with the game's own Vite and config, without changing its files. */
@@ -173,12 +229,23 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       if (!/\.(?:js|css|map)$|^index\.html$/.test(path))
         cpSync(file, join(app, "resources", path), { recursive: true });
     }
+    const seconds = options.shaderSeconds ?? 4;
+    const shaders =
+      seconds > 0
+        ? recordShaders(
+            app,
+            name,
+            join(stage, "shaders"),
+            options.play ? undefined : seconds,
+            !!options.metallib,
+          )
+        : "not recorded";
     rmSync(out, { recursive: true, force: true });
     renameSync(app, out);
     let bytes = 0;
     for (const file of files(out)) bytes += statSync(file).size;
     const executable = join(out, name);
-    return { executable, executableBytes: statSync(executable).size, bytes, ...page };
+    return { executable, executableBytes: statSync(executable).size, bytes, shaders, ...page };
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
@@ -192,6 +259,11 @@ export function describe(result: BuildResult): string {
   const changes = Object.entries(result.optimizations);
   if (changes.length)
     lines.push("optimizer: " + changes.map(([name, count]) => `${name} ${count}`).join(", "));
+  lines.push(
+    typeof result.shaders === "string"
+      ? `shaders: none, so the app compiles them as it runs (${result.shaders})`
+      : describeShaders(result.shaders),
+  );
   for (const { file, line, text } of result.dynamic)
     lines.push(`warning: ${file}:${line} reads the window by a run-time name: ${text}`);
   return lines.join("\n");
