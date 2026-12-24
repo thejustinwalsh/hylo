@@ -316,6 +316,26 @@ describe("install", () => {
     expect(globals.devicePixelRatio).toBe(3);
   });
 
+  test("a native audio provider exposes identical WebAudio constructors on global and window", () => {
+    const AudioContext = class {};
+    const AudioBuffer = class {};
+    const OfflineAudioContext = class {};
+    const constructors = { AudioBuffer, OfflineAudioContext };
+    const g: Record<string, unknown> = {};
+    install(
+      fakePlatform(() => {}),
+      { audio: { AudioContext, constructors } },
+      g,
+    );
+    const window = g.window as Record<string, unknown>;
+    for (const target of [g, window]) {
+      expect(target.AudioContext).toBe(AudioContext);
+      expect(target.webkitAudioContext).toBe(AudioContext);
+      expect(target.AudioBuffer).toBe(AudioBuffer);
+      expect(target.OfflineAudioContext).toBe(OfflineAudioContext);
+    }
+  });
+
   test("optional modules wire only when provided", () => {
     const g: Record<string, unknown> = {};
     install(

@@ -162,6 +162,8 @@ export interface VideoModule {
 }
 export interface AudioModule {
   AudioContext: new () => unknown;
+  /** Host-provided WebAudio constructors, exposed on both globalThis and window. */
+  constructors?: Readonly<Record<string, unknown>>;
 }
 // Compressed assets may use WebAssembly decoders.
 export interface WasmModule {
@@ -640,6 +642,8 @@ export function install(
     Object.assign(g, optional.video);
   }
   if (optional.audio) {
+    Object.assign(g, optional.audio.constructors);
+    Object.assign(g.window as Globals, optional.audio.constructors);
     g.AudioContext = optional.audio.AudioContext;
   }
   // Audio users may read either constructor name on the window.
