@@ -3,6 +3,7 @@ import { createStradaOracle } from "@hylo/oracle-strada";
 import type { DecisionRecord } from "../src/decision.ts";
 import { transform } from "../src/transform.ts";
 import { loopBoundCachePass } from "../src/passes/loop-bound-cache.ts";
+import { differential } from "./differential.ts";
 
 function run(code: string) {
   return transform(
@@ -180,5 +181,43 @@ describe("loop-bound cache", () => {
     expect(evalResult(out.code)).toBe(6);
     expect(out.code).not.toContain("_hyloLen");
     expect(decisions(out, "skipped")[0]?.reason).toContain("local const array literal");
+  });
+});
+
+describe("a cached bound stays the array's length", () => {
+  const cases: readonly [name: string, body: string][] = [
+    [
+      "the loop step shortens the array",
+      "const a = [1, 2, 3, 4]; let c = 0; for (let i = 0; i < a.length; i++, a.pop()) { c++; } return c;",
+    ],
+    [
+      "a method reached by a string key shortens the array",
+      'const a: any = [1, 2, 3, 4]; let c = 0; for (let i = 0; i < a.length; i++) { a["pop"](); c++; } return c;',
+    ],
+    [
+      "a function declared after the loop grows the array",
+      "const a = [1, 2]; let c = 0; for (let i = 0; i < a.length; i++) { if (i < 3) grow(); c++; } function grow() { a.push(0); } return c;",
+    ],
+    [
+      "an object holding the array grows it",
+      "const a = [1, 2]; let c = 0; for (let i = 0; i < a.length; i++) { const o = { a: a }; if (i < 3) o.a.push(0); c++; } return c;",
+    ],
+    [
+      "a constructor grows the array",
+      "class M { constructor(x: number[]) { if (x.length < 5) x.push(0); } }\n" +
+        "const a = [1, 2]; let c = 0; for (let i = 0; i < a.length; i++) { new M(a); c++; } return c;",
+    ],
+  ];
+  it.each(cases)("%s", (_name, body) => {
+    const { applied } = differential(`function probe() { ${body} }`, [loopBoundCachePass]);
+    expect(applied).toEqual([]);
+  });
+
+  it("still caches when the array is only read", () => {
+    const { applied } = differential(
+      "function probe() { const a = [1, 2, 3]; let t = 0; for (let i = 0; i < a.length; i++) { t += a[i]! + [...a].length; } return t + a.length; }",
+      [loopBoundCachePass],
+    );
+    expect(applied).toEqual(["loop-bound-cache"]);
   });
 });
