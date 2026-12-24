@@ -2,7 +2,18 @@ import * as ts from "typescript";
 import type { Artifact } from "../artifact.ts";
 import type { Pass } from "../pass.ts";
 import { recordDecision, siteOf } from "../artifact.ts";
-import { enclosingScope, findReferences, isExportedBinding } from "../analysis/references.ts";
+import {
+  enclosingScope,
+  findReferences,
+  isAnonymousFunctionDefinition,
+  isAssignmentTarget,
+  isExportedBinding,
+  isInNestedFunction,
+  unchangedSince,
+  valueSymbol,
+  writtenSymbols,
+} from "../analysis/references.ts";
+import { isDuplicable, isProvablyPure } from "../analysis/purity.ts";
 import { isInsideNoTransform, isNoTransformRoot } from "../analysis/no-transform.ts";
 import { ProofBuilder } from "../analysis/proof.ts";
 
@@ -90,27 +101,46 @@ function arrayBufferDeclaration(
   return symbol ? { declaration, symbol } : undefined;
 }
 
-function returnObjectFields(
-  call: ts.CallExpression,
-  checker: ts.TypeChecker,
-): ReadonlyMap<string, ts.Expression> | undefined {
-  if (!ts.isIdentifier(call.expression)) return undefined;
+/** What one `push` stores and what the original evaluates to build it. */
+interface Pushed {
+  /** Field name to value, in the order the object defines its fields. */
+  readonly fields: ReadonlyMap<string, ts.Expression>;
+  /** Every expression the original evaluates, in its order. */
+  readonly evaluated: readonly ts.Expression[];
+  /** May each field value be written straight into its own `push`? */
+  readonly direct: boolean;
+}
+
+function isConstantLiteral(node: ts.Expression): boolean {
+  return (
+    ts.isNumericLiteral(node) ||
+    ts.isStringLiteral(node) ||
+    node.kind === ts.SyntaxKind.TrueKeyword ||
+    node.kind === ts.SyntaxKind.FalseKeyword ||
+    node.kind === ts.SyntaxKind.NullKeyword
+  );
+}
+
+/**
+ * A call to a helper whose whole body is `return { field: parameter, ... }`.
+ * The fields then hold the arguments. Anything else in the object would have
+ * to be moved out of the helper, where its names mean something else.
+ */
+function returnObjectFields(call: ts.CallExpression, checker: ts.TypeChecker): Pushed | undefined {
+  if (!ts.isIdentifier(call.expression) || call.questionDotToken) return undefined;
   const symbol = checker.getSymbolAtLocation(call.expression);
-  let declaration =
-    symbol?.valueDeclaration ??
-    symbol?.declarations?.find((decl): decl is ts.FunctionDeclaration =>
-      ts.isFunctionDeclaration(decl),
-    );
-  if (!declaration) {
-    const name = call.expression.text;
-    const visit = (node: ts.Node): void => {
-      if (declaration) return;
-      if (ts.isFunctionDeclaration(node) && node.name?.text === name) declaration = node;
-      node.forEachChild(visit);
-    };
-    visit(call.getSourceFile());
+  const declaration = symbol?.valueDeclaration;
+  if (!symbol || !declaration || !ts.isFunctionDeclaration(declaration) || !declaration.body) {
+    return undefined;
   }
-  if (!declaration || !ts.isFunctionDeclaration(declaration) || !declaration.body) return undefined;
+  if (symbol.declarations?.length !== 1) return undefined;
+  if (writtenSymbols(declaration.getSourceFile(), checker).has(symbol)) return undefined;
+  if (
+    declaration.asteriskToken ||
+    declaration.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)
+  ) {
+    return undefined;
+  }
   if (declaration.body.statements.length !== 1) return undefined;
   const ret = declaration.body.statements[0]!;
   if (
@@ -120,50 +150,79 @@ function returnObjectFields(
   ) {
     return undefined;
   }
-  const paramNames = declaration.parameters.map((param) =>
-    ts.isIdentifier(param.name) ? param.name.text : undefined,
-  );
+  const params: ts.Symbol[] = [];
+  for (const param of declaration.parameters) {
+    const paramSymbol = ts.isIdentifier(param.name)
+      ? checker.getSymbolAtLocation(param.name)
+      : undefined;
+    if (!paramSymbol || param.dotDotDotToken || param.initializer) return undefined;
+    params.push(paramSymbol);
+  }
+  const args = call.arguments;
+  if (args.length !== params.length || args.some((arg) => ts.isSpreadElement(arg))) {
+    return undefined;
+  }
   const fields = new Map<string, ts.Expression>();
+  const uses = params.map(() => 0);
   for (const property of ret.expression.properties) {
+    let field: string | undefined;
+    let value: ts.Expression;
     if (ts.isShorthandPropertyAssignment(property)) {
-      const field = property.name.text;
-      const paramIndex = paramNames.indexOf(property.name.text);
-      if (paramIndex < 0) return undefined;
-      fields.set(field, call.arguments[paramIndex]!);
+      field = property.name.text;
+      value = property.name;
+    } else if (ts.isPropertyAssignment(property)) {
+      field = staticPropertyName(property.name);
+      value = property.initializer;
+    } else return undefined;
+    if (!field || field === "__proto__" || fields.has(field)) return undefined;
+    if (isConstantLiteral(value)) {
+      fields.set(field, value);
       continue;
     }
-    if (!ts.isPropertyAssignment(property)) return undefined;
-    const field = staticPropertyName(property.name);
-    if (!field) return undefined;
-    if (ts.isIdentifier(property.initializer)) {
-      const paramIndex = paramNames.indexOf(property.initializer.text);
-      if (paramIndex >= 0) {
-        fields.set(field, call.arguments[paramIndex]!);
-        continue;
-      }
-    }
-    fields.set(field, property.initializer);
+    const valueOf = ts.isIdentifier(value) ? valueSymbol(value, checker) : undefined;
+    const index = valueOf ? params.indexOf(valueOf) : -1;
+    if (index < 0) return undefined;
+    uses[index] = uses[index]! + 1;
+    fields.set(field, args[index]!);
   }
-  return fields;
+  return {
+    fields,
+    evaluated: args,
+    direct: args.every(
+      (arg, index) =>
+        isProvablyPure(arg, checker) &&
+        !isAnonymousFunctionDefinition(arg) &&
+        (uses[index]! <= 1 || isDuplicable(arg, checker)),
+    ),
+  };
 }
 
-function pushedFields(
-  argument: ts.Expression,
-  checker: ts.TypeChecker,
-): ReadonlyMap<string, ts.Expression> | undefined {
+function pushedFields(argument: ts.Expression, checker: ts.TypeChecker): Pushed | undefined {
   if (ts.isObjectLiteralExpression(argument)) {
     const fields = new Map<string, ts.Expression>();
     for (const property of argument.properties) {
+      let field: string | undefined;
+      let value: ts.Expression;
       if (ts.isShorthandPropertyAssignment(property)) {
-        fields.set(property.name.text, property.name);
-        continue;
-      }
-      if (!ts.isPropertyAssignment(property)) return undefined;
-      const field = staticPropertyName(property.name);
-      if (!field) return undefined;
-      fields.set(field, property.initializer);
+        field = property.name.text;
+        value = property.name;
+      } else if (ts.isPropertyAssignment(property)) {
+        field = staticPropertyName(property.name);
+        value = property.initializer;
+      } else return undefined;
+      // A repeated key keeps only its last value but evaluates both, and
+      // `__proto__` sets the prototype in place of a field.
+      if (!field || field === "__proto__" || fields.has(field)) return undefined;
+      // In the object the function is named after its key. In an array it has no name.
+      if (isAnonymousFunctionDefinition(value)) return undefined;
+      fields.set(field, value);
     }
-    return fields;
+    const evaluated = [...fields.values()];
+    return {
+      fields,
+      evaluated,
+      direct: evaluated.every((value) => isProvablyPure(value, checker)),
+    };
   }
   if (ts.isCallExpression(argument)) return returnObjectFields(argument, checker);
   return undefined;
@@ -225,8 +284,25 @@ function commandReadProblem(
   const index = access.argumentExpression;
   if (ts.isIdentifier(index)) {
     const symbol = checker.getSymbolAtLocation(index);
-    if (!symbol || findReferences(symbol, block, checker).some(isWrite))
+    const scope = enclosingScope(block);
+    // A write in the block, or in a closure the block may call, moves the index.
+    if (
+      !symbol ||
+      findReferences(symbol, scope, checker).some(
+        (ref) =>
+          isAssignmentTarget(ref) &&
+          ((ref.pos >= block.pos && ref.end <= block.end) || isInNestedFunction(ref, scope)),
+      )
+    )
       return "the command index changes while the command is in use";
+    // Each field read is rewritten to name the index, so the name must still mean it there.
+    const shadowed = (node: ts.Node): boolean =>
+      (ts.isIdentifier(node) &&
+        node.text === index.text &&
+        !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) &&
+        valueSymbol(node, checker) !== symbol) ||
+      (ts.forEachChild(node, shadowed) ?? false);
+    if (shadowed(block)) return "the command index name is redeclared while the command is in use";
   } else if (!ts.isNumericLiteral(index)) {
     return "the command index is not a variable or a number";
   }
@@ -237,6 +313,8 @@ function commandReadProblem(
     const read = ref.parent;
     if (!ts.isPropertyAccessExpression(read) || read.expression !== ref)
       return "a command escapes through a use that is not a field read";
+    // A closure reads the field when it runs, after the index or the buffer has moved on.
+    if (isInNestedFunction(ref, block)) return "a command is captured by a closure";
     if (isWrite(read)) return "a command field is written";
     if (ts.isCallExpression(read.parent) && read.parent.expression === read)
       return "a command field is called as a method";
@@ -294,7 +372,7 @@ function classifyBuffer(
           return { ok: false, reason: "push is not a statement of its own" };
         const pushed = pushedFields(arg, checker);
         if (!pushed) return { ok: false, reason: "pushed command is not a plain object" };
-        const names = [...pushed.keys()];
+        const names = [...pushed.fields.keys()];
         fields ??= names;
         // The same order keeps the evaluation order of the field values.
         if (names.length !== fields.length || names.some((name, at) => name !== fields![at]))
@@ -338,6 +416,8 @@ export const commandBufferSroaPass: Pass = {
           const buffer = arrayBufferDeclaration(node, checker);
           if (buffer) {
             const classified = classifyBuffer(node, buffer.symbol, checker);
+            // The uses were read from the scope as parsed.
+            if (classified.ok && !unchanged(enclosingScope(node))) return;
             if (classified.ok) {
               const plan: BufferPlan = {
                 statement: node,
@@ -375,7 +455,9 @@ export const commandBufferSroaPass: Pass = {
         }
         node.forEachChild(collect);
       };
+      let unchanged: (node: ts.Node) => boolean = () => true;
       return (sourceFile) => {
+        unchanged = unchangedSince(artifact.sourceFile, sourceFile);
         collect(sourceFile);
         if (plans.size === 0) return sourceFile;
         const { factory } = context;
@@ -492,17 +574,44 @@ export const commandBufferSroaPass: Pass = {
               const plan = bufferSymbol ? plans.get(bufferSymbol) : undefined;
               if (plan && callee.name.text === "push") {
                 const pushed = pushedFields(statement.expression.arguments[0]!, checker)!;
-                out.push(
-                  ...plan.fields.map((field) =>
-                    factory.createExpressionStatement(
-                      factory.createCallExpression(
-                        factory.createPropertyAccessExpression(arrayFor(plan, field), "push"),
-                        undefined,
-                        [pushed.get(field)!],
-                      ),
+                const values = new Map<ts.Expression, ts.Expression>();
+                const temps: ts.VariableDeclaration[] = [];
+                if (!pushed.direct) {
+                  // One object push evaluates every value and then stores them
+                  // all. Evaluate them first here too, so a value that throws
+                  // or pushes to this buffer leaves the field arrays in step.
+                  for (const expression of pushed.evaluated) {
+                    const temp = factory.createUniqueName("_hyloCmd");
+                    values.set(expression, temp);
+                    temps.push(
+                      factory.createVariableDeclaration(temp, undefined, undefined, expression),
+                    );
+                  }
+                }
+                const pushes = plan.fields.map((field) => {
+                  const value = pushed.fields.get(field)!;
+                  return factory.createExpressionStatement(
+                    factory.createCallExpression(
+                      factory.createPropertyAccessExpression(arrayFor(plan, field), "push"),
+                      undefined,
+                      [values.get(value) ?? value],
                     ),
-                  ),
-                );
+                  );
+                });
+                if (temps.length === 0) out.push(...pushes);
+                else
+                  out.push(
+                    factory.createBlock(
+                      [
+                        factory.createVariableStatement(
+                          undefined,
+                          factory.createVariableDeclarationList(temps, ts.NodeFlags.Const),
+                        ),
+                        ...pushes,
+                      ],
+                      true,
+                    ),
+                  );
                 continue;
               }
             }

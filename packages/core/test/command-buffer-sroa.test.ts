@@ -3,6 +3,7 @@ import { createStradaOracle } from "@hylo/oracle-strada";
 import type { DecisionRecord } from "../src/decision.ts";
 import { transform } from "../src/transform.ts";
 import { commandBufferSroaPass } from "../src/passes/command-buffer-sroa.ts";
+import { differential } from "./differential.ts";
 
 function run(code: string) {
   return transform(
@@ -102,5 +103,73 @@ describe("command-buffer SROA", () => {
       "const b = [];\nfor (let i = 0; i < 3; i++) { b.push({ x: i }); }\n" +
       "globalThis.__r = 0;\nfor (let i = 0; i < b.length; i++) { const c = b[i]; globalThis.__r += c.x; }\n";
     expect(evalResult(run(code).code)).toBe(3);
+  });
+});
+
+describe("field arrays hold what the objects held", () => {
+  const read =
+    "const out: unknown[] = []; for (let i = 0; i < buf.length; i++) { const c = buf[i]; out.push(c.a, c.b); } return out;";
+  const cases: readonly [name: string, code: string, applied: number, fileName?: string][] = [
+    [
+      "a field value pushes to the same buffer",
+      `function probe() { const buf: any[] = []; const inner = () => { buf.push({ a: 1, b: 2 }); return 20; }; { buf.push({ a: 10, b: inner() }); } ${read} }`,
+      1,
+    ],
+    [
+      "a helper computes a field from its parameters",
+      `function mk(x: number, y: number) { return { a: x, b: x * y }; }\nfunction probe() { const buf: any[] = []; { buf.push(mk(2, 3)); } ${read} }`,
+      0,
+    ],
+    [
+      "a helper lists its fields in another order than its parameters",
+      `function mk(x: number, y: number) { return { b: y, a: x }; }\nfunction probe() { const log: unknown[] = []; const f = (v: number) => { log.push(v); return v; }; const buf: any[] = []; { buf.push(mk(f(1), f(2))); } for (let i = 0; i < buf.length; i++) { const c = buf[i]; log.push(c.a, c.b); } return log; }`,
+      1,
+    ],
+    [
+      "a helper ignores an argument that still has to run",
+      `function mk(x: number, y: number) { return { a: x }; }\nfunction probe() { const log: unknown[] = []; const f = (v: number) => { log.push(v); return v; }; const buf: any[] = []; { buf.push(mk(f(1), f(2))); } for (let i = 0; i < buf.length; i++) { const c = buf[i]; log.push(c.a); } return log; }`,
+      1,
+    ],
+    [
+      "a helper stores one argument in two fields",
+      `function mk(x: number) { return { a: x, b: x }; }\nfunction probe() { let n = 0; const buf: any[] = []; { buf.push(mk(n++)); } let r = 0; for (let i = 0; i < buf.length; i++) { const c = buf[i]; r += c.a + c.b; } return [n, r]; }`,
+      1,
+    ],
+    [
+      "a closure keeps a command after the index has moved",
+      "function probe() { const buf: any[] = []; { buf.push({ a: 1 }); buf.push({ a: 2 }); } const fns: any[] = []; for (var i = 0; i < buf.length; i++) { const c = buf[i]; fns.push(() => c.a); } return fns.map((f) => f()); }",
+      0,
+    ],
+    [
+      "a closure keeps a command after the buffer is emptied",
+      "function probe() { const buf: any[] = []; { buf.push({ a: 1 }); } let later: any; { const c = buf[0]; later = () => c.a; } { buf.length = 0; } return later(); }",
+      0,
+    ],
+    [
+      "a repeated key still evaluates both values",
+      "function probe() { let n = 0; const buf = []; { buf.push({ a: n++, a: 5 }); } let r = 0; for (let i = 0; i < buf.length; i++) { const c = buf[i]; r += c.a; } return [n, r]; }",
+      0,
+      "probe.js",
+    ],
+    [
+      "a field value that throws stores nothing",
+      "function probe() { const buf: any[] = []; const bad = (): number => { throw 1; }; try { buf.push({ a: 1, b: bad() }); } catch (e) {} return buf.length; }",
+      1,
+    ],
+    [
+      "the index name is declared again inside the block",
+      "function probe() { const buf: any[] = []; { buf.push({ a: 1 }); buf.push({ a: 2 }); } const i = 0; let r = 0; { const c = buf[i]; { const i = 1; r += c.a + i; } } return r; }",
+      0,
+    ],
+    [
+      "a function field is named after its key",
+      'function probe() { const buf = []; { buf.push({ f: () => 1 }); } let s = ""; for (let i = 0; i < buf.length; i++) { const c = buf[i]; s += c.f.name; } return s; }',
+      0,
+      "probe.js",
+    ],
+  ];
+  it.each(cases)("%s", (_name, code, count, fileName) => {
+    const { applied } = differential(code, [commandBufferSroaPass], fileName ? { fileName } : {});
+    expect(applied.length).toBe(count);
   });
 });

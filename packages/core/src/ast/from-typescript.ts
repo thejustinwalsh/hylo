@@ -282,8 +282,13 @@ export function typeScriptPropertyFacts(checker: ts.TypeChecker): PropertyFacts 
       if (!origin) return false;
       const symbol = checker.getSymbolAtLocation(origin.name);
       if (!symbol || !symbol.declarations) return false; // any/unknown: opaque access
+      // In JavaScript a member can also be declared by `Object.defineProperty`,
+      // whose descriptor may hold a getter.
       return !symbol.declarations.some(
-        (d) => ts.isGetAccessorDeclaration(d) || ts.isSetAccessorDeclaration(d),
+        (d) =>
+          ts.isGetAccessorDeclaration(d) ||
+          ts.isSetAccessorDeclaration(d) ||
+          ts.isCallExpression(d),
       );
     },
   };
