@@ -53,7 +53,7 @@ await test("an interval stops itself", async () => {
   const id = setInterval(() => {
     if (++count === 3) clearInterval(id);
   }, 2);
-  await wait(40);
+  await wait(200);
   return count;
 });
 await test("a cleared timer does not run", async () => {

@@ -59,8 +59,8 @@ for (let at = 0; at < pixels.length; at += 3 * 1024)
 
 let frames = 0;
 if (testing.testWindow) {
-  const { width, height, pixelWidth } = host.metrics;
-  renderer.setPixelRatio(pixelWidth / width);
+  // In pixels: with Android's scale of 2.625, points do not give the exact size.
+  const { pixelWidth: width, pixelHeight: height } = host.metrics;
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();

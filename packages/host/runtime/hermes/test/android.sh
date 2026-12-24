@@ -1,6 +1,6 @@
 #!/bin/sh
-# android.sh <emulator name>: builds the tests as Android apps,
-# and runs them on that emulator, read-only and without a window. run.sh, gpu.sh,
+# android.sh <emulator name>: builds the tests as Android apps, and runs them on
+# that emulator, read-only and without a window. HYLO_GPU=host draws on the Mac's GPU. run.sh, gpu.sh,
 # dom.sh and game.sh on macOS make what it compares with. HYLO_WGPU_BUN and
 # HYLO_THREE are the packages' folders.
 set -eu
@@ -32,7 +32,7 @@ app game "$out/game.js"
 app game-window "$out/game-window.js"
 export HYLO_TEST_C="$here/tagged.cpp"
 app pointers-android "$out/pointers-android.js"
-HYLO_TAGS=1 app tags-android "$out/android-tags.js"
+(export HYLO_TAGS=1; app tags-android "$out/android-tags.js")
 unset HYLO_TEST_C
 
 . "$root/packages/bundler/native/hermes/experiments/emulator.sh"
@@ -46,7 +46,7 @@ run apis-android "^TESTS|Uncaught" >"$out/apis.android.txt"
 same "web APIs" "$out/apis.bun.txt" "$out/apis.android.txt"
 run decode-android "all passed|FAILED$|Uncaught"
 { run state-android "state done|Uncaught"
-  HYLO_KEEP=1 run state-android "state done|Uncaught"; } >"$out/state.android.txt"
+  (export HYLO_KEEP=1; run state-android "state done|Uncaught"); } >"$out/state.android.txt"
 same localStorage "$out/state.bun.txt" "$out/state.android.txt"
 run pointers-android "pointers done|FAILED$|Uncaught"
 run tags-android "pointers done|FAILED$|Uncaught"
@@ -56,10 +56,12 @@ same "DOM cases" "$out/dom.bun.txt" "$out/dom.android.txt"
 run cube-window "cube done|FAILED|Uncaught" "$out/cube.android.png" >"$out/cube.android.txt"
 grep -v PIXELS "$out/cube.android.txt"
 "$bun" "$here/compare.ts" "$out/cube.bun.txt" "$out/cube.android.txt"
-HYLO_WAIT=90 run game-window "game done|FAILED|Uncaught" | grep '"target"\|FAILED\|Uncaught'
+export HYLO_WAIT=90
+run game-window "game done|FAILED|Uncaught" | grep '"target"\|FAILED\|Uncaught'
 # The Mac's size and pixel ratio. The emulator is read-only and forgets them.
 $adb shell wm size 2560x1600
 $adb shell wm density 320
-HYLO_WAIT=900 run game "game done|FAILED|Uncaught" >"$out/game.android.txt"
+HYLO_WAIT=900
+run game "game done|FAILED|Uncaught" >"$out/game.android.txt"
 grep "^frame\|^text\|FAILED\|Uncaught" "$out/game.android.txt"
 "$bun" "$here/compare.ts" "$out/game.bun.txt" "$out/game.android.txt"
