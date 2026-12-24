@@ -1,4 +1,4 @@
-import { create, globals } from "wgpu-bun";
+import { create, globals } from "./binding.ts";
 import type { NativeDevice as Device, NativeAdapter as Adapter } from "./types/wgpu-bun";
 import {
   makeEventTarget,
@@ -9,12 +9,14 @@ import {
   type Platform,
   type Session,
 } from "../../../packages/ubrowser/core.ts";
+import { configureNativeLibraries } from "./host-paths.ts";
 import { NativeWindow, type Metrics } from "./native-window.ts";
 import { SurfaceContext } from "./surface-context.ts";
 
 // The application host owns SDL, the WebGPU instance, the compatible adapter,
 // and the single requested device. μBrowser owns the browser-style event loop.
 export function createHost(options = { title: "Hylo WebGPU", width: 320, height: 240 }) {
+  configureNativeLibraries();
   const gpu = create(["backend=metal"]);
   let window: NativeWindow | undefined;
   let adapter: Adapter | undefined;

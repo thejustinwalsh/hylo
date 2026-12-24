@@ -1,4 +1,4 @@
-import { globals } from "wgpu-bun";
+import { globals } from "./binding.ts";
 import type {
   NativeDevice as Device,
   NativeTexture as Texture,

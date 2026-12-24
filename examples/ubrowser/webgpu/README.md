@@ -34,3 +34,17 @@ The [recorded Metal evidence](reference-metal.json) contains the actual results 
 - [package-lock.json](package-lock.json) pins the optional prototype packages and their integrity hashes. The [third-party notices](../../../THIRD_PARTY.md) identify dependency terms.
 
 The wgpu-bun experiment remains a comparison and feasibility harness. Its surface-resource counts cover resources owned by this canvas context; other transient GPU resource lifetimes in the binding need further work. The visible host currently supplies polled mouse state and resize/close events. The direct Rust bridge has the first WebIDL-derived buffer descriptor, buffer transfer and polled copy-out readback. Remaining resource descriptors, browser mapped-range semantics, encoder recording, general queue submission and complete JavaScript resource wrappers will enable the unchanged Three.js application to use that backend. Subsequent renderer integration can validate images, input, audio, the same R3F tree on the direct Rust bridge, Linux/Vulkan and Windows/D3D12 with their own device proofs.
+
+## Compile the Three.js app into a native executable
+
+Bun 1.5.0 can compile the Three.js application and its JavaScript dependencies to machine code ahead of time. From the repository root:
+
+```sh
+bash examples/ubrowser/webgpu/setup.sh
+bash examples/ubrowser/webgpu/build-executable.sh aot
+examples/ubrowser/webgpu/.reports/standalone-aot/hylo-three --frames=360
+```
+
+The executable and the four adjacent `lib/` dynamic libraries form the local macOS arm64 application. The build copies SDL3, wgpu-native, its ABI shim and the Hylo window bridge into this directory and links the bridge using relative library paths. No Bun installation or project source is needed to launch it. Keep the adjacent libraries with the executable. Screenshots and result JSON are written to `.reports/` in the launcher's working directory.
+
+`bun run verify:webgpu:executable` builds the same source using Bun's `--aot` and `--no-aot` modes and copies each result to a temporary directory outside the checkout. Both modes presented 360 Metal frames, matched the reference pixels through resize and hide/show, and retired all 360 surface textures and 362 texture views. See the [actual executable results](reference-executable.json). The AOT build uses Bun's experimental machine-code compiler. No performance comparison was run. The bundle uses the prototype's wgpu-bun bridge and is a local experiment.

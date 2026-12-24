@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
-import { readTexture, encodePng, type IPixelData } from "wgpu-bun/image";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { readTexture, encodePng, type IPixelData } from "./binding.ts";
 import { install } from "../../../packages/ubrowser/core.ts";
 import { createHost } from "./host.ts";
+import { reportDirectory } from "./host-paths.ts";
+
+mkdirSync(reportDirectory, { recursive: true });
 
 const countArgument = process.argv.find((arg) => arg.startsWith("--frames="));
 const target = countArgument ? Number(countArgument.slice("--frames=".length)) : 120;
@@ -116,7 +119,7 @@ try {
       assert.deepEqual(cornerRgba, [16, 32, 48, 255], "blue background at the corner");
       pixels.push({ width: image.width, height: image.height, centerRgba, cornerRgba });
       writeFileSync(
-        import.meta.dir + "/.reports/" + (pixels.length === 1 ? "initial.png" : "resized.png"),
+        reportDirectory + "/" + (pixels.length === 1 ? "initial.png" : "resized.png"),
         encodePng(image.pixels, image.width, image.height, { format: image.format }),
       );
     }
@@ -160,6 +163,7 @@ try {
   assert.deepEqual(errors, []);
   const result = {
     runtime: Bun.version,
+    standalone: Bun.isStandaloneExecutable,
     three: THREE.REVISION,
     backend: "Metal",
     requestedContexts: host.requests,
@@ -175,7 +179,7 @@ try {
     pixels,
     errors,
   };
-  writeFileSync(import.meta.dir + "/.reports/result.json", JSON.stringify(result, null, 2) + "\n");
+  writeFileSync(reportDirectory + "/result.json", JSON.stringify(result, null, 2) + "\n");
   console.log(JSON.stringify(result, null, 2));
 } finally {
   try {

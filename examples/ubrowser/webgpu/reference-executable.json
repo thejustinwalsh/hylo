@@ -1,0 +1,145 @@
+{
+  "environment": {
+    "chip": "Apple M4",
+    "architecture": "arm64",
+    "macOS": "26.7.1",
+    "SDL3": "3.4.20",
+    "bun": "1.5.0",
+    "three": "0.184.0",
+    "wgpuBun": "29.1.0"
+  },
+  "aot": {
+    "executableBytes": 81258850,
+    "nativeLibraryBytes": 9847440,
+    "result": {
+      "runtime": "1.5.0",
+      "standalone": true,
+      "three": "184",
+      "backend": "Metal",
+      "requestedContexts": [
+        "webgpu",
+        "webgpu"
+      ],
+      "format": "bgra8unorm",
+      "presented": 360,
+      "skipped": 1,
+      "maxConsecutive": 240,
+      "acquisitions": {
+        "1": 360,
+        "196609": 1
+      },
+      "surfaceResources": {
+        "acquired": 360,
+        "retired": 360,
+        "viewsCreated": 362,
+        "viewsRetired": 362,
+        "liveFrames": 0
+      },
+      "resized": true,
+      "hiddenSkipped": true,
+      "resumed": true,
+      "pixels": [
+        {
+          "width": 640,
+          "height": 480,
+          "centerRgba": [
+            255,
+            32,
+            32,
+            255
+          ],
+          "cornerRgba": [
+            16,
+            32,
+            48,
+            255
+          ]
+        },
+        {
+          "width": 800,
+          "height": 600,
+          "centerRgba": [
+            255,
+            32,
+            32,
+            255
+          ],
+          "cornerRgba": [
+            16,
+            32,
+            48,
+            255
+          ]
+        }
+      ],
+      "errors": []
+    }
+  },
+  "jit": {
+    "executableBytes": 141164370,
+    "nativeLibraryBytes": 9847440,
+    "result": {
+      "runtime": "1.5.0",
+      "standalone": true,
+      "three": "184",
+      "backend": "Metal",
+      "requestedContexts": [
+        "webgpu",
+        "webgpu"
+      ],
+      "format": "bgra8unorm",
+      "presented": 360,
+      "skipped": 1,
+      "maxConsecutive": 240,
+      "acquisitions": {
+        "1": 360,
+        "196609": 1
+      },
+      "surfaceResources": {
+        "acquired": 360,
+        "retired": 360,
+        "viewsCreated": 362,
+        "viewsRetired": 362,
+        "liveFrames": 0
+      },
+      "resized": true,
+      "hiddenSkipped": true,
+      "resumed": true,
+      "pixels": [
+        {
+          "width": 640,
+          "height": 480,
+          "centerRgba": [
+            255,
+            32,
+            32,
+            255
+          ],
+          "cornerRgba": [
+            16,
+            32,
+            48,
+            255
+          ]
+        },
+        {
+          "width": 800,
+          "height": 600,
+          "centerRgba": [
+            255,
+            32,
+            32,
+            255
+          ],
+          "cornerRgba": [
+            16,
+            32,
+            48,
+            255
+          ]
+        }
+      ],
+      "errors": []
+    }
+  }
+}

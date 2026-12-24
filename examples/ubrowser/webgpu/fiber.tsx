@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { Mesh } from "three";
 import { writeFileSync } from "node:fs";
-import { readTexture, encodePng, type IPixelData } from "wgpu-bun/image";
+import { readTexture, encodePng, type IPixelData } from "./binding.ts";
 import { install } from "../../../packages/ubrowser/core.ts";
 import { createHost } from "./host.ts";
 

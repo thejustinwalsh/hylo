@@ -33,6 +33,7 @@
     "verify:native": "bun run test:native && bun run example:native && bun run test:native-cli",
     "test:ubrowser": "tsc -p packages/ubrowser/tsconfig.test.json && vitest run packages/ubrowser && node examples/ubrowser/node.ts",
     "test:gpu-foundation": "CARGO_TARGET_DIR=.reports/gpu-rust-target cargo test --locked --manifest-path native/gpu/Cargo.toml && node native/gpu/codegen/generate.mjs --check && node --test native/gpu/webidl/buffer-descriptor.test.ts",
+    "verify:webgpu:executable": "bash examples/ubrowser/webgpu/setup.sh && npm --prefix examples/ubrowser/webgpu run typecheck && bash examples/ubrowser/webgpu/verify-executable.sh",
     "verify:webgpu:metal": "npm --prefix native/gpu/webidl ci --ignore-scripts && node native/gpu/webidl/generate.mjs --check && bash examples/ubrowser/webgpu/setup.sh && npm --prefix examples/ubrowser/webgpu run typecheck && bash examples/ubrowser/webgpu/run.sh --frames=360 && bash examples/ubrowser/webgpu/run.sh --r3f && bash examples/ubrowser/webgpu/run-rust-clear.sh",
     "native-build": "bash scripts/native-toolchain.sh node packages/cli/src/main.ts build",
     "native-run": "bash scripts/native-toolchain.sh node packages/cli/src/main.ts run",
