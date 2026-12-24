@@ -1,6 +1,6 @@
 # Native bundler
 
-`bun run hylo build <folder>` builds a Vite game with its own Vite and config, then compiles the page and the native host into an app folder for the system that the build runs on. The game's files must not change.
+`bun run hylo build <folder>` builds a Vite game with its own Vite and config, then compiles the page and the native host into an app for the system that the build runs on. The game's files must not change.
 
 | System | Graphics API |
 | --- | --- |
@@ -37,6 +37,33 @@ export default { plugins: [native({ title: "My game" })] };
 ```
 
 The page of the app is a second build, because its assets, window access and three.js differ from the web build. It loads the same config, where the plugin does nothing. The plugin also does nothing for a server bundle or with `--watch`. A system that cannot build apps gets a warning and the web build. A failed app build fails `vite build`.
+
+## macOS app
+
+On macOS the build makes `<name>.app`, signed and with an icon. `--no-app`, or `app: false` in a plugin, makes a plain folder with the executable, `lib/`, `resources/` and `shaders/`, as Windows and Linux get. Settings for the bundle go in the plugin's options:
+
+```ts
+native({
+  title: "My game",
+  app: {
+    id: "com.example.game",
+    version: "1.2.0",
+    icon: "icon.icns",
+    macos: {
+      category: "public.app-category.puzzle-games",
+      infoPlist: { NSHumanReadableCopyright: "My studio" },
+      entitlements: {},
+      identity: "Developer ID Application: My studio (TEAMID)",
+    },
+  },
+});
+```
+
+Every setting is optional. The version comes from the game's `package.json`. The icon is the page's favicon: one that fills its square covers the rounded tile of a macOS icon, and any other sits on a tile in the page's `theme-color`. An `icon` file is used as it is. The command has `--app-id`, `--app-version` and `--icon`.
+
+[src/mac-app.ts](src/mac-app.ts) puts libraries in `Contents/Frameworks` and other files in `Contents/Resources`, because Apple's signing rejects them beside the executable. [app-folders.ts](../host/webgpu/app-folders.ts) finds them at run time in either layout. The app is signed with the hardened runtime, which needs the entitlement for JIT code. A second entitlement turns off library validation, because the audio library is unpacked from the executable with a signature of its own.
+
+Without `identity` the signature is for the Mac that built it. Signing with a Developer ID certificate and notarization are not tested yet.
 
 ## Bun plugin
 

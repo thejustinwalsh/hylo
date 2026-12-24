@@ -18,7 +18,7 @@ This needs macOS on arm64. First follow the setup steps in the [native host](../
 ```sh
 npm --prefix examples/match-3d ci
 bun run hylo build examples/match-3d
-./examples/match-3d/dist-native/match-3d
+open examples/match-3d/dist-native/match-3d.app
 ```
 
 The build compiles the shaders recorded in [hylo-shaders](hylo-shaders/scenes.ts). After a change to the game's materials or to three.js, record them again:

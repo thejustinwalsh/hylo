@@ -106,7 +106,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(`Installed the test game in ${work} with ${manager}`);
   } else if (positionals[0] === "check") {
     const suffix = process.platform === "win32" ? ".exe" : "";
-    const executable = join(resolve(values.app), (values.name ?? "game") + suffix);
+    const name = values.name ?? "game";
+    // On macOS the folder has an app bundle, unless the build had --no-app.
+    const bundled = join(resolve(values.app), name + ".app/Contents/MacOS", name);
+    const executable = existsSync(bundled) ? bundled : join(resolve(values.app), name + suffix);
     if (!existsSync(executable)) throw new Error("There is no app at " + executable);
     const { status, stdout, stderr } = spawnSync(executable, ["--hylo-offscreen"], {
       encoding: "utf8",

@@ -1,16 +1,17 @@
 import { dlopen } from "bun:ffi";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { platformOf } from "../../bundler/src/platforms.ts";
+import { appFolders } from "./app-folders.ts";
 
 /** The file names and graphics API of this system. */
 export const platform = platformOf();
 
 /**
- * An app has its libraries beside its executable. A run from source takes them
+ * An app brings its libraries. A run from source takes them
  * from HYLO_NATIVE_LIB, or else from where setup.sh and cargo build them.
  */
 const bundled = Bun.isStandaloneExecutable
-  ? join(dirname(process.execPath), "lib")
+  ? appFolders.libraries
   : process.env.HYLO_NATIVE_LIB;
 export const libraryDirectory = bundled ?? join(import.meta.dir, ".reports");
 

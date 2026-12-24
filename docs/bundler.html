@@ -44,6 +44,13 @@ await Bun.build({
   outdir: "dist",
   plugins: [native({ title: "My game" })],
 });</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+  <h2 id="app">Set the icon, name and version</h2>
+  <p>On a Mac the build makes a signed <code>.app</code>. Its icon is the page's favicon and its version comes from <code>package.json</code>. Both plugins take other values, and entitlements, in <code>app</code>. Set <code>app: false</code> to get a plain folder with the executable instead.</p>
+  <p>Give the app its own identifier before you share it.</p><div class="step"><pre><code>native({
+  title: "My game",
+  app: { id: "com.example.game", version: "1.2.0", icon: "icon.icns" },
+})</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+  <p>Without a certificate in <code>app.macos.identity</code>, the signature is only for the Mac that built the app. Notarization is not tested yet.</p>
   <h2>Or use the command line</h2>
   <p>The commands work with a Vite game and need no change to its config. Run them in the Hylo checkout.</p>
   <p>Open the game in a native window with hot updates.</p><div class="step"><pre><code>bun run hylo dev path/to/your-game</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
@@ -85,7 +92,7 @@ await Bun.build({
 bash packages/bundler/native/build.sh
 npm --prefix examples/match-3d ci
 bun run hylo build examples/match-3d
-./examples/match-3d/dist-native/match-3d</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+open examples/match-3d/dist-native/match-3d.app</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
 <details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/AGENTS.md">Commands, recordings, loading screens and limits</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/match-3d/README.md">The example game and its license</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/verify.ts">Build, move and play check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/verify-dev.ts">Hot update check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/verify-scenes.ts">Hidden object check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/host/blitz-dom/README.md">Native host</a></li></ul></details>
 <h2>Open investigation</h2><p>Build your own WebGPU game and compare it with Chrome. Report CSS that looks different, a browser API that is missing, or a shader that still compiles during play, with the smallest page that shows it. <a href="https://github.com/thejustinwalsh/hylo/issues">Contribute an experiment or fix.</a></p></div>
 </article>

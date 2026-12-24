@@ -120,6 +120,11 @@ await Bun.build({
   plugins: [native({ title: "My game" })],
 });`;
 
+const appOptions = `native({
+  title: "My game",
+  app: { id: "com.example.game", version: "1.2.0", icon: "icon.icns" },
+})`;
+
 export function bundlerRun() {
   const command = (label, code) =>
     `<p>${label}</p><div class="step"><pre><code>${code}</code></pre><button type="button" aria-label="Copy command">Copy</button></div>`;
@@ -135,6 +140,10 @@ export function bundlerRun() {
   <h2 id="bun">Build with Bun instead of Vite</h2>
   <p>The Bun plugin takes the same options, and <code>Bun.build</code> then writes both builds. The app gets the same settings and plugins as the web build. Hot updates in the native window need Vite.</p>
   ${command("Save this as build.ts beside index.html and run <code>bun build.ts</code>.", bunBuild)}
+  <h2 id="app">Set the icon, name and version</h2>
+  <p>On a Mac the build makes a signed <code>.app</code>. Its icon is the page's favicon and its version comes from <code>package.json</code>. Both plugins take other values, and entitlements, in <code>app</code>. Set <code>app: false</code> to get a plain folder with the executable instead.</p>
+  ${command("Give the app its own identifier before you share it.", appOptions)}
+  <p>Without a certificate in <code>app.macos.identity</code>, the signature is only for the Mac that built the app. Notarization is not tested yet.</p>
   <h2>Or use the command line</h2>
   <p>The commands work with a Vite game and need no change to its config. Run them in the Hylo checkout.</p>
   ${command("Open the game in a native window with hot updates.", "bun run hylo dev path/to/your-game")}

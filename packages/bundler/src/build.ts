@@ -34,6 +34,7 @@ import {
 import { saveFonts } from "./fonts.ts";
 import { precacheScenes } from "./scene-precache.ts";
 import { readSplash } from "./splash.ts";
+import { makeMacApp, type AppOptions } from "./mac-app.ts";
 import { copyLibraries, hostFolder, nativeFiles } from "./native-app.ts";
 import { PAGE_BUILD } from "./vite.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
@@ -73,6 +74,11 @@ export interface BuildOptions {
    * hylo-splash.html in the game's folder, or else a built-in page. false shows none.
    */
   readonly splash?: string | false;
+  /**
+   * Settings of the app bundle, `<name>.app`, that a macOS build makes. false
+   * makes a plain folder with an executable, as other systems get.
+   */
+  readonly app?: false | AppOptions;
   /** Print what Bun keeps of the runtime, or where each object is allocated. */
   readonly explain?: "trim" | "allocations";
   /**
@@ -84,6 +90,10 @@ export interface BuildOptions {
 }
 
 export interface BuildResult {
+  /** The macOS app bundle, when the build made one. */
+  readonly app?: string;
+  /** What to know about the app bundle. */
+  readonly notes?: readonly string[];
   readonly executable: string;
   readonly executableBytes: number;
   /** The whole folder, with the native libraries and assets. */
@@ -322,6 +332,8 @@ export function fromRoot(root: string, options: Omit<BuildOptions, "root">): Bui
     ...(options.out && { out: path(options.out) }),
     ...(options.play && { play: path(options.play) }),
     ...(options.splash && { splash: path(options.splash) }),
+    ...(typeof options.app === "object" &&
+      options.app.icon && { app: { ...options.app, icon: path(options.app.icon) } }),
   };
 }
 
@@ -340,7 +352,10 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
   if (
     existsSync(out) &&
     readdirSync(out).length &&
-    !existsSync(join(out, "lib", platform.libraries.dom))
+    !existsSync(join(out, "lib", platform.libraries.dom)) &&
+    !readdirSync(out).some((entry) =>
+      existsSync(join(out, entry, "Contents/Frameworks", platform.libraries.dom)),
+    )
   )
     throw new Error(out + " is not a native build. Choose another output folder.");
   // Read these first, so that a damaged file fails before the long steps.
@@ -405,12 +420,32 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
             recorded,
           )
         : "not recorded";
+    let built = app;
+    let macApp: Pick<BuildResult, "app" | "notes"> = {};
+    let executable = join(out, file);
+    if (options.app !== false && platform.os === "darwin") {
+      built = join(stage, "bundle");
+      const notes = makeMacApp(
+        built,
+        { folder: app, name, title: options.title ?? name, root, dist, work: stage },
+        options.app ?? {},
+      );
+      const path = join(out, name + ".app");
+      macApp = { app: path, notes };
+      executable = join(path, "Contents/MacOS", file);
+    }
     rmSync(out, { recursive: true, force: true });
-    moveFolder(app, out);
+    moveFolder(built, out);
     let bytes = 0;
     for (const file of files(out)) bytes += statSync(file).size;
-    const executable = join(out, file);
-    return { executable, executableBytes: statSync(executable).size, bytes, shaders, ...page };
+    return {
+      ...macApp,
+      executable,
+      executableBytes: statSync(executable).size,
+      bytes,
+      shaders,
+      ...page,
+    };
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
@@ -419,7 +454,8 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
 export function describe(result: BuildResult): string {
   const size = (bytes: number) => (bytes / 1e6).toFixed(1) + " MB";
   const lines = [
-    `${result.executable} (${size(result.executableBytes)}, ${size(result.bytes)} with its files)`,
+    `${result.app ?? result.executable} (${size(result.executableBytes)}, ${size(result.bytes)} with its files)`,
+    ...(result.notes ?? []).map((note) => "app: " + note),
   ];
   const changes = Object.entries(result.optimizations);
   if (changes.length)

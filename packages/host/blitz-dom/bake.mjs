@@ -4,9 +4,9 @@
 //        node bake.mjs http://localhost:5173/ --out=folder  Adds to a dev server's images.
 import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { createRequire } from "node:module";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { createCanvasTracer } from "./canvas-trace.mjs";
+import { openChrome } from "./chrome.mjs";
 
 const [page, ...flags] = process.argv.slice(2);
 if (!page) throw new Error("usage: node bake.mjs dist/index.html [--report]");
@@ -14,7 +14,6 @@ const served = /^https?:/.test(page);
 const root = served
   ? resolve(flags.find((flag) => flag.startsWith("--out=")).slice(6))
   : dirname(resolve(page));
-const { chromium } = createRequire(import.meta.url)("playwright-core");
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
 const server = createServer((request, response) => {
   const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
@@ -25,17 +24,7 @@ const server = createServer((request, response) => {
 }).listen(0, "127.0.0.1");
 await new Promise((ready) => server.once("listening", ready));
 
-// HYLO_CHROME names a browser. Otherwise use the Chrome that is installed.
-// Then the Chromium that `playwright-core install chromium` downloads.
-const browser = await chromium
-  .launch(process.env.HYLO_CHROME ? { executablePath: process.env.HYLO_CHROME } : { channel: "chrome" })
-  .catch((error) => (process.env.HYLO_CHROME ? Promise.reject(error) : chromium.launch()))
-  .catch((error) => {
-    throw new Error(
-      "Google Chrome is needed to draw the page's canvas textures. Install it, or set HYLO_CHROME " +
-        "to a Chromium browser. " + error.message.split("\n")[0],
-    );
-  });
+const browser = await openChrome("draw the page's canvas textures");
 try {
   const tab = await browser.newPage();
   const errors = [];

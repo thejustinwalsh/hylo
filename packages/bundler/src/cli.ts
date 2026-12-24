@@ -9,6 +9,7 @@ import { previewSplash, readSplash } from "./splash.ts";
 
 const usage = `Usage: hylo dev [folder]
        hylo build [folder] [--out folder] [--name name] [--title title] [--optimize none|game|all] [--explain trim|allocations] [--shader-seconds N] [--metallib] [--splash file|none] [--no-scene-precache] [--aot | --no-aot]
+                  [--no-app] [--app-id id] [--app-version version] [--icon file]
        hylo record [folder] [--scripts] [--play script]... [--seconds N] [--check | --replace]
        hylo splash [folder] [--splash file] [--shot out.png]
        hylo browser [--with-deps]
@@ -20,6 +21,9 @@ macOS on arm64, Linux on x64 or arm64, or Windows on x64. The game's files don't
 --optimize runs the Hylo optimizer on the game's code, or also on three.js.
 --shader-seconds is how long the build runs the app to record its shaders. The default is 4, and 0 records none.
 --metallib also compiles the recorded shaders with Xcode's Metal toolchain. This path is not verified yet.
+On macOS the result is an app bundle with an icon and a signature. --no-app makes a plain folder with an executable.
+--app-id is the app's identifier, such as com.example.game. --app-version defaults to the one in package.json.
+--icon is an .icns file or a square image. The default is the page's favicon.
 --title is the window's title. The default is the page's own.
 --splash is the page to show while the app prepares its shaders. The default is hylo-splash.html in the game's folder, or a plain one.
 --no-scene-precache compiles hidden three.js objects only when they are first shown.
@@ -57,6 +61,10 @@ try {
       metallib: { type: "boolean" },
       splash: { type: "string" },
       title: { type: "string" },
+      "no-app": { type: "boolean" },
+      "app-id": { type: "string" },
+      "app-version": { type: "string" },
+      icon: { type: "string" },
       shot: { type: "string" },
       "no-scene-precache": { type: "boolean" },
       "with-deps": { type: "boolean" },
@@ -100,6 +108,11 @@ try {
     )
       throw new Error(usage);
     if (seconds !== undefined && !(Number(seconds) >= 0)) throw new Error(usage);
+    const app = {
+      ...(values["app-id"] !== undefined && { id: values["app-id"] }),
+      ...(values["app-version"] !== undefined && { version: values["app-version"] }),
+      ...(values.icon !== undefined && { icon: values.icon }),
+    };
     if (optimize !== "none" && optimize !== "game" && optimize !== "all") throw new Error(usage);
     if (explain !== undefined && explain !== "trim" && explain !== "allocations")
       throw new Error(usage);
@@ -115,6 +128,7 @@ try {
           ...(seconds !== undefined && { shaderSeconds: Number(seconds) }),
           ...(values.title !== undefined && { title: values.title }),
           ...(values.metallib && { metallib: true }),
+          ...(values["no-app"] ? { app: false as const } : Object.keys(app).length && { app }),
           ...(values.splash !== undefined && {
             splash: values.splash === "none" ? false : values.splash,
           }),

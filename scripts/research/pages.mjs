@@ -247,7 +247,7 @@ export const pages = [
     try: "Build Match-3D from a checkout",
     requires:
       "The bundler is experimental and is not on npm yet. Use a Hylo checkout on a Mac with Apple silicon, with Xcode Command Line Tools, CMake, Rust and Google Chrome. The second command compiles the native libraries, which is needed once. Then build and open the example game.",
-    cmd: "bun install\nbash packages/bundler/native/build.sh\nnpm --prefix examples/match-3d ci\nbun run hylo build examples/match-3d\n./examples/match-3d/dist-native/match-3d",
+    cmd: "bun install\nbash packages/bundler/native/build.sh\nnpm --prefix examples/match-3d ci\nbun run hylo build examples/match-3d\nopen examples/match-3d/dist-native/match-3d.app",
     links: [
       ["packages/bundler/AGENTS.md", "Commands, recordings, loading screens and limits"],
       ["examples/match-3d/README.md", "The example game and its license"],
