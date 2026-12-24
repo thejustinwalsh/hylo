@@ -23,7 +23,12 @@ if (mode) {
   if (mode !== "plain") assert.ok(shaders, "Metal can be hooked");
   const { install } = await import("../../../packages/ubrowser/core.ts");
   const { createHost } = await import("./host.ts");
-  const host = createHost({ title: "Hylo shader cache", width: 320, height: 240 });
+  const host = createHost({
+    title: "Hylo shader cache",
+    width: 320,
+    height: 240,
+    offscreen: true,
+  });
   Object.assign(globalThis, host.globals);
   install(host.platform, host.optional);
   // A recording also keeps the WGSL, which the Hylo shader compiler reads.
