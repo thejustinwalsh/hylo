@@ -89,6 +89,8 @@ function checkIcon(executable, name) {
     const [red, green, blue] = shown.color;
     if (red < 200 || green > 60 || blue < 200) throw new Error("The app has another icon");
     if (shown.title !== name) throw new Error(`The app's title is not ${name}`);
+    const { version } = JSON.parse(readFileSync(join(here, "game/package.json"), "utf8"));
+    if (shown.version !== version + ".0") throw new Error(`The app's version is not ${version}`);
     const file = readFileSync(executable);
     const subsystem = file.readUInt16LE(file.readUInt32LE(0x3c) + 24 + 68);
     if (subsystem !== 2) throw new Error("The app opens a console window");

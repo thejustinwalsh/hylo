@@ -1,6 +1,6 @@
 {
   "name": "hylo-e2e-game",
-  "version": "0.0.0",
+  "version": "1.2.3",
   "private": true,
   "type": "module",
   "scripts": {
