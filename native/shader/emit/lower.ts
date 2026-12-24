@@ -23,6 +23,8 @@ export interface EmitCtx {
   readonly globals: string[]; // spirv.GlobalVariable declarations
   readonly preamble: string[]; // input loads etc. (run before the body)
   readonly body: string[]; // the computation SSA lines
+  /** The stage of the module. A lowering refuses inputs that the stage does not have. */
+  readonly stage: "vertex" | "fragment";
   fresh(): string;
   /** Declare the uv attribute input once; returns the loaded vec2 SSA. */
   uvInput(): LoweredValue;
@@ -114,6 +116,18 @@ export function constant(ctx: EmitCtx, value: number | readonly number[]): Lower
   const ty = TY_OF_COMPS[value.length] ?? "vec3";
   ctx.body.push(`    ${r} = spirv.Constant dense<[${value.map(flt).join(", ")}]> : ${mlirTy(ty)}`);
   return { ssa: r, ty };
+}
+
+/**
+ * A graph that this emitter cannot compile correctly. The emitter refuses it
+ * instead of emitting a module with a different result, and the shader keeps
+ * the runtime path.
+ */
+export class UnsupportedShader extends Error {
+  constructor(node: IrNode, reason: string) {
+    super(`cannot compile ${node.type} (#${node.id}): ${reason}`);
+    this.name = "UnsupportedShader";
+  }
 }
 
 /** A node lowering: emit this node given its operands' lowered values. */

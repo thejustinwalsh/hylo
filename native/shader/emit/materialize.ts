@@ -237,6 +237,9 @@ export function materialize(root: ThreeNode, tsl?: Record<string, unknown>): Raw
       value: n.value,
       source: typeof n.source === "string" ? n.source : undefined,
       target: typeof n.target === "string" ? n.target : undefined,
+      scope: n.scope,
+      conversionType: n.conversionType,
+      inputType: n.inputType,
       getChildren: () => {
         const out: RawNode[] = [];
         const children = n.getChildren ? [...n.getChildren()] : [];

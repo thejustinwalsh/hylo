@@ -76,6 +76,7 @@ export function composeFragment(ir: IrGraph): ComposeResult {
   let uv: LoweredValue | null = null;
 
   const ctx: EmitCtx = {
+    stage: "fragment",
     globals,
     preamble,
     body,
