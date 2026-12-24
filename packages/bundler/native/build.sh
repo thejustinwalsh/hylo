@@ -90,19 +90,26 @@ cmake -S "$here" -B "$work/window-build" -DCMAKE_BUILD_TYPE=Release \
   -DHYLO_WINDOW_SOURCE="$repository/packages/host/webgpu" ${cmake_options[@]+"${cmake_options[@]}"}
 cmake --build "$work/window-build" --config Release --parallel "$jobs"
 
+linker=()
 if [[ -n "${HYLO_ONE_WGPU:-}" ]]; then
   source="$repository/packages/host/one-wgpu"
   bash "$source/fetch.sh"
   built="$work/one-target/release/libhylo_one_wgpu"
   dom=libwgpu_native
+  if [[ $system == linux ]]; then
+    # The window library asks for it by this name.
+    linker=(-- -C link-arg=-Wl,-soname,libwgpu_native.so)
+  elif [[ $system == win32 && -z "${LIBCLANG_PATH:-}" ]]; then
+    export LIBCLANG_PATH="C:/Program Files/LLVM/bin"
+  fi
 else
   source="$repository/packages/host/blitz-dom"
   bash "$source/patch-crates.sh"
   built="$work/blitz-target/release/libhylo_blitz_dom"
   dom=libhylo_blitz_dom
 fi
-CARGO_TARGET_DIR="$(dirname "$(dirname "$built")")" cargo build --release --locked --jobs "$jobs" \
-  --manifest-path "$source/Cargo.toml"
+CARGO_TARGET_DIR="$(dirname "$(dirname "$built")")" cargo rustc --release --locked --jobs "$jobs" \
+  --manifest-path "$source/Cargo.toml" ${linker[@]+"${linker[@]}"}
 # The packages and the host tell the two builds apart by these files.
 rm -f "$out"/libhylo_blitz_dom.* "$out"/libwgpu_native.* "$out"/wgpu_native.*
 

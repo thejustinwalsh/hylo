@@ -23,6 +23,17 @@ export interface NativeFiles {
 }
 
 /**
+ * The libraries in the `lib` folder of a platform package. A package built with
+ * HYLO_ONE_WGPU has a wgpu-native of its own, with Blitz in it.
+ */
+export function librariesIn(folder: string, platform: NativePlatform): NativePlatform["libraries"] {
+  const { native } = platform.wgpuLibraries;
+  return existsSync(join(folder, native))
+    ? { ...platform.libraries, dom: native }
+    : platform.libraries;
+}
+
+/**
  * Find the native files of this system in the installed packages. `manifest`
  * is the package.json of the main package, which lists a package per platform
  * as an optional dependency.
@@ -50,15 +61,9 @@ export function findNativeFiles(manifest: string, system: System = currentSystem
   };
   const own = folder(wanted);
   const fromPlatform = createRequire(join(own, "package.json"));
-  // A package built with HYLO_ONE_WGPU has a wgpu-native of its own, with Blitz in it.
-  const one = existsSync(join(own, "lib", platform.wgpuLibraries.native));
+  const libraries = librariesIn(join(own, "lib"), platform);
   const files: NativeFiles = {
-    platform: one
-      ? {
-          ...platform,
-          libraries: { ...platform.libraries, dom: platform.wgpuLibraries.native },
-        }
-      : platform,
+    platform: libraries === platform.libraries ? platform : { ...platform, libraries },
     libraries: join(own, "lib"),
     wgpu: join(folder(platform.wgpu, fromPlatform), "lib"),
     bun: join(folder(platform.bun.package, fromPlatform), platform.bun.executable),

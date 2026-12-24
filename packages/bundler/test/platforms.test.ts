@@ -113,6 +113,16 @@ describe("findNativeFiles", () => {
     expect(files.bun).toBe(join(own, "node_modules/@oven/bun-linux-x64/bin/bun"));
   });
 
+  it("uses the wgpu-native of the platform package for Blitz too, when it has one", () => {
+    const { manifest, own } = install(linux, { skip: ["libhylo_blitz_dom"] });
+    expect(() => findNativeFiles(manifest, system)).toThrow(/libhylo_blitz_dom\.so is missing/);
+    writeFileSync(join(own, "lib/libwgpu_native.so"), "");
+    expect(findNativeFiles(manifest, system).platform.libraries).toEqual({
+      ...linux.libraries,
+      dom: "libwgpu_native.so",
+    });
+  });
+
   it("says how to get a platform package that is not installed", () => {
     const { manifest } = install(linux, { skip: ["tool-linux-x64"] });
     expect(() => findNativeFiles(manifest, system)).toThrow(

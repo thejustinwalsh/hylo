@@ -20,12 +20,16 @@ case "$(uname -m)" in
     ;;
   *) echo "No Linux build for $(uname -m)." >&2; exit 1 ;;
 esac
+if [[ -n "${HYLO_ONE_WGPU:-}" ]]; then
+  arguments+=(--build-arg MORE_PACKAGES=libclang-dev)
+fi
 docker build --tag hylo-linux-builder --build-arg RUST_VERSION="$RUST_VERSION" \
   ${arguments[@]+"${arguments[@]}"} --file "$here/linux-builder.Dockerfile" "$here"
 # The cargo registry stays in the work folder, so that a cache can keep it.
 mkdir -p "$repository/.reports/native/cargo-registry"
 docker run --rm --user "$(id -u):$(id -g)" \
   --env HOME=/tmp --env HYLO_NATIVE_JOBS="${HYLO_NATIVE_JOBS:-$(nproc)}" \
+  --env HYLO_ONE_WGPU="${HYLO_ONE_WGPU:-}" \
   --volume "$repository":/workspace --workdir /workspace \
   --volume "$repository/.reports/native/cargo-registry":/opt/cargo/registry \
   hylo-linux-builder bash packages/bundler/native/build.sh "$@"
