@@ -26,6 +26,11 @@ if (mode) {
   const host = createHost({ title: "Hylo shader cache", width: 320, height: 240 });
   Object.assign(globalThis, host.globals);
   install(host.platform, host.optional);
+  // A recording also keeps the WGSL, which the Hylo shader compiler reads.
+  const saveModules =
+    mode === "record"
+      ? (await import("../blitz-dom/record-shaders.ts")).recordShaders()
+      : undefined;
   const THREE = await import("three/webgpu");
   const renderer = new THREE.WebGPURenderer({
     canvas: host.canvas as unknown as HTMLCanvasElement,
@@ -77,6 +82,7 @@ if (mode) {
     new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength),
   );
   if (mode === "record") assert.ok(shaders!.save(), "the recording is saved");
+  saveModules?.(directory);
   console.log(JSON.stringify(shaders?.counts() ?? {}));
   process.exit(0);
 }
@@ -236,5 +242,98 @@ damaged(
   /not a version 1/,
 );
 
-rmSync(work, { recursive: true, force: true });
 console.log("shader cache proof passed");
+
+// The Hylo shader compiler's libraries in place of naga's. Each one was
+// compared with naga's on the GPU first, and only those that match are written.
+const { verifyCapture, writeReplacements } = await import("../../../native/shader/wgsl/verify.ts");
+const verdicts = verifyCapture(capture);
+const replaced = join(work, "hylo");
+cpSync(packed, replaced, { recursive: true });
+const libraries = writeReplacements(verdicts, replaced);
+assert.ok(libraries >= 2, `the compiler handles this scene: ${libraries} libraries`);
+const hylo = run("use", replaced);
+assert.ok(hylo.pixels.equals(plain), "the Hylo compiler's shaders draw the same pixels");
+assert.equal(hylo.counts.librariesHylo, libraries, JSON.stringify(hylo.counts));
+assert.equal(hylo.counts.rejected, 0, hylo.counts.note);
+console.log(
+  `hylo: ${libraries} of ${verdicts.length} fragment libraries, ${hylo.counts.pipelinesCompiled} pipelines compiled`,
+);
+for (const verdict of verdicts)
+  if (!verdict.passed)
+    console.log(
+      `  kept on naga: ${verdict.pipelines[0]}: ${
+        verdict.refused ??
+        verdict.error ??
+        `${verdict.differingValues} values differ, by at most ${verdict.worstDifference}`
+      }`,
+    );
+
+// Recording again with those libraries puts their pipelines in the archive.
+const second = join(work, "capture-hylo");
+mkdirSync(second);
+writeReplacements(verdicts, second);
+const rerecorded = run("record", second);
+assert.ok(rerecorded.pixels.equals(plain), "recording with Hylo libraries draws the same pixels");
+assert.equal(rerecorded.counts.librariesHylo > 0, true, JSON.stringify(rerecorded.counts));
+const repacked = join(work, "shaders-hylo");
+packShaders(second, repacked);
+writeReplacements(verdicts, repacked);
+const final = run("use", repacked);
+assert.ok(final.pixels.equals(plain), "archived Hylo pipelines draw the same pixels");
+assert.deepEqual(
+  [final.counts.pipelinesCompiled, final.counts.librariesCompiled, final.counts.rejected],
+  [0, 0, 0],
+  "nothing compiled the usual way: " + JSON.stringify(final.counts),
+);
+assert.equal(final.counts.librariesHylo, libraries);
+console.log("hylo, archived:", JSON.stringify(final.counts));
+
+/** Run with a changed copy of the Hylo libraries. Each must fall back to naga's source. */
+function damagedHylo(name: string, change: (folder: string) => void, note: RegExp) {
+  const folder = join(work, name);
+  cpSync(repacked, folder, { recursive: true });
+  change(folder);
+  const result = run("use", folder);
+  assert.ok(result.pixels.equals(plain), `${name}: the pixels are the same`);
+  assert.ok(result.counts.rejected > 0, `${name}: a library is rejected`);
+  assert.match(result.counts.note, note, name);
+  assert.ok(result.counts.librariesHylo < libraries, `${name}: the library is not used`);
+  console.log(`${name}: rejected ${result.counts.rejected}, hylo ${result.counts.librariesHylo}`);
+}
+interface Replacements {
+  libraries: { key: string; entry: string; file: string; sha256: string }[];
+}
+const listed = JSON.parse(readFileSync(join(repacked, "hylo.json"), "utf8")) as Replacements;
+const relist = (folder: string, change: (list: Replacements) => void) => {
+  const copy = structuredClone(listed);
+  change(copy);
+  writeFileSync(join(folder, "hylo.json"), JSON.stringify({ version: 1, ...copy }));
+};
+const first = listed.libraries[0]!;
+damagedHylo("hylo-corrupt", (folder) => flip(join(folder, first.file)), /does not match its hash/);
+damagedHylo("hylo-missing", (folder) => rmSync(join(folder, first.file)), /missing/);
+// A source that passes its hash but does not compile, or has another entry point.
+damagedHylo(
+  "hylo-invalid",
+  (folder) => {
+    const text = "this is not Metal";
+    writeFileSync(join(folder, first.file), text);
+    relist(folder, (list) => {
+      list.libraries[0]!.sha256 = crypto.createHash("sha256").update(text).digest("hex");
+    });
+  },
+  /did not compile/,
+);
+damagedHylo(
+  "hylo-wrong-entry",
+  (folder) => relist(folder, (list) => void (list.libraries[0]!.entry = "other")),
+  /did not compile/,
+);
+damagedHylo(
+  "hylo-bad-list",
+  (folder) => writeFileSync(join(folder, "hylo.json"), JSON.stringify({ version: 2 })),
+  /not a version 1 list/,
+);
+rmSync(work, { recursive: true, force: true });
+console.log("Hylo shader compiler libraries passed.");

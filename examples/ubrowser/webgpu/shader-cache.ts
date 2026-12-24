@@ -14,6 +14,8 @@ export interface ShaderCounts {
   rejected: number;
   libraryMs: number;
   pipelineMs: number;
+  /** Libraries compiled from the Hylo shader compiler's source instead of naga's. */
+  librariesHylo: number;
   note: string;
 }
 
@@ -33,11 +35,11 @@ export function openShaders(directory: string, record = false): ShaderCache | un
   });
   if (!native.hylo_shaders_open(ptr(Buffer.from(directory + "\0")), record ? 1 : 0))
     return undefined;
-  const values = new BigUint64Array(7);
+  const values = new BigUint64Array(8);
   return {
     counts() {
       native.hylo_shaders_counts(ptr(values));
-      const [compiled, loaded, archived, pipelines, rejected, libraryUs, pipelineUs] = values;
+      const [compiled, loaded, archived, pipelines, rejected, libraryUs, pipelineUs, hylo] = values;
       const note = native.hylo_shaders_note();
       return {
         librariesCompiled: Number(compiled),
@@ -47,6 +49,7 @@ export function openShaders(directory: string, record = false): ShaderCache | un
         rejected: Number(rejected),
         libraryMs: Number(libraryUs) / 1000,
         pipelineMs: Number(pipelineUs) / 1000,
+        librariesHylo: Number(hylo),
         note: note ? new CString(note).toString() : "",
       };
     },
