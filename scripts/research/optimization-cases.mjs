@@ -1,11 +1,22 @@
 import {
+  optimizationPassesAssuming,
   scratchElisionPass,
-  shapeStabilizationPass,
   inlinePass,
   loopUnrollPass,
   loopBoundCachePass,
   simplifyPass,
 } from "../../packages/core/src/index.ts";
+
+// Two passes are sound only when no code adds setters, getters or indexed
+// properties to the built-in prototypes. The default list assumes nothing, so
+// there they apply nowhere. The examples show them with that assumption made.
+const assuming = optimizationPassesAssuming({ builtinPrototypes: true });
+const named = (name) => assuming.find((pass) => pass.name === name);
+export const shapeStabilizationPass = named("shape-stabilization");
+export const commandBufferSroaPass = named("command-buffer-sroa");
+export const needsIntactPrototypes = new Set([shapeStabilizationPass, commandBufferSroaPass]);
+export const intactPrototypesNote =
+  "Not in the default pipeline: the caller must state that built-in prototypes are left alone.";
 
 // Additional checked patterns within the passes. These are distinct supported
 // program shapes, not additional compiler passes or timing comparisons.

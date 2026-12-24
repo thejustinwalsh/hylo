@@ -97,6 +97,7 @@ try {
   renderer = new THREE.WebGLRenderer({ antialias: false });
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   document.body.appendChild(renderer.domElement);
+  window.__rendering = "WebGL";
 } catch {
   // No graphics context: the scene still updates, and that is what is compared.
   document.getElementById("hud").textContent = "no WebGL context: logic only";
