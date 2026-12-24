@@ -1,15 +1,10 @@
 // Plays Match-3D through the window's input path: click Start, then steer each
 // column with arrow keys and drop it.
-const [RIGHT, LEFT, UP, SPACE] = [79, 80, 82, 44];
-export default async function ({ document, sleep, press, point }: any) {
+import type { ScriptApi } from "../../../packages/bundler/src/script.ts";
+
+export default async function ({ document, sleep, press, click }: ScriptApi) {
   await sleep(2500);
-  const button = document.querySelector(".m3d-btn").getBoundingClientRect();
-  const [x, y] = [button.x + button.width / 2, button.y + button.height / 2];
-  point(x, y);
-  await sleep(400);
-  point(x, y, 1);
-  await sleep(120);
-  point(x, y);
+  await click(".m3d-btn");
   await sleep(1200);
   const state = () => (globalThis as any).__game()?.snapshot();
   if (!state()) throw new Error("The Start button did not start the game");
@@ -28,17 +23,17 @@ export default async function ({ document, sleep, press, point }: any) {
     for (let i = 0; i < 6; i++) {
       const at = state()?.falling?.x;
       if (at == null || at === column) break;
-      press(at > column ? LEFT : RIGHT);
+      void press(at > column ? "ArrowLeft" : "ArrowRight");
       await sleep(90);
     }
-    press(UP);
+    void press("ArrowUp");
     await sleep(150);
-    press(SPACE);
+    void press("Space");
     await sleep(650);
     record();
   }
   await sleep(800);
   record();
   if (!matched()) throw new Error("No match was made");
-  return { games, hud: document.querySelector(".m3d-score-value").textContent };
+  return { games, hud: document.querySelector(".m3d-score-value")?.textContent };
 }

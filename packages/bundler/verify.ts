@@ -31,6 +31,8 @@ try {
     out: join(folder, "built"),
     name: "match3d",
     play: join(repository, "examples/ubrowser/blitz-dom/play-match3d.ts"),
+    // Only the menu. The recordings in the game's folder have to cover the rest.
+    shaderSeconds: 1,
   });
   console.log(describe(result));
   if (sources() !== before) throw new Error("The build changed the game's files");
@@ -50,10 +52,15 @@ try {
   if (report.errors.length) throw new Error(report.errors.join("\n"));
   console.log(JSON.stringify(report));
 
-  // The build recorded the shaders of the same play, and the moved app finds them.
+  // The game's recordings cover a play that the build did not see.
   if (typeof result.shaders === "string") throw new Error("No shaders: " + result.shaders);
   const { shaders } = report;
-  if (!shaders?.pipelinesFromArchive || !shaders.librariesLoaded || shaders.rejected)
+  if (
+    !shaders?.pipelinesFromArchive ||
+    !shaders.librariesLoaded ||
+    shaders.rejected ||
+    shaders.pipelinesCompiled
+  )
     throw new Error("The app did not use its packed shaders: " + JSON.stringify(shaders));
 
   // A damaged archive is rejected, and the app compiles its pipelines as usual.

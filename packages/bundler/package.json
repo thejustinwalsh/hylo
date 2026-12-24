@@ -6,6 +6,9 @@
     "hylo": "src/cli.ts"
   },
   "type": "module",
+  "exports": {
+    "./script": "./src/script.ts"
+  },
   "dependencies": {
     "@hylo/plugin-vite": "workspace:*"
   }
