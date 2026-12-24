@@ -174,6 +174,7 @@ export function openPage(options: PageOptions) {
   });
 
   const frames = { count: 0, painted: 0, paint: 0, script: 0 };
+  const gameTimes: number[] = [];
   const errors: string[] = [];
   // Libraries such as three.js log a failure and carry on without drawing.
   const logError = console.error;
@@ -243,8 +244,11 @@ export function openPage(options: PageOptions) {
 
     while (!done && performance.now() - started < seconds * 1000 && !errors.length) {
       const before = performance.now();
+      const paintBefore = frames.paint;
       if (host.step(session, before) === "closed") break;
-      frames.script += performance.now() - before;
+      const time = performance.now() - before;
+      frames.script += time;
+      gameTimes.push(time - (frames.paint - paintBefore));
       await recorder?.settle();
       // Presentation waits for the display. Off screen, pace at 60 Hz.
       const wait = offscreen ? 1000 / 60 - (performance.now() - before) : 0;
@@ -253,6 +257,9 @@ export function openPage(options: PageOptions) {
     void script;
     const elapsed = (performance.now() - started) / 1000;
     await recorder?.finish();
+    gameTimes.sort((a, b) => a - b);
+    const gameTime = (rank: number) =>
+      +(gameTimes[Math.floor(gameTimes.length * rank)] ?? 0).toFixed(2);
     const report = {
       target:
         (offscreen ? "texture " : "window ") +
@@ -265,6 +272,13 @@ export function openPage(options: PageOptions) {
       documentPaints: frames.painted,
       paintMs: +(frames.paint / frames.count).toFixed(2),
       frameMs: +(frames.script / frames.count).toFixed(2),
+      // Frame time without the document paint.
+      gameMs: {
+        median: gameTime(0.5),
+        p95: gameTime(0.95),
+        p99: gameTime(0.99),
+        max: gameTimes.at(-1),
+      },
       rssMb: Math.round(process.memoryUsage().rss / 1e6),
       acquisitions: host.context.acquisitions,
       errors,

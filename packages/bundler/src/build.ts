@@ -12,11 +12,15 @@ import {
 import { createRequire } from "node:module";
 import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { hylo } from "@hylo/plugin-vite";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
 
 const repository = fileURLToPath(new URL("../../..", import.meta.url));
 const host = join(repository, "examples/ubrowser/blitz-dom");
 const webgpu = join(repository, "examples/ubrowser/webgpu");
+
+/** Which code the Hylo optimizer changes: none, the game's, or also three.js. */
+export type Optimize = "none" | "game" | "all";
 
 export interface BuildOptions {
   /** The game's project folder, with its own Vite config and dependencies. */
@@ -25,8 +29,9 @@ export interface BuildOptions {
   readonly name?: string;
   /** Test input compiled into the executable. */
   readonly play?: string;
-  /** Print which parts of the runtime are kept or removed, and why. */
-  readonly explain?: boolean;
+  readonly optimize?: Optimize;
+  /** Print what Bun keeps of the runtime, or where each object is allocated. */
+  readonly explain?: "trim" | "allocations";
 }
 
 export interface BuildResult {
@@ -35,10 +40,16 @@ export interface BuildResult {
   /** The whole folder, with the native libraries and assets. */
   readonly bytes: number;
   readonly dynamic: readonly (DynamicAccess & { readonly file: string })[];
+  /** The number of changes that each optimizer pass made. */
+  readonly optimizations: Readonly<Record<string, number>>;
 }
 
 /** Build the page with the game's own Vite and config, without changing its files. */
-async function buildPage(root: string, dist: string): Promise<BuildResult["dynamic"]> {
+async function buildPage(
+  root: string,
+  dist: string,
+  optimize: Optimize,
+): Promise<Pick<BuildResult, "dynamic" | "optimizations">> {
   const entry = createRequire(join(root, "package.json")).resolve("vite/package.json");
   const { exports, module } = createRequire(entry)(entry) as {
     exports: Record<string, { import?: string | { default: string } } | string>;
@@ -50,6 +61,15 @@ async function buildPage(root: string, dist: string): Promise<BuildResult["dynam
   if (!file) throw new Error("Cannot find the entry point of Vite in " + root);
   const vite = await import(pathToFileURL(join(entry, "..", file)).href);
   const dynamic: (DynamicAccess & { file: string })[] = [];
+  const optimizations: Record<string, number> = {};
+  const optimizer = hylo({
+    config: { dependencies: optimize === "all" ? ["three"] : [] },
+    onDecisions(_, decisions) {
+      for (const { status, optimization } of decisions)
+        if (status === "applied")
+          optimizations[optimization] = (optimizations[optimization] ?? 0) + 1;
+    },
+  });
   // Some configs read the working directory.
   const cwd = process.cwd();
   process.chdir(root);
@@ -67,6 +87,7 @@ async function buildPage(root: string, dist: string): Promise<BuildResult["dynam
             : { relative: true },
       },
       plugins: [
+        ...(optimize === "none" ? [] : [optimizer]),
         {
           name: "hylo:window",
           enforce: "post",
@@ -85,7 +106,7 @@ async function buildPage(root: string, dist: string): Promise<BuildResult["dynam
     process.chdir(cwd);
   }
   if (!existsSync(join(dist, "index.html"))) throw new Error("The build has no index.html");
-  return dynamic;
+  return { dynamic, optimizations };
 }
 
 function* files(directory: string): Generator<string> {
@@ -115,7 +136,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
   const stage = mkdtempSync(out + ".tmp-");
   try {
     const dist = join(stage, "dist");
-    const dynamic = await buildPage(root, dist);
+    const page = await buildPage(root, dist, options.optimize ?? "none");
     execFileSync(process.execPath, [join(host, "bake.mjs"), join(dist, "index.html")], {
       stdio: ["ignore", "ignore", "inherit"],
     });
@@ -140,7 +161,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
           entry: join(host, "." + basename(stage) + ".ts"),
           outfile: join(app, name),
           ...(options.play && { play: resolve(options.play) }),
-          explain: options.explain ?? false,
+          ...(options.explain && { explain: options.explain }),
         }),
       ],
       { stdio: ["ignore", "inherit", "inherit"] },
@@ -157,7 +178,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     let bytes = 0;
     for (const file of files(out)) bytes += statSync(file).size;
     const executable = join(out, name);
-    return { executable, executableBytes: statSync(executable).size, bytes, dynamic };
+    return { executable, executableBytes: statSync(executable).size, bytes, ...page };
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
@@ -168,6 +189,9 @@ export function describe(result: BuildResult): string {
   const lines = [
     `${result.executable} (${size(result.executableBytes)}, ${size(result.bytes)} with its files)`,
   ];
+  const changes = Object.entries(result.optimizations);
+  if (changes.length)
+    lines.push("optimizer: " + changes.map(([name, count]) => `${name} ${count}`).join(", "));
   for (const { file, line, text } of result.dynamic)
     lines.push(`warning: ${file}:${line} reads the window by a run-time name: ${text}`);
   return lines.join("\n");
