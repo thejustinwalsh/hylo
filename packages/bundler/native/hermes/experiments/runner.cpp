@@ -1,0 +1,93 @@
+// Runs Static Hermes units, and optionally one bytecode or JavaScript file, in
+// one Hermes runtime. UNITS lists the units: -DUNITS="U(ffi) U(app)".
+#include <hermes/hermes.h>
+#include <hermes/VM/static_h.h>
+#include <jsi/jsi.h>
+#include <chrono>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <string>
+
+namespace jsi = facebook::jsi;
+
+#ifndef UNITS
+#define UNITS
+#endif
+#define U(name) extern "C" SHUnit *sh_export_##name(void);
+UNITS
+#undef U
+#ifdef INSTALL
+extern "C" void INSTALL(void *vmRuntime);
+#endif
+
+#ifdef __ANDROID__
+#include <android/log.h>
+static void line(const std::string &text) {
+  __android_log_print(ANDROID_LOG_INFO, "hylo", "%s", text.c_str());
+  puts(text.c_str());
+  fflush(stdout);
+}
+#else
+static void line(const std::string &text) {
+  puts(text.c_str());
+  fflush(stdout);
+}
+#endif
+
+static double now() {
+  using namespace std::chrono;
+  return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
+}
+
+int hylo_run(const char *file) {
+  auto runtime = facebook::hermes::makeHermesRuntime(
+      ::hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).build());
+  jsi::Runtime &rt = *runtime;
+  rt.global().setProperty(rt, "print", jsi::Function::createFromHostFunction(
+      rt, jsi::PropNameID::forAscii(rt, "print"), 1,
+      [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) {
+        std::string text;
+        for (size_t i = 0; i < count; ++i)
+          text += (i ? " " : "") + args[i].toString(rt).utf8(rt);
+        line(text);
+        return jsi::Value::undefined();
+      }));
+  auto performance = jsi::Object(rt);
+  performance.setProperty(rt, "now", jsi::Function::createFromHostFunction(
+      rt, jsi::PropNameID::forAscii(rt, "now"), 0,
+      [](jsi::Runtime &, const jsi::Value &, const jsi::Value *, size_t) {
+        return jsi::Value(now());
+      }));
+  rt.global().setProperty(rt, "performance", performance);
+  try {
+    auto *hermes = jsi::castInterface<facebook::hermes::IHermes>(&rt);
+#ifdef INSTALL
+    INSTALL(hermes->getVMRuntimeUnsafe());
+#endif
+#define U(name) hermes->evaluateSHUnit(sh_export_##name); rt.drainMicrotasks();
+    UNITS
+#undef U
+    if (file) {
+      std::ifstream stream(file, std::ios::binary);
+      if (!stream) throw std::runtime_error(std::string("cannot read ") + file);
+      std::string bytes((std::istreambuf_iterator<char>(stream)), {});
+      rt.evaluateJavaScript(std::make_shared<jsi::StringBuffer>(std::move(bytes)), file);
+      rt.drainMicrotasks();
+    }
+  } catch (const jsi::JSError &error) {
+    line("FAILED " + error.getMessage() + "\n" + error.getStack());
+    return 1;
+  } catch (const std::exception &error) {
+    line(std::string("FAILED ") + error.what());
+    return 1;
+  }
+  return 0;
+}
+
+#ifndef HYLO_NO_MAIN
+int main(int argc, char **argv) {
+  return hylo_run(argc > 1 ? argv[1] : nullptr);
+}
+#endif
