@@ -53,7 +53,7 @@ The app also ships the recording as `shaders/pipelines.json`. Before the game's 
 
 `--metallib` also compiles the sources with Xcode's Metal toolchain, so that the app compiles nothing. Without the toolchain the build says so and packs the sources. This path has not run on a machine with the toolchain yet.
 
-The build prints which compiler made each shader. Today all of them come from the naga inside wgpu-native. The [Hylo shader compiler](../../native/shader/README.md) can now compile 25 of the 29 fragment shaders of Match-3D from their WGSL, and the app can use them when the shaders folder has a `hylo.json`. The build does not write that file yet.
+The build prints which compiler made each shader. Today all of them come from the naga inside wgpu-native. The [Hylo shader compiler](../../native/shader/README.md) can now compile 25 of the 30 fragment shaders of Match-3D from their WGSL, and the app can use them when the shaders folder has a `hylo.json`. The build does not write that file yet.
 
 ## Splash screen
 

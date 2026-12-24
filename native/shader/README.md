@@ -41,17 +41,17 @@ The emitter refuses a graph that it cannot compile correctly, with an `Unsupport
 
 ## Shaders of a native build
 
-`hylo build` records the WGSL modules and pipelines that a game creates. Match-3D creates 49 modules, which make 29 fragment libraries and 20 vertex libraries in 33 pipelines. The game uses the built-in three.js materials, and three.js generates one WGSL module for a whole material. The TSL emitter above compiles none of them. `bun native/shader/inventory.ts <folder>` names what stops it for each.
+`hylo build` records the WGSL modules and pipelines that a game creates. Match-3D creates 49 modules, which make 30 fragment libraries and 20 vertex libraries. The game uses the built-in three.js materials, and three.js generates one WGSL module for a whole material. The TSL emitter above compiles none of them. `bun native/shader/inventory.ts <folder>` names what stops it for each.
 
 [wgsl/](wgsl/) is a second route for these shaders. It reads the WGSL that three.js generated and writes Metal source directly.
 
-| Source                        | Role                                                                         |
-| ----------------------------- | ---------------------------------------------------------------------------- |
-| [Parser](wgsl/parse.ts)       | Reads the WGSL that three.js writes into a syntax tree.                      |
-| [Metal back end](wgsl/msl.ts) | Checks types and writes one Metal library for a fragment entry point.        |
-| [Pairing](wgsl/capture.ts)    | Matches each recorded pipeline with the libraries that naga compiled for it. |
-| [Comparison](wgsl/verify.ts)  | Renders naga's library and Hylo's on the GPU and compares every value.       |
-| [GPU tool](wgsl/metal-diff.m) | The Metal program that the comparison runs.                                  |
+| Source                        | Role                                                                                    |
+| ----------------------------- | --------------------------------------------------------------------------------------- |
+| [Parser](wgsl/parse.ts)       | Reads the WGSL that three.js writes into a syntax tree.                                 |
+| [Metal back end](wgsl/msl.ts) | Checks types and writes one Metal library for a fragment entry point.                   |
+| [Pairing](wgsl/capture.ts)    | Pairs each fragment library that naga compiled with the WGSL module it reads most like. |
+| [Comparison](wgsl/verify.ts)  | Renders naga's library and Hylo's on the GPU and compares every value.                  |
+| [GPU tool](wgsl/metal-diff.m) | The Metal program that the comparison runs.                                             |
 
 WGSL is the input because it is what the app holds at run time. It covers every three.js version and material, and naga's library for the same text defines the interface that the replacement must keep. A TSL graph of a whole material would need the lights, fog, tone mapping and instancing of the renderer to be rebuilt first.
 
@@ -69,7 +69,9 @@ bun native/shader/wgsl/apply.ts <app folder> <executable name>
 
 This does the whole step for an app that `hylo build` made. It records the app, runs the comparison, records again with the libraries that passed so that the archive holds their pipelines, and packs the result into the app. `hylo build` does not call it yet.
 
-On the Match-3D recording, 25 of the 29 fragment libraries pass, and 28 of the 33 pipelines then use a Hylo fragment library. Three large lit materials differ from naga by one unit in the last place in 1 to 3 of the 12 sets, so they stay on naga. Metal's fast math regroups their arithmetic in a different way. One module has an array constant, which the compiler refuses. No vertex library is compiled yet.
+On the Match-3D recording, 25 of the 30 fragment libraries pass. Three large lit materials differ from naga by one unit in the last place in 1 to 3 of the 12 sets, so they stay on naga. Metal's fast math regroups their arithmetic in a different way. One module has an array constant and one calls `textureLoad`, which the compiler refuses. No vertex library is compiled yet.
+
+The recording does not say which module a library came from. The pairing takes the module that binds the same resources and has the most names and numbers in common. When the pixels differ, the comparison tries the next most alike module. A wrong pair cannot pass, because the pixels decide.
 
 The compiler refuses with `UnsupportedWgsl` instead of guessing. It refuses the vertex and compute stages, storage buffers, runtime-sized arrays, struct parameters, interpolation other than the default and flat, `textureLoad`, texture offsets, and any function or directive that it does not know.
 

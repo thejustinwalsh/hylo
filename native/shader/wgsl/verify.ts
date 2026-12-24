@@ -158,7 +158,31 @@ export function writeReplacements(verdicts: readonly Verdict[], directory: strin
 }
 
 export function verifyCapture(capture: string, timingRounds = 0): Verdict[] {
-  const libraries = compileCapture(capture).filter((library) => library.stage === "fragment");
+  const verdicts = compare(capture, compileCapture(capture), timingRounds);
+  // Two materials can read alike, and a library is then paired with the wrong
+  // module first. Try the next most alike module for a library that differs.
+  const rejected = new Map<string, Set<number>>();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const differing = verdicts.filter((verdict) => !verdict.passed && verdict.hylo);
+    if (!differing.length) break;
+    for (const verdict of differing)
+      rejected.set(verdict.key, (rejected.get(verdict.key) ?? new Set()).add(verdict.module));
+    const keys = new Set(differing.map((verdict) => verdict.key));
+    const next = compileCapture(capture, rejected).filter((library) => keys.has(library.key));
+    if (!next.length) break;
+    for (const verdict of compare(capture, next, timingRounds)) {
+      rejected.get(verdict.key)!.add(verdict.module);
+      if (verdict.passed) verdicts[verdicts.findIndex((old) => old.key === verdict.key)] = verdict;
+    }
+  }
+  return verdicts;
+}
+
+function compare(
+  capture: string,
+  libraries: readonly StageLibrary[],
+  timingRounds: number,
+): Verdict[] {
   const work = mkdtempSync(join(tmpdir(), "hylo-metal-diff-"));
   try {
     const jobs: object[] = [];
