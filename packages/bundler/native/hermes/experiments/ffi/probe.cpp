@@ -1,5 +1,6 @@
 #include "probe.h"
 #include <hermes/VM/Callable.h>
+#include <hermes/VM/JSDataView.h>
 #include <hermes/VM/JSTypedArray.h>
 #ifdef __APPLE__
 #include <TargetConditionals.h>
@@ -33,7 +34,7 @@ extern "C" char *probe_system(void) {
   return name;
 }
 
-// ptr(typedArray), as in bun:ffi. extern_c cannot take a JavaScript object, so
+// ptr(view), as in bun:ffi. extern_c cannot take a JavaScript object, so
 // this is a native function of the VM. The number that it returns has the
 // address as its 64 bits, which is how Static Hermes represents c_ptr. That
 // also holds Android's tagged heap addresses, which are above 2^53.
@@ -41,7 +42,10 @@ static hermes::vm::CallResult<hermes::vm::HermesValue> address(void *, hermes::v
   using namespace hermes::vm;
   NativeArgs args = runtime.getCurrentFrame().getNativeArgs();
   auto *array = dyn_vmcast<JSTypedArrayBase>(args.getArg(0));
-  if (!array) return runtime.raiseTypeError("ptr() needs a typed array");
+  if (auto *view = dyn_vmcast<JSDataView>(args.getArg(0)))
+    return HermesValue::fromRaw(_sh_ljs_native_pointer(
+        view->getBuffer(runtime)->getDataBlock() + view->byteOffset()).raw);
+  if (!array) return runtime.raiseTypeError("ptr() needs a typed array or a DataView");
   return HermesValue::fromRaw(_sh_ljs_native_pointer(array->data(runtime)).raw);
 }
 

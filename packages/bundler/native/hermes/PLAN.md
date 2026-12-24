@@ -1,0 +1,374 @@
+# iOS and Android apps with Hermes
+
+Each claim is marked **measured** (an experiment in this folder), **read** (a source is linked) or **inferred** (not tried).
+The experiments ran on 24 December 2026 on one Apple silicon Mac that other builds also used.
+Times are the best of many runs. Medians were up to four times higher, so compare rows and do not read them as speeds of a phone.
+
+## Recommendation
+
+1. **iOS: use Hermes.** Compile the game ahead of time with Static Hermes, without types. The chain works: a program compiled from TypeScript opened the host's own window in the iOS Simulator and cleared it through wgpu-native.
+2. **Android: also use Hermes, for now.** Bun 1.5 runs on Android and is about six times faster there, but it ships only as an executable. An Android app needs a library that its Java process loads. If Bun ships one, switch Android to Bun. The presets below keep that possible: only the Android build's runtime condition changes.
+3. **Keep one host, built from μBrowser presets.** A preset fills μBrowser's contract for one runtime or one system. The build target picks the presets. The game, its config and the shared host do not change.
+4. **Use types for closed code only:** the generated C bindings and math kernels. Do not try to type three.js as a whole.
+5. **Generate the Xcode and Gradle projects** from the options that `native()` and `hylo build` already have. Do not add a config file.
+
+The largest open item is not the compiler. It is the browser APIs that Bun gives the host today and Hermes does not (question 5).
+
+## What the experiments show
+
+| | Result |
+| --- | --- |
+| A. C calls from Static Hermes, macOS | Pass: numbers, strings, typed arrays, and a callback from another thread. 3.5 MB program |
+| B. The same in an iOS Simulator app | Pass on iOS 27.2. 3.5 MB |
+| B. The same on Android | Pass in a Java process on an Android 16 emulator, arm64. 10.2 MB library. No APK was made |
+| C. All of match-3d through the compiler | Compiles after one change. A 12.3 MB program. Without the browser APIs it stops at `document` |
+| C. A three.js scene without a window | Pass, with the same result in every engine |
+| One host with two presets | Pass: Bun on macOS off screen, and Hermes in the iOS Simulator |
+| D. SDL3 and wgpu-native in the iOS Simulator | Pass: 60 frames in 1.19 s and a screenshot in the clear color. 7.8 MB program, 11.9 MB app |
+| Bun on Android | Runs, with working `bun:ffi`. `--aot` is refused |
+
+No experiment ran on a phone, an iPad or an Apple TV.
+
+### Speed
+
+World matrices of 4,680 three.js objects, best time in ms (**measured**, [experiments/three](experiments/three/run.sh), [experiments/bun-android](experiments/bun-android/run.sh)):
+
+| | macOS | Android emulator |
+| --- | --- | --- |
+| Bun with its JIT | 0.39 | 0.58 |
+| Bun without a JIT | 6.77 | 7.50 |
+| Node with its JIT | 0.49 | |
+| Node without a JIT | 7.46 | |
+| Hermes bytecode | 5.44 | 4.90 |
+| Static Hermes, no types | 2.94 | 3.38 |
+| Static Hermes, two matrix functions in C++ | 2.23 | |
+
+iOS does not let an App Store app use a JIT, so compare Static Hermes with the rows without one: it is about twice as fast as the best of them.
+It is six to eight times slower than a JIT. A game that is limited by JavaScript on a Mac will not reach the same frame rate on iOS.
+
+"Bun without a JIT" uses JavaScriptCore's assembly interpreter. The community iOS port uses the slower C one, which was not measured.
+
+The results are the same: every engine gives the same bits after rounding to the 32-bit floats that the GPU receives. As 64-bit numbers, Hermes equals Bun on macOS. Node and Android differ in the last bits of `Math.sin`, which comes from each system's math library.
+
+### Size
+
+| match-3d | Bytes |
+| --- | --- |
+| JavaScript from Vite | 940,293 |
+| Hermes bytecode | 1,909,382 (768 KB with gzip) |
+| Machine code, `-Os` | 8,665,112 |
+| Program with the Hermes runtime | 12,316,712 (the runtime alone is 3,467,992) |
+
+## 1. What deherm gives us
+
+[deherm](https://github.com/ts-defold/deherm) builds Hermes and Static Hermes for Defold. All paths are in that repository. (**read**, at 97dce231)
+
+Take:
+
+| What | Where |
+| --- | --- |
+| One pinned Hermes commit, [4947871](https://github.com/facebook/hermes/tree/4947871513667919bf2fe225134af3e3a1a3772c), for the compilers and every library | `upstream.lock` |
+| Library builds for iOS, its simulator, macOS, Android | `toolchains/hermes/build-apple.sh`, `Dockerfile.android` |
+| The host compilers, with one patch that they need | `toolchains/hermes/build-host-compilers.sh`, `patches/pass-manager-vector.patch` |
+| Published archives with checksums. [toolchain.sh](toolchain.sh) uses them | `packages/toolchains/*.json` |
+| Compiled units and bytecode in one runtime: units first, then the bundle | `defold/defold_hermes/src/runtime.cpp` |
+| No finalizer thread through Java on Android (`ThreadRunner{}`), or Hermes stops the process | the same file. **Measured:** without either fix it stops |
+| The list of what Hermes lacks | `packages/polyfills/compatibility.json` |
+| Debugger over the Chrome protocol, and reload | `.agents/docs/decisions/development-loop-and-debugging.md` |
+
+Leave: the Lua and Defold bindings, components, `ttsc` rules, resource reload, and the binding generator for Defold's headers.
+
+deherm also tried types on a whole game. It does not compile that way, so its releases use untyped code with typed bindings (`research/static-hermes-application-typing-and-benchmark-plan.md`). My results agree.
+
+## 2. How much of a real game compiles
+
+All of match-3d does, after one change that the bundler makes: Hermes has no top-level `await`, so the bundle goes into an async function. (**measured**)
+The bundle has no `eval`, `new Function`, dynamic `import()`, `Intl`, `WebAssembly` or `FinalizationRegistry`.
+
+- Untyped code compiles to C that calls Hermes' runtime for most operations. It keeps JavaScript's behavior.
+- Hermes does not support `with`, local `eval`, ES modules or `FinalizationRegistry` ([features](https://github.com/facebook/hermes/blob/4947871513667919bf2fe225134af3e3a1a3772c/doc/Features.md)). The bundler already removes modules. It should reject the others with a clear message.
+- WebAssembly is missing. Games that load Draco, KTX2 or a physics engine through it need the JavaScript version or a native library.
+- clang took 6 minutes for match-3d on the loaded Mac. Development builds should use bytecode, which takes seconds.
+
+### Types
+
+The question was whether Hylo's optimizer can add annotations so that more code lowers to machine code. It can, but only for closed code.
+
+[experiments/typed](experiments/typed/run.sh) takes `updateMatrixWorld` and the vector, quaternion and matrix code below it from three.js 0.184, adds types, and compiles it. The TypeScript checker found 96 of 102 types. Six were written by hand. (**measured**, best ms)
+
+| The same update code | |
+| --- | --- |
+| Hermes bytecode | 4.45 |
+| Static Hermes, no types | 2.42 |
+| Static Hermes, types | 1.08 |
+| Static Hermes, types, and sine and cosine from C | 0.73 |
+| Node with its JIT | 0.41 |
+
+All Hermes rows have identical bits.
+
+**Why not type three.js itself.** Typed and untyped code live in one program, but a typed object is not a normal object to the untyped side. (all **measured**)
+
+| Untyped code does this to a typed object | Result |
+| --- | --- |
+| `mesh.position.x = 3` | Ignored, or an error in strict code. Typed fields are read-only from outside |
+| `new Vector3()` | Memory corruption. It needs a factory function |
+| Adds a property | Dropped, or an error |
+| Changes the prototype | Ignored |
+| Passes a plain object with the fields in another order | The values are swapped, with no error |
+| Passes a wrong value to a typed parameter | Not checked: `NaN`, or wrong memory |
+
+Games do the first two all the time. So a typed `Vector3` cannot replace the one that a game uses.
+
+**What a wrong annotation does.** Inside typed code the compiler rejects a contradiction. It caught a wrong JSDoc type on the `z` of `Vector3.set`. A cast from `any` to a number is checked at run time. A cast from `any` to a class checks only that the value is an object, so a wrong class reads another field. `@types/three` therefore stays a hint. Exported functions must take `any` and check each value, including the class, before typed code sees it.
+
+**What blocks types in three.js.** Counts of lines in its source (**measured**): 307 getters, setters and static getters, 220 `isX = true` flags, 382 fields that start as `null` or `undefined`, 42 `Object.assign`, 26 prototype assignments, 17 `this[...]`. Typed mode also rejects async methods, generators and a typed class that extends an untyped one.
+
+**Where types pay off**
+
+1. The C bindings: 4 ns for a call from typed code against 5 to 18 ns from untyped code. WebGPU makes thousands of calls a frame.
+2. Kernels that read and write typed arrays, such as one that updates all world matrices at once.
+3. A few guarded replacements for hot methods. [intrinsics.cpp](experiments/three/intrinsics.cpp) replaces `Matrix4.compose` and `multiplyMatrices`, checks that the objects have the expected layout, and calls the original if not. It made the update 1.3 times faster with identical bits, and the game still has normal objects.
+
+Hylo's optimizer already has the right analyses for the third: escape, field state and shape stabilization in `packages/core`, and the checker in `packages/oracle-strada`. Its own rule fits: an annotation alone proves nothing about run time. Let it choose the call sites and write the guards. (**inferred**)
+
+## 3. One host on Bun and Hermes: presets
+
+[μBrowser's core](../../../ubrowser/core.ts) is a contract with no runtime in it: `Platform` is `raf`, `window`, `document`, `navigator`, `canvas`, `images` and `net`, with optional `input`, `audio`, `xml`, `video` and `wasm`. A **preset** is a module that you import to fill part of it. Presets are plain objects: spread them, or wrap one method with `override()`. Importing one never loads another.
+
+The host does not follow this yet. It imports core by a relative path, and calls `bun:ffi`, `Bun` and `node:fs` directly.
+
+**Proof.** [experiments/presets](experiments/presets/run.sh) has one game, one host and one table of C functions. The only difference between the two builds is `--conditions=bun,macos` or `--conditions=hermes,ios`. (**measured**)
+
+| | Bun on macOS | Static Hermes on iOS |
+| --- | --- | --- |
+| Conditions | `bun`, `macos` | `hermes`, `ios` |
+| Output | `60 frames, Bun 1.5.0 on macOS, 1280x960, pixel 255 102 26 255` | `60 frames, Static Hermes on iOS, 1179x2556, pixel 255 102 26 255` |
+| Drawn to | A texture. macOS gives no frames to a hidden window | The simulator's screen |
+
+The game uses `navigator.gpu`, `document.createElement("canvas")` and `requestAnimationFrame`. The host fills the contract, calls core's `install()`, and opens the window with the host's own `window.c`.
+
+### The presets
+
+Two axes. A build takes one of each.
+
+| Runtime | Supplies |
+| --- | --- |
+| `ubrowser/bun` | Native calls through `bun:ffi`. `net`, timers, `performance`, app files, `print`, exit, and a loop that waits for promises |
+| `ubrowser/hermes` | Native calls through generated externs. The same list, from C and small JavaScript shims |
+
+| System | Supplies |
+| --- | --- |
+| `ubrowser/macos`, `windows`, `linux` | A window of any size, mouse and keyboard, the folders of the app, a loop that blocks on present |
+| `ubrowser/ios` | A window that fills the screen, touch, safe area, background and return, a loop from the display link |
+| `ubrowser/android` | The same with Android's surface, back button and APK files |
+
+Each system also names its C files: the matching branch of `surface.c`, and on Apple systems the Metal shader cache. All systems use SDL, so `window.c`, input queues and `NativeWindow` stay shared. Later `ubrowser/tvos` adds focus and gamepads.
+
+### Where the host's files go
+
+| Now, in `packages/host` | Becomes |
+| --- | --- |
+| `webgpu/ffi-pointer.ts`, `host-paths.ts`, `app-folders.ts`, `binding.ts`, `blitz-dom/quit.ts` | Bun preset. The folder names per system move to the system presets |
+| `webgpu/audio/provider.ts` | Bun preset, `audio` module. Hermes gets its own |
+| `webgpu/shader-cache.ts`, `shaders.m`, `audio/context.ts`, `audio-device.c` | macOS preset. iOS can reuse the shader cache |
+| `webgpu/surface.c` | One file for each system |
+| `webgpu/host.ts`, `surface-context.ts`, `native-window.ts`, `keys.ts`, `async-pipelines.ts` | Shared. Their C functions move to the table |
+| `blitz-dom/dom.ts`, `page.ts`, `media.ts`, `overlay.ts`, `gpu.ts`, `splash.ts`, `trace.ts` | Shared. `Buffer`, `process` and `setImmediate` go behind the runtime preset |
+| `dev.ts`, `record*.ts`, `css-support.ts`, the proofs | Stay on Bun. They are tools, not part of an app |
+
+### The native layer
+
+One table declares every C function ([symbols.ts](experiments/presets/symbols.ts)):
+
+```ts
+export const symbols = {
+  hylo_window_acquire: f(["ptr", "ptr"], "u32"),
+  wgpuQueueSubmit: f(["ptr", "u64", "ptr"], "void"),
+};
+```
+
+- The Bun preset passes it to `dlopen`.
+- [externs.ts](experiments/presets/externs.ts) turns it into a typed unit with one `extern_c` for each row. Its functions take `any`, so Static Hermes checks what untyped code passes.
+- TypeScript derives the types of the calls from it.
+
+The window, Blitz and audio get one table each. wgpu-bun is a package with its own calls to `bun:ffi`: `dlopen`, `ptr`, `read`, `toArrayBuffer`, `CString` and one `JSCallback` for each signature. In a Hermes build the bundler resolves its `bun:ffi` to an adapter over the same generated functions, so wgpu-bun does not change. (**inferred**: the experiment has its own small WebGPU part, not wgpu-bun)
+
+| | Bun | Static Hermes |
+| --- | --- | --- |
+| Pointer | A number, or a `bigint` when a number is not exact | A double whose bits are the address (`c_ptr`) |
+| Pointer in a struct | `setBigUint64` | `setFloat64` |
+| String to C | UTF-8 bytes with a zero at the end | The same |
+| String from C | `cstring` | Copied by the generated function |
+| Buffer to C | `ptr(view)` | A native `ptr(view)` |
+| Memory from C | `toArrayBuffer` | An array buffer over the memory, made in C |
+| Callback | `JSCallback` | One C function for each signature. A call from another thread waits in a queue for the next frame |
+| Struct by value | Not possible. A C shim | The same |
+
+Shared code treats a pointer as opaque: it only stores, loads, passes and compares with `null`. That is why Android works. Its heap addresses have a tag in the top byte, such as `0xb4000077e2475740`, and are never exact numbers. Bun 1.5 returned that one as a `bigint`, and calls with it worked (**measured**). The bits of a double hold it too. Today `ffi-pointer.ts` throws for it. Android's manifest can turn the tags off, but [Google plans to remove that](https://source.android.com/docs/security/test/tagged-pointers).
+
+A pointer to a typed array is valid only while the array lives and does not move. Hermes [allocates the bytes of an array buffer](https://github.com/facebook/hermes/blob/4947871513667919bf2fe225134af3e3a1a3772c/lib/VM/JSArrayBuffer.cpp#L249) outside its moving heap, so the array only has to stay referenced (**read**).
+
+### How the build picks them
+
+Shared files import `#runtime` and `#system`. The host's `package.json` maps them by condition:
+
+```json
+"imports": {
+  "#runtime": { "hermes": "./runtime/hermes.ts", "bun": "./runtime/bun.ts" },
+  "#system": { "ios": "./system/ios.ts", "macos": "./system/macos.ts" }
+}
+```
+
+The bundler adds the conditions from the target that it builds, for example `hermes` and `ios`. Vite, Bun and TypeScript all support conditions. A program that wants a preset by hand imports `ubrowser/bun` or `ubrowser/macos`. Both ways reach the same files.
+
+The build should fail if the output names another preset's parts. The experiment counts them: the Hermes bundle has no `bun:ffi` and no `Bun.`, and the Bun bundle has none of Hermes' names. (**measured**)
+
+### Order of the changes on release
+
+Each step is one pull request, and the macOS, Windows and Linux apps work after it. The test for each is what CI has now: build match-3d on all three and compare the frames.
+
+1. Export core as `ubrowser/core` to the host, and replace the relative imports.
+2. Add the native layer with the Bun preset only. Move the window's functions into the first table.
+3. Make pointers opaque in shared files. `asPointer` goes away.
+4. Move Blitz, shader cache and audio to tables, one at a time.
+5. Put files, exit, timers and `Buffer` behind the runtime preset. A lint rule then forbids `bun:ffi`, `Bun` and `node:` in shared files.
+6. Split the system parts, and let the bundler pass the conditions. Check that each output has only its own presets.
+7. Move the frame loop out of `page.ts` into the system presets.
+8. Add the Hermes and iOS presets. Nothing on the desktop changes.
+
+## 4. Libraries
+
+| | iOS device and simulator | Android arm64 | tvOS |
+| --- | --- | --- | --- |
+| Hermes | Archives exist. Static | Archives exist. Static, with Unicode tables | [Hermes' script](https://github.com/facebook/hermes/blob/4947871513667919bf2fe225134af3e3a1a3772c/utils/build-apple-framework.sh) has the target. Not built |
+| SDL 3.4.22 | [Release](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22) framework. About 4 MB in the app | Release archive for Gradle | In the same framework |
+| wgpu-native 29.0.1.1 | [Release](https://github.com/gfx-rs/wgpu-native/releases/tag/v29.0.1.1), static | Release | Not released. Build from source |
+| wgpu-bun's shim | Build it | Build it | Build it |
+| Blitz | The library compiles for the simulator without changes: 20.3 MB dynamic, stripped (**measured**, not run) | It also compiles: 22.1 MB, stripped (**measured**, not run) | Not tried |
+| Audio | See below | See below | See below |
+
+iOS takes a library as a `.framework` in `Frameworks/` or linked in. Link everything except SDL statically. (**measured** in D for Hermes and wgpu-native)
+
+**Audio.** node-web-audio-api ships no iOS or Android build. It is a Node-API addon over the Rust crate [web-audio-api](https://github.com/orottier/web-audio-api-rs), whose output library, [cpal](https://github.com/RustAudio/cpal), lists iOS, tvOS and Android. Hermes has [Node-API version 10](https://github.com/facebook/hermes/blob/4947871513667919bf2fe225134af3e3a1a3772c/API/napi/COMPATIBILITY.md), but deherm's archives leave it out. Build Hermes with it and link the addon in. If that fails, put a C interface on the crate. Neither was tried. iOS also needs an audio session, so that the mute switch and phone calls behave.
+
+**Android page size.** Google Play needs 16 KB alignment, and [refuses updates without it from 1 February 2027](https://developer.android.com/guide/practices/page-sizes). NDK 28 does it by default. Check the prebuilt libraries in the build.
+
+### Does Android need Hermes?
+
+Today, yes. (**measured** with Bun 1.5.0)
+
+- `--target=bun-linux-arm64-android` compiles and runs, with a JIT, `bun:ffi` and callbacks.
+- `--aot` answers: "--aot can't cross-compile. It only builds for the platform it runs on".
+- The output is an executable of 149 MB (76 MB with gzip), or 89 MB (40 MB) with `--trim`.
+- It exports no `main`, and there is no library to load. SDL's window belongs to a [Java activity](https://github.com/libsdl-org/SDL/blob/main/docs/README-android.md) that loads the game as a library. A second process would have no window. (the last point is **inferred**)
+
+Ask Bun for an embeddable Android library. With one, Android gets JIT speed. Hermes also has a JIT for arm64 that its build turns off (`HERMESVM_ALLOW_JIT`). Measure it for Android before you decide.
+
+For iOS, [Bun's request](https://github.com/oven-sh/bun/issues/21237) is open, and a [community fork](https://github.com/dannote/bun/tree/ios-port) says it runs without a JIT. By the table above that is slower than Static Hermes.
+
+## 5. What Hermes lacks
+
+Hermes has promises, async functions, typed arrays, `Proxy`, `BigInt`, `Map` and `WeakRef`. The rest comes from the host. (**read**: deherm's list; what match-3d uses is **measured**)
+
+| Missing | Fill it with |
+| --- | --- |
+| Timers, `queueMicrotask`, animation frames | The host's loop. Run Hermes' microtasks after each callback |
+| `TextEncoder`, `TextDecoder`, `atob`, `structuredClone` | A small native unit |
+| `URL`, `AbortController`, events, `Blob`, `Headers` | JavaScript, only when the game uses it |
+| `fetch` for app files | The host reads the file |
+| `fetch` for the network, WebSocket | The system: NSURLSession, and HttpURLConnection or OkHttp |
+| Streams | JavaScript, later |
+| Image decoding | Blitz's Rust image library, or the system's |
+| `console` | `os_log` and logcat |
+| Workers | A second runtime on a thread. Later |
+| WebAssembly, `Intl` | Not in the first version. Say so in the build |
+
+The bundler knows which of these a game uses. It should add only those and stop with a message for the unsupported ones.
+
+## 6. Building the app
+
+Settings stay in one place, as they do now: the options of `native()` or the flags of `hylo build`. Add two keys beside `macos`:
+
+```ts
+native({
+  app: {
+    id: "com.example.game",
+    ios: { team: "TEAMID", orientation: "landscape", infoPlist: {}, entitlements: {}, minimum: "16.0" },
+    android: { minSdk: 26, permissions: [], manifest: {}, keystore: "release.jks" },
+  },
+});
+```
+
+`hylo build --platform ios-simulator|ios|android` picks the system, and `hylo run` starts it.
+
+**Generate the native projects.** Expo calls this [continuous native generation](https://docs.expo.dev/workflow/continuous-native-generation/): the project is output, not source. Write an Xcode project and a Gradle project into the build folder and call `xcodebuild` and `gradle`. Signing, archives and store uploads then work as Apple and Google document them. A user who needs more opens the project, and `infoPlist`, `entitlements` and `manifest` cover the common cases. For the simulator the build can skip Xcode, as [app.sh](experiments/app.sh) does.
+
+**Signing.** Pass the team to Xcode and let it manage profiles. Read passwords from the environment, never from options.
+
+**App Store.** Apple's [rule 2.5.2](https://developer.apple.com/app-store/review/guidelines/#2.5.2) forbids an app to download code that changes its features. Compiled code and bytecode inside the app are fine. Do not offer updates over the network in release builds.
+
+**Development.** Use a debug Hermes that loads bytecode from the dev server and reloads the page on a change. Finer updates can come later through Vite's own protocol. The debugger is Hermes' [Chrome protocol](https://github.com/facebook/hermes/tree/4947871513667919bf2fe225134af3e3a1a3772c/API/hermes/cdp). A phone needs permission to use the local network.
+
+**App life.** iOS and Android stop an app in the background. The host must stop the frame loop, make no GPU calls, save the caches, and on Android make a new surface after a return. SDL reports [each step](https://github.com/libsdl-org/SDL/blob/main/docs/README-ios.md). Desktop has none of this.
+
+## 7. iPad and Apple TV
+
+**iPad** runs the same program. Add iPad to the device family, support window sizes that change, and test a pointer and a keyboard. SDL asks for the `UIApplicationSupportsIndirectInputEvents` setting (seen in D).
+
+**Apple TV** is a separate build:
+
+- SDL has it. wgpu's code has [tvOS paths](https://github.com/gfx-rs/wgpu/issues/5578), but wgpu-native has no release, so we build it. Rust [lists the target](https://doc.rust-lang.org/nightly/rustc/platform-support/apple-tvos.html); its libraries may need a nightly compiler.
+- There is no touch. The remote moves a focus and gamepads are common, so a touch or mouse game needs input settings.
+- Storage can be deleted by the system, and the icon has layers.
+
+Do it after iOS ships.
+
+## Phases
+
+| | Work | Done when |
+| --- | --- | --- |
+| 0. Presets on release | Steps 1 to 7 of question 3 | The three desktop apps draw the same frames as before |
+| 1. Hermes and iOS presets | Generated externs for each table, the `bun:ffi` adapter, wgpu-bun's shim for the simulator | wgpu-bun, unchanged, draws a cube in the simulator with the same pixels as the Mac |
+| 2. Host APIs | Timers, files, text, images, `fetch` for app files | μBrowser starts and three.js draws match-3d's board without DOM or audio |
+| 3. Full game | Blitz, audio, touch, background and return | match-3d plays in the simulator. Its files did not change |
+| 4. iOS app | Generated Xcode project, signing, icons, `hylo run` | It runs on a real iPhone and iPad, and passes Apple's upload check |
+| 5. Android app | Gradle project, SDL's activity, Vulkan surface, tagged pointers | It runs on a real phone and passes Play's 16 KB check |
+| 6. Speed | Compiled release, guarded replacements, Hermes' JIT on Android | A frame budget on a real phone, before and after |
+| 7. Development | Reload and debugger | An edit shows on the device in under two seconds |
+| 8. Apple TV | wgpu-native for tvOS, focus and gamepads | match-3d runs with a gamepad |
+
+Phases 0 to 3 need no Apple account. Get a phone into phase 4 early: no number here comes from one.
+
+Changes outside this folder, for their owners: the steps of question 3 in `packages/host` and `packages/ubrowser`. In `packages/bundler`, `platforms.ts` gets a runtime field (`bun` or `hermes`) and entries for the two systems, and the options get `ios` and `android`.
+
+## Risks
+
+- **Speed.** Static Hermes is six to eight times slower than a JIT on object code. three.js renderer code was not measured. If it is too slow, move the scene update into a native kernel.
+- **Pinned Hermes.** We depend on a development branch. Update it with these experiments as the test.
+- **Compile time.** One C file of 22 MB. Splitting the bundle into several units would let clang run in parallel. (**inferred**)
+- **Unchecked calls.** A wrong type in generated code corrupts memory. Generate checks for every value that comes from untyped code.
+- **Two copies of wgpu.** Blitz brings version 30 and the host version 29. This adds size.
+
+## Questions for the user
+
+1. Is Hermes for Android acceptable, or should Android wait for a Bun library?
+2. May we ask the Bun team for that library, and in whose name?
+3. Which Apple team and which devices for phase 4?
+4. Is iOS 16 the oldest version to support, and Android 8 (API 26)?
+5. Is Apple TV a goal for the first release?
+
+## Run the experiments
+
+Each script fetches what it needs into `.reports`, and checks the checksum of each file it downloads.
+
+```bash
+cd packages/bundler/native/hermes/experiments
+ffi/run.sh                      # A
+ffi/ios-sim.sh                  # B, in a simulator that it makes and deletes
+ffi/android.sh <emulator name>  # B, starts that emulator read-only
+three/run.sh --game             # C; without --game it skips the long compile
+typed/run.sh                    # types
+surface/ios-sim.sh              # D
+presets/run.sh <bun 1.5>        # one host, Bun on macOS and Hermes on iOS
+bun-android/run.sh <bun 1.5> <emulator name>
+```
