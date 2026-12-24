@@ -1,0 +1,22 @@
+[package]
+name = "hylo-dom-composition-proof"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyrender = "=0.16.0"
+anyrender_vello = "=0.17.0"
+blitz-dom = { version = "=0.3.0-beta.8", default-features = false, features = ["custom-widget", "system-fonts"] }
+blitz-html = { version = "=0.3.0-beta.8", default-features = false }
+blitz-paint = { version = "=0.3.0-beta.8", default-features = false, features = ["custom-widget"] }
+blitz-traits = { version = "=0.3.0-beta.8", default-features = false }
+peniko = "=0.6.1"
+png = "=0.18.1"
+wgpu = "=30.0.2"
+wgpu_context = "=0.11.0"
+
+[profile.dev]
+debug = 0
+
+[workspace]
