@@ -16,15 +16,21 @@
   "files": [
     "bin",
     "dist",
-    "src/script.ts"
+    "src/script.ts",
+    "src/vite.ts",
+    "vite.js"
   ],
   "type": "module",
   "exports": {
     "./script": "./src/script.ts",
-    "./vite": "./src/vite.ts"
+    "./vite": {
+      "types": "./src/vite.ts",
+      "default": "./vite.js"
+    }
   },
   "scripts": {
-    "prepack": "node native/stage.mjs"
+    "prepack": "node native/stage.mjs",
+    "postpack": "node native/stage.mjs --clean"
   },
   "dependencies": {
     "node-web-audio-api": "2.3.0",

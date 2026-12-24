@@ -40,7 +40,7 @@ The page of the app is a second build, because its assets, window access and thr
 
 `vite` with the plugin, or `hylo dev <folder>` without it, also opens the game in the native window. `native({ dev: false })` turns that off. It stays off under Vitest, in middleware mode, and with HTTPS.
 
-[src/dev.ts](src/dev.ts) starts [the host](../../examples/ubrowser/blitz-dom/dev.ts) in Bun without compiling an app. The host loads the modules that Vite makes for a browser, with Vite's own HMR client, so `import.meta.hot` and CSS updates work as they do there. Where Vite reloads the page, the app starts again. After an error in the page's code, the next saved change starts it again. Closing the window leaves the server running.
+[src/dev.ts](src/dev.ts) starts [the host](../host/blitz-dom/dev.ts) in Bun without compiling an app. The host loads the modules that Vite makes for a browser, with Vite's own HMR client, so `import.meta.hot` and CSS updates work as they do there. Where Vite reloads the page, the app starts again. After an error in the page's code, the next saved change starts it again. Closing the window leaves the server running.
 
 The host rewrites each stylesheet for Blitz and puts the files that it names inside it. It saves web fonts and 2D canvas drawings in `hylo` in Vite's cache folder. A drawing that is not there yet closes the app while `bake.mjs` draws the page in Chrome, and then the app opens again. The dev app has no splash screen, no shader recordings and no source maps in its errors.
 

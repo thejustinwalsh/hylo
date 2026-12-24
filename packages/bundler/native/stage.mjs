@@ -3,7 +3,7 @@
 // part of this repository that a native build uses. The files keep their
 // paths, so every relative import and path works as it does in a checkout.
 //
-// dist/packages/bundler/src/cli.js   the command, bundled for Node
+// dist/packages/bundler/src/*.js     the command and the Vite plugin, bundled for Node
 // dist/packages/bundler/src/...      compile.ts and what it imports, for the pinned Bun
 // dist/packages/host/...             the host that is compiled into each app
 //
@@ -22,9 +22,13 @@ const entries = [
   "packages/bundler/src/script.ts",
   "packages/host/blitz-dom/page.ts",
   "packages/host/blitz-dom/run.ts",
+  "packages/host/blitz-dom/dev.ts",
   "packages/host/blitz-dom/splash-preview.ts",
   "packages/host/blitz-dom/bake.mjs",
 ];
+
+/** What Node runs: the command, and the modules that the Vite plugin loads by address. */
+const commands = ["cli.ts", "vite.ts", "build.ts", "dev.ts"];
 
 /** The relative imports of a source text, including `new URL("./x", import.meta.url)`. */
 export function relativeImports(text) {
@@ -76,8 +80,13 @@ function isAFile(path) {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const dist = join(bundler, "dist");
+const dist = join(bundler, "dist");
+if (process.argv[1] !== fileURLToPath(import.meta.url)) {
+  // Imported by a test.
+} else if (process.argv.includes("--clean")) {
+  // After packing: with dist/ present, a checkout would run the packed code.
+  rmSync(dist, { recursive: true, force: true });
+} else {
   rmSync(dist, { recursive: true, force: true });
   const files = closure(repository, entries);
   for (const file of files) cpSync(join(repository, file), join(dist, file));
@@ -89,21 +98,21 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // its packages upwards, in the node_modules that the main package is in.
   cpSync(join(bundler, "package.json"), join(dist, "packages/bundler/package.json"));
   writeFileSync(join(dist, "package.json"), '{ "type": "module" }\n');
+  const source = join(dist, "packages/bundler/src");
   execFileSync(
     "bun",
     [
       "build",
-      join(bundler, "src/cli.ts"),
-      "--target",
-      "node",
-      "--format",
-      "esm",
-      "--outfile",
-      join(dist, "packages/bundler/src/cli.js"),
+      ...commands.map((file) => join(bundler, "src", file)),
+      "--target=node",
+      "--format=esm",
+      "--splitting",
+      "--outdir=" + source,
     ],
     { stdio: ["ignore", "inherit", "inherit"], shell: process.platform === "win32" },
   );
-  if (!existsSync(join(dist, "packages/bundler/src/cli.js")))
-    throw new Error("The command was not bundled");
+  for (const file of commands)
+    if (!existsSync(join(source, file.replace(/\.ts$/, ".js"))))
+      throw new Error(file + " was not bundled");
   console.log(`dist: ${files.length} host files and the command`);
 }

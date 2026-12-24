@@ -8,6 +8,7 @@ import { fontFile, fontStylesheets, saveStylesheets } from "../../../packages/bu
 import type { DevMessage } from "../../../packages/bundler/src/dev.ts";
 import { transformNativeCss } from "../dom-composition/native-css.mjs";
 import { openPage } from "./page.ts";
+import "../webgpu/wgpu-source.ts";
 import { quit } from "./quit.ts";
 
 const [address, folder, ...flags] = process.argv.slice(2);

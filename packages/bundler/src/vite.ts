@@ -36,7 +36,10 @@ interface ViteServer {
 export const PAGE_BUILD = "HYLO_PAGE_BUILD";
 
 // Vite bundles the config file. A computed address keeps the bundler out of it.
-const load = (file: string): Promise<unknown> => import(new URL(file, import.meta.url).href);
+// The published package has these files compiled to JavaScript.
+const extension = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
+const load = (file: string): Promise<unknown> =>
+  import(new URL(file.replace(/\.ts$/, extension), import.meta.url).href);
 
 /** The address that the app can open. */
 function address(server: Server, base: string): string {

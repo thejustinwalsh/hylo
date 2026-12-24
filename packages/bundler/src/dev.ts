@@ -2,11 +2,11 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { loadVite } from "./build.ts";
+import { hostCommand, hostFolder } from "./native-app.ts";
 
-const host = fileURLToPath(new URL("../../../examples/ubrowser/blitz-dom", import.meta.url));
+const host = join(hostFolder, "blitz-dom");
 
 /** What the app tells the dev server's process. */
 export type DevMessage =
@@ -49,10 +49,12 @@ export function openDevApp(address: string, cache: string): DevApp {
   function start() {
     if (closed) return;
     failed = false;
+    // The libraries go beside the cache, where each finds the others.
+    const runner = hostCommand("blitz-dom/dev.ts", join(cache, "lib"));
     const app = spawn(
-      "bash",
-      [join(host, "run.sh"), "--dev", address, cache, ...(offscreen ? ["--offscreen"] : [])],
-      { stdio: ["ignore", "inherit", "inherit", "ipc"] },
+      runner.command,
+      [runner.script, address, cache, ...(offscreen ? ["--offscreen"] : [])],
+      { stdio: ["ignore", "inherit", "inherit", "ipc"], env: runner.env },
     );
     child = app;
     app.on("message", (message: DevMessage) => {
