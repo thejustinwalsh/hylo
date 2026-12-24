@@ -61,6 +61,25 @@ ANDROID_NDK_HOME=... bash build-static.sh android
 
 Each writes `libhylo_one_wgpu.a` for arm64 to `target/static/`, with the functions of wgpu-native and the `dom_` functions of Blitz, and prints the system libraries to link with it. The Rust targets are `aarch64-apple-ios`, `aarch64-apple-ios-sim` and `aarch64-linux-android`.
 
-## What is not tested
+## In the workflows
 
-Only macOS on Apple silicon was built and run. For iOS, Android, Linux (x64 and arm64) and Windows, `cargo check` passes with Rust 1.97.1, which shows that the code compiles and says nothing about linking or running.
+The branch switches its own runs with the last lines of [versions.sh](../../bundler/native/versions.sh) and a step in the action test-game. To turn it on for good, remove both and change the job `package` in `.github/workflows/native.yml`:
+
+```yaml
+    env:
+      KEY: ${{ matrix.key }}
+      HYLO_ONE_WGPU: "1"
+```
+
+```yaml
+          path: |
+            .reports/native/${{ matrix.key }}/one-target
+            .reports/native/cargo-registry
+          key: one-${{ matrix.key }}-${{ hashFiles('packages/host/one-wgpu/Cargo.lock', 'packages/host/one-wgpu/*.patch', 'packages/host/one-wgpu/fetch.sh', 'packages/host/blitz-dom/*.patch', 'packages/bundler/native/versions.sh', 'packages/bundler/native/linux-builder.Dockerfile') }}
+```
+
+## What is tested
+
+- On GitHub's runners for macOS, Linux (x64 and arm64) and Windows: the package builds, the test game runs, and `proof.ts pixels` finds no different pixel. Linux and Windows have only software GPUs there.
+- For iOS, the iOS Simulator and Android: the static library builds, and a small program links with it. Nothing has run.
+- Not tested: a visible window, a lost device, and Linux and Windows with a real GPU.
