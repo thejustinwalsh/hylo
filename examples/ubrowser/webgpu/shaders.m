@@ -447,16 +447,17 @@ static void read_manifest(id<MTLDevice> device) {
     if (![manifest isKindOfClass:NSDictionary.class] ||
         ![manifest[@"version"] isEqual:@MANIFEST_VERSION])
         return reject(@"manifest.json: not a version 1 manifest");
-    // Metal compiles an archive for one GPU and one system build.
-    if (![manifest[@"os"] isEqual:system_build()] || ![manifest[@"gpu"] isEqual:device.name])
-        return reject([NSString stringWithFormat:@"built for %@ on %@, this is %@ on %@",
-                                                 manifest[@"gpu"], manifest[@"os"], device.name,
-                                                 system_build()]);
     NSArray *entries = manifest[@"libraries"];
     for (NSDictionary *entry in [entries isKindOfClass:NSArray.class] ? entries : @[]) {
         NSString *key = [entry isKindOfClass:NSDictionary.class] ? entry[@"key"] : nil;
         if ([key isKindOfClass:NSString.class]) prepare(device, key, entry);
     }
+    // Metal compiles an archive for one GPU and one system build. The libraries
+    // above work on any Mac, and they are most of the compile time.
+    if (![manifest[@"os"] isEqual:system_build()] || ![manifest[@"gpu"] isEqual:device.name])
+        return reject([NSString stringWithFormat:@"archive built for %@ on %@, this is %@ on %@",
+                                                 manifest[@"gpu"], manifest[@"os"], device.name,
+                                                 system_build()]);
     entries = manifest[@"archives"];
     for (NSDictionary *entry in [entries isKindOfClass:NSArray.class] ? entries : @[]) {
         if (![entry isKindOfClass:NSDictionary.class]) continue;

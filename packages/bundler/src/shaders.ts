@@ -17,7 +17,7 @@ interface Capture {
 
 export interface ShaderManifest {
   version: 1;
-  /** Metal compiles an archive for one system build and one GPU. */
+  /** The archives work only on this system build and GPU. The libraries work on any Mac. */
   os: string;
   gpu: string;
   /** In the order of first use. Each has a .metallib, or else its MSL source to compile early. */
