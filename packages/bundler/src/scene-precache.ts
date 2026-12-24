@@ -73,12 +73,58 @@ import { Object3D as HyloObject3D } from "./three.core.js";
       states.push((state = { target: new WeakRef(target ?? renderer), shapes: new WeakMap(), queue: [] }));
       find(state, scene);
     }
-    if (busy.has(renderer)) return;
+    if (busy.has(renderer) || !state.queue.length) return;
+    busy.add(renderer);
+    // compileAsync changes the renderer until its first promise callback. Start it in a
+    // task of its own, because the game can still draw more in this one.
+    const now = settingsOf(renderer);
+    setTimeout(() => {
+      const release = () => busy.delete(renderer);
+      try {
+        compileNext(renderer, scene, camera, states, state, now).then(release, release);
+      } catch (error) {
+        release();
+        throw error;
+      }
+    });
+  };
+
+  const settingsOf = (renderer) => ({
+    target: renderer.getRenderTarget(),
+    face: renderer.getActiveCubeFace(),
+    level: renderer.getActiveMipmapLevel(),
+    mrt: renderer.getMRT(),
+    toneMapping: renderer.toneMapping,
+    colorSpace: renderer.outputColorSpace,
+  });
+  const apply = (renderer, { target, face, level, mrt }) => {
+    renderer.setRenderTarget(target, face, level);
+    renderer.setMRT(mrt);
+  };
+  // As three.js 0.187 finishes a material, it selects the render target that compileAsync
+  // was called with, though the game draws to another one by then. Go back to that one.
+  let calling = null;
+  const { _beginPreCompile: begin, _finishPreCompile: finish } = Renderer.prototype;
+  if (begin && finish) {
+    Renderer.prototype._beginPreCompile = function (compilation) {
+      compilation.hyloBefore = calling ?? settingsOf(this);
+      return begin.call(this, compilation);
+    };
+    Renderer.prototype._finishPreCompile = function () {
+      const before = this._precompilationState?.hyloBefore;
+      finish.call(this);
+      if (before && !calling) apply(this, before);
+    };
+  }
+  const compileNext = async (renderer, scene, camera, states, state, drawn) => {
+    const current = settingsOf(renderer);
+    // A picture for the screen depends on these. The draw changed them for a moment.
+    if (drawn.toneMapping !== current.toneMapping || drawn.colorSpace !== current.colorSpace) return;
+    if (renderer._isDeviceLost === true) return;
     let object;
     do object = state.queue.shift();
     while (object && sceneOf(object) !== states);
     if (!object) return;
-    busy.add(renderer);
     const { visible, frustumCulled } = object;
     const frame = renderer._nodes.nodeFrame;
     const { time, deltaTime, frameId, lastTime } = frame;
@@ -86,16 +132,18 @@ import { Object3D as HyloObject3D } from "./three.core.js";
     object.frustumCulled = false;
     let done;
     try {
-      // The part that reads the scene and the render target ends before the
-      // first wait. The rest compiles between frames.
+      apply(renderer, drawn);
+      // The part that reads the scene and these settings ends before the first wait.
+      calling = current;
       done = renderer.compileAsync(object, camera, scene);
     } finally {
+      calling = null;
+      apply(renderer, current);
       object.visible = visible;
       object.frustumCulled = frustumCulled;
       Object.assign(frame, { time, deltaTime, frameId, lastTime });
     }
-    const release = () => busy.delete(renderer);
-    done.then(release, release);
+    await done;
   };
 
   const { render } = Renderer.prototype;
@@ -114,8 +162,14 @@ export function precacheScenes(code: string, id: string): string | undefined {
   const known =
     /^class Renderer \{/m.test(code) &&
     /from ['"]\.\/three\.core\.js['"]/.test(code) &&
-    ["compileAsync(", "getRenderObjectFunction(", "nodeFrame", "_isDeviceLost"].every((name) =>
-      code.includes(name),
-    );
+    [
+      "compileAsync(",
+      "getRenderObjectFunction(",
+      "getActiveCubeFace(",
+      "getActiveMipmapLevel(",
+      "getMRT(",
+      "nodeFrame",
+      "_isDeviceLost",
+    ].every((name) => code.includes(name));
   return known ? code + patch : undefined;
 }
