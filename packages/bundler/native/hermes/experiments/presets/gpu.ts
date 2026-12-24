@@ -7,15 +7,27 @@ const STORE = 1;
 const COPY_SRC = 0x01;
 const RENDER_ATTACHMENT = 0x10;
 
-export function openWindow({ calls, ptr, store, load }: Native, options: { width: number; height: number; hidden: boolean }) {
-  const text = (value: string) => Uint8Array.from([...value, "\0"], (letter) => letter.charCodeAt(0));
+export function openWindow(
+  { calls, ptr, store, load }: Native,
+  options: { width: number; height: number; hidden: boolean },
+) {
+  const text = (value: string) =>
+    Uint8Array.from([...value, "\0"], (letter) => letter.charCodeAt(0));
   const need = <T>(value: T | null, what: string): T => {
-    if (value === null || value === (0 as never)) throw new Error(`${what}: ${calls.hylo_window_error()}`);
+    if (value === null || value === (0 as never))
+      throw new Error(`${what}: ${calls.hylo_window_error()}`);
     return value;
   };
   const instance = need(calls.wgpuCreateInstance(null), "instance");
   const window = need(
-    calls.hylo_window_create(instance, ptr(text("Hylo")), options.width, options.height, options.hidden, options.hidden),
+    calls.hylo_window_create(
+      instance,
+      ptr(text("Hylo")),
+      options.width,
+      options.height,
+      options.hidden,
+      options.hidden,
+    ),
     "window",
   );
   const size = new Int32Array(4);
@@ -79,7 +91,10 @@ export function openWindow({ calls, ptr, store, load }: Native, options: { width
     configure(configuration: { format: string }) {
       format = configuration.format === "bgra8unorm" ? 1 : 2;
       if (options.hidden) return;
-      need(calls.hylo_window_configure(window, device, format, RENDER_ATTACHMENT | COPY_SRC, 0), "configure");
+      need(
+        calls.hylo_window_configure(window, device, format, RENDER_ATTACHMENT | COPY_SRC, 0),
+        "configure",
+      );
     },
     getCurrentTexture() {
       if (!texture && options.hidden) {

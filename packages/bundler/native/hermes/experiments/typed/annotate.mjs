@@ -16,11 +16,18 @@ const files = {
   Matrix4: "math/Matrix4.js",
   Object3D: "core/Object3D.js",
 };
-const program = ts.createProgram(Object.values(files).map((file) => join(source, file)), {
-  allowJs: true, checkJs: true, noEmit: true, strict: true,
-  target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext,
-  moduleResolution: ts.ModuleResolutionKind.Bundler,
-});
+const program = ts.createProgram(
+  Object.values(files).map((file) => join(source, file)),
+  {
+    allowJs: true,
+    checkJs: true,
+    noEmit: true,
+    strict: true,
+    target: ts.ScriptTarget.ESNext,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+  },
+);
 const checker = program.getTypeChecker();
 
 // What updateMatrixWorld reaches. Everything else of the classes is left out.
@@ -33,8 +40,17 @@ const methods = {
 };
 // Object3D's constructor also makes layers, a UUID and events.
 const objectFields = [
-  "parent", "children", "position", "rotation", "quaternion", "scale", "matrix",
-  "matrixWorld", "matrixAutoUpdate", "matrixWorldAutoUpdate", "matrixWorldNeedsUpdate",
+  "parent",
+  "children",
+  "position",
+  "rotation",
+  "quaternion",
+  "scale",
+  "matrix",
+  "matrixWorld",
+  "matrixAutoUpdate",
+  "matrixWorldAutoUpdate",
+  "matrixWorldNeedsUpdate",
   "pivot",
 ];
 const objectConstructor = `constructor() {
@@ -80,8 +96,10 @@ const byHand = {
   "Object3D.updateMatrixWorld.force": "boolean",
   "Euler._onChange.callback": "() => void",
   "Quaternion._onChange.callback": "() => void",
-  "Object3D.position": "Vector3", "Object3D.rotation": "Euler",
-  "Object3D.quaternion": "Quaternion", "Object3D.scale": "Vector3",
+  "Object3D.position": "Vector3",
+  "Object3D.rotation": "Euler",
+  "Object3D.quaternion": "Quaternion",
+  "Object3D.scale": "Vector3",
 };
 function typeOf(key, type) {
   let text = print(type);
@@ -107,8 +125,11 @@ function annotate(name) {
       const type = typeOf(`${key}.${parameter.name.text}`, checker.getTypeAtLocation(parameter));
       // The JSDoc of Vector3.set says that z is a number, but the code tests it.
       const tested = text.slice(from, member.end).includes(`${parameter.name.text} === undefined`);
-      const optional = !parameter.initializer &&
-        (tested || ts.isConstructorDeclaration(member) || parameter.name.text === "force") ? "?" : "";
+      const optional =
+        !parameter.initializer &&
+        (tested || ts.isConstructorDeclaration(member) || parameter.name.text === "force")
+          ? "?"
+          : "";
       edits.push([parameter.name.end, `${optional}: ${type}`]);
     }
     if (ts.isMethodDeclaration(member) || ts.isGetAccessor(member)) {
@@ -130,12 +151,17 @@ function annotate(name) {
   const constructor = node.members.find(ts.isConstructorDeclaration);
   const scan = (child) => {
     if (
-      ts.isBinaryExpression(child) && ts.isPropertyAccessExpression(child.left) &&
+      ts.isBinaryExpression(child) &&
+      ts.isPropertyAccessExpression(child.left) &&
       child.left.expression.kind === ts.SyntaxKind.ThisKeyword
     )
       // `this._x = x` has no type of its own, but x has.
-      fields.set(child.left.name.text, print(checker.getTypeAtLocation(child.left)) === "any"
-        ? checker.getTypeAtLocation(child.right) : checker.getTypeAtLocation(child.left));
+      fields.set(
+        child.left.name.text,
+        print(checker.getTypeAtLocation(child.left)) === "any"
+          ? checker.getTypeAtLocation(child.right)
+          : checker.getTypeAtLocation(child.left),
+      );
     ts.forEachChild(child, scan);
   };
   const isObject = name === "Object3D";
@@ -174,11 +200,16 @@ writeFileSync(join(output, "typed.js"), typed);
 writeFileSync(
   join(output, "typed-libm.js"),
   typed
-    .replaceAll("Math.sin", "c_sin").replaceAll("Math.cos", "c_cos")
-    .replace('"use strict";', `"use strict";
+    .replaceAll("Math.sin", "c_sin")
+    .replaceAll("Math.cos", "c_cos")
+    .replace(
+      '"use strict";',
+      `"use strict";
 const c_sin = $SHBuiltin.extern_c({ include: "math.h" }, function sin(x: c_f64): c_f64 { throw 0; });
-const c_cos = $SHBuiltin.extern_c({ include: "math.h" }, function cos(x: c_f64): c_f64 { throw 0; });`)
-    .replaceAll("const cos = c_cos;", "").replaceAll("const sin = c_sin;", "")
+const c_cos = $SHBuiltin.extern_c({ include: "math.h" }, function cos(x: c_f64): c_f64 { throw 0; });`,
+    )
+    .replaceAll("const cos = c_cos;", "")
+    .replaceAll("const sin = c_sin;", "")
     .replace(/\b(cos|sin)\( /g, "c_$1( "),
 );
 writeFileSync(
