@@ -13,7 +13,7 @@ Each platform package depends on the `@wgpu-bun` package with wgpu-native and on
 
 [src/platforms.ts](../src/platforms.ts) is the table of systems and file names. [src/native-files.ts](../src/native-files.ts) finds the installed files and explains what to do when the system is not supported or the package is missing.
 
-An Intel Mac (`darwin-x64`) and Windows on arm64 (`win32-arm64`) have no package, because `@wgpu-bun` has none for them. On Linux, the `@wgpu-bun` shim library needs glibc 2.34, so that is the oldest system an app runs on, although the libraries built here need only 2.31.
+An Intel Mac (`darwin-x64`) and Windows on arm64 (`win32-arm64`) have no package, because `@wgpu-bun` has none for them. On Linux, the libraries built here need glibc 2.31, but two packages that an app loads need more: the `@wgpu-bun` shim library needs 2.34 and the audio binary of node-web-audio-api needs 2.35. So an app runs on glibc 2.35 or later, such as Ubuntu 22.04. It also loads `libfontconfig.so.1`, `libpipewire-0.3.so.0`, `libasound.so.2` and `libdbus-1.so.3`, and does not start without them.
 
 ## Main package
 
