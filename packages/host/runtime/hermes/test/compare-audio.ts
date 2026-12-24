@@ -1,9 +1,9 @@
-// compare.ts <output> <output>: how far the samples of two runs of sounds.ts differ.
+// compare-audio.ts <output> <output>: how far the samples of two runs of audio.ts differ.
 import { readFileSync } from "node:fs";
 
 const read = (path: string) => {
   const found = new Map<string, Buffer[]>();
-  for (const [, name, data] of readFileSync(path, "utf8").matchAll(/^DATA (\w+) (.*)$/gm))
+  for (const [, name, data] of readFileSync(path, "utf8").matchAll(/^DATA (\S+) (.*)$/gm))
     found.set(name!, [...(found.get(name!) ?? []), Buffer.from(data!, "base64")]);
   return new Map(
     [...found].map(([name, parts]) => [
@@ -25,6 +25,8 @@ for (const [name, a] of left!) {
     most = Math.max(most, Math.abs(value - b[i]!));
     peak = Math.max(peak, Math.abs(value));
   });
+  // The last bits of a sum differ between processors and compilers.
+  if (most > peak * 1e-5) process.exitCode = 1;
   const note = different
     ? `${different} differ, at most ${(20 * Math.log10(most / peak)).toFixed(0)} dB`
     : "all equal";

@@ -3,7 +3,7 @@
 # that emulator, read-only and without a window. HYLO_GPU=host draws on the Mac's GPU. run.sh, gpu.sh,
 # dom.sh and game.sh on macOS make what it compares with. HYLO_WGPU_BUN and
 # HYLO_THREE are the packages' folders, and HYLO_PLAYWRIGHT the node_modules that
-# has playwright-core.
+# has playwright-core. HYLO_GAME is the folder of match-3d.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../../.." && pwd)
@@ -15,6 +15,7 @@ app() { # name, script, [folder of files]
   "$here/apk.sh" "$1" ${3:+"$3"}
 }
 "$here/dom-library.sh" android
+"$here/audio-library.sh" android
 for name in apis decode state pointers; do
   "$bun" "$here/../bundle.ts" "$here/$name.ts" "$out/$name-android.js"
 done
@@ -32,6 +33,7 @@ app dom "$out/dom.js"
 app game "$out/game.js"
 app game-window "$out/game-window.js"
 app play "$out/play.js"
+app audio "$out/audio.js"
 HYLO_FOR=phone "$bun" "$here/../bundle.ts" "$here/touch.ts" "$out/touch.js" \
   "wgpu-bun=$HYLO_WGPU_BUN" "/audio/provider.ts=$here/no-audio.ts"
 app touch "$out/touch.js"
@@ -63,6 +65,8 @@ grep -v PIXELS "$out/cube.android.txt"
 "$bun" "$here/compare.ts" "$out/cube.bun.txt" "$out/cube.android.txt"
 export HYLO_WAIT=90
 run game-window "game done|FAILED|Uncaught" | grep '"target"\|FAILED\|Uncaught'
+run audio "audio done|FAILED|Uncaught" >"$out/audio.android.txt"
+HYLO_AUDIO_LOG="$out/audio.android.txt" "$here/audio.sh" "$HYLO_GAME"
 # The game as an app that a person plays, and the page of touch-page.ts.
 shown="STATE .*left\":\[|FAILED|Uncaught"
 HYLO_STAY=1 HYLO_SHOT=$shown run play - "$out/play.android.png"

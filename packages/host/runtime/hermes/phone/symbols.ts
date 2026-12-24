@@ -6,5 +6,6 @@ export const phoneSymbols = {
   hylo_phone_paused: { args: [], returns: "i32" },
   hylo_phone_leave: { args: [], returns: "void" },
   hylo_phone_safe_area: { args: ["ptr"], returns: "void" },
+  hylo_phone_audio: { args: [], returns: "void" },
   hylo_phone_next_touch: { args: ["ptr"], returns: "i32" },
 } as const satisfies Symbols;

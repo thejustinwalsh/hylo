@@ -22,7 +22,19 @@ Object.assign(globalThis, {
   Bun: { inspect: (value: unknown) => (value instanceof Error ? value.stack : String(value)) },
   setImmediate,
   // native-window.ts makes a C string with it.
-  Buffer: { from: (text: string) => new TextEncoder().encode(text) },
+  Buffer: {
+    from: (text: string) => new TextEncoder().encode(text),
+    // node-web-audio-api joins the channels of a ScriptProcessorNode with it.
+    concat: (parts: Uint8Array[]) => {
+      const all = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+      let at = 0;
+      for (const part of parts) {
+        all.set(part, at);
+        at += part.length;
+      }
+      return all;
+    },
+  },
 });
 
 const none = (name: string) => () => {
@@ -52,6 +64,7 @@ export const deflateSync = none("zlib.deflateSync");
 // node:crypto
 export const createHash = none("crypto.createHash");
 // node:os
+export const EOL = "\n";
 export const homedir = () => native.env("HOME") ?? "/";
 /** blitz-dom/quit.ts. An app on a phone ends when the system ends it. */
 export function quit(code: number): never {
@@ -70,3 +83,4 @@ export const resolve = (...paths: string[]) => {
   return "/" + parts.join("/");
 };
 export const join = resolve;
+export default { dirname, join, resolve };

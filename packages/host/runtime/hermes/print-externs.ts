@@ -4,6 +4,7 @@
 import { join, resolve } from "node:path";
 import { pipelineSymbols, windowSymbols } from "../../webgpu/window-symbols.ts";
 import { domSymbols } from "../../blitz-dom/dom-symbols.ts";
+import { audioSymbols } from "./audio/symbols.ts";
 import { phoneSymbols } from "./phone/symbols.ts";
 import { externs } from "./externs.ts";
 import { shimSymbols } from "./wgpu-shim-symbols.ts";
@@ -17,6 +18,7 @@ const { script, header } = externs([
   wgpu.SYMBOLS,
   wgpu.WGPU_NATIVE_ONLY_SYMBOLS,
   shimSymbols,
+  audioSymbols,
   ...(process.env.HYLO_PHONE ? [phoneSymbols] : []),
   ...(more ? (await import(resolve(more))).tables : []),
 ]);

@@ -43,7 +43,10 @@ while [ $i -lt "$times" ]; do
   [ "$after" -gt $((before + 10)) ] || fail "no frames after the return"
   echo "$i: $before frames at the end, $used/100 s used in 2 s, then $((after - before)) frames"
 done
-output | grep '^event: visibilitychange\|while hidden\|FAILED\|Uncaught' | sort | sed 's/ at .*//' | uniq -c
+output | grep '^event: visibilitychange\|while hidden\|FAILED\|Uncaught' | sort | sed 's/ at .*//;s/, .*//' | uniq -c
+# The game has a context for sound once somebody touched the page.
+output | sed -n 's/.*while hidden, \([0-9.]*\) s of sound.*/\1/p' | sort -n | tail -1 | awk '
+  { print "at most " $1 " s of sound while hidden"; if ($1 > 0.5) exit 1 }' || fail "the sound went on"
 for event in blur pagehide pageshow focus "visibilitychange hidden" "visibilitychange visible"; do
   [ "$(output | grep -c "^event: $event")" -ge "$times" ] || fail "$event is missing"
 done

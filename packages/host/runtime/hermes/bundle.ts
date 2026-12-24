@@ -20,12 +20,19 @@ const hermes: [RegExp, string][] = [
   [/^bun:ffi$/, join(here, "bun-ffi.ts")],
   [/\/runtime\/bun\.ts$/, join(here, "../hermes.ts")],
   [/\/host-paths\.ts$/, join(here, "host-paths.ts")],
-  [/^node:(crypto|fs|os|path|url|zlib)$/, join(here, "node.ts")],
+  [/^(node:)?(crypto|fs|os|path|url|zlib)$/, join(here, "node.ts")],
   [/\/quit\.ts$/, join(here, "node.ts")],
   [/^event-target-shim$/, shim],
+  // The classes of node-web-audio-api, over the C functions of audio/.
+  [/\/load-native\.js$/, join(here, "audio/native.ts")],
+  [/\/AudioWorklet\.js$/, join(here, "audio/worklet.ts")],
 ];
+/** Hermes has no SharedArrayBuffer. Two packages only ask whether a value is one. */
+const noSharedMemory =
+  "class SharedArrayBuffer { get byteLength() { throw new TypeError(); } get growable() { return false; } }\n";
 /** Modules that phone/ has under the same name. It imports the shared ones itself. */
 const phoneFolder = join(here, "phone");
+const phoneModules = /\/(page|host|browser-state|provider)\.ts$/;
 const replaced = [...packages].filter(([name]) => name.startsWith("/"));
 const packageFile = (specifier: string): string | undefined => {
   const name = [...packages.keys()].find((n) => specifier === n || specifier.startsWith(n + "/"));
@@ -56,13 +63,19 @@ const { outputs } = await Bun.build({
         if (!forBun) {
           for (const [filter, path] of hermes) build.onResolve({ filter }, () => ({ path }));
           if (forPhone)
-            build.onResolve({ filter: /\/(page|host|browser-state)\.ts$/ }, ({ path, importer }) =>
-              dirname(importer) === phoneFolder
+            build.onResolve({ filter: phoneModules }, ({ path, importer }) =>
+              dirname(importer) === phoneFolder || replaced.some(([end]) => path.endsWith(end))
                 ? undefined
                 : { path: join(phoneFolder, basename(path)) },
             );
           // The APIs come before every module of the program.
           build.onLoad({ filter: /.*/ }, async ({ path }) => {
+            if (
+              /\/node-web-audio-api\/js\/AudioBuffer\.js$|\/webidl-conversions\/lib\/index\.js$/.test(
+                path,
+              )
+            )
+              return { contents: noSharedMemory + (await Bun.file(path).text()), loader: "js" };
             if (path !== resolve(entry)) return undefined;
             const loader = path.endsWith(".ts") ? "ts" : "js";
             const text = await Bun.file(path).text();

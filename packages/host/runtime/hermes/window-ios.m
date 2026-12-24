@@ -1,6 +1,7 @@
 // window-phone-system.h for iOS. SDL's window has the size of the screen, so the
 // Metal view inside it gets the page's place.
 #include "window-phone-system.h"
+#import <AVFAudio/AVFAudio.h>
 #import <UIKit/UIKit.h>
 
 static bool fitted, covers;
@@ -64,4 +65,12 @@ void hylo_phone_insets(SDL_Window *window, float *out) {
   out[1] = (float)MAX(0, all.right - done.right);
   out[2] = (float)MAX(0, all.bottom - done.bottom);
   out[3] = (float)MAX(0, all.left - done.left);
+}
+
+/** The sound obeys the mute switch and mixes with other apps' music, as Web Audio's
+ *  does in Safari. */
+void hylo_phone_audio(void) {
+  AVAudioSession *session = AVAudioSession.sharedInstance;
+  [session setCategory:AVAudioSessionCategoryAmbient error:nil];
+  [session setActive:YES error:nil];
 }
