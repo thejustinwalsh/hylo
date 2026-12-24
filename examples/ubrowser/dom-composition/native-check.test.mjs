@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { build } from "vite";
+import { build, createLogger } from "vite";
 import { checkNativeDocument, inspectNativeHtml } from "./native-check.mjs";
 import { nativeDocumentCheck } from "./vite-native-check.mjs";
 
@@ -64,6 +64,15 @@ test("Vite checks the actual emitted HTML and extracted CSS", async () => {
     await build(options);
     await writeFile(css, "canvas { backdrop-filter:blur(2px) }");
     await assert.rejects(build(options), /CSS_DECLARATION backdrop-filter:/);
+    const warnings = [];
+    const logger = createLogger("silent");
+    logger.warn = (warning) => warnings.push(warning);
+    await build({
+      ...options,
+      customLogger: logger,
+      plugins: [nativeDocumentCheck({ severity: "warn" })],
+    });
+    assert.ok(warnings.some((warning) => warning.includes("CSS_DECLARATION backdrop-filter:")));
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -11,7 +11,7 @@ bun run test:dom-composition
 npm --prefix examples/ubrowser/dom-composition run test:browser
 ```
 
-The first command installs the optional locked npm tools, runs four checks, builds the Vite fixture, and renders its emitted HTML offscreen through the optional pinned Rust stack. The render test requires a wgpu compute-capable adapter and writes verified screenshots to `.reports/blitz-dom-composition/`. The browser test uses local Chrome on macOS. Set `HYLO_CHROME` to another Chromium executable, or install the matching Playwright browser separately.
+The first command installs the optional locked npm tools, runs the checker and plugin tests, builds the Vite fixture, and renders its emitted HTML offscreen through the optional pinned Rust stack. The render test requires a wgpu compute-capable adapter and writes verified screenshots to `.reports/blitz-dom-composition/`. The browser test uses local Chrome on macOS. Set `HYLO_CHROME` to another Chromium executable, or install the matching Playwright browser separately.
 
 ## Check a native Vite document
 
@@ -20,3 +20,11 @@ Blitz publishes [Web Platform Test results](https://blitz.is/wpt). The [checker]
 Use `npm run check` from this directory for the CLI, or enable the same checker in [Vite](vite.config.mjs). The [plugin](vite-native-check.mjs) checks the emitted HTML and local stylesheets after Vite writes them, including assets produced by CSS imports. The same package can be used as a library by importing `checkNativeDocument`.
 
 The GPU test applies the corresponding text and class mutations to Blitz through its Rust API. Running the Vite JavaScript inside the native host still requires a JS-to-Blitz document bridge. This test composites an offscreen texture on the compositor's own device. Connecting a JavaScript WebGPU renderer to that device and presenting through the SDL host are the next native integration tests. The Vite plugin and CLI currently verify the document profile. Native packaging and GitHub Actions can use the same checker when the runtime is wired.
+
+## Compatibility warnings in the editor and CI
+
+[The ESLint config](eslint.config.mjs) enables `hylo/native-runtime` for JavaScript and `hylo/document-profile` for HTML and CSS. The [Oxlint config](.oxlintrc.json) enables the same `native-runtime` rule for JavaScript and TypeScript. Use the project's normal TypeScript language configuration with ESLint when needed. Both configurations emit warnings. Run Oxlint on script files and use `node native-check.mjs --warn index.html styles.css` for HTML and CSS, or use ESLint for all three. Vite supports `nativeDocumentCheck({ severity: "warn" })` when the browser build should continue with compatibility findings.
+
+The JavaScript rule checks recognizable calls and bindings, including Three.js WebGL constructors, explicit Canvas 2D contexts, DOM access, and browser services. It recognizes direct calls and simple `const` bindings. Dynamic access, arbitrary aliases, and behavior across imports still need runtime tests. The HTML/CSS rule uses the same profile as the CLI and Vite adapter. Pass linked CSS as separate inputs in ESLint. The Vite and document CLI checks also resolve local stylesheet links.
+
+[The Match-3D.js scan](compatibility-reference.md) exercises a real DOM HUD and shows which requirements fall outside the currently verified native build.

@@ -184,7 +184,9 @@ export function inspectNativeHtml(html, file) {
   if (canvases.length !== 1) {
     report(
       "HTML_CANVAS_COUNT",
-      `Expected one canvas in the HTML document, found ${canvases.length}`,
+      canvases.length === 0
+        ? "No static canvas found. Runtime-created canvases are outside the checked native profile"
+        : `Expected one canvas in the HTML document, found ${canvases.length}`,
       canvases[1],
     );
   }
@@ -230,17 +232,23 @@ export function formatNativeDiagnostics(diagnostics) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const file = process.argv[2];
-  if (!file) {
-    console.error("Usage: node native-check.mjs index.html");
+  const args = process.argv.slice(2);
+  const warningsOnly = args[0] === "--warn";
+  const files = warningsOnly ? args.slice(1) : args;
+  if (!files.length) {
+    console.error("Usage: node native-check.mjs [--warn] index.html [style.css ...]");
     process.exitCode = 2;
   } else {
-    const diagnostics = checkNativeDocument(file);
+    const diagnostics = files.flatMap((file) =>
+      file.endsWith(".css")
+        ? lintNativeCss(readFileSync(file, "utf8"), file)
+        : checkNativeDocument(file),
+    );
     if (diagnostics.length) {
       console.error(formatNativeDiagnostics(diagnostics));
-      process.exitCode = 1;
+      if (!warningsOnly) process.exitCode = 1;
     } else {
-      console.log(`${file} passes the experimental native document profile`);
+      console.log(`${files.join(", ")} passes the experimental native document profile`);
     }
   }
 }

@@ -1,0 +1,5 @@
+{
+  "jsPlugins": [{ "name": "hylo", "specifier": "./native-js-plugin.mjs" }],
+  "categories": { "correctness": "off" },
+  "rules": { "hylo/native-runtime": "warn" }
+}

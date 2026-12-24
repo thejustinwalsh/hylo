@@ -3,12 +3,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test native-check.test.mjs",
+    "test": "node --test native-check.test.mjs native-lint.test.mjs",
     "test:browser": "node browser-proof.mjs",
     "build": "vite build",
-    "check": "node native-check.mjs index.html"
+    "check": "node native-check.mjs index.html",
+    "lint": "eslint index.html game.mjs"
   },
   "devDependencies": {
+    "@eslint/plugin-kit": "0.7.3",
+    "eslint": "10.17.0",
+    "oxlint": "1.99.0",
     "parse5": "8.1.1",
     "playwright-core": "1.66.1",
     "postcss": "8.5.35",
