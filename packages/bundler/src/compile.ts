@@ -124,12 +124,12 @@ try {
         name: "hylo:audio",
         setup(build) {
           // The package names the binary of every platform, and each would be embedded.
-          build.onLoad({ filter: /node-web-audio-api\/load-native\.js$/ }, () => ({
+          build.onLoad({ filter: /node-web-audio-api[\\/]load-native\.js$/ }, () => ({
             loader: "js",
             contents: `import native from "./${platformOf().audio}";\nexport default native;`,
           }));
           // A worklet starts a worker from a file and imports a run-time URL into it.
-          build.onLoad({ filter: /node-web-audio-api\/js\/AudioWorklet\.js$/ }, () => ({
+          build.onLoad({ filter: /node-web-audio-api[\\/]js[\\/]AudioWorklet\.js$/ }, () => ({
             loader: "js",
             contents: `
 import { kCheckProcessorsCreated, kGetParameterDescriptors, kProcessorRegistered, kWorkletRelease } from "./lib/symbols.js";
@@ -145,33 +145,36 @@ export class AudioWorklet {
 }`,
           }));
           // It also calls handlers by a run-time name, which keeps the whole runtime.
-          build.onLoad({ filter: /node-web-audio-api\/js\/lib\/events\.js$/ }, async ({ path }) => {
-            const code = await Bun.file(path).text();
-            const dynamic =
-              /if \(isFunction\(eventTarget\[`on\$\{event\.type\}`\]\)\) \{\s*eventTarget\[`on\$\{event\.type\}`\]\(event\);\s*\}/;
-            if (!dynamic.test(code))
-              throw new Error("node-web-audio-api changed its event dispatch");
-            const names = [
-              "ended",
-              "statechange",
-              "sinkchange",
-              "update",
-              "complete",
-              "processorerror",
-              "audioprocess",
-            ];
-            const cases = names
-              .map((name) => `case "${name}": handler = eventTarget.on${name}; break;`)
-              .join(" ");
-            return {
-              loader: "js",
-              contents: code.replace(
-                dynamic,
-                () =>
-                  `let handler; switch (event.type) { ${cases} } if (isFunction(handler)) handler.call(eventTarget, event);`,
-              ),
-            };
-          });
+          build.onLoad(
+            { filter: /node-web-audio-api[\\/]js[\\/]lib[\\/]events\.js$/ },
+            async ({ path }) => {
+              const code = await Bun.file(path).text();
+              const dynamic =
+                /if \(isFunction\(eventTarget\[`on\$\{event\.type\}`\]\)\) \{\s*eventTarget\[`on\$\{event\.type\}`\]\(event\);\s*\}/;
+              if (!dynamic.test(code))
+                throw new Error("node-web-audio-api changed its event dispatch");
+              const names = [
+                "ended",
+                "statechange",
+                "sinkchange",
+                "update",
+                "complete",
+                "processorerror",
+                "audioprocess",
+              ];
+              const cases = names
+                .map((name) => `case "${name}": handler = eventTarget.on${name}; break;`)
+                .join(" ");
+              return {
+                loader: "js",
+                contents: code.replace(
+                  dynamic,
+                  () =>
+                    `let handler; switch (event.type) { ${cases} } if (isFunction(handler)) handler.call(eventTarget, event);`,
+                ),
+              };
+            },
+          );
         },
       },
     ],
