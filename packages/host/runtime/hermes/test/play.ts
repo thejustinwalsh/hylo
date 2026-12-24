@@ -11,7 +11,7 @@ import {
 import { dataFolder } from "../../../blitz-dom/browser-state.ts";
 
 const page = globalThis as unknown as Record<string, any> & {
-  gameSetup: { html: string; drawings: Record<string, string>; seconds?: number; silent?: boolean };
+  gameSetup: { html: string; drawings: Record<string, string>; seconds?: number; sound?: "device" };
 };
 const { html, drawings, seconds = 600 } = page.gameSetup;
 provideWgpuInternals({ Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor });
@@ -29,16 +29,25 @@ const { run } = openPage({
 });
 Object.assign(globalThis, { window: globalThis, self: globalThis });
 const { document, localStorage } = page;
-if (page.gameSetup.silent) {
-  delete page.AudioContext;
-  delete page.webkitAudioContext;
-}
+// The game's sound goes nowhere, unless it asks for the phone's device.
+const contexts: any[] = [];
+const Sound = page.AudioContext;
+page.AudioContext = class extends Sound {
+  constructor() {
+    super(page.gameSetup.sound === "device" ? {} : { sinkId: { type: "none" } });
+    contexts.push(this);
+    this.addEventListener("statechange", () =>
+      console.log(`audio: ${this.state} at ${this.currentTime.toFixed(2)} s`),
+    );
+  }
+};
 console.log("starts:", localStorage.getItem("starts"), "hides:", localStorage.getItem("hides"));
 localStorage.setItem("starts", Number(localStorage.getItem("starts")) + 1);
 
 let frames = 0;
 let hides = 0;
 let atHide = 0;
+let soundAtHide = 0;
 const log = (type: string) =>
   console.log(`event: ${type} ${document.visibilityState} at ${frames} frames`);
 for (const type of ["blur", "pagehide", "pageshow", "focus", "resize"])
@@ -47,8 +56,12 @@ document.addEventListener("visibilitychange", () => {
   log("visibilitychange");
   if (document.hidden) {
     atHide = frames;
+    soundAtHide = contexts[0]?.currentTime;
     localStorage.setItem("hides", ++hides);
-  } else console.log(`${frames - atHide} frames while hidden`);
+  } else {
+    const sound = (contexts[0]?.currentTime - soundAtHide).toFixed(2);
+    console.log(`${frames - atHide} frames while hidden, ${sound} s of sound`);
+  }
 });
 let taps = 0;
 page.addEventListener("click", (event: PointerEvent) => {
@@ -90,6 +103,7 @@ setInterval(() => {
         right: rect(".m3d-touch-moveRight"),
         rotate: rect(".m3d-touch-rotate"),
         drop: rect(".m3d-touch-hardDrop"),
+        sound: contexts[0] && [contexts[0].state, contexts[0].currentTime],
         ...{ cols, rows, grid, falling, score, lines, over, frames, fps, taps, touched },
       }),
   );

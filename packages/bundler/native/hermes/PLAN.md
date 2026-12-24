@@ -12,7 +12,7 @@ Times are the best of many runs. Medians were up to four times higher, so compar
 4. **Compile all code to machine code, and make it faster with checked shortcuts, not with types.** The goal is **decided**: static code wherever possible, and the dynamic runtime for the rest. The method is my proposal. Two steps do it for unmodified three.js: a header with fast paths for every property, element and call, and a generator that turns numeric methods into C. The world matrices take half the time, and a whole frame about a fifth less. Types stay for the C bindings.
 5. **Generate the Xcode and Gradle projects** from the options that `native()` and `hylo build` already have. Do not add a config file.
 
-The Hermes preset and most of the browser APIs exist now, in [packages/host/runtime/hermes](../../../host/runtime/hermes) (question 5). With them match-3d plays in Hermes with its real HTML layer, on macOS and in an app on an Android emulator. Audio has a working proof, and nothing has run on iOS since the preset exists.
+The Hermes preset and most of the browser APIs exist now, in [packages/host/runtime/hermes](../../../host/runtime/hermes) (question 5). With them match-3d plays in Hermes with its real HTML layer, on macOS and in an app on an Android emulator. Web Audio works there too, and nothing has run on iOS since the preset exists.
 The largest open item is the cost of the renderer: with Static Hermes, three.js spends about 9 microseconds of JavaScript on each draw call on this Mac, and 85% of a frame is not math. Fewer draw calls gain more than any compiler work (question 2).
 
 ## What the experiments show
@@ -29,7 +29,7 @@ The largest open item is the cost of the renderer: with Static Hermes, three.js 
 | match-3d on the Hermes preset, Android       | Pass in an APK: the game state and texts are Bun's. 0.3% of the pixels in the game (frames 100 and 300) differ by more than 8 of 255, all of them text in the system's own font or edges |
 | The DOM comparison cases                     | 20 of 20 are the same as in Chrome, in Bun, in Hermes on macOS and on Android                                                                                                            |
 | A three.js cube on the preset                | 0 of 76,800 pixels differ from Bun, on macOS and on Android with the same GPU. The simulator build links, but was not run                                                                |
-| Web Audio without Node-API                   | The nine sounds of match-3d, rendered off line, equal node-web-audio-api's to the last bits, on macOS and Android                                                                        |
+| Web Audio without Node-API                   | Pass: the sounds of match-3d and scenes for every kind of node equal node-web-audio-api\'s, in every sample on macOS and to -123 dB on Android                                           |
 | D. SDL3 and wgpu-native in the iOS Simulator | Pass: 60 frames in 1.19 s and a screenshot in the clear color. 7.8 MB program, 11.9 MB app                                                                                               |
 | Bun on Android                               | Runs, with working `bun:ffi`. `--aot` is refused                                                                                                                                         |
 
@@ -294,7 +294,7 @@ Each system also names its C files: the matching branch of `surface.c`, and on A
 | Now, in `packages/host`                                                                       | Becomes                                                                     |
 | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `webgpu/ffi-pointer.ts`, `host-paths.ts`, `app-folders.ts`, `binding.ts`, `blitz-dom/quit.ts` | Bun preset. The folder names per system move to the system presets          |
-| `webgpu/audio/provider.ts`                                                                    | Bun preset, `audio` module. Hermes gets its own                             |
+| `webgpu/audio/provider.ts`                                                                    | Both. Hermes replaces a file of the package                                 |
 | `webgpu/shader-cache.ts`, `shaders.m`, `audio/context.ts`, `audio-device.c`                   | macOS preset. iOS can reuse the shader cache                                |
 | `webgpu/surface.c`                                                                            | One file for each system                                                    |
 | `webgpu/host.ts`, `surface-context.ts`, `native-window.ts`, `keys.ts`, `async-pipelines.ts`   | Shared. Their C functions move to the table                                 |
@@ -388,28 +388,31 @@ iOS takes a library as a `.framework` in `Frameworks/` or linked in. Link everyt
 
 **Audio.** The desktop uses node-web-audio-api 2.3.0, a Node-API addon over the Rust crate [web-audio-api](https://github.com/orottier/web-audio-api-rs) 1.8. It ships no iOS or Android build.
 
-| Option                                                                                       | What it needs                                                                                                                                                                                             | For and against                                                                                                                                                         |
-| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1. The crate behind our own C functions** (recommended)                                    | A Rust library with a C function for each kind of call, one more table of symbols, and Web Audio's classes in JavaScript                                                                                  | The same sound as on the desktop. 2.1 MB for the simulator, 2.3 MB for Android. The classes are our work: the crate has about 20 kinds of nodes, and the proof covers 6 |
-| 2. node-web-audio-api with Hermes' Node-API                                                  | A build of Hermes with [Node-API](https://github.com/facebook/hermes/blob/4947871513667919bf2fe225134af3e3a1a3772c/API/napi/COMPATIBILITY.md), which deherm's archives leave out, and the addon linked in | Its JavaScript classes stay. It adds a second way to call C, and its napi crate and event loop must work without Node. Not tried                                        |
-| 3. [react-native-audio-api](https://github.com/software-mansion/react-native-audio-api), MIT | Its C++ core, taken out of React Native                                                                                                                                                                   | It has iOS and Android output, and it uses JSI as Hermes does. Another engine than the desktop's, so other sound. Not tried                                             |
-| 4. SDL's audio, or [miniaudio](https://github.com/mackron/miniaudio)                         | Our own graph of nodes on top                                                                                                                                                                             | Playback only. All of Web Audio would be our work                                                                                                                       |
+| Option                                                                                       | What it needs                                                                                                                                                                                             | For and against                                                                                                                                     |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. The crate behind our own C functions** (recommended)                                    | A Rust library with a C function for each kind of call, one more table of symbols, and Web Audio's classes in JavaScript                                                                                  | The same sound as on the desktop. 3.7 MB for the simulator, 4.0 MB for Android, stripped. The classes are the ones of node-web-audio-api, unchanged |
+| 2. node-web-audio-api with Hermes' Node-API                                                  | A build of Hermes with [Node-API](https://github.com/facebook/hermes/blob/4947871513667919bf2fe225134af3e3a1a3772c/API/napi/COMPATIBILITY.md), which deherm's archives leave out, and the addon linked in | Its JavaScript classes stay. It adds a second way to call C, and its napi crate and event loop must work without Node. Not tried                    |
+| 3. [react-native-audio-api](https://github.com/software-mansion/react-native-audio-api), MIT | Its C++ core, taken out of React Native                                                                                                                                                                   | It has iOS and Android output, and it uses JSI as Hermes does. Another engine than the desktop's, so other sound. Not tried                         |
+| 4. SDL's audio, or [miniaudio](https://github.com/mackron/miniaudio)                         | Our own graph of nodes on top                                                                                                                                                                             | Playback only. All of Web Audio would be our work                                                                                                   |
 
-[experiments/audio](experiments/audio/run.sh) is option 1 with the nodes of match-3d (**measured**). The game's own `sfx.js`, unchanged, renders its nine sounds in Hermes and in Bun with node-web-audio-api, without a device:
+Option 1 is in the preset now, in [audio/](../../../host/runtime/hermes/audio). node-web-audio-api's own JavaScript runs unchanged, and one file, [native.ts](../../../host/runtime/hermes/audio/native.ts), takes the place of its `load-native.js`. It makes the package's native classes from [37 C functions](../../../host/runtime/hermes/audio/src/lib.rs) over the crate. So the checks, the errors and the defaults are the desktop's, and a new version of the package needs work only where its native classes change.
 
-- On macOS seven sounds are equal in every sample. The other two differ by at most -141 dB, the last bit of a 32-bit sample.
-- In an app on the Android emulator all differ by at most -137 dB.
-- A second of sound takes 0.5 to 5 ms on macOS.
-- A live context on the silent sink keeps time on both.
-- The library compiles for the iOS Simulator. It was not run there.
+[audio.sh](../../../host/runtime/hermes/test/audio.sh) renders match-3d's nine sounds and one or more scenes for each kind of node, once in Bun with the desktop's library and once in Hermes (**measured**):
 
-Open for option 1:
+- On macOS all 78 channels are equal in every sample.
+- On the Android emulator 39 are equal, and the others differ by at most -123 dB.
+- 29 wrong uses give the same error with the same text. The events, the decoder and a live context without a device behave the same too.
+- A second of sound takes at most 12 ms on macOS and 15 ms on the emulator, with the HRTF panner.
+- Off line, `ScriptProcessorNode` is silent on the desktop, because its script comes too late. The preset waits for the script, and its samples are right.
 
-- **Output.** The crate plays through [cpal](https://github.com/RustAudio/cpal), which supports iOS and Android 8 and later (**read**). On Android the app must give it the Java VM and the activity with `ndk_context::initialize_android_context`. No test played to a device, and none listened.
-- **iOS audio session.** cpal does not choose a category. We must, so that the mute switch, calls and other apps' music behave.
-- **App life.** Suspend the context in the background.
-- `decodeAudioData` on another thread, `onended`, and freeing nodes with `FinalizationRegistry` or on `close()`.
-- Licenses: the crate is MIT, and its decoder Symphonia is MPL-2.0, which needs a notice and the source of changed files.
+**Background.** The sound stops before the app leaves the screen, and goes on after the return. In the 10 round trips of background.sh the clock ran for at most 0.04 s meanwhile. This run used Android's real output through cpal, in an emulator whose sound goes nowhere (`-no-audio`). It found an error of the crate: `resume()` on a context that is still starting makes Android refuse, and then the context can never stop. Games call `resume()` at once, so the library now waits for the start. Nobody has listened to a phone yet.
+
+Not there:
+
+- `AudioWorklet`, which needs workers, and the microphone. Both fail with a reason.
+- `setSinkId` and `renderCapacity`.
+- On iOS the library compiles, and has not run. The category is "ambient": the mute switch silences the game, and other apps' music goes on. Calls that interrupt the sound are not handled.
+- cpal is Apache-2.0, and the decoder Symphonia is MPL-2.0. [NOTICES.md](../../../host/runtime/hermes/NOTICES.md) has them. An app's own notice must also list the smaller crates.
 
 **Android page size.** Google Play needs 16 KB alignment, and [refuses updates without it from 1 February 2027](https://developer.android.com/guide/practices/page-sizes). NDK 28 does it by default. Check the prebuilt libraries in the build.
 
@@ -492,7 +495,7 @@ On iOS all of this compiles ([window-ios.m](../../../host/runtime/hermes/window-
 
 ### What is left
 
-- The network, workers and audio in the preset.
+- The network and workers in the preset.
 - Text input, momentum after a drag that scrolls, and a menu after a long press.
 - Some symbols have no glyph on Android: match-3d's "⟳" and "⤓" are boxes, because Blitz finds no fallback font for them.
 - A run in the iOS Simulator.
@@ -597,7 +600,6 @@ typed/run.sh                    # types
 lower/run.sh <match-3d> frame   # static code: also sound, boundary, kinds and coverage
 lower/android.sh <match-3d> <emulator name>
 surface/ios-sim.sh              # D
-audio/run.sh <match-3d>         # Web Audio without a device; HYLO_WGPU_BUN as below
 presets/run.sh <bun 1.5>        # one host, Bun on macOS and Hermes on iOS
 bun-android/run.sh <bun 1.5> <emulator name>
 ```
@@ -609,7 +611,9 @@ cd packages/host/runtime/hermes/test
 ./run.sh macos                  # the web APIs, with the Web Platform Tests
 ./gpu.sh macos                  # calls to C, and a cube with wgpu-bun; ios-sim for the simulator
 ./dom-library.sh macos          # the library of the HTML layer; also ios-sim and android
+./audio-library.sh macos        # the library of Web Audio, for the same targets
 ./dom.sh macos                  # the DOM cases in Chrome, Bun and Hermes
+./audio.sh <match-3d>           # Web Audio in Bun and Hermes, without a device
 ./game.sh <dist of match-3d>    # makes the scripts of the game, for app.sh and Bun
 ./android.sh <emulator name>    # all of it as Android apps, compared with macOS
 ```

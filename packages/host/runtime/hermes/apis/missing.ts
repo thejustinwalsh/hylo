@@ -53,3 +53,13 @@ missing.Intl = Object.fromEntries(
     "Segmenter",
   ].map((name) => [name, fail("Intl." + name, "Format the text in the program.")]),
 );
+
+// Hermes' array buffers cannot change their size, and it has no property that says so.
+if (!("resizable" in ArrayBuffer.prototype))
+  Object.defineProperty(ArrayBuffer.prototype, "resizable", {
+    configurable: true,
+    get(this: ArrayBuffer) {
+      // This fails for a value that is not an ArrayBuffer, as it must.
+      return ArrayBuffer.prototype.slice.call(this, 0, 0).byteLength > 0;
+    },
+  });

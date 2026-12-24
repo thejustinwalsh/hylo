@@ -68,3 +68,17 @@ void hylo_phone_insets(SDL_Window *window, float *out) {
   float scale = scale_of(window);
   for (int i = 0; i < 4; i++) out[i] = (float)pixels[i] / scale;
 }
+
+/** Of the audio library, which finds the device through Java. */
+void hylo_audio_android(void *vm, void *activity);
+void hylo_phone_audio(void) {
+  static jobject kept;
+  if (kept) return;
+  JNIEnv *env = SDL_GetAndroidJNIEnv();
+  JavaVM *vm = NULL;
+  (*env)->GetJavaVM(env, &vm);
+  jobject activity = SDL_GetAndroidActivity();
+  kept = (*env)->NewGlobalRef(env, activity);
+  (*env)->DeleteLocalRef(env, activity);
+  hylo_audio_android(vm, kept);
+}

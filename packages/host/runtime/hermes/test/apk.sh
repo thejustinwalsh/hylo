@@ -23,7 +23,9 @@ javac -nowarn -source 11 -target 11 -cp "$platform:$gpu/sdl/classes.jar" -d "$ap
   "$apk"/classes/dev/hylo/hermes/test/*.class "$apk"/classes/dev/hylo/app/*.class
 strip=$(ls -d "$sdk"/ndk/28.*/toolchains/llvm/prebuilt/*/bin/llvm-strip | head -1)
 "$strip" -o "$libraries/libmain.so" "$to/lib$1.so"
-"$strip" -o "$libraries/libhylo_blitz_dom.so" "$root/.reports/blitz/android/libhylo_blitz_dom.so"
+for name in blitz_dom audio; do
+  "$strip" -o "$libraries/libhylo_$name.so" "$root/.reports/blitz/android/libhylo_$name.so"
+done
 [ -z "${HYLO_TEST_LIBRARY:-}" ] || "$strip" -o "$libraries/$(basename "$HYLO_TEST_LIBRARY")" "$HYLO_TEST_LIBRARY"
 "$strip" -o "$libraries/libSDL3.so" "$gpu/lib/libSDL3.so"
 [ -z "${2:-}" ] || cp -R "$2/." "$apk/assets/"

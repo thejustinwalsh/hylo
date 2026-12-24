@@ -1,7 +1,7 @@
 #!/bin/sh
 # app.sh macos|ios-sim|android <name> <script of bundle.ts>: links the script with the
 # host's window library, wgpu-native and SDL3 into .reports/hermes-apis/<target>/<name>.
-# The DOM library is the one that dom-library.sh builds.
+# dom-library.sh and audio-library.sh build the two Rust libraries.
 # On Android the program is lib<name>.so, for apk.sh.
 # HYLO_TEST_C is a C++ file that is linked too, and <file>.ts has its functions.
 # HYLO_TEST_LINK is what the linker gets for a library, and HYLO_TEST_TABLES the file with its functions.
@@ -72,14 +72,14 @@ if [ "$1" = android ]; then
   # Phones with 16 KB pages need the alignment. The linker drops what neither
   # SDL_main nor JNI_OnLoad reaches.
   printf '{ global: SDL_main; JNI_OnLoad; local: *; };\n' >"$to/exports"
-  $cxx $objects "$library" "$gpu/lib/libwgpu_native.a" -L"$gpu/lib" -lSDL3 -L"$dom" -lhylo_blitz_dom ${HYLO_TEST_LINK:-} \
+  $cxx $objects "$library" "$gpu/lib/libwgpu_native.a" -L"$gpu/lib" -lSDL3 -L"$dom" -lhylo_blitz_dom -lhylo_audio ${HYLO_TEST_LINK:-} \
     $link -shared -Wl,-soname,libmain.so -Wl,-z,max-page-size=16384 -Wl,-z,defs \
     "-Wl,--version-script=$to/exports" -landroid -lvulkan -lm -ldl -o "$to/lib$program.so"
   exit
 fi
-kit=UIKit
-[ "$1" != macos ] || kit=AppKit
+kit=UIKit sound="-framework AVFAudio"
+[ "$1" != macos ] || kit=AppKit sound=
 $cxx $objects "$library" ${HYLO_TEST_LINK:-} \
-  "$dom/libhylo_blitz_dom.dylib" "$gpu/lib/libwgpu_native.a" \
+  "$dom/libhylo_blitz_dom.dylib" "$dom/libhylo_audio.dylib" "$gpu/lib/libwgpu_native.a" \
   $link -F"$gpu" -framework SDL3 -framework Metal -framework QuartzCore -framework CoreGraphics \
-  -framework $kit -Wl,-rpath,@executable_path/Frameworks "-Wl,-rpath,$gpu" "-Wl,-rpath,$dom" -o "$to/$program"
+  -framework $kit $sound -Wl,-rpath,@executable_path/Frameworks "-Wl,-rpath,$gpu" "-Wl,-rpath,$dom" -o "$to/$program"

@@ -1,7 +1,8 @@
 #!/bin/sh
 # game.sh <folder of a built Vite page>: makes the scripts that run the page
-# without audio, in .reports/hermes-apis. play.js runs it as an app on a phone, with
-# touches and the safe area. game.bun.js and
+# in .reports/hermes-apis. play.js runs it as an app on a phone, with touches, the
+# safe area, and sound on a silent sink, or on the device with HYLO_SOUND=device.
+# The others have no audio. game.bun.js and
 # game.js draw the same frames. game{.bun,}-window.js and game{.bun,}-offscreen.js
 # use the real clock and measure it. Bake the page's canvases first with
 # blitz-dom/bake.mjs.
@@ -25,5 +26,10 @@ for name in game game.bun; do
       cat "$out/$name.part"; } >"$out/$name-$live.js"
   done
 done
-(export HYLO_FOR=phone; "$bun" "$here/bundle.ts" "$here/test/play.ts" "$out/play.part" $files)
-{ cat "$out/game-setup.js"; echo 'globalThis.gameSetup.silent = true;'; cat "$out/play.part"; } >"$out/play.js"
+native=$(cd "$root/node_modules/.bun/node_modules/node-web-audio-api" && pwd -P)
+(export HYLO_FOR=phone
+  "$bun" "$here/bundle.ts" "$here/test/play.ts" "$out/play.part" "game=$script" "wgpu-bun=$wgpu" \
+    "node-web-audio-api=$native")
+{ cat "$out/game-setup.js"
+  printf 'globalThis.gameSetup.sound = "%s";\n' "${HYLO_SOUND:-}"
+  cat "$out/play.part"; } >"$out/play.js"
