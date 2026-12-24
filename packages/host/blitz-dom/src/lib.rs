@@ -28,8 +28,10 @@ use peniko::{
 };
 
 mod backdrop;
+mod filters;
 mod renderer;
 use backdrop::{Backdrop, Layer};
+use filters::Filters;
 use renderer::Renderer;
 use style::computed_values::visibility::T as Visibility;
 
@@ -123,6 +125,7 @@ impl NetProvider for PageFiles {
 pub struct Dom {
     doc: HtmlDocument,
     renderer: Renderer,
+    filters: Filters,
     size: (u32, u32),
     scale: f32,
     layers: Vec<Layer>,
@@ -238,6 +241,10 @@ pub unsafe extern "C" fn dom_new(
         .ok()
         .and_then(|url| url.to_file_path().ok())
         .and_then(|page| page.parent()?.canonicalize().ok());
+    // Selectors that Blitz can match but leaves off.
+    style_config::set_pref!("layout.css.has-selector.enabled", true);
+    style_config::set_pref!("layout.css.nth-child-of.enabled", true);
+    style_config::set_pref!("layout.css.at-scope.enabled", true);
     let config = DocumentConfig {
         viewport: Some(Viewport::new(width, height, scale, ColorScheme::Dark)),
         html_parser_provider: Some(Arc::new(HtmlProvider)),
@@ -248,6 +255,7 @@ pub unsafe extern "C" fn dom_new(
     Box::into_raw(Box::new(Dom {
         doc: HtmlDocument::from_html(html, config),
         renderer: Renderer::new(width, height),
+        filters: Filters::default(),
         size: (width, height),
         scale,
         layers: Vec::new(),
@@ -567,6 +575,7 @@ api! {
         dom.dirty = false;
         let mut scene = Scene::new();
         paint_scene(&mut scene, &mut dom.doc, 1.0, width, height, 0, 0);
+        let scene = dom.filters.lower(scene);
         let page = Rect::new(0., 0., f64::from(width), f64::from(height));
         let layers = backdrop::split(scene, page, dom.scale);
         dom.changed.resize(layers.len(), true);

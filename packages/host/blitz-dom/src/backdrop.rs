@@ -58,7 +58,7 @@ fn corner_radii(path: &BezPath) -> [f32; 4] {
     near.map(|(x, y)| x.min(y) as f32)
 }
 
-const IDENTITY: [f32; 20] = [
+pub const IDENTITY: [f32; 20] = [
     1., 0., 0., 0., 0., //
     0., 1., 0., 0., 0., //
     0., 0., 1., 0., 0., //
@@ -66,7 +66,7 @@ const IDENTITY: [f32; 20] = [
 ];
 
 /// `next` after `first`.
-fn multiply(next: &[f32; 20], first: &[f32; 20]) -> [f32; 20] {
+pub fn multiply(next: &[f32; 20], first: &[f32; 20]) -> [f32; 20] {
     std::array::from_fn(|i| {
         let (row, column) = (i / 5 * 5, i % 5);
         let sum: f32 = (0..4).map(|k| next[row + k] * first[k * 5 + column]).sum();

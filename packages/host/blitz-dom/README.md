@@ -16,11 +16,14 @@ node bake.mjs path/to/dist/index.html
 
 Options: `--offscreen` composes frames without presenting them, `--play=script.ts` drives the input, `--record=out.mp4` needs ffmpeg, `--shot=out.png` writes the last frame, and `--seconds=N` ends the run. Anything that the page or a library logs as an error fails the run.
 
+`patch-crates.sh` applies `blitz-paint.patch` and `blitz-dom.patch` to the pinned Blitz crates. The first makes effects look as they do in a browser. The second gives inline SVG the colors and strokes of the page's CSS. `src/filters.rs` draws the filters that the renderer lacks.
+
 `css-support.ts` compares Blitz with Chrome for each CSS feature in `css-cases.mjs`. [native-css.mjs](../dom-composition/native-css.mjs) rewrites the CSS that differs.
 
 ## Limits
 
 - The document is painted by its own GPU device and copied through memory each frame.
-- `backdrop-filter` filters the element's whole box, without its rounded corners, and does nothing inside a group with opacity, a filter or a blend mode.
+- `backdrop-filter` does nothing inside a group with opacity, a filter or a blend mode.
+- A color filter such as `brightness()` changes the colors of the elements inside. It does not change the game's canvas.
 - Nothing is loaded from the network. The bundler adds Google Fonts to the app. Other web fonts must be files beside the page.
 - One WebGPU canvas per page.
