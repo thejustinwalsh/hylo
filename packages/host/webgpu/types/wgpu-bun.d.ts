@@ -53,5 +53,6 @@ export const globals: Record<string, unknown> & {
   readonly GPUTextureUsage: {
     readonly RENDER_ATTACHMENT: number;
     readonly COPY_SRC: number;
+    readonly TEXTURE_BINDING: number;
   };
 };

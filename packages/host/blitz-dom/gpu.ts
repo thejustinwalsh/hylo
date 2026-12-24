@@ -95,7 +95,7 @@ function uploadSource(source: unknown, find: DrawingLookup): Pixels {
   if (source instanceof ImageElement && source.data) return source as Pixels;
   const drawing = source instanceof CanvasElement ? source.drawing : undefined;
   if (!drawing) throw new TypeError("copyExternalImageToTexture needs a loaded image or 2D canvas");
-  const png = find(drawing);
+  const png = find(drawing + ".png");
   if (!png)
     throw new Error(
       `2D canvas ${drawing} was not baked. Run bake.mjs on this build. ` +

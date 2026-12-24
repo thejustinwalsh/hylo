@@ -41,8 +41,8 @@ const { run } = openPage({
   title,
   html,
   baseUrl: pathToFileURL(resolve(page)).href,
-  drawing(key) {
-    const file = join(root, "hylo-canvas", key + ".png");
+  drawing(name) {
+    const file = join(root, "hylo-canvas", name);
     return existsSync(file) ? readFileSync(file) : undefined;
   },
   offscreen: args.includes("--offscreen"),

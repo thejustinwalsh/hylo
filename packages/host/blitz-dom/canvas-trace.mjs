@@ -2,9 +2,18 @@
 // browser beside a real context. The native host runs it alone, so a game's
 // painting code needs no changes and the host needs no 2D renderer.
 //
+// Text measurements are saved with the drawings, because a game can place its
+// text by them. `measured` looks one up when there is no real context.
+//
 // Keep this function self-contained. The build injects its source into the page.
-export function createCanvasTracer() {
-  const reads = new Set(["getImageData", "measureText", "isPointInPath", "isPointInStroke"]);
+export function createCanvasTracer(measured) {
+  const reads = new Set(["getImageData", "isPointInPath", "isPointInStroke"]);
+  // What a text measurement depends on, beside the text.
+  const textState = [
+    "font", "letterSpacing", "wordSpacing", "fontKerning", "fontStretch", "fontVariantCaps",
+    "textRendering", "direction", "textAlign", "textBaseline",
+  ];
+  const measurements = {};
   const states = new WeakMap();
 
   function mix(state, text) {
@@ -37,6 +46,23 @@ export function createCanvasTracer() {
     const state = start();
     states.set(canvas, state);
     const values = {};
+    const saved = [];
+    function measure(text) {
+      const id = JSON.stringify([...textState.map((name) => values[name] ?? ""), String(text)]);
+      if (!context) {
+        const metrics = measured?.(id);
+        if (metrics) return metrics;
+        throw new Error(
+          `The build did not measure the canvas text ${JSON.stringify(String(text))} in ` +
+            `${values.font ?? "the default font"}. Text that changes between runs cannot be baked`,
+        );
+      }
+      const metrics = context.measureText(text);
+      const copy = {};
+      for (const name in metrics) if (typeof metrics[name] === "number") copy[name] = metrics[name];
+      measurements[id] = copy;
+      return metrics;
+    }
     const count = (name) => (state.counts[name] = (state.counts[name] ?? 0) + 1);
     const gradient = (name, args, real) => {
       const own = { ...start(), width: 0, height: 0 };
@@ -61,6 +87,12 @@ export function createCanvasTracer() {
         if (context && typeof context[name] !== "function") return context[name];
         return (...args) => {
           count(name);
+          if (name === "measureText") return measure(args[0]);
+          if (name === "save") saved.push({ ...values });
+          if (name === "restore" && saved.length) {
+            for (const own of Object.keys(values)) delete values[own];
+            Object.assign(values, saved.pop());
+          }
           if (/^create\w+Gradient$/.test(name))
             return gradient(name, args, context?.[name](...args));
           if (!context && reads.has(name))
@@ -78,5 +110,5 @@ export function createCanvasTracer() {
       },
     });
   }
-  return { trace, key, counts: (canvas) => states.get(canvas)?.counts };
+  return { trace, key, measurements, counts: (canvas) => states.get(canvas)?.counts };
 }

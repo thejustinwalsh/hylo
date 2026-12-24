@@ -427,6 +427,15 @@ export class DomDocument {
   /** Paint page images from the bytes that the page fetched, not from its folder. */
   inlineImages = false;
   readonly visibilityState = "visible";
+  /** The fonts of an app are files beside it, so a page never waits for one. */
+  readonly fonts = {
+    status: "loaded",
+    ready: Promise.resolve(),
+    check: () => true,
+    load: async () => [],
+    addEventListener() {},
+    removeEventListener() {},
+  };
   /** Pages resolve their relative URLs against this. */
   get baseURI() {
     return this.baseUrl || location.href;

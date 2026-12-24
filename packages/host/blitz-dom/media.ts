@@ -1,7 +1,20 @@
-import { createCanvasTracer } from "./canvas-trace.mjs";
+import { createCanvasTracer, type Measurement } from "./canvas-trace.mjs";
 import { decodeImage, DomElement, type DomDocument } from "./dom.ts";
 
-const tracer = createCanvasTracer();
+let measurements: Record<string, Measurement> = {};
+let readMeasurements: (() => Uint8Array | undefined) | undefined;
+const tracer = createCanvasTracer((id) => {
+  // A dev server's measurements grow while the game runs, so read them again.
+  if (!measurements[id]) {
+    const file = readMeasurements?.();
+    if (file) measurements = JSON.parse(new TextDecoder().decode(file));
+  }
+  return measurements[id];
+});
+/** Where to find the text measurements that bake.mjs saved. */
+export function setMeasurements(read: () => Uint8Array | undefined): void {
+  readMeasurements = read;
+}
 
 /**
  * The window's WebGPU canvas, or a 2D canvas baked by bake.mjs. A 2D context
