@@ -1067,7 +1067,7 @@ input[type="range"] {
   max-width: none;
   margin: 0 0 36px;
 }
-.recording video {
+.recording :is(img, video) {
   display: block;
   width: 100%;
   height: auto;

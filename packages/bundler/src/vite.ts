@@ -1,41 +1,94 @@
 import { resolve } from "node:path";
-import type { BuildOptions, BuildResult } from "./build.ts";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { BuildOptions } from "./build.ts";
 
 /** The options of `hylo build`. Paths start at the Vite root. */
-export type NativeOptions = Omit<BuildOptions, "root">;
+export interface NativeOptions extends Omit<BuildOptions, "root"> {
+  /** Also open the app beside the dev server, with hot updates. The default is true. */
+  dev?: boolean;
+}
 
 /** The parts of a Vite plugin used here, so that it fits any version of Vite. */
 export interface NativePlugin {
   name: string;
   apply(config: unknown, env: { command: string }): boolean;
   configResolved(config: ViteConfig): void;
+  configureServer(server: ViteServer): void;
   generateBundle(this: unknown): void;
   closeBundle: { sequential: true; order: "post"; handler(): Promise<void> };
 }
 
 interface ViteConfig {
   readonly root: string;
+  readonly base: string;
+  readonly cacheDir: string;
+  readonly plugins: readonly { readonly name: string }[];
   readonly build: { readonly ssr?: unknown; readonly watch?: unknown };
+}
+
+interface ViteServer {
+  readonly httpServer: Server | null;
+  readonly watcher: { on(event: "change", listener: () => void): unknown };
 }
 
 /** Set while the app's own page is built, which loads the game's config again. */
 export const PAGE_BUILD = "HYLO_PAGE_BUILD";
 
+// Vite bundles the config file. A computed address keeps the bundler out of it.
+const load = (file: string): Promise<unknown> => import(new URL(file, import.meta.url).href);
+
+/** The address that the app can open. */
+function address(server: Server, base: string): string {
+  const { address, port, family } = server.address() as AddressInfo;
+  const host = /^(::|0\.0\.0\.0)$/.test(address)
+    ? "localhost"
+    : family === "IPv6"
+      ? `[${address}]`
+      : address;
+  return new URL(base, `http://${host}:${port}`).href;
+}
+
 /**
- * Makes `vite build` write the native app beside the web build. A system that
- * cannot build apps gets a warning and the web build.
+ * Makes `vite build` write the native app beside the web build, and `vite`
+ * open the app beside the dev server. A system that cannot run apps gets a
+ * warning and the web page.
  */
-export function native(options: NativeOptions = {}): NativePlugin {
+export function native({ dev = true, ...options }: NativeOptions = {}): NativePlugin {
   let root = "";
+  let cache = "";
+  let base = "/";
+  let first = true;
   let skip = false;
   let bundled = false;
-  return {
+  const plugin: NativePlugin = {
     name: "hylo:native",
-    apply: (_, { command }) => command === "build" && !process.env[PAGE_BUILD],
+    // Vitest also starts a dev server.
+    apply: (_, { command }) =>
+      command === "build" ? !process.env[PAGE_BUILD] : dev && !process.env.VITEST,
     configResolved(config) {
-      root = config.root;
+      ({ root, base } = config);
+      cache = resolve(config.cacheDir, "hylo");
+      // `hylo dev` adds the plugin to a config that can have it already.
+      first = config.plugins.find(({ name }) => name === plugin.name) === plugin;
       // A server bundle has no page, and an app build is too slow for each change.
       skip = !!config.build.ssr || !!config.build.watch;
+    },
+    configureServer({ httpServer, watcher }) {
+      // A server inside another one has no address of its own.
+      if (!httpServer || !first) return;
+      httpServer.once("listening", () => {
+        void (async () => {
+          const { unsupported } = (await load("./build.ts")) as typeof import("./build.ts");
+          const reason = unsupported() ?? ("setSecureContext" in httpServer && "Turn off HTTPS.");
+          if (reason) return console.warn(`hylo: only the web page is served. ${reason}`);
+          const { openDevApp } = (await load("./dev.ts")) as typeof import("./dev.ts");
+          if (!httpServer.listening) return;
+          const app = openDevApp(address(httpServer, base), cache);
+          watcher.on("change", () => app.changed());
+          httpServer.once("close", () => app.close());
+        })();
+      });
     },
     generateBundle() {
       const { environment } = this as { environment?: { name: string } };
@@ -48,14 +101,9 @@ export function native(options: NativeOptions = {}): NativePlugin {
       async handler() {
         if (!bundled) return;
         bundled = false;
-        // Vite bundles the config file. A computed address keeps the bundler out of it.
-        const { build, describe, unsupported } = (await import(
-          new URL("./build.ts", import.meta.url).href
-        )) as {
-          build(options: BuildOptions): Promise<BuildResult>;
-          describe(result: BuildResult): string;
-          unsupported(): string | undefined;
-        };
+        const { build, describe, unsupported } = (await load(
+          "./build.ts",
+        )) as typeof import("./build.ts");
         const reason = unsupported();
         if (reason) return console.warn(`hylo: only the web build was made. ${reason}`);
         const path = (file: string) => resolve(root, file);
@@ -70,4 +118,5 @@ export function native(options: NativeOptions = {}): NativePlugin {
       },
     },
   };
+  return plugin;
 }

@@ -52,11 +52,11 @@ export class ImageElement extends DomElement {
   }
   /** Blitz loads and draws the image too, but only one that is in the page. */
   override inserted() {
-    if (this.#src) this.setAttribute("src", this.#src);
+    if (this.#src && !this.ownerDocument.inlineImages) this.setAttribute("src", this.#src);
   }
   set src(url: string) {
     this.#src = url;
-    if (this.parentNode) this.setAttribute("src", url);
+    if (this.parentNode && !this.ownerDocument.inlineImages) this.setAttribute("src", url);
     this.complete = false;
     void this.#load(url);
   }
@@ -65,8 +65,13 @@ export class ImageElement extends DomElement {
     try {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`${response.status} ${url}`);
-      const image = decodeImage(new Uint8Array(await response.arrayBuffer()));
-      if (this.#src === url) Object.assign(this, image);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const image = decodeImage(bytes);
+      if (this.#src === url) {
+        Object.assign(this, image);
+        if (this.ownerDocument.inlineImages)
+          this.setAttribute("src", "data:image/*;base64," + Buffer.from(bytes).toString("base64"));
+      }
     } catch (error) {
       console.warn("Image failed to load:", error);
       type = "error";

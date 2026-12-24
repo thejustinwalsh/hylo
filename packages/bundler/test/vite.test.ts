@@ -2,10 +2,15 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { build as viteBuild, type BuildOptions } from "vite";
+import { build as viteBuild, createServer, type BuildOptions, type ServerOptions } from "vite";
 import { native, PAGE_BUILD } from "../src/vite.ts";
 
-const { build, unsupported } = vi.hoisted(() => ({ build: vi.fn(), unsupported: vi.fn() }));
+const { build, unsupported, openDevApp } = vi.hoisted(() => ({
+  build: vi.fn(),
+  unsupported: vi.fn(),
+  openDevApp: vi.fn(),
+}));
+vi.mock("../src/dev.ts", () => ({ openDevApp }));
 vi.mock("../src/build.ts", () => ({ build, unsupported, describe: () => "built" }));
 
 let root: string;
@@ -15,6 +20,7 @@ beforeEach(() => {
   writeFileSync(join(root, "main.js"), "document.title = 'game';");
   build.mockReset().mockResolvedValue({});
   unsupported.mockReset();
+  openDevApp.mockReset();
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -33,13 +39,57 @@ test("one build makes the web page and the app", async () => {
   expect(build).toHaveBeenCalledOnce();
 });
 
-test("does nothing in a dev server or in the page build of the app", () => {
-  const { apply } = native();
-  expect(apply({}, { command: "build" })).toBe(true);
-  expect(apply({}, { command: "serve" })).toBe(false);
+test("does nothing in the page build of the app or when dev is off", () => {
+  vi.stubEnv("VITEST", "");
+  expect(native().apply({}, { command: "build" })).toBe(true);
+  expect(native().apply({}, { command: "serve" })).toBe(true);
+  expect(native({ dev: false }).apply({}, { command: "serve" })).toBe(false);
+  expect(native({ dev: false }).apply({}, { command: "build" })).toBe(true);
+  vi.stubEnv("VITEST", "true");
+  expect(native().apply({}, { command: "serve" })).toBe(false);
   vi.stubEnv(PAGE_BUILD, "1");
-  expect(apply({}, { command: "build" })).toBe(false);
+  expect(native().apply({}, { command: "build" })).toBe(false);
   vi.unstubAllEnvs();
+});
+
+async function serve(plugins = [native()], options: ServerOptions = {}) {
+  vi.stubEnv("VITEST", "");
+  const server = await createServer({
+    root,
+    configFile: false,
+    logLevel: "silent",
+    base: "/game/",
+    plugins: plugins as never[],
+    server: { host: "127.0.0.1", port: 0, ...options },
+  });
+  vi.unstubAllEnvs();
+  if (!options.middlewareMode) await server.listen();
+  await new Promise((next) => setTimeout(next, 200));
+  return server;
+}
+
+test("the dev server opens one app, tells it about changes and closes it", async () => {
+  const app = { changed: vi.fn(), close: vi.fn() };
+  openDevApp.mockReturnValue(app);
+  const server = await serve([native(), native()]);
+  expect(openDevApp).toHaveBeenCalledOnce();
+  const [address, cache] = openDevApp.mock.calls[0]!;
+  expect(address).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/game\/$/);
+  expect(cache).toMatch(/\.vite\/hylo$/);
+  server.watcher.emit("change", join(root, "main.js"));
+  expect(app.changed).toHaveBeenCalledOnce();
+  await server.close();
+  expect(app.close).toHaveBeenCalledOnce();
+});
+
+test("a dev server opens no app without its own address or on another system", async () => {
+  await (await serve([native()], { middlewareMode: true })).close();
+  unsupported.mockReturnValue("Not here.");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  await (await serve()).close();
+  expect(openDevApp).not.toHaveBeenCalled();
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("Not here."));
+  warn.mockRestore();
 });
 
 test("a system that cannot build apps still gets the web page", async () => {

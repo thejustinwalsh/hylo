@@ -35,11 +35,19 @@ export async function saveFonts(dist: string, load = download): Promise<number> 
   for (const file of readdirSync(dist, { recursive: true, encoding: "utf8" }))
     if ([".html", ".js", ".css"].includes(extname(file)))
       for (const url of fontStylesheets(readFileSync(join(dist, file), "utf8"))) urls.add(url);
-  if (!urls.size) return 0;
-  const folder = join(dist, "hylo-fonts");
-  mkdirSync(folder, { recursive: true });
+  return saveStylesheets(urls, dist, load);
+}
+
+/** Save these stylesheets and the fonts that they name to `folder/hylo-fonts`. */
+export async function saveStylesheets(
+  urls: Iterable<string>,
+  directory: string,
+  load = download,
+): Promise<number> {
+  const folder = join(directory, "hylo-fonts");
   const fonts = new Set<string>();
   for (const url of urls) {
+    mkdirSync(folder, { recursive: true });
     const css = await load(url);
     writeFileSync(join(folder, fontFile(url)), css);
     for (const [, font] of new TextDecoder().decode(css).matchAll(/url\(["']?([^"')]+)/g))

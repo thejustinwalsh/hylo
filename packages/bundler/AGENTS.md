@@ -15,6 +15,16 @@ export default { plugins: [native({ title: "My game" })] };
 
 The page of the app is a second build, because its assets, window access and three.js differ from the web build. It loads the same config, where the plugin does nothing. The plugin also does nothing for a server bundle or with `--watch`. A system that cannot build apps gets a warning and the web build. A failed app build fails `vite build`. `node packages/bundler/verify-vite.ts` builds a small game this way and runs it.
 
+## Dev server
+
+`vite` with the plugin, or `hylo dev <folder>` without it, also opens the game in the native window. `native({ dev: false })` turns that off. It stays off under Vitest, in middleware mode, and with HTTPS.
+
+[src/dev.ts](src/dev.ts) starts [the host](../../examples/ubrowser/blitz-dom/dev.ts) in Bun without compiling an app. The host loads the modules that Vite makes for a browser, with Vite's own HMR client, so `import.meta.hot` and CSS updates work as they do there. Where Vite reloads the page, the app starts again. After an error in the page's code, the next saved change starts it again. Closing the window leaves the server running.
+
+The host rewrites each stylesheet for Blitz and puts the files that it names inside it. It saves web fonts and 2D canvas drawings in `hylo` in Vite's cache folder. A drawing that is not there yet closes the app while `bake.mjs` draws the page in Chrome, and then the app opens again. The dev app has no splash screen, no shader recordings and no source maps in its errors.
+
+`node packages/bundler/verify-dev.ts` edits a small game while it runs. Set `HYLO_DEV_OFFSCREEN=1` to open no window.
+
 ## Runtime size
 
 `compile.ts` removes the parts of Bun that a web page has no name for. A call to a removed part throws `ERR_FEATURE_REMOVED`. Bun removes other unused APIs only when it can see every use, so never store the global object, pass it to a function, define an accessor on it or read it by a run-time name. Run `hylo build --explain trim` to see what is kept and why.
@@ -74,4 +84,4 @@ The page is HTML and CSS without scripts. Its images (PNG, JPEG, WebP), fonts (T
 
 Run `bunx vitest run packages/bundler` for the unit tests. `bun run test:bundler` also checks scene precaching on [a small scene](test/fixtures/hidden-objects/main.js), builds [Match-3D](../../examples/match-3d/README.md), checks the executable's size, moves the app to another folder and plays it there. The play must compile no pipeline, although the build saw only the menu and the recordings. It also checks that the moved app uses its packed shaders and rejects a damaged archive. It needs the host's setup steps and `npm --prefix examples/match-3d ci`. `bun run verify:webgpu:async` checks pipelines made on other threads. `bun run verify:webgpu:shaders` compares the pixels of precompiled and normally compiled shaders and damages each kind of file. For another game pass `--play script.ts` and run the output with `--hylo-offscreen`. A page or library error gives a non-zero exit code.
 
-Not built yet: a dev server, the Hylo optimizer passes, workers and WebGL.
+Not built yet: the Hylo optimizer passes, workers and WebGL.

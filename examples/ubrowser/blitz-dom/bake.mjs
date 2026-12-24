@@ -1,6 +1,7 @@
 // Runs a built page in Chrome and saves its 2D canvases, both as uploaded to
 // WebGPU and as they are at the end for textures the first screen does not show.
 // Usage: node bake.mjs dist/index.html [--report]
+//        node bake.mjs http://localhost:5173/ --out=folder  Adds to a dev server's images.
 import { createReadStream, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -9,7 +10,10 @@ import { createCanvasTracer } from "./canvas-trace.mjs";
 
 const [page, ...flags] = process.argv.slice(2);
 if (!page) throw new Error("usage: node bake.mjs dist/index.html [--report]");
-const root = dirname(resolve(page));
+const served = /^https?:/.test(page);
+const root = served
+  ? resolve(flags.find((flag) => flag.startsWith("--out=")).slice(6))
+  : dirname(resolve(page));
 const { chromium } = createRequire(new URL("../dom-composition/package.json", import.meta.url))(
   "playwright-core",
 );
@@ -56,14 +60,14 @@ try {
       return upload.call(this, source, ...rest);
     };
   }})(${createCanvasTracer})`);
-  await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+  await tab.goto(served ? page : `http://127.0.0.1:${server.address().port}/`);
   await tab.waitForLoadState("networkidle");
   await tab.waitForTimeout(Number(process.env.HYLO_BAKE_MS ?? 2000));
   if (errors.length) throw new Error("The page failed while baking: " + errors.join("; "));
   const canvases = await tab.evaluate(() => globalThis.__hyloBaked());
   const out = join(root, "hylo-canvas");
-  rmSync(out, { recursive: true, force: true });
-  mkdirSync(out);
+  if (!served) rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
   for (const [key, { png, counts }] of canvases) {
     const bytes = Buffer.from(png.slice(png.indexOf(",") + 1), "base64");
     writeFileSync(join(out, key + ".png"), bytes);

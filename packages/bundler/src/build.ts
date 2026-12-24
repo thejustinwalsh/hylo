@@ -151,13 +151,8 @@ function recordShaders(
   return { ...summary, notes: [...summary.notes, ...notes] };
 }
 
-/** Build the page with the game's own Vite and config, without changing its files. */
-export async function buildPage(
-  root: string,
-  dist: string,
-  optimize: Optimize,
-  scenes = true,
-): Promise<Pick<BuildResult, "dynamic" | "optimizations" | "fonts">> {
+/** The game's own Vite. */
+export async function loadVite(root: string) {
   const entry = createRequire(join(root, "package.json")).resolve("vite/package.json");
   const { exports, module } = createRequire(entry)(entry) as {
     exports: Record<string, { import?: string | { default: string } } | string>;
@@ -167,7 +162,17 @@ export async function buildPage(
   const target = typeof main === "string" ? main : main?.import;
   const file = (typeof target === "string" ? target : target?.default) ?? module;
   if (!file) throw new Error("Cannot find the entry point of Vite in " + root);
-  const vite = await import(pathToFileURL(join(entry, "..", file)).href);
+  return import(pathToFileURL(join(entry, "..", file)).href);
+}
+
+/** Build the page with the game's own Vite and config, without changing its files. */
+export async function buildPage(
+  root: string,
+  dist: string,
+  optimize: Optimize,
+  scenes = true,
+): Promise<Pick<BuildResult, "dynamic" | "optimizations" | "fonts">> {
+  const vite = await loadVite(root);
   const dynamic: (DynamicAccess & { file: string })[] = [];
   const optimizations: Record<string, number> = {};
   const optimizer = hylo({

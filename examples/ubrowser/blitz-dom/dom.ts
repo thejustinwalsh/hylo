@@ -133,6 +133,19 @@ export class DomNode {
     this.textContent = "";
     this.append(...nodes);
   }
+  insertAdjacentElement(position: string, element: DomElement): DomElement | null {
+    const inside = position === "afterbegin" || position === "beforeend";
+    const parent = inside ? this : this.parentNode;
+    if (!parent) return null;
+    const siblings = parent.childNodes;
+    const at =
+      position === "afterbegin"
+        ? 0
+        : position === "beforeend"
+          ? siblings.length
+          : siblings.indexOf(this) + (position === "afterend" ? 1 : 0);
+    return parent.insertBefore(element, siblings[at] ?? null);
+  }
   removeChild<T extends DomNode>(child: T): T {
     child.remove();
     return child;
@@ -402,6 +415,9 @@ export class DomDocument {
     this.#wrappers.delete(handle);
     native.dom_release(this.pointer, handle);
   });
+  /** Paint page images from the bytes that the page fetched, not from its folder. */
+  inlineImages = false;
+  readonly visibilityState = "visible";
   #closed = false;
   #create: (document: DomDocument, handle: number, tag: string) => DomElement;
 

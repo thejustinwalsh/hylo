@@ -1,0 +1,64 @@
+// Runs `hylo dev` on a small game, edits its files and checks that each change
+// reaches the running app.
+import { spawn } from "node:child_process";
+import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+const folder = mkdtempSync(join(tmpdir(), "hylo-dev-"));
+const game = join(folder, "game");
+cpSync(here("test/fixtures/hot"), game, { recursive: true });
+symlinkSync(here("../../examples/match-3d/node_modules"), join(game, "node_modules"));
+writeFileSync(
+  join(game, "vite.config.js"),
+  `export default { cacheDir: "cache", server: { host: "127.0.0.1", port: 0 } };`,
+);
+const write = (file: string, text: string) => writeFileSync(join(game, file), text);
+
+const server = spawn(process.execPath, [here("src/cli.ts"), "dev", game], {
+  env: { ...process.env, HYLO_DEV_OFFSCREEN: "1" },
+});
+let log = "";
+let read = 0;
+for (const stream of [server.stdout, server.stderr])
+  stream.setEncoding("utf8").on("data", (text: string) => (log += text));
+
+/** Wait for new output that matches. */
+async function until(pattern: RegExp): Promise<RegExpExecArray> {
+  const limit = performance.now() + 20_000;
+  while (performance.now() < limit && server.exitCode === null) {
+    const match = pattern.exec(log.slice(read));
+    if (match) {
+      read += match.index + match[0].length;
+      return match;
+    }
+    await new Promise((next) => setTimeout(next, 20));
+  }
+  throw new Error(`The app did not print ${pattern}:\n${log}`);
+}
+
+try {
+  const [, boot] = await until(/^game (\S+) 1,0,0,1$/m);
+  const start = performance.now();
+  write("color.js", "export const color = [0, 1, 0, 1];\n");
+  const [, same] = await until(/^game (\S+) 0,1,0,1$/m);
+  const time = performance.now() - start;
+  if (same !== boot) throw new Error("The update started the game again:\n" + log);
+  write("style.css", "p {\n  color: lime;\n}\n");
+  await until(/hot updated: \/style\.css/);
+
+  write("color.js", "export const color = [;\n");
+  await until(/Failed to reload|error/i);
+  write("color.js", "export const color = [0, 0, 1, 1];\n");
+  await until(/^game \S+ 0,0,1,1$/m);
+
+  write("index.html", `<canvas id="game"></canvas><script type="module" src="/main.js"></script>`);
+  const [, next] = await until(/^game (\S+) 0,0,1,1$/m);
+  if (next === boot) throw new Error("A page change did not load the page again");
+  console.log(`A change of the code reached the running app in ${time.toFixed(0)} ms`);
+} finally {
+  server.kill();
+  rmSync(folder, { recursive: true, force: true });
+}

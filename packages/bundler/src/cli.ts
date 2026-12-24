@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { build, describe } from "./build.ts";
+import { build, describe, unsupported } from "./build.ts";
+import { serve } from "./dev.ts";
 import { record } from "./record.ts";
 import { previewSplash, readSplash } from "./splash.ts";
 
-const usage = `Usage: hylo build [folder] [--out folder] [--name name] [--title title] [--optimize none|game|all] [--explain trim|allocations] [--shader-seconds N] [--metallib] [--splash file|none] [--no-scene-precache]
+const usage = `Usage: hylo dev [folder]
+       hylo build [folder] [--out folder] [--name name] [--title title] [--optimize none|game|all] [--explain trim|allocations] [--shader-seconds N] [--metallib] [--splash file|none] [--no-scene-precache]
        hylo record [folder] [--scripts] [--play script]... [--seconds N] [--check | --replace]
        hylo splash [folder] [--splash file] [--shot out.png]
+
+hylo dev starts the game's Vite dev server and opens the game in a native window, with hot updates.
 
 hylo build makes a native macOS app folder from a Vite game. The game's files don't change.
 --optimize runs the Hylo optimizer on the game's code, or also on three.js.
@@ -53,7 +57,11 @@ try {
   const [command, root = ".", ...extra] = positionals;
   if (values.help) console.log(usage);
   else if (extra.length) throw new Error(usage);
-  else if (command === "record") {
+  else if (command === "dev" && Object.keys(values).length === 0) {
+    const reason = unsupported();
+    if (reason) throw new Error(reason);
+    await serve(root);
+  } else if (command === "record") {
     const { play = [], seconds, check = false } = values;
     if (check && values.replace) throw new Error(usage);
     if (seconds !== undefined && !(Number(seconds) > 0)) throw new Error(usage);

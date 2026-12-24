@@ -115,12 +115,18 @@ export default defineConfig({
 export function bundlerRun() {
   const command = (label, code) =>
     `<p>${label}</p><div class="step"><pre><code>${code}</code></pre><button type="button" aria-label="Copy command">Copy</button></div>`;
-  return `<section class="optimizer-setup" id="vite"><h2>Add it to your Vite build</h2>
+  return `<section class="optimizer-setup" id="vite"><h2>Add it to your Vite project</h2>
   <p>With the plugin, <code>vite build</code> writes the web build to <code>dist</code> and the native app to <code>dist-native</code>. On a system that cannot build apps yet, it warns and makes only the web build. The game must draw with WebGPU.</p>
   ${command("Add the plugin to vite.config.ts. The path leads to your Hylo checkout.", viteConfig)}
   <p>The bundler is not on npm yet, so <a href="#try">set up a checkout first</a>.</p>
+  <h2 id="dev">Edit the running app</h2>
+  <p>With the same plugin, <code>vite</code> also opens the game in a native window beside the dev server. A saved change reaches the window through Vite's hot updates, as it does in a browser tab. Set <code>dev: false</code> to serve only the web page.</p>
+  <figure class="recording"><img src="hot-update.jpg" width="1600" height="520" loading="lazy" alt="Two captures of one native window. The game's title is purple, then larger and green.">
+    <figcaption>One Match-3D window before and after a change to the title in <code>ui.css</code>. The game did not restart.</figcaption></figure>
+  <p>Code updates in place where a module accepts them with <code>import.meta.hot</code>. Any other change starts the game again, as Vite reloads a page. A game that paints textures on a 2D canvas needs Google Chrome on the Mac, which draws them once.</p>
   <h2>Or use the command line</h2>
   <p>The commands need no change to the game's config. Run them in the Hylo checkout.</p>
+  ${command("Open the game in a native window with hot updates.", "bun run hylo dev path/to/your-game")}
   ${command("Build the app from the folder that has your game's <code>index.html</code>.", "bun run hylo build path/to/your-game")}
   ${command("Play the game once to record its shaders. The next build prepares them.", "bun run hylo record path/to/your-game")}</section>`;
 }

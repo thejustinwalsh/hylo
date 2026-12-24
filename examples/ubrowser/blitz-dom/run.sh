@@ -16,4 +16,8 @@ if [[ "${1:-}" == --splash-preview ]]; then
   entry=splash-preview.ts
   shift
 fi
+if [[ "${1:-}" == --dev ]]; then
+  entry=dev.ts
+  shift
+fi
 exec "$webgpu/node_modules/@oven/bun-darwin-aarch64/bin/bun" "$here/$entry" "$@"
