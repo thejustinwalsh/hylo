@@ -106,7 +106,11 @@ runs:
         # Split the extra arguments at spaces, as a shell would.
         read -r -a more <<< "$HYLO_ARGUMENTS"
         "${hylo[@]}" "${arguments[@]}" ${more[@]+"${more[@]}"}
-        test -s "dist-native/$name$([[ "$RUNNER_OS" == Windows ]] && echo .exe)"
+        # On macOS the folder has an app bundle, unless the build had --no-app.
+        if [[ ! -e "dist-native/$name.app" && ! -s "dist-native/$name" && ! -s "dist-native/$name.exe" ]]; then
+          echo "hylo build made no app in dist-native" >&2
+          exit 1
+        fi
         system="$(node -p 'process.platform + "-" + process.arch')"
         if [[ "$HYLO_ARTIFACT" == auto ]]; then HYLO_ARTIFACT="$name-$system"; fi
         app="$PWD/dist-native"
@@ -149,7 +153,9 @@ runs:
         run=(--hylo-offscreen)
         # A play script ends the run. Without one, stop after a few seconds.
         if [[ -z "$HYLO_PLAY" ]]; then run+=(--hylo-seconds=5); fi
-        (cd "$app" && ${display[@]+"${display[@]}"} "./$name" "${run[@]}")
+        executable="./$name"
+        if [[ -d "$app/$name.app" ]]; then executable="./$name.app/Contents/MacOS/$name"; fi
+        (cd "$app" && ${display[@]+"${display[@]}"} "$executable" "${run[@]}")
         app="$PWD/$app"
         if [[ "$RUNNER_OS" == Windows ]]; then app="$(cygpath -m "$app")"; fi
         echo "app=$app" >> "$GITHUB_OUTPUT"
