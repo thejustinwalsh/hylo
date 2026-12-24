@@ -32,6 +32,7 @@ import {
 import { saveFonts } from "./fonts.ts";
 import { precacheScenes } from "./scene-precache.ts";
 import { readSplash } from "./splash.ts";
+import { PAGE_BUILD } from "./vite.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
 
 const repository = fileURLToPath(new URL("../../..", import.meta.url));
@@ -180,6 +181,8 @@ export async function buildPage(
   // Some configs read the working directory.
   const cwd = process.cwd();
   process.chdir(root);
+  // The config can have the plugin that started this build.
+  process.env[PAGE_BUILD] = "1";
   try {
     await vite.build({
       root,
@@ -222,6 +225,7 @@ export async function buildPage(
     });
   } finally {
     process.chdir(cwd);
+    delete process.env[PAGE_BUILD];
   }
   if (!existsSync(join(dist, "index.html"))) throw new Error("The build has no index.html");
   // Draw the page's canvas textures in a browser and keep them as images.
@@ -246,9 +250,16 @@ function* files(directory: string): Generator<string> {
   }
 }
 
+/** Why this system cannot build an app, or undefined when it can. */
+export function unsupported(): string | undefined {
+  return process.platform === "darwin" && process.arch === "arm64"
+    ? undefined
+    : "Native builds need macOS on arm64.";
+}
+
 export async function build(options: BuildOptions): Promise<BuildResult> {
-  if (process.platform !== "darwin" || process.arch !== "arm64")
-    throw new Error("Native builds need macOS on arm64.");
+  const reason = unsupported();
+  if (reason) throw new Error(reason);
   const root = resolve(options.root);
   const name = options.name ?? basename(root);
   if (!/^[\w.-]+$/.test(name)) throw new Error("The name can use letters, digits, ., _ and -");
