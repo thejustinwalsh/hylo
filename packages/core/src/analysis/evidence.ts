@@ -276,6 +276,9 @@ export function isInitializedRead(node: ts.Identifier, checker: ts.TypeChecker):
 
   let binding: ts.Node = declaration;
   while (ts.isBindingElement(binding)) binding = binding.parent.parent;
+  // In a CommonJS file, `module` and `exports` are declared by the file itself.
+  // The loader binds them before any code runs, but nothing here shows that.
+  if (!binding.parent) return false;
   if (ts.isParameter(binding)) {
     // A default value can read a parameter that is not bound yet.
     const owner = binding.parent;

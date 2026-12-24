@@ -988,6 +988,27 @@ export const inlinePass: Pass = {
 
     if (applyMap.size === 0) return sourceFile;
 
+    // An argument takes the place of a name, and a name binds tighter than
+    // any operator. `-1` in place of `a` in `a ** 2` would not even parse.
+    const inPlaceOf = (value: ts.Expression): ts.Expression =>
+      ts.isIdentifier(value) ||
+      ts.isParenthesizedExpression(value) ||
+      // A call or a member read is already one operand. An optional chain is
+      // not: `(a?.b).c` throws where `a?.b.c` gives undefined.
+      ((ts.isCallExpression(value) ||
+        ts.isPropertyAccessExpression(value) ||
+        ts.isElementAccessExpression(value)) &&
+        !ts.isOptionalChain(value)) ||
+      ts.isArrayLiteralExpression(value) ||
+      ts.isNumericLiteral(value) ||
+      ts.isStringLiteral(value) ||
+      value.kind === ts.SyntaxKind.ThisKeyword ||
+      value.kind === ts.SyntaxKind.TrueKeyword ||
+      value.kind === ts.SyntaxKind.FalseKeyword ||
+      value.kind === ts.SyntaxKind.NullKeyword
+        ? value
+        : factory.createParenthesizedExpression(value);
+
     const inlineExpression = (
       target: InlinableFunction,
       valuesBySymbol: Map<ts.Symbol, ts.Expression>,
@@ -1005,12 +1026,12 @@ export const inlinePass: Pass = {
           const value = s ? valuesBySymbol.get(s) : undefined;
           const fields = value ? objectLiteralFields(value) : undefined;
           const field = fields?.get(n.name.text);
-          if (field) return ts.visitNode(field, substitute, ts.isExpression)!;
+          if (field) return inPlaceOf(ts.visitNode(field, substitute, ts.isExpression)!);
         }
         if (ts.isIdentifier(n)) {
           const s = checker.getSymbolAtLocation(n);
           const value = s ? valuesBySymbol.get(s) : undefined;
-          if (value) return value;
+          if (value) return inPlaceOf(value);
         }
         const next = ts.visitEachChild(n, substitute, context);
         return foreign ? detached(next) : next;
@@ -1173,7 +1194,7 @@ export const inlinePass: Pass = {
           if (ts.isIdentifier(n)) {
             const s = checker.getSymbolAtLocation(n);
             const value = s ? valuesBySymbol.get(s) : undefined;
-            if (value) return value;
+            if (value) return inPlaceOf(value);
           }
           const next = ts.visitEachChild(n, substitute, context);
           return foreign ? detached(next) : next;

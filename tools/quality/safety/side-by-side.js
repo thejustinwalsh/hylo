@@ -55,7 +55,8 @@ const APPS = {
         if (!finite(object.world)) problems.push(`${object.name} matrix is not finite`);
       }
       if (state.orbit[2] < 3 || state.orbit[2] > 20) problems.push("camera distance out of range");
-      if (state.orbit[1] < 0.2 - 1e-9 || state.orbit[1] > 2.9 + 1e-9) problems.push("polar angle out of range");
+      if (state.orbit[1] < 0.2 - 1e-9 || state.orbit[1] > 2.9 + 1e-9)
+        problems.push("polar angle out of range");
       return problems;
     },
   },
@@ -109,7 +110,12 @@ const APPS = {
       for (const row of board.grid) {
         if (row.length !== board.cols) problems.push("grid width changed");
         for (const cell of row) {
-          if (cell !== null && cell !== undefined && typeof cell !== "number" && typeof cell !== "object") {
+          if (
+            cell !== null &&
+            cell !== undefined &&
+            typeof cell !== "number" &&
+            typeof cell !== "object"
+          ) {
             problems.push("a cell holds something that is not a gem");
           }
         }
@@ -117,12 +123,20 @@ const APPS = {
       if (!Number.isInteger(board.score) || board.score < 0) problems.push("score is not a count");
       if (!Number.isInteger(board.level) || board.level < 1) problems.push("level is below one");
       if (board.falling) {
-        if (board.falling.x < 0 || board.falling.x >= board.cols) problems.push("falling column is off the board");
+        if (board.falling.x < 0 || board.falling.x >= board.cols)
+          problems.push("falling column is off the board");
         if (board.falling.gems.length !== 3) problems.push("falling column is not three gems");
       }
-      if (board.over && state.phase === "playing") problems.push("the board is over but the game plays on");
+      if (board.over && state.phase === "playing")
+        problems.push("the board is over but the game plays on");
       const before = previous?.board;
-      if (before && !before.over && previous.phase === state.phase && board.score < before.score && board.lines >= before.lines) {
+      if (
+        before &&
+        !before.over &&
+        previous.phase === state.phase &&
+        board.score < before.score &&
+        board.lines >= before.lines
+      ) {
         problems.push("score went down");
       }
       return problems;
@@ -134,7 +148,10 @@ const query = new URLSearchParams(location.search);
 const app = APPS[query.get("app") ?? "three"];
 const fault = Number(query.get("fault") ?? 0);
 const name = query.get("app") ?? "three";
-const frames = { original: document.getElementById("original"), optimized: document.getElementById("optimized") };
+const frames = {
+  original: document.getElementById("original"),
+  optimized: document.getElementById("optimized"),
+};
 const verdict = document.getElementById("verdict");
 document.getElementById("title").textContent = `${app.title}: as written and optimized`;
 

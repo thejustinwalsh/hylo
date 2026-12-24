@@ -1,10 +1,16 @@
 // Count what the default pipeline applies to three.js and Match-3D.
 // Run before and after a safety change to see what the change costs.
 //
-//   bun scripts/optimizer-census.ts [--out file.json] [--fixpoint] [files...]
+//   bun scripts/optimizer-census.ts [--out file.json] [--fixpoint] [--trusting] [files...]
+//
+// --trusting counts what applies once the caller vouches for the built-in prototypes.
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { defaultOptimizationPasses, transform } from "../packages/core/src/index.ts";
+import {
+  defaultOptimizationPasses,
+  optimizationPassesAssuming,
+  transform,
+} from "../packages/core/src/index.ts";
 import { createStradaOracle } from "../packages/oracle-strada/src/index.ts";
 
 const root = join(import.meta.dir, "..");
@@ -13,6 +19,11 @@ const outIndex = args.indexOf("--out");
 const out = outIndex >= 0 ? args.splice(outIndex, 2)[1] : undefined;
 const fixpointIndex = args.indexOf("--fixpoint");
 const fixpoint = fixpointIndex >= 0 && args.splice(fixpointIndex, 1).length > 0;
+const trustingIndex = args.indexOf("--trusting");
+const trusting = trustingIndex >= 0 && args.splice(trustingIndex, 1).length > 0;
+const passes = trusting
+  ? optimizationPassesAssuming({ builtinPrototypes: true })
+  : defaultOptimizationPasses;
 
 function sources(directory: string): string[] {
   const found: string[] = [];
@@ -46,7 +57,7 @@ for (const [group, files] of Object.entries(groups)) {
       { code: readFileSync(fileName, "utf8"), fileName },
       {
         createOracle: createStradaOracle,
-        passes: defaultOptimizationPasses,
+        passes,
         ...(fixpoint ? { strategy: "fixpoint" as const } : {}),
       },
     );

@@ -177,11 +177,14 @@ const BUGS: readonly SeededBug[] = [
     removes: "a loop that assigns its index is not unrolled",
   },
   {
-    id: "loop-unroll-closure",
+    // The closure rule is not seeded: the index is a `let` that the body never
+    // writes, so a closure sees the same number either way. Dropping the rule
+    // changes nothing that a test could see.
+    id: "loop-unroll-break",
     file: "packages/core/src/passes/loop-unroll.ts",
-    find: 'if (functionDepth > 0) blocked = "loop body captures the index in a closure";\n      else if',
-    replace: "if",
-    removes: "a loop whose index is captured by a closure is not unrolled",
+    find: "if (ts.isBreakStatement(node) || ts.isContinueStatement(node)) {",
+    replace: "if (false) {",
+    removes: "a loop that breaks or continues is not unrolled",
   },
   {
     id: "loop-unroll-count",
@@ -264,6 +267,32 @@ const selected = BUGS.filter(
   (bug) => filter.length === 0 || filter.some((f) => bug.id.includes(f)),
 );
 const survivors: SeededBug[] = [];
+let broken = 0;
+const checked = new Map<string, boolean>();
+
+/** Does this seed pass on the sources as they are? */
+function passesUnchanged(seed: string): boolean {
+  let passes = checked.get(seed);
+  if (passes === undefined) {
+    const run = spawnSync(
+      process.execPath,
+      [
+        join(root, "scripts/optimizer-fuzz.ts"),
+        "--seed",
+        seed,
+        "--count",
+        "1",
+        "--workers",
+        "1",
+        "--no-shrink",
+      ],
+      { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    );
+    passes = run.status === 0;
+    checked.set(seed, passes);
+  }
+  return passes;
+}
 let stale = 0;
 for (const bug of selected) {
   const problem = prepare(bug);
@@ -288,6 +317,12 @@ for (const bug of selected) {
   const seconds = Math.round((Date.now() - started) / 1000);
   const failed = /FAILED seed (\d+) under "([^"]+)"/.exec(result.stdout);
   if (failed) {
+    // A seed that also fails without the bug has caught something else.
+    if (!passesUnchanged(failed[1]!)) {
+      console.log(`BROKEN   ${bug.id}: seed ${failed[1]} fails without the seeded bug too`);
+      broken++;
+      continue;
+    }
     console.log(`caught   ${bug.id}: seed ${failed[1]} under "${failed[2]}" after ${seconds}s`);
   } else if (result.status !== 0) {
     console.log(`caught   ${bug.id}: the fuzz run crashed after ${seconds}s`);
@@ -300,9 +335,9 @@ for (const bug of selected) {
 }
 rmSync(scratch, { recursive: true, force: true });
 console.log(
-  `\n${selected.length - survivors.length - stale} of ${selected.length} seeded bugs caught.`,
+  `\n${selected.length - survivors.length - stale - broken} of ${selected.length} seeded bugs caught.`,
 );
 if (survivors.length > 0) {
   console.log(`survivors: ${survivors.map((bug) => bug.id).join(", ")}`);
 }
-process.exitCode = stale > 0 || survivors.length > 0 ? 1 : 0;
+process.exitCode = stale > 0 || broken > 0 || survivors.length > 0 ? 1 : 0;
