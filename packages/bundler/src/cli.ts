@@ -2,6 +2,12 @@
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { build, describe, unsupported } from "./build.ts";
+import {
+  buildInContainer,
+  containerTargets,
+  forwarded,
+  type ContainerTarget,
+} from "./container.ts";
 import { serve } from "./dev.ts";
 import { check } from "./gaps.ts";
 import { readPlist } from "./mac-app.ts";
@@ -13,6 +19,7 @@ const usage = `Usage: hylo dev [folder]
        hylo build [folder] [--out folder] [--name name] [--title title] [--optimize none|game|all] [--explain trim|allocations] [--shader-seconds N] [--metallib] [--splash file|none] [--no-scene-precache] [--aot | --no-aot]
                   [--no-app] [--app-id id] [--app-version version] [--icon file]
                   [--category type] [--info-plist file] [--entitlements file] [--sign identity]
+                  [--target linux-x64|linux-arm64]
        hylo record [folder] [--scripts] [--play script]... [--seconds N] [--check | --replace]
        hylo splash [folder] [--splash file] [--shot out.png]
        hylo check [folder]
@@ -38,6 +45,9 @@ hylo build doesn't read the options of the plugin in vite.config. Give them here
 The app is compiled ahead of time. --no-aot keeps Bun's interpreter and JIT, about 13 MB more.
 On Linux use --no-aot for a copy that runs on Mesa's software Vulkan driver, as on a CI runner: an app that is compiled ahead of time stops there.
 On a Linux machine without a GPU the build does not run the app, and packs the recordings in hylo-shaders/ only.
+--target builds a Linux app from any system, in a Docker container of that CPU. It needs the docker command, and
+works with a remote Docker through DOCKER_HOST. Run it in the game's folder and give paths from there.
+The container has no GPU, so the app is not run: the shaders come from the recordings in hylo-shaders/.
 --explain prints which parts of the runtime are kept, or where objects are allocated.
 
 hylo record opens the game to play, and keeps the shaders and pipelines it uses in hylo-shaders/.
@@ -86,6 +96,7 @@ try {
       "with-deps": { type: "boolean" },
       aot: { type: "boolean" },
       "no-aot": { type: "boolean" },
+      target: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -130,6 +141,18 @@ try {
     )
       throw new Error(usage);
     if (seconds !== undefined && !(Number(seconds) >= 0)) throw new Error(usage);
+    if (values.target !== undefined) {
+      if (!(values.target in containerTargets))
+        throw new Error("--target is linux-x64 or linux-arm64. Other systems build on themselves.");
+      buildInContainer({
+        root,
+        target: values.target as ContainerTarget,
+        out: out ?? "dist-native",
+        arguments: forwarded(process.argv.slice(2)),
+      });
+      console.log(`${resolve(out ?? "dist-native")} has the app for ${values.target}`);
+      process.exit(0);
+    }
     // Other systems make no bundle and have no plutil.
     const read = (file: string | undefined) =>
       file !== undefined && process.platform === "darwin" ? readPlist(file) : undefined;

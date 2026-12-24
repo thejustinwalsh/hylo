@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // The end-to-end test of the packed packages, in two steps around a build.
 //
-//   node run.mjs prepare --tarballs <folder> --work <folder> --manager npm|bun
+//   node run.mjs prepare --tarballs <folder> --work <folder> --manager npm|bun|none [--inside]
 //     Copies the test game to <work> and installs it with the packed main
 //     package as a dependency. <work> must be outside this repository, so
 //     that nothing resolves from its node_modules.
+//     --manager none installs nothing, and --inside copies the packages into
+//     <work>, for a build in a container.
 //   (build <work> with the installed command: npx hylo build, or bunx)
 //   node run.mjs check --app <folder> --name <name>
 //     Runs the app off screen with its play script and checks the report.
@@ -105,6 +107,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       work: { type: "string" },
       manager: { type: "string" },
       app: { type: "string" },
+      inside: { type: "boolean" },
       name: { type: "string" },
     },
   });
@@ -113,10 +116,18 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!relative(repository, work).startsWith(".."))
       throw new Error(work + " is inside the repository. Choose a folder outside it.");
     const folder = resolve(values.tarballs);
-    const tarballs = readdirSync(folder)
+    let tarballs = readdirSync(folder)
       .filter((file) => file.endsWith(".tgz"))
       .map((file) => describeTarball(join(folder, file)));
     mkdirSync(work, { recursive: true });
+    if (values.inside) {
+      // A build in a container sees only the project, so the packages go into it.
+      cpSync(folder, join(work, "tarballs"), { recursive: true });
+      tarballs = tarballs.map((tarball) => ({
+        ...tarball,
+        path: "./tarballs/" + basename(tarball.path),
+      }));
+    }
     cpSync(join(here, "game"), work, {
       recursive: true,
       filter: (path) => !/node_modules|package-lock\.json$/.test(path),
@@ -128,11 +139,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     );
     const manager = values.manager ?? "npm";
     const install = manager === "bun" ? ["install"] : ["install", "--no-audit", "--no-fund"];
-    execFileSync(manager, install, {
-      cwd: work,
-      stdio: ["ignore", "inherit", "inherit"],
-      shell: process.platform === "win32",
-    });
+    if (manager !== "none")
+      execFileSync(manager, install, {
+        cwd: work,
+        stdio: ["ignore", "inherit", "inherit"],
+        shell: process.platform === "win32",
+      });
     console.log(`Installed the test game in ${work} with ${manager}`);
   } else if (positionals[0] === "check") {
     const suffix = process.platform === "win32" ? ".exe" : "";

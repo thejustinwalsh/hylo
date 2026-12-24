@@ -502,3 +502,41 @@ describe("the end-to-end test", () => {
     expect(() => checkReport([good, report([], 0)].join("\n"))).toThrow("no frame");
   });
 });
+
+describe("a build in a container", () => {
+  it("forwards the build's arguments without the folder, --out and --target", async () => {
+    const { forwarded } = await import("../src/container.ts");
+    expect(
+      forwarded(
+        "build game --target linux-x64 --out=app --name x --no-aot --play play.ts --out y".split(
+          " ",
+        ),
+      ),
+    ).toEqual(["--name", "x", "--no-aot", "--play", "play.ts"]);
+    expect(forwarded(["build", "--title=A b"])).toEqual(["--title=A b"]);
+  });
+
+  it("installs by the game's lock file and builds for the target's CPU", async () => {
+    const { containerCommands } = await import("../src/container.ts");
+    const commands = containerCommands(
+      { root: ".", target: "linux-arm64", out: "/tmp/app", arguments: ["--title", "It's"] },
+      { image: "i", container: "c", dockerfile: "f", context: "x", playwright: "1.2.3" },
+    );
+    expect(commands.image).toContain("linux/arm64");
+    expect(commands.image).toContain("PLAYWRIGHT_VERSION=1.2.3");
+    expect(commands.create.slice(0, 7)).toEqual([
+      "create",
+      "--platform",
+      "linux/arm64",
+      "--name",
+      "c",
+      "i",
+      "sh",
+    ]);
+    expect(commands.create.at(-1)).toContain("npm ci");
+    expect(commands.create.at(-1)).toContain(
+      `'hylo' 'build' '.' '--out' '/out' '--title' 'It'\\''s'`,
+    );
+    expect(commands.copyOut).toEqual(["cp", "c:/out/.", "/tmp/app"]);
+  });
+});
