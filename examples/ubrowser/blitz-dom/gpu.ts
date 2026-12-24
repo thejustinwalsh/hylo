@@ -1,6 +1,4 @@
 // Standard WebGPU behavior that wgpu-bun 29.1.0 is missing and three.js uses.
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { globals } from "../webgpu/binding.ts";
 import { decodeImage } from "./dom.ts";
 import { CanvasElement, ImageElement } from "./media.ts";
@@ -90,26 +88,30 @@ export function imagePixels(
   return pixels;
 }
 
+type DrawingLookup = (key: string) => Uint8Array | undefined;
 type Pixels = { width: number; height: number; data: Uint8Array };
 
-function uploadSource(source: unknown, canvasDirectory: string): Pixels {
+function uploadSource(source: unknown, find: DrawingLookup): Pixels {
   if (source instanceof ImageElement && source.data) return source as Pixels;
   const drawing = source instanceof CanvasElement ? source.drawing : undefined;
   if (!drawing) throw new TypeError("copyExternalImageToTexture needs a loaded image or 2D canvas");
-  const file = join(canvasDirectory, drawing + ".png");
-  if (!existsSync(file))
+  const png = find(drawing);
+  if (!png)
     throw new Error(
       `2D canvas ${drawing} was not baked. Run bake.mjs on this build. ` +
         "Drawings that change between runs need an image or a shader instead.",
     );
-  return decodeImage(readFileSync(file));
+  return decodeImage(png);
 }
 
-export function patchWgpuBun(canvasDirectory: string): void {
+export function patchWgpuBun(find: DrawingLookup): void {
   const prototype = (name: string) =>
     (globals as unknown as Record<string, { prototype: Record<string, Method> }>)[name]!.prototype;
   const device = prototype("GPUDevice");
-  const wrap = (name: string, around: (next: (...args: unknown[]) => unknown, d: any) => unknown) => {
+  const wrap = (
+    name: string,
+    around: (next: (...args: unknown[]) => unknown, d: any) => unknown,
+  ) => {
     const original = device[name]!;
     device[name] = function (this: object, descriptor: never) {
       return around((...args) => original.apply(this, args as never[]), descriptor);
@@ -143,7 +145,7 @@ export function patchWgpuBun(canvasDirectory: string): void {
       destination: { texture: { format: string }; premultipliedAlpha?: boolean },
       size: Size,
     ) {
-      const image = uploadSource(source.source, canvasDirectory);
+      const image = uploadSource(source.source, find);
       const { format } = destination.texture;
       if (!/^(rgba|bgra)8unorm(-srgb)?$/.test(format))
         throw new TypeError("copyExternalImageToTexture cannot write " + format);

@@ -24,16 +24,8 @@ mkdir -p .reports
 stage="$(mktemp -d "$PWD/.reports/executable.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/lib" "$stage/licenses"
-cp "$wgpu/lib/libwgpu_native.dylib" "$wgpu/lib/libwgpu_bun_shim.dylib" "$sdl_lib" "$stage/lib/"
-# Each dependency loads relative to the installed shim, independent of Homebrew,
-# npm, the location of the source checkout, and the application's working directory.
-clang -std=c17 -Wall -Wextra -Werror -dynamiclib -install_name @rpath/libhylo_webgpu_window.dylib \
-  $(pkg-config --cflags sdl3) -I"$wgpu/include" window.c \
-  "$stage/lib/libSDL3.0.dylib" "$stage/lib/libwgpu_native.dylib" \
-  -Wl,-rpath,@loader_path -o "$stage/lib/libhylo_webgpu_window.dylib"
-sdl_id="$(otool -D "$sdl_lib" | tail -1)"
-install_name_tool -change "$sdl_id" @loader_path/libSDL3.0.dylib "$stage/lib/libhylo_webgpu_window.dylib"
-codesign --force --sign - "$stage/lib/libhylo_webgpu_window.dylib"
+cp "$wgpu/lib/libwgpu_native.dylib" "$wgpu/lib/libwgpu_bun_shim.dylib" "$stage/lib/"
+bash build-window.sh "$stage/lib"
 cp ../../../LICENSE "$stage/licenses/Hylo-LICENSE"
 cp ../../../THIRD_PARTY.md "$stage/licenses/THIRD_PARTY.md"
 cp node_modules/three/LICENSE "$stage/licenses/Three-LICENSE"

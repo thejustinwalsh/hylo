@@ -37,6 +37,7 @@
     "verify:webgpu:executable": "bash examples/ubrowser/webgpu/setup.sh && npm --prefix examples/ubrowser/webgpu run typecheck && bash examples/ubrowser/webgpu/verify-executable.sh",
     "verify:webgpu:audio": "bash examples/ubrowser/webgpu/setup.sh && npm --prefix examples/ubrowser/webgpu/audio ci --ignore-scripts && bash examples/ubrowser/webgpu/audio/verify.sh",
     "verify:webgpu:metal": "npm --prefix native/gpu/webidl ci --ignore-scripts && node native/gpu/webidl/generate.mjs --check && bash examples/ubrowser/webgpu/setup.sh && npm --prefix examples/ubrowser/webgpu run typecheck && bash examples/ubrowser/webgpu/run.sh --frames=360 && bash examples/ubrowser/webgpu/run.sh --r3f && bash examples/ubrowser/webgpu/run-rust-clear.sh",
+    "hylo": "node packages/bundler/src/cli.ts",
     "native-build": "bash scripts/native-toolchain.sh node packages/cli/src/main.ts build",
     "native-run": "bash scripts/native-toolchain.sh node packages/cli/src/main.ts run",
     "test:native-cli": "bash scripts/native-toolchain.sh node --test packages/cli/test/roundtrip.ts",

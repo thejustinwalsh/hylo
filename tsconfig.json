@@ -21,6 +21,9 @@
     },
     {
       "path": "packages/test262"
+    },
+    {
+      "path": "packages/bundler"
     }
   ]
 }
