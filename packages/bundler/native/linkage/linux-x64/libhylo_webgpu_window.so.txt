@@ -1,0 +1,8 @@
+# linkage v1
+format elf
+needed libSDL3.so.0
+needed libc.so.6
+needed libwgpu_native.so
+rpath $ORIGIN
+soname libhylo_webgpu_window.so
+glibc 2.2.5

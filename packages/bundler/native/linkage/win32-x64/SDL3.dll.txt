@@ -1,0 +1,13 @@
+# linkage v1
+format pe
+import advapi32.dll
+import gdi32.dll
+import imm32.dll
+import kernel32.dll
+import ole32.dll
+import oleaut32.dll
+import setupapi.dll
+import shell32.dll
+import user32.dll
+import version.dll
+import winmm.dll
