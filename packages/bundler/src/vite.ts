@@ -104,20 +104,12 @@ export function native({ dev = true, ...options }: NativeOptions = {}): NativePl
       async handler() {
         if (!bundled) return;
         bundled = false;
-        const { build, describe, unsupported } = (await load(
+        const { build, describe, fromRoot, unsupported } = (await load(
           "./build.ts",
         )) as typeof import("./build.ts");
         const reason = unsupported();
         if (reason) return console.warn(`hylo: only the web build was made. ${reason}`);
-        const path = (file: string) => resolve(root, file);
-        const result = await build({
-          ...options,
-          root,
-          ...(options.out && { out: path(options.out) }),
-          ...(options.play && { play: path(options.play) }),
-          ...(options.splash && { splash: path(options.splash) }),
-        });
-        console.log(describe(result));
+        console.log(describe(await build(fromRoot(root, options))));
       },
     },
   };

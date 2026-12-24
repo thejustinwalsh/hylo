@@ -3,5 +3,5 @@
   "compilerOptions": { "composite": true, "rootDir": "src", "outDir": "dist", "types": ["node"] },
   "include": ["src"],
   "exclude": ["src/compile.ts"],
-  "references": [{ "path": "../plugin-vite" }]
+  "references": [{ "path": "../core" }, { "path": "../plugin-bun" }, { "path": "../plugin-vite" }]
 }

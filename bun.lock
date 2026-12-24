@@ -34,6 +34,8 @@
         "wgpu-bun": "29.1.0",
       },
       "devDependencies": {
+        "@hylo/core": "workspace:*",
+        "@hylo/plugin-bun": "workspace:*",
         "@hylo/plugin-vite": "workspace:*",
       },
       "optionalDependencies": {

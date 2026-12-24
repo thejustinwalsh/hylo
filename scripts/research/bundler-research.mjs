@@ -112,6 +112,14 @@ export default defineConfig({
   plugins: [native({ title: "My game" })],
 });`;
 
+const bunBuild = `import { native } from "../hylo/packages/bundler/src/bun.ts";
+
+await Bun.build({
+  entrypoints: ["index.html"],
+  outdir: "dist",
+  plugins: [native({ title: "My game" })],
+});`;
+
 export function bundlerRun() {
   const command = (label, code) =>
     `<p>${label}</p><div class="step"><pre><code>${code}</code></pre><button type="button" aria-label="Copy command">Copy</button></div>`;
@@ -124,8 +132,11 @@ export function bundlerRun() {
   <figure class="recording"><img src="hot-update.jpg" width="1600" height="520" loading="lazy" alt="Two captures of one native window. The game's title is purple, then larger and green.">
     <figcaption>One Match-3D window before and after a change to the title in <code>ui.css</code>. The game did not restart.</figcaption></figure>
   <p>Code updates in place where a module accepts them with <code>import.meta.hot</code>. Any other change starts the game again, as Vite reloads a page. A game that paints textures on a 2D canvas needs Google Chrome on the Mac, which draws them once.</p>
+  <h2 id="bun">Build with Bun instead of Vite</h2>
+  <p>The Bun plugin takes the same options, and <code>Bun.build</code> then writes both builds. The app gets the same settings and plugins as the web build. Hot updates in the native window need Vite.</p>
+  ${command("Save this as build.ts beside index.html and run <code>bun build.ts</code>.", bunBuild)}
   <h2>Or use the command line</h2>
-  <p>The commands need no change to the game's config. Run them in the Hylo checkout.</p>
+  <p>The commands work with a Vite game and need no change to its config. Run them in the Hylo checkout.</p>
   ${command("Open the game in a native window with hot updates.", "bun run hylo dev path/to/your-game")}
   ${command("Build the app from the folder that has your game's <code>index.html</code>.", "bun run hylo build path/to/your-game")}
   ${command("Play the game once to record its shaders. The next build prepares them.", "bun run hylo record path/to/your-game")}</section>`;

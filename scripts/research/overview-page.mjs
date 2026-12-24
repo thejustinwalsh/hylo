@@ -50,7 +50,7 @@ const tools = [
   [
     "bundler",
     "App bundler",
-    "Build a WebGPU game made with Vite into a macOS app without changing the game's source.",
+    "Build a WebGPU game made with Vite or Bun into a macOS app without changing the game's source.",
     `${bundlerImpact} in the Match-3D example.`,
   ],
   [

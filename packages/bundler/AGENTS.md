@@ -36,7 +36,24 @@ import { native } from "../hylo/packages/bundler/src/vite.ts";
 export default { plugins: [native({ title: "My game" })] };
 ```
 
-The page of the app is a second build, because its assets, window access and three.js differ from the web build. It loads the same config, where the plugin does nothing. The plugin also does nothing for a server bundle or with `--watch`. A system that cannot build apps gets a warning and the web build. A failed app build fails `vite build`. `node packages/bundler/verify-vite.ts` builds a small game this way and runs it.
+The page of the app is a second build, because its assets, window access and three.js differ from the web build. It loads the same config, where the plugin does nothing. The plugin also does nothing for a server bundle or with `--watch`. A system that cannot build apps gets a warning and the web build. A failed app build fails `vite build`.
+
+## Bun plugin
+
+[src/bun.ts](src/bun.ts) does the same for a game that builds with `Bun.build`:
+
+```ts
+import { native } from "../hylo/packages/bundler/src/bun.ts";
+await Bun.build({ entrypoints: ["index.html"], outdir: "dist", plugins: [native({ title: "My game" })] });
+```
+
+In an installed package the import is `<package>/bun`, which has the plugin compiled by [native/stage.mjs](native/stage.mjs).
+
+The options are those of `hylo build`, with paths from the folder of `index.html`, which must be one of the entrypoints. When the web build succeeds, the plugin runs `Bun.build` again for the app with the same settings and the game's other plugins. It replaces the entrypoints, output folder, names, `publicPath` and source maps. A failed app build fails `Bun.build`.
+
+Bun bundles the page with the version of Bun that runs the script, and the pinned Bun compiles the app. Hidden three.js objects are prepared only when the game gets three.js from `three/webgpu`. There is no dev server for the native window here; `hylo dev` needs Vite.
+
+`node packages/bundler/verify-vite.ts` builds a small game with both plugins and runs each app. Add `vite` or `bun` for one of them.
 
 ## Dev server
 

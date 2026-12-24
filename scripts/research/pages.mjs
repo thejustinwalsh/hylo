@@ -235,19 +235,19 @@ export const pages = [
     category: "Native app builds",
     title: "Native app bundler for web games",
     intro:
-      "Hylo turns a Vite project that draws with WebGPU into a macOS app. The game's source stays the same, its HTML and CSS stay on screen, and its shaders are ready before play starts. You don't ship a browser.",
+      "Hylo turns a Vite or Bun project that draws with WebGPU into a macOS app. The game's source stays the same, its HTML and CSS stay on screen, and its shaders are ready before play starts. You don't ship a browser.",
     ...featuredResearch(bundlerResearch),
     researchTitle: "Bundler features",
     finding: "What an app can use",
     facts: [
       "The page runs in Bun with μBrowser's browser APIs. WebGPU goes through wgpu to Metal, and Blitz lays out and paints the HTML and CSS above the game. Blur filters in the page also apply to the game behind them.",
-      "Apps are for Macs with Apple silicon today. The game has to use WebGPU: a WebGL renderer does not run. Web workers are not supported yet.",
+      "Apps work on Macs with Apple silicon today. The Windows x64 build passes the test game with software rendering, but no one has run it on a real graphics card yet. Linux apps build but crash, so they do not work yet. The game has to use WebGPU: a WebGL renderer does not run. Web workers are not supported yet.",
       "After a render, the bundled three.js also prepares objects that the scene holds but does not show yet. A recording covers the pipelines that this step cannot see, such as those of materials that change later.",
     ],
     try: "Build Match-3D from a checkout",
     requires:
-      'The bundler is experimental and is not on npm yet. In a Hylo checkout on a Mac with Apple silicon, follow the setup steps of the <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/host/blitz-dom/README.md">native host</a>. Then build and open the example game.',
-    cmd: "npm --prefix examples/match-3d ci\nbun run hylo build examples/match-3d\n./examples/match-3d/dist-native/match-3d",
+      "The bundler is experimental and is not on npm yet. Use a Hylo checkout on a Mac with Apple silicon, with Xcode Command Line Tools, CMake, Rust and Google Chrome. The second command compiles the native libraries, which is needed once. Then build and open the example game.",
+    cmd: "bun install\nbash packages/bundler/native/build.sh\nnpm --prefix examples/match-3d ci\nbun run hylo build examples/match-3d\n./examples/match-3d/dist-native/match-3d",
     links: [
       ["packages/bundler/AGENTS.md", "Commands, recordings, loading screens and limits"],
       ["examples/match-3d/README.md", "The example game and its license"],

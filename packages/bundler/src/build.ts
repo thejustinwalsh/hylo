@@ -14,6 +14,7 @@ import {
 import { createRequire } from "node:module";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import type { DecisionRecord } from "@hylo/core";
 import { hylo } from "@hylo/plugin-vite";
 import { transformNativeCss } from "../../host/dom-composition/native-css.mjs";
 import {
@@ -177,24 +178,21 @@ export async function loadVite(root: string) {
   return import(pathToFileURL(join(entry, "..", file)).href);
 }
 
-/** Build the page with the game's own Vite and config, without changing its files. */
-export async function buildPage(
-  root: string,
-  dist: string,
-  optimize: Optimize,
-  scenes = true,
-): Promise<Pick<BuildResult, "dynamic" | "optimizations" | "fonts">> {
+/** Bundles the game's page into `dist` for the app. */
+export type PageBundler = (root: string, dist: string, options: PageOptions) => Promise<void>;
+export interface PageOptions {
+  readonly optimize: Optimize;
+  /** Change three.js so that it prepares hidden objects. */
+  readonly scenes: boolean;
+  /** Takes the optimizer's record of its changes to one file. */
+  onDecisions(file: string, decisions: readonly DecisionRecord[]): void;
+  /** Changes one bundled script so that Bun can drop unused parts of its runtime. */
+  script(name: string, code: string): string;
+}
+
+/** Bundle the page with the game's own Vite and config, without changing its files. */
+const vitePage: PageBundler = async (root, dist, { optimize, scenes, onDecisions, script }) => {
   const vite = await loadVite(root);
-  const dynamic: (DynamicAccess & { file: string })[] = [];
-  const optimizations: Record<string, number> = {};
-  const optimizer = hylo({
-    config: { dependencies: optimize === "all" ? ["three"] : [] },
-    onDecisions(_, decisions) {
-      for (const { status, optimization } of decisions)
-        if (status === "applied")
-          optimizations[optimization] = (optimizations[optimization] ?? 0) + 1;
-    },
-  });
   // Some configs read the working directory.
   const cwd = process.cwd();
   process.chdir(root);
@@ -214,7 +212,9 @@ export async function buildPage(
             : { relative: true },
       },
       plugins: [
-        ...(optimize === "none" ? [] : [optimizer]),
+        ...(optimize === "none"
+          ? []
+          : [hylo({ config: { dependencies: optimize === "all" ? ["three"] : [] }, onDecisions })]),
         ...(scenes
           ? [
               {
@@ -230,12 +230,8 @@ export async function buildPage(
           name: "hylo:window",
           enforce: "post",
           generateBundle(_: unknown, bundle: Record<string, { type: string; code: string }>) {
-            for (const [name, chunk] of Object.entries(bundle)) {
-              if (chunk.type !== "chunk") continue;
-              const result = resolveWindowAccess(chunk.code);
-              chunk.code = result.code;
-              for (const access of result.dynamic) dynamic.push({ file: name, ...access });
-            }
+            for (const [name, chunk] of Object.entries(bundle))
+              if (chunk.type === "chunk") chunk.code = script(name, chunk.code);
           },
         },
       ],
@@ -244,6 +240,32 @@ export async function buildPage(
     process.chdir(cwd);
     delete process.env[PAGE_BUILD];
   }
+};
+
+/** Make the page and the images and fonts that the app needs for it. */
+export async function buildPage(
+  root: string,
+  dist: string,
+  optimize: Optimize,
+  scenes = true,
+  bundle = vitePage,
+): Promise<Pick<BuildResult, "dynamic" | "optimizations" | "fonts">> {
+  const dynamic: (DynamicAccess & { file: string })[] = [];
+  const optimizations: Record<string, number> = {};
+  await bundle(root, dist, {
+    optimize,
+    scenes,
+    onDecisions(_, decisions) {
+      for (const { status, optimization } of decisions)
+        if (status === "applied")
+          optimizations[optimization] = (optimizations[optimization] ?? 0) + 1;
+    },
+    script(file, code) {
+      const result = resolveWindowAccess(code);
+      for (const access of result.dynamic) dynamic.push({ file, ...access });
+      return result.code;
+    },
+  });
   if (!existsSync(join(dist, "index.html"))) throw new Error("The build has no index.html");
   // Draw the page's canvas textures in a browser and keep them as images.
   execFileSync(process.execPath, [join(host, "bake.mjs"), join(dist, "index.html")], {
@@ -291,7 +313,19 @@ export function unsupported(): string | undefined {
   }
 }
 
-export async function build(options: BuildOptions): Promise<BuildResult> {
+/** Resolve the paths of a plugin's options from the game's folder. */
+export function fromRoot(root: string, options: Omit<BuildOptions, "root">): BuildOptions {
+  const path = (file: string) => resolve(root, file);
+  return {
+    ...options,
+    root,
+    ...(options.out && { out: path(options.out) }),
+    ...(options.play && { play: path(options.play) }),
+    ...(options.splash && { splash: path(options.splash) }),
+  };
+}
+
+export async function build(options: BuildOptions, bundle?: PageBundler): Promise<BuildResult> {
   // Fails here, with the reason, on a system that has no native files.
   const native = nativeFiles();
   const { platform } = native;
@@ -322,6 +356,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       dist,
       options.optimize ?? "none",
       options.precacheScenes ?? true,
+      bundle,
     );
 
     const app = join(stage, "app");

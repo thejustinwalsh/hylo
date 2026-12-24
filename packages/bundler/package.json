@@ -2,7 +2,7 @@
   "name": "@hylo/bundler",
   "version": "0.0.0",
   "private": true,
-  "description": "Builds a Vite game into a native app.",
+  "description": "Builds a Vite or Bun game into a native app.",
   "homepage": "https://github.com/thejustinwalsh/hylo/tree/release/packages/bundler",
   "license": "MIT",
   "repository": {
@@ -15,13 +15,16 @@
   },
   "files": [
     "bin",
+    "bun.js",
     "dist",
+    "src/bun.ts",
     "src/script.ts",
     "src/vite.ts",
     "vite.js"
   ],
   "type": "module",
   "exports": {
+    "./bun": "./src/bun.ts",
     "./script": "./src/script.ts",
     "./vite": {
       "types": "./src/vite.ts",
@@ -40,6 +43,8 @@
     "wgpu-bun": "29.1.0"
   },
   "devDependencies": {
+    "@hylo/core": "workspace:*",
+    "@hylo/plugin-bun": "workspace:*",
     "@hylo/plugin-vite": "workspace:*"
   },
   "optionalDependencies": {
