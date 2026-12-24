@@ -2,6 +2,13 @@
   "name": "@hylo/bundler",
   "version": "0.0.0",
   "private": true,
+  "homepage": "https://github.com/thejustinwalsh/hylo/tree/release/packages/bundler",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thejustinwalsh/hylo.git",
+    "directory": "packages/bundler"
+  },
   "bin": {
     "hylo": "src/cli.ts"
   },
@@ -12,5 +19,11 @@
   },
   "dependencies": {
     "@hylo/plugin-vite": "workspace:*"
+  },
+  "optionalDependencies": {
+    "@hylo/bundler-darwin-arm64": "0.0.0",
+    "@hylo/bundler-linux-arm64": "0.0.0",
+    "@hylo/bundler-linux-x64": "0.0.0",
+    "@hylo/bundler-win32-x64": "0.0.0"
   }
 }

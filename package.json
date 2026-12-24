@@ -3,7 +3,8 @@
   "version": "0.1.0-experimental.0",
   "private": true,
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "packages/bundler/platforms/*"
   ],
   "type": "module",
   "scripts": {
@@ -52,6 +53,7 @@
     "test:optimizer-package": "node scripts/test-optimizer-package.mjs"
   },
   "devDependencies": {
+    "@changesets/cli": "2.30.0",
     "@jridgewell/trace-mapping": "^0.3.25",
     "@stryker-mutator/core": "10.2.0",
     "@stryker-mutator/vitest-runner": "10.2.0",

@@ -21,3 +21,6 @@ native/shader/.xmake/
 .stryker-tmp/
 .fallow/
 reports/mutation/
+packages/bundler/platforms/*/lib/
+packages/bundler/platforms/*/LICENSE-SDL3.txt
+packages/bundler/platforms/*/THIRD-PARTY-LICENSES.txt

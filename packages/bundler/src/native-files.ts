@@ -1,0 +1,70 @@
+// Finds the native files of this system in the installed packages.
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { platformOf, platformPackageName, type NativePlatform, type System } from "./platforms.ts";
+
+export function currentSystem(): System {
+  const { platform, arch } = process;
+  if (platform !== "linux") return { platform, arch };
+  const header = (process.report?.getReport() as { header?: { glibcVersionRuntime?: string } })
+    ?.header;
+  return { platform, arch, glibc: !!header?.glibcVersionRuntime };
+}
+
+export interface NativeFiles {
+  readonly platform: NativePlatform;
+  /** The folder with the window, SDL and DOM libraries. */
+  readonly libraries: string;
+  /** The folder with the wgpu libraries. */
+  readonly wgpu: string;
+  /** The pinned Bun. */
+  readonly bun: string;
+}
+
+/**
+ * Find the native files of this system in the installed packages. `manifest`
+ * is the package.json of the main package, which lists a package per platform
+ * as an optional dependency.
+ */
+export function findNativeFiles(manifest: string, system: System = currentSystem()): NativeFiles {
+  const platform = platformOf(system);
+  const { name, optionalDependencies = {} } = JSON.parse(readFileSync(manifest, "utf8")) as {
+    name: string;
+    optionalDependencies?: Record<string, string>;
+  };
+  const wanted = platformPackageName(name, platform.key);
+  if (!(wanted in optionalDependencies))
+    throw new Error(`${name} does not list ${wanted}. Its package.json is damaged.`);
+  const require = createRequire(manifest);
+  const folder = (dependency: string, from = require) => {
+    try {
+      return dirname(from.resolve(dependency + "/package.json"));
+    } catch {
+      throw new Error(
+        `${dependency} is not installed. It has the native files for ${platform.key} and comes with ${name} ` +
+          `as an optional dependency. Install ${name} again without --omit=optional or --no-optional, ` +
+          `on the system that runs the build.`,
+      );
+    }
+  };
+  const own = folder(wanted);
+  const fromPlatform = createRequire(join(own, "package.json"));
+  const files: NativeFiles = {
+    platform,
+    libraries: join(own, "lib"),
+    wgpu: join(folder(platform.wgpu, fromPlatform), "lib"),
+    bun: join(folder(platform.bun.package, fromPlatform), platform.bun.executable),
+  };
+  const expected = [
+    ...Object.values(platform.libraries).map((file) => join(files.libraries, file)),
+    ...Object.values(platform.wgpuLibraries).map((file) => join(files.wgpu, file)),
+    files.bun,
+  ];
+  for (const file of expected)
+    if (!existsSync(file))
+      throw new Error(
+        `${file} is missing. Install ${name} again, or build the native files first.`,
+      );
+  return files;
+}

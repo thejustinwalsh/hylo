@@ -1,0 +1,31 @@
+{
+  "name": "@hylo/bundler-linux-x64",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The native libraries of @hylo/bundler for linux-x64.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thejustinwalsh/hylo.git",
+    "directory": "packages/bundler/platforms/linux-x64"
+  },
+  "files": [
+    "lib",
+    "LICENSE",
+    "LICENSE-SDL3.txt",
+    "THIRD-PARTY-LICENSES.txt"
+  ],
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "libc": [
+    "glibc"
+  ],
+  "dependencies": {
+    "@oven/bun-linux-x64": "1.5.0",
+    "@wgpu-bun/linux-x64": "29.1.0"
+  }
+}

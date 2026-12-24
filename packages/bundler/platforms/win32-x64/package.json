@@ -1,0 +1,28 @@
+{
+  "name": "@hylo/bundler-win32-x64",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The native libraries of @hylo/bundler for win32-x64.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thejustinwalsh/hylo.git",
+    "directory": "packages/bundler/platforms/win32-x64"
+  },
+  "files": [
+    "lib",
+    "LICENSE",
+    "LICENSE-SDL3.txt",
+    "THIRD-PARTY-LICENSES.txt"
+  ],
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "dependencies": {
+    "@oven/bun-windows-x64": "1.5.0",
+    "@wgpu-bun/win32-x64": "29.1.0"
+  }
+}

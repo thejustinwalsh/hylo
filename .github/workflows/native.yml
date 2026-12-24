@@ -1,0 +1,120 @@
+name: Native packages
+# Builds the native libraries of each platform package on its own system,
+# packs the package and tests it as an installed package.
+on:
+  push:
+    paths:
+      - .github/workflows/native.yml
+      - packages/bundler/**
+      - examples/ubrowser/webgpu/**
+      - examples/ubrowser/blitz-dom/**
+      - "!**/*.md"
+  pull_request:
+    paths:
+      - .github/workflows/native.yml
+      - packages/bundler/**
+      - examples/ubrowser/webgpu/**
+      - examples/ubrowser/blitz-dom/**
+      - "!**/*.md"
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: native-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    # A pull request from a branch of this repository already runs on its push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: ${{ matrix.key }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { key: darwin-arm64, runner: macos-15 }
+          - { key: linux-x64, runner: ubuntu-24.04 }
+          - { key: linux-arm64, runner: ubuntu-24.04-arm }
+          - { key: win32-x64, runner: windows-2025 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      KEY: ${{ matrix.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.9.0
+          package-manager-cache: false
+      - name: Read the pinned versions
+        id: pins
+        run: |
+          source packages/bundler/native/versions.sh
+          echo "rust=$RUST_VERSION" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .reports/native/${{ matrix.key }}/blitz-target
+            .reports/native/cargo-registry
+          key: native-${{ matrix.key }}-${{ hashFiles('examples/ubrowser/blitz-dom/Cargo.lock', 'packages/bundler/native/versions.sh', 'packages/bundler/native/linux-builder.Dockerfile') }}
+      - name: Install the pinned Rust
+        if: runner.os != 'Linux'
+        env:
+          RUST_VERSION: ${{ steps.pins.outputs.rust }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
+      - name: Build the libraries
+        if: runner.os != 'Linux'
+        run: bash packages/bundler/native/build.sh
+      - name: Build the libraries in the Steam Runtime container
+        if: runner.os == 'Linux'
+        run: bash packages/bundler/native/build-linux.sh
+      - name: Collect the licenses of the linked Rust crates
+        run: node packages/bundler/native/licenses.mjs "$KEY"
+      - name: Pack the package
+        run: |
+          mkdir -p .reports/packages
+          cd "packages/bundler/platforms/$KEY"
+          test -s LICENSE && test -s LICENSE-SDL3.txt && test -s THIRD-PARTY-LICENSES.txt
+          npm pack --pack-destination "$GITHUB_WORKSPACE/.reports/packages"
+          ls -l "$GITHUB_WORKSPACE/.reports/packages"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: platform-${{ matrix.key }}
+          path: .reports/packages/*.tgz
+          if-no-files-found: error
+          retention-days: 14
+      - name: Install a software Vulkan driver and a display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers xvfb
+      - name: Install the packed package into an empty project and load it
+        run: |
+          project="$RUNNER_TEMP/smoke"
+          mkdir -p "$project"
+          tarball="$(ls "$GITHUB_WORKSPACE"/.reports/packages/*.tgz)"
+          if [[ "$RUNNER_OS" == Windows ]]; then tarball="$(cygpath -m "$tarball")"; fi
+          node -e '
+            const [tarball, key] = process.argv.slice(1);
+            const { name } = require("./packages/bundler/package.json");
+            const fs = require("node:fs");
+            fs.writeFileSync(process.env.RUNNER_TEMP + "/smoke/package.json", JSON.stringify({
+              name, private: true, optionalDependencies: { [name + "-" + key]: "file:" + tarball },
+            }));
+          ' "$tarball" "$KEY"
+          (cd "$project" && npm install --no-audit --no-fund && npm ls --all)
+          bun="$(ls "$project"/node_modules/@oven/bun-*/bin/bun* | head -1)"
+          run=()
+          if [[ "$RUNNER_OS" == Linux ]]; then run=(xvfb-run -a); fi
+          ${run[@]+"${run[@]}"} "$bun" packages/bundler/native/smoke.ts "$project/package.json"
+      - name: Check how the libraries link
+        run: |
+          node packages/bundler/native/linkage.mjs check "packages/bundler/platforms/$KEY/lib" \
+            --key "$KEY" ${{ runner.os == 'Linux' && '--max-glibc 2.31' || '' }}
