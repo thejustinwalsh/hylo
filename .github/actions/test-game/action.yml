@@ -49,6 +49,22 @@ runs:
         app+=-smoke
       fi
       ${run[@]+"${run[@]}"} node packages/bundler/native/e2e/run.mjs check --app "$app" --name game
+  # Only for the branch feat/one-wgpu. Do not merge this step.
+  - name: Compare the page painted on the game's device with the page copied through memory
+    if: github.ref_name == 'feat/one-wgpu'
+    shell: bash
+    run: |
+      bun run bootstrap && mkdir -p .reports
+      # npx built the app there, so the folder has all the libraries.
+      libraries="$(find "$RUNNER_TEMP/game-npm/dist-native" -name '*wgpu_native*' | head -1 | xargs dirname)"
+      pinned="$(ls "$RUNNER_TEMP"/game-npm/node_modules/@oven/bun-*/bin/bun* | head -1)"
+      run=()
+      if [[ "$RUNNER_OS" == Linux ]]; then run=(xvfb-run -a); fi
+      if [[ "$RUNNER_OS" == Windows ]]; then libraries="$(cygpath -m "$libraries")"; fi
+      HYLO_NATIVE_LIB="$libraries" ${run[@]+"${run[@]}"} "$pinned" packages/host/one-wgpu/proof.ts pixels "$PWD/.reports/pixels" | tee .reports/pixels.txt
+      grep -q '"sharedGpu":true' .reports/pixels.txt
+      grep -q '"direct":0' .reports/pixels.txt
+      grep -q '"different":0' .reports/pixels.txt
   - name: Install the test game with bun
     shell: bash
     run: node packages/bundler/native/e2e/run.mjs prepare --tarballs "$RUNNER_TEMP/tarballs" --work "$RUNNER_TEMP/game-bun" --manager bun
