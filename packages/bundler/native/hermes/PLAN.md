@@ -9,10 +9,11 @@ Times are the best of many runs. Medians were up to four times higher, so compar
 1. **iOS: use Hermes.** Compile the game ahead of time with Static Hermes, without types. The chain works: a program compiled from TypeScript opened the host's own window in the iOS Simulator and cleared it through wgpu-native.
 2. **Android: also use Hermes.** (**decided**, December 24, 2026) Bun 1.5 runs on Android and is about six times faster there, but it ships only as an executable, and an Android app needs a library that its Java process loads. One runtime for both phones also means one set of missing APIs to fill. The presets below still let a build use Bun if it ships a library one day.
 3. **Keep one host, built from μBrowser presets.** A preset fills μBrowser's contract for one runtime or one system. The build target picks the presets. The game, its config and the shared host do not change.
-4. **Use types for closed code only:** the generated C bindings and math kernels. Do not try to type three.js as a whole.
+4. **Compile all code to machine code, and make it faster with checked shortcuts, not with types.** The goal is **decided**: static code wherever possible, and the dynamic runtime for the rest. The method is my proposal. Two steps do it for unmodified three.js: a header with fast paths for every property, element and call, and a generator that turns numeric methods into C. The world matrices take half the time, and a whole frame about a fifth less. Types stay for the C bindings.
 5. **Generate the Xcode and Gradle projects** from the options that `native()` and `hylo build` already have. Do not add a config file.
 
-The largest open item is not the compiler. It is the browser APIs that Bun gives the host today and Hermes does not (question 5).
+Two items are open. The larger one is the browser APIs that Bun gives the host today and Hermes does not (question 5).
+The other is the cost of the renderer: with Static Hermes, three.js spends about 10 microseconds of JavaScript on each draw call on this Mac, and 85% of a frame is not math. Fewer draw calls gain more than any compiler work (question 2).
 
 ## What the experiments show
 
@@ -92,7 +93,7 @@ The bundle has no `eval`, `new Function`, dynamic `import()`, `Intl`, `WebAssemb
 
 ### Types
 
-The question was whether Hylo's optimizer can add annotations so that more code lowers to machine code. It can, but only for closed code.
+The question was whether Hylo's optimizer can add annotations so that more code lowers to machine code. It can, but only for closed code. The next section tests a whole app, and finds a better way.
 
 [experiments/typed](experiments/typed/run.sh) takes `updateMatrixWorld` and the vector, quaternion and matrix code below it from three.js 0.184, adds types, and compiles it. The TypeScript checker found 96 of 102 types. Six were written by hand. (**measured**, best ms)
 
@@ -117,19 +118,117 @@ All Hermes rows have identical bits.
 | Passes a plain object with the fields in another order | The values are swapped, with no error                                        |
 | Passes a wrong value to a typed parameter              | Not checked: `NaN`, or wrong memory                                          |
 
-Games do the first two all the time. So a typed `Vector3` cannot replace the one that a game uses.
+Games do the first two all the time. So a typed `Vector3` cannot replace the one that a game uses. Generated setters and factories do not repair this: see below.
 
 **What a wrong annotation does.** Inside typed code the compiler rejects a contradiction. It caught a wrong JSDoc type on the `z` of `Vector3.set`. A cast from `any` to a number is checked at run time. A cast from `any` to a class checks only that the value is an object, so a wrong class reads another field. `@types/three` therefore stays a hint. Exported functions must take `any` and check each value, including the class, before typed code sees it.
 
 **What blocks types in three.js.** Counts of lines in its source (**measured**): 307 getters, setters and static getters, 220 `isX = true` flags, 382 fields that start as `null` or `undefined`, 42 `Object.assign`, 26 prototype assignments, 17 `this[...]`. Typed mode also rejects async methods, generators and a typed class that extends an untyped one.
 
-**Where types pay off**
+**Where types pay off:** the C bindings. A call takes 4 ns from typed code and 5 to 18 ns from untyped code, and WebGPU makes thousands of calls a frame.
 
-1. The C bindings: 4 ns for a call from typed code against 5 to 18 ns from untyped code. WebGPU makes thousands of calls a frame.
-2. Kernels that read and write typed arrays, such as one that updates all world matrices at once.
-3. A few guarded replacements for hot methods. [intrinsics.cpp](experiments/three/intrinsics.cpp) replaces `Matrix4.compose` and `multiplyMatrices`, checks that the objects have the expected layout, and calls the original if not. It made the update 1.3 times faster with identical bits, and the game still has normal objects.
+### How much can become static
 
-Hylo's optimizer already has the right analyses for the third: escape, field state and shape stabilization in `packages/core`, and the checker in `packages/oracle-strada`. Its own rule fits: an annotation alone proves nothing about run time. Let it choose the call sites and write the guards. (**inferred**)
+[experiments/lower](experiments/lower/run.sh) answers this for a closed app, where the bundler sees the game and three.js together. Everything here is **measured** on macOS unless it says otherwise.
+
+**1. Where the time goes.** The scene of 4,680 objects goes through `WebGPURenderer.render()` to a GPU that accepts every call and does nothing: 4,053 draw calls a frame.
+
+| Share of the frame | Part                                                                                                                                                                                                |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| at most 15%        | Vectors, matrices, transforms and culling                                                                                                                                                           |
+| the rest           | The renderer's work for each object: `RenderObjects.get`, `Bindings._update`, `NodeFrame.updateNode`, `NodeManager.updateGroup`, `NodeMaterialObserver.needsRenderUpdate`, sorting, uniform buffers |
+
+By operation, before any change: 36% is property reads that miss Hermes' inline cache, 17% is calls (mostly `Map`, `WeakMap` and `Math`), and 23% is the compiled code itself. Hermes caches a property of the object or of its first prototype. It does not cache getters, deeper prototypes, missing properties, or a place that sees several classes. It also gives up on objects with more than 64 properties, and TSL puts 3,416 methods on `Node.prototype`.
+
+**2. How much has a precise type.** The TypeScript checker reads the bundle with three.js' JSDoc ([coverage.mjs](experiments/lower/coverage.mjs)).
+
+|                                                  | match-3d | The frame, by use |
+| ------------------------------------------------ | -------- | ----------------- |
+| Property reads that are `any`                    | 42%      | 32%               |
+| Property reads that are vague in another way     | 2.6%     | 1.3%              |
+| Functions with only precise reads and parameters | 45%      | 52% of calls      |
+| Classes with only precise fields                 | 22%      |                   |
+
+- Why a type is vague: the object is `any` already (69%), the property is not declared (14%), it is declared `any` or starts from `any` (9%), an object without a class (5%), a computed key (2%).
+- `@types/three` adds almost nothing. It has a precise type for 238 of the 14,620 vague reads.
+- **The types are not always true.** The frame ran 1,057 places with a precise type, and 4 of them got another kind of value. 18 parameters did too. For example, JSDoc says `WeakMap` in `NodeFrame`, and the value is a plain object. A compiler that trusts this reads the wrong memory.
+
+**3. Can a class become typed when the app is closed?** No, for all five that were tried ([closed.mjs](experiments/lower/closed.mjs)).
+
+|            | Proven uses | The same names on an unknown object | Passed to an untyped parameter | Also                                            |
+| ---------- | ----------- | ----------------------------------- | ------------------------------ | ----------------------------------------------- |
+| Vector3    | 1,490       | 2,114                               | 123                            | `isVector3` on the prototype, `vector[u]`       |
+| Quaternion | 243         | 1,384                               | 8                              | a method replaced on each instance              |
+| Matrix4    | 201         | 260                                 | 28                             | `isMatrix4` on the prototype                    |
+| Euler      | 124         | 1,018                               | 1                              | a method replaced on each instance              |
+| Object3D   | 1,635       | 826                                 | 111                            | 24 subclasses, `defineProperties`, `this[name]` |
+
+The unknown uses could go through generated accessors ([boundary.flow](experiments/lower/boundary.flow)). That is slow, and not safe yet:
+
+- An accessor takes about 24 ns, against 3.7 ns for a normal property. A factory takes 15 ns, against 12 ns for `new`.
+- One forgotten write fails silently: `v.x = 9` leaves the old value.
+- `instanceof` does not protect memory. `Object.create(Object.getPrototypeOf(v))` passes it and has no fields. A sound check must compare the hidden class.
+
+**4. Which way wins.** Multiplying two matrices, in ns:
+
+|                              | Elements in an array | `Float64Array` | 16 fields |
+| ---------------------------- | -------------------- | -------------- | --------- |
+| Untyped                      | 383                  | 528            | 160       |
+| Untyped, with the fast paths | 192                  | 634            | 172       |
+| Typed                        | 120                  | not possible   | 72        |
+| Generated C with checks      | **42**               | 626            | 81        |
+| Node with its JIT            | 20                   | 38             | 26        |
+
+| Kind of code                                  | Use                                                                                     |
+| --------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Everything, and above all renderer code       | The fast paths. They need no types and no analysis                                      |
+| Numeric methods (vectors, matrices, a game's) | Generated C with checks. It beats types and keeps normal objects                        |
+| C bindings                                    | Types                                                                                   |
+| Transforms in a typed array                   | Do not. Hermes calls its runtime for each element. Only C code that owns the loop gains |
+
+**5. The prototype.** It starts from unmodified three.js, and the results have the same bits.
+
+- [fast.h](experiments/lower/fast.h) and [fast.cpp](experiments/lower/fast.cpp) replace nine operations in the C that shermes writes. No change to Hermes is needed.
+- [kernels.mjs](experiments/lower/kernels.mjs) found 22 methods that it can turn into C, such as `Matrix4.compose` and `Vector3.applyMatrix4`. It refuses methods with branches, calls, loops or a value returned.
+
+| Best ms, macOS             | World matrices | `render()` |
+| -------------------------- | -------------- | ---------- |
+| Hermes bytecode            | 2.85           | 76.6       |
+| Static Hermes              | 1.43           | 51.1       |
+| Static Hermes, fast paths  | 0.80           | 41.8       |
+| Static Hermes, and kernels | 0.70           | 40.8       |
+| Node with its JIT          | 0.28           | 9.0        |
+| Node without a JIT         | 4.45           | 71.3       |
+
+| Best ms, Android emulator  | World matrices | `render()` |
+| -------------------------- | -------------- | ---------- |
+| Hermes bytecode            | 2.39           | 85.3       |
+| Static Hermes              | 1.53           | 61.1       |
+| Static Hermes, fast paths  | 0.84           | 45.9       |
+| Static Hermes, and kernels | 0.81           | 45.4       |
+
+Times in `render()` vary by a tenth between runs. The count of instructions does not: the fast paths remove 20% of them, and the kernels 0.4% more. The program grows from 10.9 to 13.4 MB.
+
+**6. Soundness.** No type is trusted. Each shortcut checks what it needs, and otherwise the normal code runs.
+
+| Shortcut         | It checks                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Property read    | The hidden class, the parent, the name, the number of properties, no change in any prototype, no collection since  |
+| Property write   | The hidden class. Neither the old nor the new value is a pointer, so the collector needs no notice                 |
+| Array element    | An array, the index in range, the element exists. For a write: not frozen, and no pointers                         |
+| Call             | The callee is a compiled function                                                                                  |
+| Generated kernel | All of these, for every input and every place it writes, before the first write. Arrays that must differ do differ |
+
+[soundness.js](experiments/lower/soundness.js) runs 11,364 cases: every kernel with wrong values, missing, frozen, read-only and extra properties, getters, aliases, changed prototypes, proxies, and classes whose memory is used again. Bytecode, Static Hermes and the lowered program print the same results. Node prints others for some cases, in all three alike. As a check of the test, eight guards were removed one at a time. Seven removals change the results or crash. The eighth, the count for a dictionary among the prototypes, is a second check on something that Hermes already reports.
+
+Not proven: more than one runtime or thread, compressed pointers, and a debug build of Hermes. The header mirrors private layouts of one Hermes commit. It checks the array layout and the numbers of the cell kinds, and must be tested again with each update.
+
+**What Hylo's optimizer should provide.** (**inferred**, from reading `packages/core` and `packages/oracle-strada`)
+
+1. **Fewer draw calls and less work for each.** Most of a frame is here. Static batching, instancing and skipped updates for objects that did not change are worth more than everything above together.
+2. **More kernels.** Its `inline`, `loop-unroll` and `scratch-elision` passes would turn small calls into plain arithmetic, which the generator accepts. `Quaternion.setFromEuler` and `Euler._onChange` need branches, `Math` and one callback.
+3. **Escape facts** (`analysis/escape.ts`, `summaries.ts`). A temporary vector that does not escape can live in C variables.
+4. **Shape facts** (`shape-stabilization`, `field-state.ts`). Objects that get all fields in the constructor share one hidden class, which every cache here needs.
+5. **Types as hints.** They choose what to try. They never remove a check.
 
 ## 3. One host on Bun and Hermes: presets
 
@@ -262,7 +361,7 @@ Today, yes. (**measured** with Bun 1.5.0)
 - The output is an executable of 149 MB (76 MB with gzip), or 89 MB (40 MB) with `--trim`.
 - It exports no `main`, and there is no library to load. SDL's window belongs to a [Java activity](https://github.com/libsdl-org/SDL/blob/main/docs/README-android.md) that loads the game as a library. A second process would have no window. (the last point is **inferred**)
 
-So Android uses Hermes. Its build turns off a JIT for arm64 (`HERMESVM_ALLOW_JIT`) that Android would allow. Measure it in phase 6: it could close part of the gap to Bun.
+So Android uses Hermes. Its build turns off a JIT for arm64 (`HERMESVM_ALLOW_JIT`) that Android would allow. Measure it in phase 7: it could close part of the gap to Bun.
 
 For iOS, [Bun's request](https://github.com/oven-sh/bun/issues/21237) is open, and a [community fork](https://github.com/dannote/bun/tree/ios-port) says it runs without a JIT. By the table above that is slower than Static Hermes.
 
@@ -334,22 +433,24 @@ Do it after iOS ships.
 |                           | Work                                                                                       | Done when                                                                          |
 | ------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
 | 0. Presets on release     | Steps 1 to 7 of question 3                                                                 | The three desktop apps draw the same frames as before                              |
-| 1. Hermes and iOS presets | Generated externs for each table, the `bun:ffi` adapter, wgpu-bun's shim for the simulator | wgpu-bun, unchanged, draws a cube in the simulator with the same pixels as the Mac |
-| 2. Host APIs              | Timers, files, text, images, `fetch` for app files                                         | μBrowser starts and three.js draws match-3d's board without DOM or audio           |
-| 3. Full game              | Blitz, audio, touch, background and return                                                 | match-3d plays in the simulator. Its files did not change                          |
-| 4. iOS app                | Generated Xcode project, signing, icons, `hylo run`                                        | It runs on a real iPhone and iPad, and passes Apple's upload check                 |
-| 5. Android app            | Gradle project, SDL's activity, Vulkan surface, tagged pointers                            | It runs on a real phone and passes Play's 16 KB check                              |
-| 6. Speed                  | Compiled release, guarded replacements, Hermes' JIT on Android                             | A frame budget on a real phone, before and after                                   |
-| 7. Development            | Reload and debugger                                                                        | An edit shows on the device in under two seconds                                   |
-| 8. Apple TV               | wgpu-native for tvOS, focus and gamepads                                                   | match-3d runs with a gamepad                                                       |
+| 1. Static code            | The fast paths in every compiled build, with the soundness test in CI. Then the kernels    | The frame test keeps its bits, and is a fifth faster                               |
+| 2. Hermes and iOS presets | Generated externs for each table, the `bun:ffi` adapter, wgpu-bun's shim for the simulator | wgpu-bun, unchanged, draws a cube in the simulator with the same pixels as the Mac |
+| 3. Host APIs              | Timers, files, text, images, `fetch` for app files                                         | μBrowser starts and three.js draws match-3d's board without DOM or audio           |
+| 4. Full game              | Blitz, audio, touch, background and return                                                 | match-3d plays in the simulator. Its files did not change                          |
+| 5. iOS app                | Generated Xcode project, signing, icons, `hylo run`                                        | It runs on a real iPhone and iPad, and passes Apple's upload check                 |
+| 6. Android app            | Gradle project, SDL's activity, Vulkan surface, tagged pointers                            | It runs on a real phone and passes Play's 16 KB check                              |
+| 7. Speed on phones        | Fewer draw calls with Hylo's optimizer, more kernels, Hermes' JIT on Android               | A frame budget on a real phone, before and after                                   |
+| 8. Development            | Reload and debugger                                                                        | An edit shows on the device in under two seconds                                   |
+| 9. Apple TV               | wgpu-native for tvOS, focus and gamepads                                                   | match-3d runs with a gamepad                                                       |
 
-Phases 0 to 3 need no Apple account. Get a phone into phase 4 early: no number here comes from one.
+Phase 1 needs nothing from phase 0, so it can start now. Phases 0 to 4 need no Apple account. Get a phone into phase 5 early: no number here comes from one.
 
 Changes outside this folder, for their owners: the steps of question 3 in `packages/host` and `packages/ubrowser`. In `packages/bundler`, `platforms.ts` gets a runtime field (`bun` or `hermes`) and entries for the two systems, and the options get `ios` and `android`.
 
 ## Risks
 
-- **Speed.** Static Hermes is six to eight times slower than a JIT on object code. three.js renderer code was not measured. If it is too slow, move the scene update into a native kernel.
+- **Speed.** A frame with 4,053 draw calls takes 43 ms of JavaScript on this Mac, and 10 ms with a JIT. A phone is slower. A game needs a budget of draw calls: about 1,000 cost 10 ms here.
+- **Private layouts.** The fast paths depend on Hermes' memory layout. Its compiler could do the same inside: offer the property cache to the Hermes project.
 - **Pinned Hermes.** We depend on a development branch. Update it with these experiments as the test.
 - **Compile time.** One C file of 22 MB. Splitting the bundle into several units would let clang run in parallel. (**inferred**)
 - **Unchecked calls.** A wrong type in generated code corrupts memory. Generate checks for every value that comes from untyped code.
@@ -357,7 +458,7 @@ Changes outside this folder, for their owners: the steps of question 3 in `packa
 
 ## Questions for the user
 
-1. Which Apple team and which devices for phase 4?
+1. Which Apple team and which devices for phase 5?
 2. Is iOS 16 the oldest version to support, and Android 8 (API 26)?
 3. Is Apple TV a goal for the first release?
 
@@ -372,6 +473,8 @@ ffi/ios-sim.sh                  # B, in a simulator that it makes and deletes
 ffi/android.sh <emulator name>  # B, starts that emulator read-only
 three/run.sh --game             # C; without --game it skips the long compile
 typed/run.sh                    # types
+lower/run.sh <match-3d> frame   # static code: also sound, boundary, kinds and coverage
+lower/android.sh <match-3d> <emulator name>
 surface/ios-sim.sh              # D
 presets/run.sh <bun 1.5>        # one host, Bun on macOS and Hermes on iOS
 bun-android/run.sh <bun 1.5> <emulator name>
