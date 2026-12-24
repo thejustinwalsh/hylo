@@ -40,20 +40,6 @@ runs:
       run=()
       if [[ "$RUNNER_OS" == Linux ]]; then run=(xvfb-run -a); fi
       ${run[@]+"${run[@]}"} node packages/bundler/native/e2e/run.mjs check --app "$RUNNER_TEMP/game-npm/dist-native" --name game
-  - name: Show where the app stops
-    if: failure() && runner.os == 'Linux'
-    shell: bash
-    run: |
-      sudo apt-get install -y --no-install-recommends gdb
-      cd "$RUNNER_TEMP/game-npm/dist-native"
-      for flags in "--hylo-offscreen" "--hylo-offscreen --hylo-no-shaders"; do
-        echo "== $flags"
-        # shellcheck disable=SC2086
-        xvfb-run -a gdb -batch -ex "handle SIGPWR SIGXCPU SIGUSR1 nostop noprint" -ex run \
-          -ex bt -ex "info sharedlibrary" --args ./game $flags > "$RUNNER_TEMP/gdb.txt" 2>&1 || true
-        grep -n -A70 "SIGSEGV\|SIGILL\|SIGABRT\|SIGBUS" "$RUNNER_TEMP/gdb.txt" | cut -c1-220 | head -150
-        tail -5 "$RUNNER_TEMP/gdb.txt"
-      done
   - name: Install the test game with bun
     shell: bash
     run: node packages/bundler/native/e2e/run.mjs prepare --tarballs "$RUNNER_TEMP/tarballs" --work "$RUNNER_TEMP/game-bun" --manager bun

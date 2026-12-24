@@ -38,6 +38,6 @@ Each job uploads an artifact named after the app and the system, such as `my-gam
 
 The outputs are `app`, the path of the app folder, and `artifact`.
 
-Supported runners are macOS on arm64 and Windows on x64. Linux on x64 and arm64 builds an app, but the app does not run yet. An Intel Mac and Windows on arm64 do not work, because wgpu-bun has no native package for them.
+Supported runners are macOS on arm64, Linux on x64 and arm64, and Windows on x64. An Intel Mac and Windows on arm64 do not work, because wgpu-bun has no native package for them.
 
 On Linux the action installs Xvfb and Mesa's software Vulkan driver, because the build runs the app once, off screen. It also installs the libraries that an app loads: fontconfig, PipeWire, ALSA and D-Bus. On a Linux runner without Google Chrome it also downloads Chromium, which draws the page's canvas textures during the build.

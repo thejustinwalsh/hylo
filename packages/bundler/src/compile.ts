@@ -16,6 +16,7 @@ const {
   outfile,
   play,
   explain,
+  aot,
   splash,
   title: named,
 } = JSON.parse(process.argv[2]!) as {
@@ -24,6 +25,8 @@ const {
   outfile: string;
   play?: string;
   explain?: "trim" | "allocations";
+  /** Compile ahead of time, or keep Bun's usual runtime. */
+  aot: boolean;
   /** The splash page, or null for none. */
   splash: string | null;
   title: string | null;
@@ -178,13 +181,20 @@ export class AudioWorklet {
         },
       },
     ],
-    compile: {
-      outfile,
-      aot: true,
-      trim: { remove: unreachable },
-      disallowCodeGenerationFromStrings: true,
-      explain: explain ?? false,
-    },
+    compile: aot
+      ? {
+          outfile,
+          aot: true,
+          trim: { remove: unreachable },
+          disallowCodeGenerationFromStrings: true,
+          explain: explain ?? false,
+        }
+      : // Bun's usual runtime, trimmed, which runs the code with its interpreter and JIT.
+        {
+          outfile,
+          trim: { remove: unreachable.filter((name) => name !== "interpreter") },
+          disallowCodeGenerationFromStrings: true,
+        },
   } as Bun.BuildConfig);
   for (const log of result.logs) console.error(String(log));
   if (!result.success) process.exitCode = 1;

@@ -463,3 +463,15 @@ describe("the end-to-end test", () => {
     expect(() => checkReport([good, report([], 0)].join("\n"))).toThrow("no frame");
   });
 });
+
+describe("ahead-of-time compilation", () => {
+  it("is the default except on Linux, where such an app may not make memory executable", () => {
+    const defaults = Object.fromEntries(platforms.map(({ key, aot }) => [key, aot]));
+    expect(defaults).toEqual({
+      "darwin-arm64": true,
+      "linux-x64": false,
+      "linux-arm64": false,
+      "win32-x64": true,
+    });
+  });
+});

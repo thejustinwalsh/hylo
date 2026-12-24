@@ -8,7 +8,7 @@ import { record } from "./record.ts";
 import { previewSplash, readSplash } from "./splash.ts";
 
 const usage = `Usage: hylo dev [folder]
-       hylo build [folder] [--out folder] [--name name] [--title title] [--optimize none|game|all] [--explain trim|allocations] [--shader-seconds N] [--metallib] [--splash file|none] [--no-scene-precache]
+       hylo build [folder] [--out folder] [--name name] [--title title] [--optimize none|game|all] [--explain trim|allocations] [--shader-seconds N] [--metallib] [--splash file|none] [--no-scene-precache] [--aot | --no-aot]
        hylo record [folder] [--scripts] [--play script]... [--seconds N] [--check | --replace]
        hylo splash [folder] [--splash file] [--shot out.png]
        hylo browser [--with-deps]
@@ -16,13 +16,15 @@ const usage = `Usage: hylo dev [folder]
 hylo dev starts the game's Vite dev server and opens the game in a native window, with hot updates.
 
 hylo build makes a native app folder from a Vite game, for the system that it runs on:
-macOS on arm64 or Windows on x64. Linux apps build but do not run yet. The game's files don't change.
+macOS on arm64, Linux on x64 or arm64, or Windows on x64. The game's files don't change.
 --optimize runs the Hylo optimizer on the game's code, or also on three.js.
 --shader-seconds is how long the build runs the app to record its shaders. The default is 4, and 0 records none.
 --metallib also compiles the recorded shaders with Xcode's Metal toolchain. This path is not verified yet.
 --title is the window's title. The default is the page's own.
 --splash is the page to show while the app prepares its shaders. The default is hylo-splash.html in the game's folder, or a plain one.
 --no-scene-precache compiles hidden three.js objects only when they are first shown.
+--aot compiles the app ahead of time, which is the default on macOS and Windows. --no-aot keeps Bun's usual runtime.
+A Linux app is not compiled ahead of time by default: that would save about 13 MB, but the app then stops with a software Vulkan driver.
 --explain prints which parts of the runtime are kept, or where objects are allocated.
 
 hylo record opens the game to play, and keeps the shaders and pipelines it uses in hylo-shaders/.
@@ -58,6 +60,8 @@ try {
       shot: { type: "string" },
       "no-scene-precache": { type: "boolean" },
       "with-deps": { type: "boolean" },
+      aot: { type: "boolean" },
+      "no-aot": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -115,6 +119,7 @@ try {
             splash: values.splash === "none" ? false : values.splash,
           }),
           ...(values["no-scene-precache"] && { precacheScenes: false }),
+          ...((values.aot || values["no-aot"]) && { aot: !values["no-aot"] }),
         }),
       ),
     );

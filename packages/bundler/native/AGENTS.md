@@ -5,8 +5,8 @@ A native build needs three libraries that this repository compiles: the window l
 | Package key    | Built on                              | Graphics API |
 | -------------- | ------------------------------------- | ------------ |
 | `darwin-arm64` | macOS 15 runner, for macOS 13 and up  | Metal        |
-| `linux-x64`    | Steam Runtime 3 container, glibc 2.31 | Vulkan, apps do not run yet |
-| `linux-arm64`  | Steam Runtime 3 container, glibc 2.31 | Vulkan, apps do not run yet |
+| `linux-x64`    | Steam Runtime 3 container, glibc 2.31 | Vulkan       |
+| `linux-arm64`  | Steam Runtime 3 container, glibc 2.31 | Vulkan       |
 | `win32-x64`    | Windows runner, static C runtime      | D3D12        |
 
 Each platform package depends on the `@wgpu-bun` package with wgpu-native and on the pinned Bun for that system. Those two are not copied into it.
@@ -51,7 +51,7 @@ node packages/bundler/native/linkage.mjs check packages/bundler/platforms/<key>/
 ## Workflows
 
 - [native.yml](../../../.github/workflows/native.yml) builds each platform package on its own GitHub-hosted runner, packs it, installs the tarball into an empty project outside the checkout, and runs [smoke.ts](smoke.ts) there with the pinned Bun. The smoke test loads the libraries as an app does, lays out a document, opens a window and gets an adapter. Linux uses Xvfb and the lavapipe software Vulkan driver, and Windows the adapter that the runner has.
-- The `game` jobs of the same workflow are the end-to-end test, on macOS and Windows. The `game-linux` jobs run the same steps and fail today, because a Linux app does not run yet. The steps are in [.github/actions/test-game](../../../.github/actions/test-game/action.yml). [e2e/run.mjs](e2e/run.mjs) installs the packed main and platform packages into a project outside the checkout, once with npm and once with Bun. The [build action](../../../.github/actions/build-game/README.md) builds [the test game](e2e/game) there with `npx hylo` and `bunx hylo`. Then each app runs off screen with its play script, which checks a rendered pixel before and after a key press and the text of the page.
+- The `game` jobs of the same workflow are the end-to-end test on every system. The steps are in [.github/actions/test-game](../../../.github/actions/test-game/action.yml). [e2e/run.mjs](e2e/run.mjs) installs the packed main and platform packages into a project outside the checkout, once with npm and once with Bun. The [build action](../../../.github/actions/build-game/README.md) builds [the test game](e2e/game) there with `npx hylo` and `bunx hylo`. Then each app runs off screen with its play script, which checks a rendered pixel before and after a key press and the text of the page.
 - [.github/actions/build-game](../../../.github/actions/build-game/README.md) is the action that a game's own repository uses to build its app on each system.
 - [release.yml](../../../.github/workflows/release.yml) is the changesets flow, with the actions from `thejustinwalsh/workflows`. See [the release steps](#release).
 - [changeset.yml](../../../.github/workflows/changeset.yml) writes a changeset for a pull request.
