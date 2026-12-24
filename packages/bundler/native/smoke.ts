@@ -36,7 +36,10 @@ try {
   report.wgpu = "0x" + wgpu.wgpuGetVersion().toString(16);
   const window = dlopen(join(folder, platform.libraries.window), {
     hylo_window_error: { args: [], returns: "cstring" },
-    hylo_window_create: { args: ["ptr", "ptr", "i32", "i32"], returns: "ptr" },
+    // The signatures are copies of the host's. The game jobs test the host's own.
+    hylo_window_create: { args: ["ptr", "ptr", "i32", "i32", "bool", "bool"], returns: "ptr" },
+    hylo_window_set_opacity: { args: ["ptr", "f32"], returns: "i32" },
+    hylo_pipeline_start: { args: ["ptr", "ptr", "bool"], returns: "ptr" },
     hylo_window_close: { args: ["ptr"], returns: "void" },
     hylo_window_pump: { args: ["ptr"], returns: "i32" },
     hylo_window_metrics: { args: ["ptr", "ptr"], returns: "i32" },
@@ -44,13 +47,15 @@ try {
     hylo_window_preferred_format: { args: ["ptr"], returns: "u32" },
   }).symbols;
   const dom = dlopen(join(folder, platform.libraries.dom), {
-    dom_new: { args: ["ptr", "usize", "u32", "u32", "f32"], returns: "ptr" },
+    dom_new: { args: ["ptr", "usize", "ptr", "usize", "u32", "u32", "f32"], returns: "ptr" },
+    dom_layer: { args: ["ptr", "u32", "ptr", "ptr", "usize"], returns: "bool" },
     dom_free: { args: ["ptr"], returns: "void" },
     dom_query: { args: ["ptr", "u32", "ptr", "usize", "ptr", "usize"], returns: "usize" },
   }).symbols;
 
   const html = Buffer.from("<!doctype html><html><body><p id=a>one</p><p>two</p></body></html>");
-  const document = dom.dom_new(ptr(html), html.length, 320, 240, 1);
+  const base = Buffer.from("file:///smoke/index.html");
+  const document = dom.dom_new(ptr(html), html.length, ptr(base), base.length, 320, 240, 1);
   if (!document) throw new Error("dom_new returned null");
   const selector = Buffer.from("p");
   const found = new Uint32Array(8);
@@ -67,7 +72,8 @@ try {
     const instance = wgpu.wgpuCreateInstance(null);
     if (!instance) throw new Error("wgpuCreateInstance returned null");
     const handle =
-      window.hylo_window_create(instance, ptr(Buffer.from("Hylo smoke\0")), 320, 240) ??
+      // Hidden and in the background, as an off-screen run opens it.
+      window.hylo_window_create(instance, ptr(Buffer.from("Hylo smoke\0")), 320, 240, true, true) ??
       fail("create window");
     const adapter = window.hylo_window_request_adapter(handle) ?? fail("request adapter");
     const sizes = new Int32Array(4);
