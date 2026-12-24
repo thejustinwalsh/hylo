@@ -55,8 +55,13 @@ runs:
         # The build runs the app once, off screen, to record its pipelines.
         # The app loads fontconfig for text and PipeWire, ALSA and D-Bus for sound.
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends xvfb libvulkan1 mesa-vulkan-drivers \
-          libfontconfig1 libpipewire-0.3-0 libasound2 libdbus-1-3
+        # Ubuntu 24.04 renamed two of them.
+        packages=(xvfb libvulkan1 mesa-vulkan-drivers libfontconfig1 libdbus-1-3)
+        for package in libpipewire-0.3-0 libasound2; do
+          if apt-cache show "${package}t64" >/dev/null 2>&1; then package+=t64; fi
+          packages+=("$package")
+        done
+        sudo apt-get install -y --no-install-recommends "${packages[@]}"
     - name: Install the game's dependencies
       if: inputs.install == 'true'
       shell: bash

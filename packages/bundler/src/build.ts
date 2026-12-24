@@ -253,6 +253,20 @@ export async function buildPage(
   return { dynamic, optimizations, fonts };
 }
 
+/** Rename a folder. On Windows a scanner can hold a new executable for a moment. */
+function moveFolder(from: string, to: string): void {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return renameSync(from, to);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt === 20 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES"))
+        throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+    }
+  }
+}
+
 function* files(directory: string): Generator<string> {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
@@ -347,7 +361,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
           )
         : "not recorded";
     rmSync(out, { recursive: true, force: true });
-    renameSync(app, out);
+    moveFolder(app, out);
     let bytes = 0;
     for (const file of files(out)) bytes += statSync(file).size;
     const executable = join(out, file);
