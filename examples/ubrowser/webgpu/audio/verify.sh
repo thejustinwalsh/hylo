@@ -6,6 +6,7 @@ expected="$(node audio/offline.ts)"
 actual="$("$bun" audio/offline.ts)"
 [[ "$expected" == "$actual" ]] || { echo "Bun audio sample differs from Node" >&2; exit 1; }
 ./run.sh --audio --frames=180
+./run.sh --audio-context
 ./build-executable.sh aot audio
 output="$PWD/.reports/standalone-aot-audio"
 run="$(mktemp -d)"

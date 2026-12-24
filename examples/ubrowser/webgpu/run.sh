@@ -27,5 +27,8 @@ elif [[ "${1:-}" == --audio ]]; then
   }
   entry=audio/scene.ts
   shift
+elif [[ "${1:-}" == --audio-context ]]; then
+  entry=audio/context-proof.ts
+  shift
 fi
 exec "$isolated_bun" "$entry" "$@"
