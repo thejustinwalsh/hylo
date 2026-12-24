@@ -1,0 +1,328 @@
+// The native half of the Hermes runtime preset: the program's loop, and what
+// the JavaScript half cannot do. It gives one object, `hyloHermes`.
+#include "native.h"
+#include "ada.h"
+#include <hermes/hermes.h>
+#include <jsi/jsi.h>
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+#ifdef __ANDROID__
+#include <android/log.h>
+#include <malloc.h>
+#endif
+
+namespace jsi = facebook::jsi;
+using jsi::Runtime;
+using jsi::Value;
+
+namespace {
+
+double now() {
+  using namespace std::chrono;
+  static const auto start = steady_clock::now();
+  return duration<double, std::milli>(steady_clock::now() - start).count();
+}
+
+void print(bool error, const std::string &text) {
+#ifdef __ANDROID__
+  __android_log_print(error ? ANDROID_LOG_ERROR : ANDROID_LOG_INFO, "hylo", "%s", text.c_str());
+#endif
+  FILE *stream = error ? stderr : stdout;
+  fwrite(text.data(), 1, text.size(), stream);
+  fputc('\n', stream);
+  fflush(stream);
+}
+
+struct Bytes : jsi::MutableBuffer {
+  std::vector<uint8_t> bytes;
+  size_t size() const override { return bytes.size(); }
+  uint8_t *data() override { return bytes.data(); }
+};
+// Memory that C owns. The caller must not read it after C frees it, as in bun:ffi.
+struct Foreign : jsi::MutableBuffer {
+  uint8_t *start;
+  size_t length;
+  size_t size() const override { return length; }
+  uint8_t *data() override { return start; }
+};
+
+/** The bytes of an ArrayBuffer. The JavaScript half passes no views. */
+std::pair<uint8_t *, size_t> bytesOf(Runtime &rt, const Value &value) {
+  auto buffer = value.asObject(rt).getArrayBuffer(rt);
+  return {buffer.data(rt), buffer.size(rt)};
+}
+Value number(uint64_t value) { return Value(static_cast<double>(value)); }
+
+// ---- Callbacks: C function pointers that call a JavaScript function ---------
+
+struct Callback {
+  Runtime *rt = nullptr;
+  std::unique_ptr<jsi::Function> function;
+  std::thread::id thread;
+};
+constexpr int slots = 32;
+Callback callbacks[slots];
+
+Value toValue(Runtime &, uint32_t value) { return Value(static_cast<double>(value)); }
+Value toValue(Runtime &, void *value) { return number(reinterpret_cast<uintptr_t>(value)); }
+Value toValue(Runtime &rt, uint64_t value) { return Value(rt, jsi::BigInt::fromUint64(rt, value)); }
+
+template <class... A> struct Signature {
+  template <int slot> static void call(A... args) {
+    Callback &callback = callbacks[slot];
+    if (!callback.function) return print(true, "A closed callback was called");
+    if (callback.thread != std::this_thread::get_id()) {
+      print(true, "A native library called JavaScript from another thread");
+      abort();
+    }
+    Runtime &rt = *callback.rt;
+    // C is on the stack, so no error may pass this function.
+    try {
+      callback.function->call(rt, toValue(rt, args)...);
+    } catch (const std::exception &error) {
+      print(true, std::string("Uncaught error in a native callback: ") + error.what());
+    }
+  }
+  template <int... I> static void *at(int slot, std::integer_sequence<int, I...>) {
+    static void *const table[] = {reinterpret_cast<void *>(&call<I>)...};
+    return table[slot];
+  }
+  static void *at(int slot) { return at(slot, std::make_integer_sequence<int, slots>()); }
+};
+
+// The signatures of wgpu-bun's callbacks. A new one needs a line here.
+void *entry(const std::string &signature, int slot) {
+  using p = void *;
+  using u = uint32_t;
+  using l = uint64_t;
+  if (signature == "u32,ptr,ptr,u64,u64,u64") return Signature<u, p, p, l, l, l>::at(slot);
+  if (signature == "u32,ptr,u64,u64,u64") return Signature<u, p, l, l, l>::at(slot);
+  if (signature == "u32,u32,ptr,u64,u64,u64") return Signature<u, u, p, l, l, l>::at(slot);
+  if (signature == "ptr,u32,ptr,u64,u64,u64") return Signature<p, u, p, l, l, l>::at(slot);
+  return nullptr;
+}
+
+// ---- URLs -------------------------------------------------------------------
+
+jsi::String text(Runtime &rt, std::string_view value) {
+  return jsi::String::createFromUtf8(rt, reinterpret_cast<const uint8_t *>(value.data()), value.size());
+}
+Value parts(Runtime &rt, const ada::url_aggregator &url) {
+  return Value(rt, jsi::Array::createWithElements(
+      rt, text(rt, url.get_href()), text(rt, url.get_origin()), text(rt, url.get_protocol()),
+      text(rt, url.get_username()), text(rt, url.get_password()), text(rt, url.get_host()),
+      text(rt, url.get_hostname()), text(rt, url.get_port()), text(rt, url.get_pathname()),
+      text(rt, url.get_search()), text(rt, url.get_hash())));
+}
+
+// ---- The object -------------------------------------------------------------
+
+std::string files;
+
+using Host = Value (*)(Runtime &, const Value *, size_t);
+void add(Runtime &rt, jsi::Object &object, const char *name, unsigned count, Host host) {
+  object.setProperty(rt, name, jsi::Function::createFromHostFunction(
+      rt, jsi::PropNameID::forAscii(rt, name), count,
+      [host, name, count](Runtime &rt, const Value &, const Value *args, size_t given) {
+        if (given < count) throw jsi::JSError(rt, std::string(name) + ": too few arguments");
+        return host(rt, args, given);
+      }));
+}
+
+void install(Runtime &rt) {
+  jsi::Object native(rt);
+  add(rt, native, "now", 0, [](Runtime &, const Value *, size_t) { return Value(now()); });
+  add(rt, native, "print", 2, [](Runtime &rt, const Value *args, size_t) {
+    print(args[0].getBool(), args[1].asString(rt).utf8(rt));
+    return Value();
+  });
+  add(rt, native, "parallelism", 0, [](Runtime &, const Value *, size_t) {
+    return number(std::max(1u, std::thread::hardware_concurrency()));
+  });
+  add(rt, native, "env", 1, [](Runtime &rt, const Value *args, size_t) {
+    const char *value = getenv(args[0].asString(rt).utf8(rt).c_str());
+    return value ? Value(rt, text(rt, value)) : Value();
+  });
+  add(rt, native, "files", 0,
+      [](Runtime &rt, const Value *, size_t) { return Value(rt, text(rt, files)); });
+  // The bytes of a file, or undefined. The JavaScript half checks the folder.
+  add(rt, native, "readFile", 1, [](Runtime &rt, const Value *args, size_t) {
+    std::ifstream stream(args[0].asString(rt).utf8(rt), std::ios::binary);
+    if (!stream) return Value();
+    auto result = std::make_shared<Bytes>();
+    result->bytes.assign(std::istreambuf_iterator<char>(stream), {});
+    // A folder opens, but reading it fails.
+    return stream.bad() ? Value() : Value(rt, jsi::ArrayBuffer(rt, std::move(result)));
+  });
+
+  add(rt, native, "read", 2, [](Runtime &rt, const Value *args, size_t) {
+    const auto *from = static_cast<const uint8_t *>(hylo_word(args[1].asNumber()));
+    if (reinterpret_cast<uintptr_t>(from) < 4096) throw jsi::JSError(rt, "read: a null address");
+    auto load = [&](auto value) {
+      memcpy(&value, from, sizeof value);
+      return value;
+    };
+    switch (static_cast<int>(args[0].asNumber())) {
+      case 0: return number(load(uint64_t()));  // ptr
+      case 1: return Value(rt, jsi::BigInt::fromUint64(rt, load(uint64_t())));
+      case 2: return Value(rt, jsi::BigInt::fromInt64(rt, load(int64_t())));
+      case 3: return Value(static_cast<double>(load(uint32_t())));
+      case 4: return Value(static_cast<double>(load(int32_t())));
+      case 5: return Value(static_cast<double>(load(uint16_t())));
+      case 6: return Value(static_cast<double>(load(int16_t())));
+      case 7: return Value(static_cast<double>(load(uint8_t())));
+      case 8: return Value(static_cast<double>(load(int8_t())));
+      case 9: return Value(static_cast<double>(load(float())));
+      default: return Value(load(double()));
+    }
+  });
+  add(rt, native, "memory", 2, [](Runtime &rt, const Value *args, size_t) {
+    auto memory = std::make_shared<Foreign>();
+    memory->start = static_cast<uint8_t *>(hylo_word(args[0].asNumber()));
+    memory->length = static_cast<size_t>(args[1].asNumber());
+    return Value(rt, jsi::ArrayBuffer(rt, std::move(memory)));
+  });
+  add(rt, native, "cstring", 1, [](Runtime &rt, const Value *args, size_t) {
+    return Value(rt, text(rt, static_cast<const char *>(hylo_word(args[0].asNumber()))));
+  });
+  add(rt, native, "callback", 2, [](Runtime &rt, const Value *args, size_t) {
+    std::string signature = args[0].asString(rt).utf8(rt);
+    auto *slot = std::find_if(callbacks, callbacks + slots, [](auto &c) { return !c.function; });
+    if (slot == callbacks + slots) throw jsi::JSError(rt, "JSCallback: all 32 callbacks are in use");
+    void *address = entry(signature, static_cast<int>(slot - callbacks));
+    if (!address)
+      throw jsi::JSError(rt, "JSCallback: native.cpp has no C function for (" + signature + ")");
+    slot->rt = &rt;
+    slot->thread = std::this_thread::get_id();
+    slot->function = std::make_unique<jsi::Function>(args[1].asObject(rt).asFunction(rt));
+    return number(reinterpret_cast<uintptr_t>(address));
+  });
+  add(rt, native, "closeCallback", 2, [](Runtime &rt, const Value *args, size_t) {
+    for (int slot = 0; slot < slots; ++slot)
+      if (callbacks[slot].function && entry(args[0].asString(rt).utf8(rt), slot) == hylo_word(args[1].asNumber()))
+        callbacks[slot].function.reset();
+    return Value();
+  });
+
+  // urlParse(text, base or undefined) and urlSet(href, part, text): the parts, or null.
+  add(rt, native, "urlParse", 2, [](Runtime &rt, const Value *args, size_t) {
+    ada::result<ada::url_aggregator> base;
+    if (!args[1].isUndefined()) {
+      base = ada::parse<ada::url_aggregator>(args[1].asString(rt).utf8(rt));
+      if (!base) return Value(nullptr);
+    }
+    auto url = ada::parse<ada::url_aggregator>(
+        args[0].asString(rt).utf8(rt), args[1].isUndefined() ? nullptr : &*base);
+    return url ? parts(rt, *url) : Value(nullptr);
+  });
+  add(rt, native, "urlSet", 3, [](Runtime &rt, const Value *args, size_t) {
+    auto url = ada::parse<ada::url_aggregator>(args[0].asString(rt).utf8(rt));
+    std::string part = args[1].asString(rt).utf8(rt), value = args[2].asString(rt).utf8(rt);
+    if (!url) return Value(nullptr);
+    bool ok = true;
+    if (part == "href") ok = url->set_href(value);
+    else if (part == "protocol") url->set_protocol(value);
+    else if (part == "username") url->set_username(value);
+    else if (part == "password") url->set_password(value);
+    else if (part == "host") url->set_host(value);
+    else if (part == "hostname") url->set_hostname(value);
+    else if (part == "port") url->set_port(value);
+    else if (part == "pathname") url->set_pathname(value);
+    else if (part == "search") url->set_search(value);
+    else url->set_hash(value);
+    return ok ? parts(rt, *url) : Value(nullptr);
+  });
+
+  // decodeImage(ArrayBuffer): [width, height, ArrayBuffer of RGBA8]. It throws the reason.
+  add(rt, native, "decodeImage", 1, [](Runtime &rt, const Value *args, size_t) {
+    auto [data, size] = bytesOf(rt, args[0]);
+    int width = 0, height = 0;
+    uint8_t *pixels = size > INT32_MAX ? nullptr : hylo_image_decode(data, (int)size, &width, &height);
+    if (!pixels) throw jsi::JSError(rt, hylo_image_error() ? hylo_image_error() : "no image");
+    auto result = std::make_shared<Bytes>();
+    result->bytes.assign(pixels, pixels + static_cast<size_t>(width) * height * 4);
+    hylo_image_free(pixels);
+    return Value(rt, jsi::Array::createWithElements(
+        rt, Value(width), Value(height), Value(rt, jsi::ArrayBuffer(rt, std::move(result)))));
+  });
+
+  native.setProperty(rt, "address", rt.global().getProperty(rt, "hyloAddress"));
+  native.setProperty(rt, "detach", rt.global().getProperty(rt, "hyloDetach"));
+  rt.global().setProperty(rt, "hyloHermes", native);
+}
+
+/**
+ * Calls the program's timers and frames. apis/timers.ts leaves `hyloTurn`, which
+ * runs one timer or frame and returns the milliseconds until the next: 0 for
+ * now, or a negative number when nothing is left. Promises settle between turns.
+ */
+void loop(Runtime &rt) {
+  auto turn = rt.global().getProperty(rt, "hyloTurn");
+  if (!turn.isObject()) return;
+  auto run = turn.getObject(rt).getFunction(rt);
+  for (;;) {
+    double wait = run.call(rt).asNumber();
+    rt.drainMicrotasks();
+    if (wait < 0) {
+      // A promise that settled just now may have added a timer.
+      wait = run.call(rt).asNumber();
+      rt.drainMicrotasks();
+      if (wait < 0) return;
+    }
+    if (wait > 0)
+      std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(std::min(wait, 1000.0)));
+  }
+}
+
+}  // namespace
+
+extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, const char *folder) {
+#if defined(__ANDROID__) && defined(M_BIONIC_SET_HEAP_TAGGING_LEVEL)
+  mallopt(M_BIONIC_SET_HEAP_TAGGING_LEVEL, M_HEAP_TAGGING_LEVEL_NONE);
+#endif
+  now();
+  files = folder ? folder : "";
+  auto runtime = facebook::hermes::makeHermesRuntime(
+      ::hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true)
+          // Without it, a closure in a loop sees the last value of a let or a const.
+          .withES6BlockScoping(true).build());
+  Runtime &rt = *runtime;
+  int code = 0;
+  try {
+    auto *hermes = jsi::castInterface<facebook::hermes::IHermes>(&rt);
+    hylo_install_vm(hermes->getVMRuntimeUnsafe());
+    install(rt);
+    for (int index = 0; index < count; ++index) {
+      hermes->evaluateSHUnit(units[index]);
+      rt.drainMicrotasks();
+    }
+    if (script) {
+      std::ifstream stream(script, std::ios::binary);
+      if (!stream) throw std::runtime_error(std::string("cannot read ") + script);
+      std::string bytes((std::istreambuf_iterator<char>(stream)), {});
+      rt.evaluateJavaScript(std::make_shared<jsi::StringBuffer>(std::move(bytes)), script);
+      rt.drainMicrotasks();
+    }
+    loop(rt);
+    auto exit = rt.global().getProperty(rt, "hyloExitCode");
+    if (exit.isNumber()) code = static_cast<int>(exit.getNumber());
+  } catch (const jsi::JSError &error) {
+    print(true, "Uncaught " + error.getMessage() + "\n" + error.getStack());
+    code = 1;
+  } catch (const std::exception &error) {
+    print(true, std::string("Uncaught ") + error.what());
+    code = 1;
+  }
+  // They hold values of the runtime, which ends now.
+  for (auto &callback : callbacks) callback.function.reset();
+  return code;
+}
