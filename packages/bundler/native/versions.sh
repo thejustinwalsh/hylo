@@ -13,3 +13,9 @@ WGPU_SHA256_win32_x64=75388952a8960cb0a28b2f68b3a6a1ebb4bfb11045658b794978d0a8ae
 RUST_VERSION=1.97.1
 # The oldest macOS that the libraries load on. Bun needs 13.
 MACOS_MINIMUM=13.0
+
+# Only for the branch feat/one-wgpu: its workflow runs build and test the one library.
+# Do not merge this. See ../../host/one-wgpu.
+if [[ "${GITHUB_REF_NAME:-}" == feat/one-wgpu ]]; then
+  export HYLO_ONE_WGPU=1
+fi
