@@ -59,6 +59,10 @@ const Text: any = globalThis.String;
 const Fault: any = globalThis.TypeError;
 const floor: any = globalThis.Math.floor;
 const all: any = Big("0xffffffffffffffff");
+// Android marks heap addresses in their top byte, and hylo_start turns that off.
+function tagged(name: any): any {
+  throw new Fault(name + " returned an address that does not fit a number");
+}
 // For what the inline test of a parameter did not accept.
 function convert(value: any, kind: any, where: any): any {
   if (kind === "ptr") {
@@ -127,7 +131,7 @@ export function externs(tables: readonly Table[]): { script: string; header: str
     const bodies: Partial<Record<Kind, string>> = {
       void: `${call};`,
       cstring: `const r: c_ptr = ${call}; return number(r) === 0 ? null : text($SHBuiltin.c_native_runtime(), r, -1);`,
-      ptr: `const r: number = number(${call}); return r === 0 ? null : r;`,
+      ptr: `const r: number = number(${call}); return r === 0 ? null : r <= 9007199254740991 ? r : tagged("${name}");`,
       u64: `return Big(${call});`,
     };
     const untyped = from.map((_, index) => `a${index}: any`).join(", ");

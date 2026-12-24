@@ -5,10 +5,12 @@ import { native, setExitCode } from "../native.ts";
 import { Blob, File } from "./blob.ts";
 import { structuredClone } from "./clone.ts";
 import { console } from "./console.ts";
+import { crypto } from "./crypto.ts";
 import * as events from "./events.ts";
 import { fetch, Headers, Request, Response } from "./fetch.ts";
 import { createImageBitmap, Image, ImageBitmap } from "./images.ts";
 import { missing } from "./missing.ts";
+import { toLocaleString } from "./numbers.ts";
 import { reportUncaught } from "./report.ts";
 import * as timers from "./timers.ts";
 import { URL, URLSearchParams } from "./url.ts";
@@ -76,12 +78,13 @@ const apis: Record<string, unknown> = {
   Response,
   fetch,
   createImageBitmap,
+  crypto,
   Image,
   ImageBitmap,
   navigator: {
     userAgent: "Hylo Hermes",
-    language: "en-US",
-    languages: ["en-US"],
+    language: native.locale(),
+    languages: [native.locale()],
     hardwareConcurrency: native.parallelism(),
     onLine: false,
   },
@@ -90,6 +93,11 @@ const apis: Record<string, unknown> = {
 };
 for (const name of Object.keys(apis))
   Object.defineProperty(own, name, { value: apis[name], configurable: true, writable: true });
+Object.defineProperty(Number.prototype, "toLocaleString", {
+  value: toLocaleString,
+  configurable: true,
+  writable: true,
+});
 
 interface RejectionTracker {
   enablePromiseRejectionTracker(options: {

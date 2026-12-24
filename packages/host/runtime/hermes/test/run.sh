@@ -31,5 +31,16 @@ else
 fi
 script decode
 "$out/$1/run" "$out/decode.cjs"
+# localStorage, in two runs.
+state=$(mktemp -d "$out/state.XXXXXX")
+for name in state state.bun; do
+  case $name in *.bun) HYLO_FOR=bun ;; *) HYLO_FOR=hermes ;; esac
+  export HYLO_FOR
+  "$bun" "$here/../bundle.ts" "$here/state.ts" "$out/$name.part"
+  { printf 'globalThis.testFolder = "%s/data/%s";\n' "$state" "$name"; cat "$out/$name.part"; } >"$out/$name.js"
+done
+for run in 1 2; do "$bun" "$out/state.bun.js"; done >"$out/state.bun.txt"
+for run in 1 2; do "$out/$1/run" "$out/state.js"; done >"$out/state.hermes.txt"
+diff "$out/state.bun.txt" "$out/state.hermes.txt" && echo "localStorage: the same in Bun and Hermes"
 "$bun" "$here/wpt.ts" "$out/$1/run" >"$out/wpt.txt" 2>&1 || true
 tail -1 "$out/wpt.txt"
