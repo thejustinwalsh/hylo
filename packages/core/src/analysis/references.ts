@@ -127,3 +127,121 @@ export function isExportedBinding(
     return target.declarations?.includes(declaration) ?? false;
   });
 }
+
+/**
+ * Passes run one after another over one tree, but the checker and every parent
+ * pointer still describe the file as it was parsed. A pass may therefore only
+ * trust what it reads about a node that an earlier pass left alone. This
+ * returns the test for that: the node, and so everything below it, is still
+ * in the tree the pass was handed.
+ */
+export function unchangedSince(
+  parsed: ts.SourceFile,
+  current: ts.SourceFile,
+): (node: ts.Node) => boolean {
+  if (current === parsed) return () => true;
+  let live: Set<ts.Node> | undefined;
+  return (node) => {
+    if (!live) {
+      const nodes = new Set<ts.Node>();
+      const visit = (child: ts.Node): void => {
+        nodes.add(child);
+        child.forEachChild(visit);
+      };
+      visit(current);
+      live = nodes;
+    }
+    return live.has(node);
+  };
+}
+
+/** Is `node` inside a function nested below `scope`? Such code can run at any later time. */
+export function isInNestedFunction(node: ts.Node, scope: ts.Node): boolean {
+  let current = node.parent;
+  while (current && current !== scope) {
+    if (ts.isFunctionLike(current) || ts.isClassStaticBlockDeclaration(current)) return true;
+    current = current.parent;
+  }
+  return false;
+}
+
+/** Is `node` written to: assigned, incremented, or bound by a destructuring or loop target? */
+export function isAssignmentTarget(node: ts.Expression): boolean {
+  let current: ts.Node = node;
+  while (current.parent) {
+    const parent = current.parent;
+    if (
+      ts.isParenthesizedExpression(parent) ||
+      ts.isAsExpression(parent) ||
+      ts.isNonNullExpression(parent) ||
+      ts.isTypeAssertionExpression(parent) ||
+      ts.isSatisfiesExpression(parent) ||
+      ts.isArrayLiteralExpression(parent) ||
+      ts.isObjectLiteralExpression(parent) ||
+      (ts.isPropertyAssignment(parent) && parent.initializer === current) ||
+      ts.isShorthandPropertyAssignment(parent) ||
+      ts.isSpreadElement(parent) ||
+      ts.isSpreadAssignment(parent)
+    ) {
+      current = parent;
+      continue;
+    }
+    return (
+      (ts.isBinaryExpression(parent) &&
+        parent.left === current &&
+        parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+        parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment) ||
+      ((ts.isForOfStatement(parent) || ts.isForInStatement(parent)) &&
+        parent.initializer === current) ||
+      ((ts.isPostfixUnaryExpression(parent) || ts.isPrefixUnaryExpression(parent)) &&
+        (parent.operator === ts.SyntaxKind.PlusPlusToken ||
+          parent.operator === ts.SyntaxKind.MinusMinusToken))
+    );
+  }
+  return false;
+}
+
+const writtenByFile = new WeakMap<ts.SourceFile, Set<ts.Symbol>>();
+
+/** Every binding of `sourceFile` that is assigned somewhere after its declaration. */
+export function writtenSymbols(sourceFile: ts.SourceFile, checker: ts.TypeChecker): Set<ts.Symbol> {
+  const cached = writtenByFile.get(sourceFile);
+  if (cached) return cached;
+  const written = new Set<ts.Symbol>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && isAssignmentTarget(node)) {
+      const symbol = valueSymbol(node, checker);
+      if (symbol) written.add(symbol);
+    }
+    node.forEachChild(visit);
+  };
+  visit(sourceFile);
+  writtenByFile.set(sourceFile, written);
+  return written;
+}
+
+/**
+ * A function or class expression takes its `name` from where it is written: a
+ * property definition names it after the key, a variable after the binding,
+ * an assignment to a property or an array element not at all. Moving one
+ * between those places changes that name.
+ */
+export function isAnonymousFunctionDefinition(node: ts.Expression): boolean {
+  let value = node;
+  while (
+    ts.isParenthesizedExpression(value) ||
+    ts.isAsExpression(value) ||
+    ts.isNonNullExpression(value) ||
+    ts.isTypeAssertionExpression(value) ||
+    ts.isSatisfiesExpression(value)
+  )
+    value = value.expression;
+  if (ts.isArrowFunction(value)) return true;
+  return (ts.isFunctionExpression(value) || ts.isClassExpression(value)) && !value.name;
+}
+
+/** Property names every plain object answers through `Object.prototype`. */
+export const OBJECT_PROTOTYPE_KEYS: ReadonlySet<string> = new Set([
+  ...Object.getOwnPropertyNames(Object.prototype),
+  "__proto__",
+]);

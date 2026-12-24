@@ -2,7 +2,14 @@ import * as ts from "typescript";
 import type { Artifact } from "../artifact.ts";
 import type { Pass } from "../pass.ts";
 import { recordDecision, siteOf } from "../artifact.ts";
-import { enclosingScope, findReferences, isMemberAccessObject } from "../analysis/references.ts";
+import {
+  enclosingScope,
+  findReferences,
+  isExportedBinding,
+  isInNestedFunction,
+  isMemberAccessObject,
+} from "../analysis/references.ts";
+import { isProvablyPure } from "../analysis/purity.ts";
 import { localEscapes } from "../analysis/escape.ts";
 import { reflectiveObservations } from "../analysis/usage.ts";
 import { computeSummaries, type FunctionSummary } from "../analysis/summaries.ts";
@@ -350,6 +357,50 @@ function isReturnOnlyEscapeAfterFieldState(
   return true;
 }
 
+/**
+ * The fold computes every field before the object exists under its name. Code
+ * that runs in between and can reach the name would have seen the object half
+ * built, and now sees the previous value, or none at all.
+ */
+function earlyObserver(
+  candidate: ShapeCandidate,
+  scope: ts.Node,
+  checker: ts.TypeChecker,
+): string | undefined {
+  const refs = findReferences(candidate.symbol, scope, checker);
+  const captured = refs.some((ref) => isInNestedFunction(ref, scope));
+  if (candidate.replacementKind === "assignment") {
+    if (captured) return "a closure can read the object while its fields are computed";
+    if (enclosingScope(candidate.anchorStatement) !== scope) {
+      return "the object is assigned outside the function that declares it";
+    }
+    if (isExportedBinding(candidate.declaration, checker)) {
+      return "another module can read the binding while its fields are computed";
+    }
+    for (let node = candidate.anchorStatement.parent; node !== scope; node = node.parent) {
+      if (ts.isTryStatement(node)) return "a handler can read the object half built";
+    }
+  } else if (captured && candidate.folds.some((fold) => !isProvablyPure(fold.value, checker))) {
+    return "a closure can read the object while its fields are computed";
+  }
+  // `o.hasOwnProperty("z")` and any method reading `this` can tell a field
+  // that is absent from one that holds undefined.
+  if (
+    candidate.folds.some((fold) => fold.state === "conditionally-assigned") &&
+    refs.some((ref) => {
+      const member = ref.parent;
+      return (
+        isMemberAccessObject(ref) &&
+        ts.isCallExpression(member.parent) &&
+        member.parent.expression === member
+      );
+    })
+  ) {
+    return "a method call can observe which fields exist";
+  }
+  return undefined;
+}
+
 function classify(
   candidate: ShapeCandidate,
   sourceFile: ts.SourceFile,
@@ -357,6 +408,8 @@ function classify(
   summaries: ReadonlyMap<ts.Symbol, FunctionSummary>,
 ): Verdict {
   const scope = enclosingScope(candidate.declaration);
+  const early = earlyObserver(candidate, scope, checker);
+  if (early) return { kind: "lint", reason: early, tier: 4 };
   const reflection = reflectiveBlocker(candidate, scope, checker, summaries);
   if (reflection) {
     return {

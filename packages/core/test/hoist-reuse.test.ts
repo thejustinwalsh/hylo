@@ -3,6 +3,8 @@ import { createStradaOracle } from "@hylo/oracle-strada";
 import type { DecisionRecord } from "../src/decision.ts";
 import { transform } from "../src/transform.ts";
 import { hoistReusePass } from "../src/passes/hoist-reuse.ts";
+import { defaultOptimizationPasses } from "../src/default-passes.ts";
+import { differential } from "./differential.ts";
 
 function run(code: string) {
   return transform(
@@ -80,5 +82,79 @@ describe("hoist-to-scratch reuse", () => {
     );
     expect(evalResult(out.code)).toBe(1);
     expect(applied(out).length).toBe(0);
+  });
+});
+
+describe("hoisting keeps each iteration's object apart", () => {
+  const use = "function use(p: { x: number }) { if (p.x) { return 1; } return 0; }\n";
+  const cases: readonly [name: string, code: string][] = [
+    [
+      "a closure keeps its own iteration's fields",
+      use +
+        "function probe() { const fns: (() => number)[] = []; for (let i = 0; i < 3; i++) { const v = { x: i }; use(v); fns.push(() => v.x); } return fns.map((f) => f()); }",
+    ],
+    [
+      "a field added in one iteration is absent in the next",
+      use +
+        "function probe() { const out: unknown[] = []; for (let i = 0; i < 3; i++) { const v: { x: number; tag?: number } = { x: i }; if (i === 0) v.tag = 1; out.push(v.tag); use(v); } return out; }",
+    ],
+    [
+      "two objects in one loop each get a scratch",
+      use +
+        "function probe() { let t = 0; for (let i = 0; i < 3; i++) { const a = { x: i }; const b = { x: i + 1 }; t += use(a) + use(b); } return t; }",
+    ],
+    [
+      "a key that is not an identifier",
+      use +
+        'function probe() { let t = 0; for (let i = 0; i < 3; i++) { const a = { "a-b": i, x: 1 }; t += use(a); } return t; }',
+    ],
+    [
+      "a callee closure keeps the object",
+      "const fns: (() => number)[] = [];\nfunction keep(p: { x: number }) { fns.push(() => p.x); }\n" +
+        "function probe() { fns.length = 0; for (let i = 0; i < 3; i++) { const v = { x: i }; keep(v); } return fns.map((f) => f()); }",
+    ],
+    [
+      "a callee returns the object through ||",
+      "function pick(p: object, d: object | null) { if (d) { return d; } return p || d; }\n" +
+        "function probe() { const kept: unknown[] = []; for (let i = 0; i < 3; i++) { const v = { x: i }; kept.push(pick(v, null)); } return kept; }",
+    ],
+    [
+      "a callee keeps the object through arguments",
+      "const kept: unknown[] = [];\nfunction keep(p: object) { kept.push(arguments[0]); }\n" +
+        "function probe() { kept.length = 0; for (let i = 0; i < 3; i++) { const v = { x: i }; keep(v); } return kept; }",
+    ],
+    [
+      "a callee keeps the object through a default parameter",
+      "const kept: unknown[] = [];\nfunction keep(p: object, q = p) { kept.push(q); }\n" +
+        "function probe() { kept.length = 0; for (let i = 0; i < 3; i++) { const v = { x: i }; keep(v); } return kept; }",
+    ],
+    [
+      "a callee adds a field",
+      "function mark(p: { x: number; seen?: boolean }) { if (p.seen) { p.x = -1; } p.seen = true; }\n" +
+        "function probe() { const out: number[] = []; for (let i = 0; i < 3; i++) { const v: { x: number; seen?: boolean } = { x: i }; mark(v); out.push(v.x); } return out; }",
+    ],
+    [
+      "a function field keeps the name its key gave it",
+      use +
+        'function probe() { let s = ""; for (let i = 0; i < 2; i++) { const v = { x: i, f: () => 1 }; use(v); s += v.f.name; } return s; }',
+    ],
+  ];
+  it.each(cases)("%s", (_name, code) => {
+    differential(code, [hoistReusePass]);
+  });
+
+  it("hoists both objects of one loop", () => {
+    const { applied } = differential(cases[2]![1], [hoistReusePass]);
+    expect(applied).toEqual(["hoist-reuse", "hoist-reuse"]);
+  });
+
+  it("picks a scratch name no earlier round used", () => {
+    const { applied } = differential(
+      use +
+        "function probe(n: number = 3) { let t = 0; for (let i = 0; i < n; i++) { const v = { x: i }; t += use(v); for (let j = 0; j < n; j++) { const w = { x: j }; t += use(({ a: w }).a) + v.x; } } return t; }",
+      defaultOptimizationPasses,
+      { strategy: "fixpoint" },
+    );
+    expect(applied.filter((name) => name === "hoist-reuse").length).toBeGreaterThan(1);
   });
 });
