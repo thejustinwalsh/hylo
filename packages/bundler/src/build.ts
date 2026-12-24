@@ -16,6 +16,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { DecisionRecord } from "@hylo/core";
 import { hylo } from "@hylo/plugin-vite";
+import { describeGaps, gameGaps, type Gap } from "./gaps.ts";
 import { transformNativeCss } from "../../host/dom-composition/native-css.mjs";
 import {
   describeShaders,
@@ -110,6 +111,8 @@ export interface BuildResult {
   /** The whole folder, with the native libraries and assets. */
   readonly bytes: number;
   readonly dynamic: readonly (DynamicAccess & { readonly file: string })[];
+  /** Where the game uses what the app cannot do like a browser. */
+  readonly gaps: readonly Gap[];
   /** The number of web font files in the app, or why they could not be saved. */
   readonly fonts: number | string;
   /** The number of changes that each optimizer pass made. */
@@ -224,12 +227,18 @@ export interface PageOptions {
   readonly scenes: boolean;
   /** Takes the optimizer's record of its changes to one file. */
   onDecisions(file: string, decisions: readonly DecisionRecord[]): void;
+  /** Takes the path of each file that the page is made from. */
+  source(path: string): void;
   /** Changes one bundled script so that Bun can drop unused parts of its runtime. */
   script(name: string, code: string): string;
 }
 
 /** Bundle the page with the game's own Vite and config, without changing its files. */
-const vitePage: PageBundler = async (root, dist, { optimize, scenes, onDecisions, script }) => {
+const vitePage: PageBundler = async (
+  root,
+  dist,
+  { optimize, scenes, onDecisions, source, script },
+) => {
   const vite = await loadVite(root);
   // Some configs read the working directory.
   const cwd = process.cwd();
@@ -267,7 +276,12 @@ const vitePage: PageBundler = async (root, dist, { optimize, scenes, onDecisions
         {
           name: "hylo:window",
           enforce: "post",
-          generateBundle(_: unknown, bundle: Record<string, { type: string; code: string }>) {
+          generateBundle(
+            this: { getModuleIds(): Iterable<string> },
+            _: unknown,
+            bundle: Record<string, { type: string; code: string }>,
+          ) {
+            for (const id of this.getModuleIds()) source(id.replace(/[?#].*$/, ""));
             for (const [name, chunk] of Object.entries(bundle))
               if (chunk.type === "chunk") chunk.code = script(name, chunk.code);
           },
@@ -287,9 +301,10 @@ export async function buildPage(
   optimize: Optimize,
   scenes = true,
   bundle = vitePage,
-): Promise<Pick<BuildResult, "dynamic" | "optimizations" | "fonts">> {
+): Promise<Pick<BuildResult, "dynamic" | "gaps" | "optimizations" | "fonts">> {
   const dynamic: (DynamicAccess & { file: string })[] = [];
   const optimizations: Record<string, number> = {};
+  const sources = new Set<string>();
   await bundle(root, dist, {
     optimize,
     scenes,
@@ -298,6 +313,7 @@ export async function buildPage(
         if (status === "applied")
           optimizations[optimization] = (optimizations[optimization] ?? 0) + 1;
     },
+    source: (path) => void sources.add(resolve(path)),
     script(file, code) {
       const result = resolveWindowAccess(code);
       for (const access of result.dynamic) dynamic.push({ file, ...access });
@@ -316,7 +332,7 @@ export async function buildPage(
     // Without the network, the app still works with the system's fonts.
     fonts = error instanceof Error ? error.message : String(error);
   }
-  return { dynamic, optimizations, fonts };
+  return { dynamic, gaps: gameGaps(root, sources), optimizations, fonts };
 }
 
 /** Rename a folder. On Windows a scanner can hold a new executable for a moment. */
@@ -531,5 +547,6 @@ export function describe(result: BuildResult): string {
   else if (result.fonts) lines.push(`web fonts: ${result.fonts}`);
   for (const { file, line, text } of result.dynamic)
     lines.push(`warning: ${file}:${line} reads the window by a run-time name: ${text}`);
+  lines.push(...describeGaps(result.gaps));
   return lines.join("\n");
 }

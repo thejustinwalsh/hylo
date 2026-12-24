@@ -17,6 +17,7 @@
     "bin",
     "bun.js",
     "dist",
+    "oxlint.js",
     "src/bun.ts",
     "src/script.ts",
     "src/vite.ts",
@@ -28,6 +29,7 @@
       "types": "./src/bun.ts",
       "default": "./bun.js"
     },
+    "./oxlint": "./oxlint.js",
     "./script": "./src/script.ts",
     "./vite": {
       "types": "./src/vite.ts",

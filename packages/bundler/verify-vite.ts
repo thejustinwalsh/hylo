@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { missingApis, missingMethods } from "./src/missing-apis.ts";
 
 const repository = fileURLToPath(new URL("../..", import.meta.url));
 const tools = process.argv.slice(2);
@@ -58,7 +59,10 @@ export default {
       );
     // Vite links the styles of a module that the game imports later, and waits for them.
     mkdirSync(join(game, "panel"));
-    writeFileSync(join(game, "panel/panel.css"), ".panel { width: 123px; height: 45px }\n");
+    writeFileSync(
+      join(game, "panel/panel.css"),
+      ".panel { width: 123px; height: 45px }\n.name { text-overflow: ellipsis }\n",
+    );
     writeFileSync(
       join(game, "panel/panel.js"),
       `import "./panel.css";
@@ -75,6 +79,17 @@ const context = canvas.getContext("2d");
 context.font = "20px Arial";
 context.fillText("Hylo", (64 - context.measureText("Hylo").width) / 2, 40);
 window.__label(canvas);
+// The build warns about each of these, so the app must not have it.
+const has = (path) => path.split(".").reduce((value, name) => value?.[name], globalThis) != null;
+const present = [
+  ...${JSON.stringify(Object.keys(missingApis))}.filter(has),
+  ...${JSON.stringify(Object.keys(missingMethods))}.filter((name) => canvas[name] != null),
+];
+// The build also runs the page in Chrome.
+if (!navigator.userAgent.includes("Chrome")) {
+  if (present.length) throw new Error("The app has " + present.join(", "));
+  console.log("missing APIs checked");
+}
 console.log("panel styled");
 `,
     );
@@ -89,11 +104,14 @@ await import("./panel/panel.js");
       tool === "bun"
         ? ["bun", "build.ts"]
         : [process.execPath, join(game, "node_modules/vite/bin/vite.js"), "build"];
-    execFileSync(command[0]!, command.slice(1), {
+    const log = execFileSync(command[0]!, command.slice(1), {
       cwd: game,
-      stdio: ["ignore", "ignore", "inherit"],
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
       timeout: 120_000,
     });
+    if (!log.includes("warning: text-overflow: ellipsis") || !log.includes("panel/panel.css:2:9"))
+      throw new Error("The build did not warn about the styles:\n" + log);
     if (!existsSync(join(game, "dist/index.html"))) throw new Error("There is no web build");
     const left = readdirSync(game).filter((name) => name.startsWith("dist-native."));
     if (left.length) throw new Error("The build left " + left.join(", "));
@@ -108,6 +126,7 @@ await import("./panel/panel.js");
       errors: string[];
     };
     if (report.errors.length) throw new Error(report.errors.join("\n"));
+    if (!output.includes("missing APIs checked")) throw new Error("The APIs were not checked");
     if (!output.includes("panel styled")) throw new Error("The game's lazy styles did not load");
     if (!report.presented) throw new Error("The app drew no frame");
     console.log(

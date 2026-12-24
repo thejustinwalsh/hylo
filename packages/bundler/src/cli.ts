@@ -3,6 +3,7 @@ import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { build, describe, unsupported } from "./build.ts";
 import { serve } from "./dev.ts";
+import { check } from "./gaps.ts";
 import { readPlist } from "./mac-app.ts";
 import { installBrowser } from "./native-app.ts";
 import { record } from "./record.ts";
@@ -14,6 +15,7 @@ const usage = `Usage: hylo dev [folder]
                   [--category type] [--info-plist file] [--entitlements file] [--sign identity]
        hylo record [folder] [--scripts] [--play script]... [--seconds N] [--check | --replace]
        hylo splash [folder] [--splash file] [--shot out.png]
+       hylo check [folder]
        hylo browser [--with-deps]
 
 hylo dev starts the game's Vite dev server and opens the game in a native window, with hot updates.
@@ -47,6 +49,9 @@ Later builds compile everything in that folder. Record as many sessions as you l
 --replace drops the earlier recordings, for example after a three.js update.
 
 hylo splash shows the splash page with made-up progress. --shot writes one frame to a PNG instead.
+
+hylo check lists where the game uses CSS, HTML or browser APIs that the app cannot reproduce, and what to use instead.
+It reads every source file in the folder and fails if it finds any. hylo build gives the same warnings for the files in the game.
 
 hylo browser downloads a Chromium for builds on a system without Google Chrome.
 --with-deps also installs the system packages that it needs.`;
@@ -91,16 +96,22 @@ try {
     const reason = unsupported();
     if (reason) throw new Error(reason);
     await serve(root);
+  } else if (command === "check" && Object.keys(values).length === 0) {
+    const warnings = check(root);
+    console.log(
+      warnings.length ? warnings.join("\n") : "The app can do everything that the game uses.",
+    );
+    if (warnings.length) process.exitCode = 1;
   } else if (command === "browser") {
     if (!installBrowser(!!values["with-deps"])) process.exitCode = 1;
   } else if (command === "record") {
-    const { play = [], seconds, check = false } = values;
-    if (check && values.replace) throw new Error(usage);
+    const { play = [], seconds, check: verify = false } = values;
+    if (verify && values.replace) throw new Error(usage);
     if (seconds !== undefined && !(Number(seconds) > 0)) throw new Error(usage);
     const result = await record({
       root,
       play,
-      check,
+      check: verify,
       scripts: !!values.scripts,
       replace: !!values.replace,
       ...(seconds !== undefined && { seconds: Number(seconds) }),

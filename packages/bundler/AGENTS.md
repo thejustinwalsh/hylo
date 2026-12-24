@@ -35,6 +35,31 @@ The Metal shader cache below exists only on macOS. On Linux and Windows the app 
 
 A build draws the page's canvas textures in Google Chrome. Set `HYLO_CHROME` to use another Chromium browser, or run `hylo browser` to download one.
 
+## CSS and browser APIs
+
+An app draws the page with Blitz, not with a browser. Three steps close the differences, in this order:
+
+1. The host draws it. [host/blitz-dom](../host/blitz-dom) patches Blitz or adds the API.
+2. The build rewrites it. [native-css.mjs](../host/dom-composition/native-css.mjs) turns CSS that Blitz draws differently into CSS that looks the same.
+3. The build warns. [src/gaps.ts](src/gaps.ts) lists the rest, with the place in the game's source and what to use instead.
+
+```text
+warning: text-overflow: ellipsis: The text is cut without the dots. Shorten it in the game. (src/hud.css:155:3)
+```
+
+A warning never stops a build. A name that a script tests for, as in `navigator.vibrate?.(10)`, gets none. `hylo check <folder>` gives the same warnings without a build, for every source file in the folder, and fails if there are any.
+
+[src/oxlint.ts](src/oxlint.ts) shows them for scripts in the editor, with Oxlint or ESLint:
+
+```json
+{
+  "jsPlugins": [{ "name": "hylo", "specifier": "../hylo/packages/bundler/oxlint.js" }],
+  "rules": { "hylo/native-app": "warn" }
+}
+```
+
+After a change to the host, compare it with Chrome (`css-support.ts` in host/blitz-dom) and remove what now works from `gaps.ts` or [src/missing-apis.ts](src/missing-apis.ts). `verify-vite.ts` fails if the app has an API that the build warns about.
+
 ## Vite plugin
 
 [src/vite.ts](src/vite.ts) makes a game's own `vite build` write the app beside the web build. It takes the options of `hylo build`, with paths from the Vite root:
