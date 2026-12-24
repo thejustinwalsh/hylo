@@ -14,8 +14,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 # The SDK has the compiler, cmake and most headers. Install only what is
 # missing of the headers that SDL3 needs for X11, Wayland and audio.
+# MORE_PACKAGES is for the build with HYLO_ONE_WGPU, which needs libclang.
+ARG MORE_PACKAGES=""
 RUN missing=""; \
-    for package in curl libasound2-dev libdrm-dev libgbm-dev libpulse-dev libwayland-dev \
+    for package in $MORE_PACKAGES curl libasound2-dev libdrm-dev libgbm-dev libpulse-dev libwayland-dev \
         libx11-dev libxcursor-dev libxext-dev libxfixes-dev libxi-dev libxkbcommon-dev \
         libxrandr-dev pkg-config; do \
       dpkg -s "$package" >/dev/null 2>&1 || missing="$missing $package"; \

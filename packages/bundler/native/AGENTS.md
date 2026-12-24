@@ -44,6 +44,8 @@ node packages/bundler/native/linkage.mjs check packages/bundler/platforms/<key>/
 
 `licenses.mjs` writes `THIRD-PARTY-LICENSES.txt` with the license of every Rust crate in the Blitz DOM library. The SDL3 license is copied by the build.
 
+With `HYLO_ONE_WGPU=1`, both build scripts put wgpu-native and Blitz into one library, `libwgpu_native`, and leave out `libhylo_blitz_dom`. See [one-wgpu](../../host/one-wgpu). It needs libclang: the Xcode tools and the LLVM of the Windows runners have it, and the Linux image installs it. `licenses.mjs`, `publish.mjs` and the bundler look at which of the two files the package has. `linkage/` has a record for each.
+
 ## Linkage check
 
 [linkage.mjs](linkage.mjs) records for each library what it needs, where it looks for it, and the oldest system it loads on. The files are in [linkage/](linkage). The check fails when a build differs from them, when a library refers to a path of the build machine, when a macOS library is not signed, or when a Linux library needs a glibc newer than `--max-glibc`. After an intended change, run `capture` in place of `check` on that system, or copy the text that the failed check prints, and commit it.

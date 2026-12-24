@@ -1,0 +1,14 @@
+# linkage v1
+format macho
+id @rpath/libwgpu_native.dylib
+load /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+load /System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+load /System/Library/Frameworks/CoreText.framework/Versions/A/CoreText
+load /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+load /System/Library/Frameworks/Metal.framework/Versions/A/Metal
+load /System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore
+load /usr/lib/libSystem.B.dylib
+load /usr/lib/libiconv.2.dylib
+load /usr/lib/libobjc.A.dylib
+minos 13.0
+codesign present
