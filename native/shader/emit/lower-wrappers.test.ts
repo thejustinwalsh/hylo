@@ -10,9 +10,8 @@
 //   BypassNode     — bypass(vec3, float): returns the vec3 value, ignores the float call.
 //   IsolateNode    — cache(vec3): the deprecated cache() helper creates IsolateNode; wraps vec3.
 //   DebugNode      — debug(vec3): wraps vec3 with a build-time console.log side-effect.
-//   ParameterNode  — parameter('vec3', 'p'): leaf node; we emit a zero vec3 placeholder.
-//   BitcastNode    — floatBitsToInt(float): reinterpret float bits; we forward the f32 value
-//                    (integer SSA not yet supported — see lower-wrappers.ts for rationale).
+//   ParameterNode  — parameter('vec3', 'p'): refused, because no call binds it.
+//   BitcastNode    — floatBitsToInt(float): refused, because an f32 cannot carry integer bits.
 //
 // IsolateNode note: `isolate` is not a direct export of three.tsl.js r184; we use the
 // deprecated `cache()` alias which still produces IsolateNode instances at runtime.
@@ -31,6 +30,7 @@ import { join } from "node:path";
 import { materialize } from "./materialize.ts";
 import { captureIr } from "./capture-ir.ts";
 import { composeFragment } from "./compose.ts";
+import { UnsupportedShader } from "./lower.ts";
 import { serializeSpirvText } from "../m2/serialize.ts";
 
 const TSL = (await import(process.env.HYLO_THREE_TSL ?? "three/tsl")) as Record<string, unknown>;
@@ -184,11 +184,10 @@ if (!debug) {
 }
 
 // ---------------------------------------------------------------------------
-// Test 4 — ParameterNode
+// Test 4 — ParameterNode is refused
 //
-//   parameter('vec3', 'p') is a leaf node (zero operands) with nodeType='vec3'.
-//   We emit a zero vec3 constant as a type-correct placeholder.
-//   The output colour should be (0,0,0,1) — black but structurally valid SPIR-V.
+//   parameter('vec3', 'p') has no value in a captured graph. The emitter must
+//   refuse it. It used to emit a zero vector.
 // ---------------------------------------------------------------------------
 if (!parameter) {
   console.log("  SKIP: ParameterNode — TSL.parameter not exported in this build");
@@ -196,45 +195,28 @@ if (!parameter) {
 } else {
   const param = parameter("vec3", "p") as { x: unknown; y: unknown; z: unknown };
   const root = vec4(param.x, param.y, param.z, float(1));
-  const { spv } = compileGraph(root);
-
-  assertMagic("ParameterNode", spv);
-  if (hasSpirvCross) {
-    const glsl = roundTripGlsl(spv);
-    assert.match(glsl, /void main/, "ParameterNode: round-trip GLSL has entry point");
-  }
-  console.log("  PASS: ParameterNode (leaf; zero vec3 emitted as placeholder)");
+  assert.throws(() => compileGraph(root), UnsupportedShader, "ParameterNode is refused");
+  console.log("  PASS: ParameterNode (refused: no call binds it)");
   passed++;
 }
 
 // ---------------------------------------------------------------------------
-// Test 5 — BitcastNode (via floatBitsToInt)
+// Test 5 — BitcastNode is refused
 //
-//   floatBitsToInt(f) creates a BitcastNode with conversionType='int', inputType='float'.
-//   Those fields are not captured in IrNode (capture-ir.ts does not serialise them),
-//   and our SSA type system has no i32 slot. We forward ops[0] — the float passes through.
-//   The test graph wraps the result in a vec4; the SPIR-V is well-typed throughout.
+//   floatBitsToInt(0.5) is 1056964608. The emitter has only f32 values and
+//   used to forward 0.5. It must refuse, and the message names the cast.
 // ---------------------------------------------------------------------------
 if (!floatBitsToInt) {
   console.log("  SKIP: BitcastNode — TSL.floatBitsToInt not exported in this build");
   skipped++;
 } else {
-  const f = float(0.5);
-  // floatBitsToInt returns something typed as 'int' in TSL; we use it as a scalar
-  // in a vec4 constructor — TSL auto-promotes the int to float at the JoinNode level,
-  // which in our type system is already f32. The whole graph stays f32.
-  const bits = floatBitsToInt(f);
-  const root = vec4(bits, float(0), float(0), float(1));
-  const { spv } = compileGraph(root);
-
-  assertMagic("BitcastNode", spv);
-  if (hasSpirvCross) {
-    const glsl = roundTripGlsl(spv);
-    assert.match(glsl, /void main/, "BitcastNode: round-trip GLSL has entry point");
-  }
-  console.log(
-    "  PASS: BitcastNode (operand 0 forwarded; integer reinterpretation not representable in f32-only SSA — documented limitation)",
+  const root = vec4(floatBitsToInt(float(0.5)), float(0), float(0), float(1));
+  assert.throws(
+    () => compileGraph(root),
+    (error) => error instanceof UnsupportedShader && /float to int/.test(error.message),
+    "BitcastNode is refused",
   );
+  console.log("  PASS: BitcastNode (refused: an f32 cannot carry integer bits)");
   passed++;
 }
 

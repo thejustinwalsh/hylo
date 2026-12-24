@@ -2,8 +2,8 @@
   "schemaVersion": "hylo.tsl-coverage.v0",
   "source": "three/tsl",
   "total": 631,
-  "verified": 387,
-  "blocked": 244,
+  "verified": 378,
+  "blocked": 253,
   "unmapped": 0,
   "byCategory": {
     "lighting-material": 20,
@@ -666,8 +666,8 @@
       "name": "bitcast",
       "kind": "function",
       "category": "other",
-      "status": "verified",
-      "test": "native/shader/emit/verify-general.ts"
+      "status": "blocked",
+      "reason": "refused: an f32 value cannot carry integer bits (the emitter has only f32)"
     },
     {
       "name": "blendBurn",
@@ -1254,8 +1254,8 @@
       "name": "drawIndex",
       "kind": "value",
       "category": "other",
-      "status": "verified",
-      "test": "native/shader/emit/verify-general.ts"
+      "status": "blocked",
+      "reason": "refused: no lowering for the draw index"
     },
     {
       "name": "dynamicBufferAttribute",
@@ -1352,15 +1352,15 @@
       "name": "floatBitsToInt",
       "kind": "function",
       "category": "other",
-      "status": "verified",
-      "test": "native/shader/emit/verify-general.ts"
+      "status": "blocked",
+      "reason": "refused: an f32 value cannot carry integer bits (the emitter has only f32)"
     },
     {
       "name": "floatBitsToUint",
       "kind": "function",
       "category": "other",
-      "status": "verified",
-      "test": "native/shader/emit/verify-general.ts"
+      "status": "blocked",
+      "reason": "refused: an f32 value cannot carry integer bits (the emitter has only f32)"
     },
     {
       "name": "floor",
@@ -1618,8 +1618,8 @@
       "name": "instanceIndex",
       "kind": "value",
       "category": "accessor",
-      "status": "verified",
-      "test": "native/shader/emit/verify-general.ts"
+      "status": "blocked",
+      "reason": "refused: InstanceIndex exists only in the vertex stage, and the emitter has no vertex stage"
     },
     {
       "name": "instancedArray",
@@ -1660,8 +1660,8 @@
       "name": "intBitsToFloat",
       "kind": "function",
       "category": "other",
-      "status": "verified",
-      "test": "native/shader/emit/verify-general.ts"
+      "status": "blocked",
+      "reason": "refused: an f32 value cannot carry integer bits (the emitter has only f32)"
     },
     {
       "name": "interleavedGradientNoise",
@@ -2990,8 +2990,8 @@
       "name": "parameter",
       "kind": "function",
       "category": "other",
-      "status": "verified",
-      "test": "native/shader/emit/verify-general.ts"
+      "status": "blocked",
+      "reason": "refused: no call binds the parameter in a captured graph"
     },
     {
       "name": "pass",
@@ -4075,8 +4075,8 @@
       "name": "uintBitsToFloat",
       "kind": "function",
       "category": "other",
-      "status": "verified",
-      "test": "native/shader/emit/verify-isolated.ts"
+      "status": "blocked",
+      "reason": "refused: an f32 value cannot carry integer bits (the emitter has only f32)"
     },
     {
       "name": "uniform",
@@ -4243,8 +4243,8 @@
       "name": "vertexIndex",
       "kind": "value",
       "category": "other",
-      "status": "verified",
-      "test": "native/shader/emit/verify-general.ts"
+      "status": "blocked",
+      "reason": "refused: VertexIndex exists only in the vertex stage, and the emitter has no vertex stage"
     },
     {
       "name": "vertexStage",

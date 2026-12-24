@@ -1,77 +1,57 @@
-// M12 — vertex/instance INDEX built-in lowerings for the general emitter.
+// M12 — vertex and instance index built-ins for the general emitter.
 //
-// Registers one node type into REGISTRY:
+//   IndexNode scope "vertex"   → VertexIndex built-in   (i32 Input) → ConvertSToF → f32
+//   IndexNode scope "instance" → InstanceIndex built-in (i32 Input) → ConvertSToF → f32
 //
-//   IndexNode  → VertexIndex built-in (i32 Input) → ConvertSToF → f32
+// Both built-ins exist only in the vertex stage. three.js passes them to a
+// fragment shader through a flat varying that its vertex shader writes. This
+// compiler emits no vertex stage, so a fragment module refuses an IndexNode.
+// The old lowering read VertexIndex in the fragment module for every scope,
+// which is not valid SPIR-V and gave an instance index the vertex's number.
 //
-// SCOPE CAVEAT — captureIr does not persist the `scope` field (not in the
-// recognised IrNode attribute set: method/op/components/nodeType/value). All
-// IndexNode instances therefore look identical in the captured IR regardless of
-// whether the TSL graph was built from `vertexIndex` (scope="vertex"),
-// `instanceIndex` (scope="instance"), or `drawIndex` (scope="draw"). This
-// lowering defaults to VertexIndex for all IndexNode occurrences. Distinguishing
-// scopes requires a captureIr extension (add `scope` to IrNode and the capture
-// pass), which is tracked as a follow-up.
+// "draw" and any other scope are refused in every stage: there is no lowering
+// for DrawIndex yet.
 //
-// InstanceNode / InstancedMeshNode / BatchNode are not registered here:
-// construction requires a real Mesh/geometry object and cannot be done headlessly
-// (building them without a renderer throws or returns a broken node). Those node
-// types are left for the instanced-mesh milestone.
+// The index is converted to f32 because every value of this emitter is an f32.
+// That is exact up to 2^24.
 //
-// Built-in declaration pattern (mirrors lower-bindings.ts):
-//   spirv.GlobalVariable @vertexIndex built_in("VertexIndex") : !spirv.ptr<i32, Input>
-//   → load via spirv.Load "Input" → i32
-//   → convert via spirv.ConvertSToF %i : i32 to f32
-//   → return {ssa: %f, ty: "f32"}
-//
-// A per-ctx WeakMap guards single-declaration-per-module: any number of
-// IndexNode uses in one composed module share the one @vertexIndex global.
-// (Verified: duplicate built_in("VertexIndex") declarations cause an MLIR
-// redefinition error; the WeakMap prevents that.)
+// InstanceNode, InstancedMeshNode and BatchNode are not registered: they need a
+// real mesh and cannot be built without a renderer.
 
 import {
   REGISTRY,
+  UnsupportedShader,
   type EmitCtx,
   type IrNode,
   type LoweredValue,
 } from "./lower.ts";
 
-// ---------------------------------------------------------------------------
-// Per-ctx memo: one entry per ctx so the global is declared exactly once.
-// ---------------------------------------------------------------------------
+const BUILT_INS: Record<string, string> = { vertex: "VertexIndex", instance: "InstanceIndex" };
 
-interface VertexIndexSlot {
-  ssa: string; // the loaded i32 SSA (we convert to f32 inline on each use)
-}
+// One declaration of each built-in per module: a second one is an MLIR redefinition error.
+const declared = new WeakMap<EmitCtx, Map<string, string>>();
 
-const viMemo = new WeakMap<EmitCtx, VertexIndexSlot>();
-
-// ---------------------------------------------------------------------------
-// IndexNode → VertexIndex built-in (i32) → ConvertSToF → f32
-//
-// Scope note: captureIr drops the .scope field, so we cannot distinguish
-// vertexIndex / instanceIndex / drawIndex at lowering time. All IndexNode
-// occurrences map to VertexIndex. See module comment above.
-// ---------------------------------------------------------------------------
-REGISTRY.IndexNode = (_node: IrNode, _ops: readonly LoweredValue[], ctx: EmitCtx): LoweredValue => {
-  let slot = viMemo.get(ctx);
-  if (!slot) {
-    // Declare the VertexIndex built-in input once per module.
-    ctx.globals.push(`  spirv.GlobalVariable @vertexIndex built_in("VertexIndex") : !spirv.ptr<i32, Input>`);
-
-    // Load it in the preamble (hoisted before the body).
-    const addrSsa = "%vi_addr";
-    const valSsa = "%vi_i32";
-    ctx.preamble.push(`    ${addrSsa} = spirv.mlir.addressof @vertexIndex : !spirv.ptr<i32, Input>`);
-    ctx.preamble.push(`    ${valSsa} = spirv.Load "Input" ${addrSsa} : i32`);
-
-    slot = { ssa: valSsa };
-    viMemo.set(ctx, slot);
+REGISTRY.IndexNode = (node: IrNode, _ops: readonly LoweredValue[], ctx: EmitCtx): LoweredValue => {
+  const builtIn = BUILT_INS[node.scope ?? ""];
+  if (!builtIn) throw new UnsupportedShader(node, `no lowering for the index scope '${node.scope}'`);
+  if (ctx.stage !== "vertex")
+    throw new UnsupportedShader(
+      node,
+      `${builtIn} exists only in the vertex stage, and no vertex stage passes it to this one`,
+    );
+  let slots = declared.get(ctx);
+  if (!slots) declared.set(ctx, (slots = new Map()));
+  let loaded = slots.get(builtIn);
+  if (!loaded) {
+    const name = `@${node.scope}Index`;
+    ctx.globals.push(`  spirv.GlobalVariable ${name} built_in("${builtIn}") : !spirv.ptr<i32, Input>`);
+    const address = `%${node.scope}_index_addr`;
+    loaded = `%${node.scope}_index`;
+    ctx.preamble.push(`    ${address} = spirv.mlir.addressof ${name} : !spirv.ptr<i32, Input>`);
+    ctx.preamble.push(`    ${loaded} = spirv.Load "Input" ${address} : i32`);
+    slots.set(builtIn, loaded);
   }
-
-  // ConvertSToF: i32 → f32. Each use gets its own SSA name (body lines are
-  // cheap and the MLIR/SPIR-V back end will CSE them if needed).
-  const f = ctx.fresh();
-  ctx.body.push(`    ${f} = spirv.ConvertSToF ${slot.ssa} : i32 to f32`);
-  return { ssa: f, ty: "f32" };
+  const value = ctx.fresh();
+  ctx.body.push(`    ${value} = spirv.ConvertSToF ${loaded} : i32 to f32`);
+  return { ssa: value, ty: "f32" };
 };

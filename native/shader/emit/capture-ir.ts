@@ -26,6 +26,9 @@ export interface IrNode {
   readonly value?: ConstValue; // ConstNode literal
   readonly source?: string; // ColorSpaceNode: source color space (e.g. "srgb", "srgb-linear", "WorkingColorSpace")
   readonly target?: string; // ColorSpaceNode: target color space
+  readonly scope?: string; // IndexNode: "vertex", "instance" or "draw"
+  readonly conversionType?: string; // BitcastNode: the type the bits are read as
+  readonly inputType?: string; // BitcastNode: the type the bits come from
 }
 
 export interface IrGraph {
@@ -45,6 +48,9 @@ export interface RawNode {
   readonly value?: unknown;
   readonly source?: string; // ColorSpaceNode: source color space
   readonly target?: string; // ColorSpaceNode: target color space
+  readonly scope?: unknown;
+  readonly conversionType?: unknown;
+  readonly inputType?: unknown;
 }
 
 /** Infer a type tag (mat3/mat4) from a uniform's matrix value, so the lowering picks the right
@@ -95,6 +101,9 @@ export function captureIr(root: RawNode): IrGraph {
       value: n.value !== undefined ? normalizeValue(n.value) : undefined,
       source: typeof n.source === "string" ? n.source : undefined,
       target: typeof n.target === "string" ? n.target : undefined,
+      scope: typeof n.scope === "string" ? n.scope : undefined,
+      conversionType: typeof n.conversionType === "string" ? n.conversionType : undefined,
+      inputType: typeof n.inputType === "string" ? n.inputType : undefined,
     };
     nodes.set(n.id, node);
     for (const child of n.getChildren()) operands.push(visit(child));

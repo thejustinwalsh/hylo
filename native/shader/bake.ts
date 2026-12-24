@@ -5,6 +5,7 @@ import type { ShaderStage } from "./runtime/manifest.ts";
 import { materialize } from "./emit/materialize.ts";
 import { captureIr } from "./emit/capture-ir.ts";
 import { composeFragment } from "./emit/compose.ts";
+import { UnsupportedShader } from "./emit/lower.ts";
 import { serializeSpirvText } from "./m2/serialize.ts";
 import {
   type ShaderBuildInput,
@@ -97,7 +98,16 @@ export function bakeShaders(
   outDir: string,
 ): { result: BuildResult; fallback: FallbackReport[] } {
   const { emittable, fallback } = gateMaterials(materials, verified);
-  const inputs = emittable.map((m) => emitMaterial(m, tsl));
+  const inputs: ShaderBuildInput[] = [];
+  for (const m of emittable) {
+    try {
+      inputs.push(emitMaterial(m, tsl));
+    } catch (error) {
+      // The emitter refuses a graph that it cannot compile correctly.
+      if (!(error instanceof UnsupportedShader)) throw error;
+      fallback.push({ name: m.name, stage: m.stage, reason: error.message });
+    }
+  }
   const result = buildShaderManifest(inputs, outDir);
   return { result, fallback };
 }
