@@ -25,6 +25,7 @@ function canDiscard(expression: ts.Expression, checker: ts.TypeChecker): boolean
   const mayDispatch = (node: ts.Node): boolean => {
     if (ts.isFunctionLike(node)) return false;
     if (ts.isPropertyAccessExpression(node)) return true;
+    if (ts.isIdentifier(node) && !isInitializedBinding(node, checker)) return true;
     if (ts.isPrefixUnaryExpression(node) && node.operator !== ts.SyntaxKind.ExclamationToken) {
       return numericLiteralValue(node.operand) === undefined;
     }
@@ -46,6 +47,41 @@ function canDiscard(expression: ts.Expression, checker: ts.TypeChecker): boolean
     return ts.forEachChild(node, mayDispatch) ?? false;
   };
   return !mayDispatch(expression);
+}
+
+/**
+ * Reading a `let`, `const` or class binding before its declaration has run
+ * throws. Only a binding that is declared earlier in a block around the read,
+ * or that has no such dead zone, is known to be readable.
+ */
+function isInitializedBinding(node: ts.Identifier, checker: ts.TypeChecker): boolean {
+  const parent = node.parent;
+  if (parent && (ts.isPropertyAssignment(parent) || ts.isPropertyAccessExpression(parent))) {
+    if (parent.name === node) return true;
+  }
+  const symbol =
+    parent && ts.isShorthandPropertyAssignment(parent)
+      ? checker.getShorthandAssignmentValueSymbol(parent)
+      : checker.getSymbolAtLocation(node);
+  if (!symbol) return false;
+  if (symbol === checker.getSymbolAtLocation(node) && node.text === "undefined") {
+    if (!symbol.valueDeclaration) return true;
+  }
+  const declaration = symbol.valueDeclaration;
+  if (!declaration || declaration.getSourceFile() !== node.getSourceFile()) return false;
+  if (ts.isParameter(declaration) || ts.isFunctionDeclaration(declaration)) return true;
+  if (!ts.isVariableDeclaration(declaration)) return false;
+  const list = declaration.parent;
+  if (!ts.isVariableDeclarationList(list)) return false;
+  if ((list.flags & ts.NodeFlags.BlockScoped) === 0) return true;
+  const block = list.parent.parent;
+  return (
+    ts.isVariableStatement(list.parent) &&
+    (ts.isBlock(block) || ts.isSourceFile(block)) &&
+    declaration.end <= node.pos &&
+    node.end <= block.end &&
+    enclosingScope(declaration) === enclosingScope(node)
+  );
 }
 
 function booleanLiteralValue(node: ts.Expression): boolean | undefined {

@@ -6,6 +6,8 @@ import { createStradaOracle } from "@hylo/oracle-strada";
 import type { DecisionRecord } from "../src/decision.ts";
 import { transform } from "../src/transform.ts";
 import { inlinePass } from "../src/passes/inline.ts";
+import { defaultOptimizationPasses } from "../src/default-passes.ts";
+import { differential } from "./differential.ts";
 
 function run(code: string) {
   return transform(
@@ -316,5 +318,131 @@ describe("inlining", () => {
     // inc() runs once -> c = 1, twice(1) = 2. Inlining would run inc() twice.
     expect(evalResult(out.code)).toBe(2);
     expect(applied(out).length).toBe(0);
+  });
+});
+
+describe("inlining keeps what a call guarantees", () => {
+  const cases: readonly [name: string, code: string, fileName?: string][] = [
+    [
+      "an object argument is created once",
+      "function same(a: object) { return a === a; }\nfunction probe() { return same({}); }",
+    ],
+    [
+      "a local of the helper is created once",
+      "function pair(a: number) { const t = [a]; return [t, t]; }\n" +
+        "function probe() { const r = pair(1); return r[0] === r[1]; }",
+    ],
+    [
+      "a returned closure keeps the value it was called with",
+      "function later(a: number) { return () => a; }\n" +
+        "function probe() { let x = 1; const read = later(x); x = 2; return read(); }",
+    ],
+    [
+      "a returned closure does not re-run its argument",
+      "function later(a: number) { return () => a; }\n" +
+        "function probe() { let n = 0; const read = later(n++); read(); read(); return n; }",
+    ],
+    [
+      "this is the helper's own",
+      "function self() { return [this]; }\n" +
+        "function probe() { const o = { m() { return self()[0] === undefined; } }; return o.m(); }",
+      "probe.js",
+    ],
+    [
+      "an async helper returns a promise",
+      "async function next(a: number) { return a + 1; }\nfunction probe() { return typeof next(1); }",
+    ],
+    [
+      "a generator helper does not run when called",
+      "function* mark(a: { x: number }) { a.x = 1; }\n" +
+        "function probe() { const o = { x: 0 }; mark(o); return o.x; }",
+    ],
+    [
+      "a caller name equal to a helper local is not captured",
+      "function swap(list: number[], i: number) { const tmp = list[0]!; list[0] = list[i]!; list[i] = tmp; }\n" +
+        "function probe() { const tmp = [1, 2]; swap(tmp, 1); return tmp; }",
+    ],
+    [
+      "a void helper reads its argument once, before its own writes",
+      "function set(o: { a: number; b: number }, v: number) { o.a = 1; o.b = v; }\n" +
+        "function probe() { const p = { a: 5, b: 0 }; set(p, p.a); return p.b; }",
+    ],
+    [
+      "a void helper stores one object argument, not a copy per use",
+      "function both(o: { a?: object; b?: object }, v: object) { o.a = v; o.b = v; }\n" +
+        "function probe() { const o: { a?: object; b?: object } = {}; both(o, {}); return o.a === o.b; }",
+    ],
+    [
+      "a shorthand property in a void helper names the parameter",
+      "function put(o: { box?: { v: number } }, v: number) { o.box = { v }; }\n" +
+        "function probe() { const p: { box?: { v: number } } = {}; put(p, 3); return p; }",
+    ],
+    [
+      "an earlier argument is read before a later one runs (declaration)",
+      "function add(a: number, b: number) { return a + b; }\n" +
+        "function probe() { let n = 1; const bump = () => { n = 10; return 1; }; const r = add(n, bump()); return r; }",
+    ],
+    [
+      "an earlier argument is read before a later one runs (if condition)",
+      "function over(a: number, b: number) { return a + b > 5; }\n" +
+        "function probe() { let n = 1; const bump = () => { n = 10; return 1; }; if (over(n, bump())) return 1; return 0; }",
+    ],
+    [
+      "a reassigned function is not the declared one",
+      "function f(a) { return a + 1; }\n" +
+        "function probe() { f = function (a) { return a + 100; }; return f(1); }",
+      "probe.js",
+    ],
+    [
+      "the last of two declarations is the one called",
+      "function probe() { function f(a) { return 1 + a; } function f(a) { return 2 + a; } return f(0); }",
+      "probe.js",
+    ],
+    [
+      "an argument is evaluated even when the helper never reads it",
+      "function pick(a: number) { return false && a; }\nfunction probe() { let n = 0; pick(n++); return n; }",
+    ],
+    [
+      "every field of an object argument is evaluated",
+      "function getX(p: { x: number; y: number }) { return p.x; }\n" +
+        "function probe() { let n = 0; getX({ x: 1, y: n++ }); return n; }",
+    ],
+    [
+      "a returned method is called without a receiver",
+      "function getF(p: { f: () => boolean }) { return p.f; }\n" +
+        "function probe() { const o = { f() { return (this as unknown) === undefined; } }; return getF(o)(); }",
+    ],
+    [
+      "a getter declared by defineProperty runs once",
+      "class C { constructor() { this.n = 0; } }\n" +
+        'Object.defineProperty(C.prototype, "bump", { get() { return ++this.n; } });\n' +
+        "function twice(a) { return a + a; }\n" +
+        "function probe() { const c = new C(); return twice(c.bump); }",
+      "probe.js",
+    ],
+  ];
+  it.each(cases)("%s", (_name, code, fileName) => {
+    differential(code, [inlinePass], fileName ? { fileName } : {});
+  });
+
+  it("still inlines with a temporary where one is needed", () => {
+    const { applied, result } = differential(
+      "function add(a: number, b: number) { return a + b; }\n" +
+        "function probe() { let n = 1; const bump = () => { n = 10; return 1; }; const r = add(n, bump()); return r; }",
+      [inlinePass],
+    );
+    expect(applied).toEqual(["inline"]);
+    expect(result.code).not.toContain("add(n");
+  });
+});
+
+describe("inlining after another pass rewrote the caller", () => {
+  it("leaves a call alone when its statement is no longer the parsed one", () => {
+    const { applied } = differential(
+      "function isPos(a: number) { return a > 0; }\nfunction g(i: number) { return i - 1; }\n" +
+        "function probe() { let t = 0; for (let i = 0; i < 3; i++) { if (isPos(g(i))) t++; } return t; }",
+      defaultOptimizationPasses,
+    );
+    expect(applied).toContain("loop-unroll");
   });
 });

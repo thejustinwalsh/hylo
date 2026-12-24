@@ -1,5 +1,6 @@
 import * as ts from "typescript";
-import { isProvablyPure } from "./purity.ts";
+import { isDuplicable, isProvablyPure } from "./purity.ts";
+import { isAnonymousFunctionDefinition, writtenSymbols } from "./references.ts";
 
 export type FieldValueState =
   | "initialized"
@@ -140,6 +141,27 @@ function staticElementKey(expr: ts.Expression): string | undefined {
   return ts.isStringLiteral(expr) || ts.isNumericLiteral(expr) ? expr.text : undefined;
 }
 
+/**
+ * May a second copy of a field's initializer stand in for a read of the field?
+ * The copy runs later than the initializer did, after other field values have
+ * been computed. It gives the same value only if it creates nothing and reads
+ * only bindings that are never assigned: a copy of `[0, 0]` is another array,
+ * and a copy of `n` or `p.x` reads whatever a call in between left there.
+ */
+function isRepeatableInitializer(init: ts.Expression, checker: ts.TypeChecker): boolean {
+  if (!isDuplicable(init, checker)) return false;
+  const written = writtenSymbols(init.getSourceFile(), checker);
+  const changes = (node: ts.Node): boolean => {
+    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) return true;
+    if (ts.isIdentifier(node)) {
+      const symbol = checker.getSymbolAtLocation(node);
+      return !symbol || written.has(symbol);
+    }
+    return ts.forEachChild(node, changes) ?? false;
+  };
+  return !changes(init);
+}
+
 function substituteKnownFieldReads(
   expr: ts.Expression,
   symbol: ts.Symbol,
@@ -153,7 +175,7 @@ function substituteKnownFieldReads(
     checker.getSymbolAtLocation(expr.expression) === symbol
   ) {
     const init = knownInits.get(expr.name.text);
-    return init && isProvablyPure(init, checker) ? init : undefined;
+    return init && isRepeatableInitializer(init, checker) ? init : undefined;
   }
   if (
     ts.isElementAccessExpression(expr) &&
@@ -162,7 +184,7 @@ function substituteKnownFieldReads(
   ) {
     const key = staticElementKey(expr.argumentExpression);
     const init = key ? knownInits.get(key) : undefined;
-    return init && isProvablyPure(init, checker) ? init : undefined;
+    return init && isRepeatableInitializer(init, checker) ? init : undefined;
   }
   if (ts.isIdentifier(expr) && checker.getSymbolAtLocation(expr) === symbol) return undefined;
 
@@ -216,6 +238,8 @@ function parseFieldWrite(
   if (ts.isExpressionStatement(stmt)) {
     const assignment = assignmentTarget(stmt.expression, symbol, checker);
     if (!assignment) return undefined;
+    // As a property definition the function would be named after the key.
+    if (isAnonymousFunctionDefinition(assignment.right)) return undefined;
     const value = substituteKnownFieldReads(assignment.right, symbol, checker, factory, knownInits);
     if (!value) return undefined;
     return {
@@ -233,6 +257,7 @@ function parseFieldWrite(
     const assignment = inner ? assignmentTarget(inner, symbol, checker) : undefined;
     if (
       assignment &&
+      !isAnonymousFunctionDefinition(assignment.right) &&
       !referencesSymbol(stmt.expression, symbol, checker) &&
       !referencesSymbol(assignment.right, symbol, checker)
     ) {
@@ -280,6 +305,7 @@ function branchAssignments(
     if (!ts.isExpressionStatement(branchStmt)) return undefined;
     const assignment = assignmentTarget(branchStmt.expression, symbol, checker);
     if (!assignment || referencesSymbol(assignment.right, symbol, checker)) return undefined;
+    if (isAnonymousFunctionDefinition(assignment.right)) return undefined;
     assignments.push({
       key: assignment.key,
       value: assignment.right,
@@ -308,7 +334,16 @@ function parseBranchWrites(
   ) {
     return undefined;
   }
-  if (thenAssignments.length > 1 && !isProvablyPure(stmt.expression, checker)) {
+  // With several fields the condition is evaluated once per field. That is the
+  // same answer each time only if no field value in between can change it.
+  if (
+    thenAssignments.length > 1 &&
+    ![
+      stmt.expression,
+      ...thenAssignments.map((a) => a.value),
+      ...elseAssignments.map((a) => a.value),
+    ].every((expression) => isProvablyPure(expression, checker))
+  ) {
     return undefined;
   }
 
@@ -399,6 +434,9 @@ export function analyzeFieldStateAfterDeclaration(options: {
   if (!declaration.initializer) return undefined;
   const base = asPlainObjectLiteral(declaration.initializer);
   if (!base) return undefined;
+  // With a prototype of its own, `o.x = v` can call an inherited setter. A
+  // property in the literal never does.
+  if (base.inits.has("__proto__")) return undefined;
 
   const assigned = new Set(base.keys);
   const knownInits = new Map(base.inits);
@@ -493,6 +531,9 @@ export function analyzeFieldStateAfterAssignment(options: {
     options;
   const base = asPlainObjectLiteral(initializer);
   if (!base) return undefined;
+  // With a prototype of its own, `o.x = v` can call an inherited setter. A
+  // property in the literal never does.
+  if (base.inits.has("__proto__")) return undefined;
 
   const assigned = new Set(base.keys);
   const knownInits = new Map(base.inits);

@@ -2,7 +2,12 @@ import * as ts from "typescript";
 import type { Artifact } from "../artifact.ts";
 import type { Pass } from "../pass.ts";
 import { recordDecision, siteOf } from "../artifact.ts";
-import { findReferences } from "../analysis/references.ts";
+import {
+  findReferences,
+  isAnonymousFunctionDefinition,
+  isInNestedFunction,
+  unchangedSince,
+} from "../analysis/references.ts";
 import { computeSummaries, type FunctionSummary } from "../analysis/summaries.ts";
 import { ProofBuilder } from "../analysis/proof.ts";
 import { isInsideNoTransform, isNoTransformRoot } from "../analysis/no-transform.ts";
@@ -64,6 +69,11 @@ function plainLiteral(
           ? name.text
           : undefined;
       if (key === undefined || inits.has(key)) return undefined;
+      // The rewrite assigns `scratch.key = value`. That needs a key it can
+      // write after a dot, sets the prototype for `__proto__`, and does not
+      // name an anonymous function the way a property definition does.
+      if (!/^[$A-Z_a-z][$\w]*$/.test(key) || key === "__proto__") return undefined;
+      if (isAnonymousFunctionDefinition(prop.initializer)) return undefined;
       keys.push(key);
       inits.set(key, prop.initializer);
     } else if (ts.isShorthandPropertyAssignment(prop)) {
@@ -115,13 +125,23 @@ function reusable(
   container: ts.Node,
   checker: ts.TypeChecker,
   summaries: Map<ts.Symbol, FunctionSummary>,
+  keys: readonly string[],
 ): { ok: boolean; hasCall: boolean; reason?: string } {
   let hasCall = false;
   for (const ref of findReferences(symbol, container, checker)) {
     if (ref === declName) continue;
     const parent = ref.parent;
+    // A closure made in one iteration would see the fields of a later one.
+    if (isInNestedFunction(ref, container)) {
+      return { ok: false, hasCall, reason: "captured by a closure" };
+    }
 
     if (ts.isPropertyAccessExpression(parent) && parent.expression === ref) {
+      // A field the literal does not define starts each iteration undefined
+      // on a fresh object, but would keep its last value on the scratch.
+      if (!keys.includes(parent.name.text)) {
+        return { ok: false, hasCall, reason: "uses a field the literal does not define" };
+      }
       const grand = parent.parent;
       if (
         (ts.isCallExpression(grand) || ts.isNewExpression(grand)) &&
@@ -147,6 +167,10 @@ function reusable(
       const summary = callee ? summaries.get(callee) : undefined;
       const index = parent.arguments.indexOf(ref as ts.Expression);
       if (summary && index < summary.paramLeaks.length && !summary.paramLeaks[index]) {
+        const touched = summary.paramKeys[index];
+        if (!touched || [...touched].some((key) => !keys.includes(key))) {
+          return { ok: false, hasCall, reason: "callee uses a field the literal does not define" };
+        }
         hasCall = true;
         continue; // call that provably does not retain the argument
       }
@@ -162,6 +186,8 @@ function findCandidates(
   checker: ts.TypeChecker,
   summaries: Map<ts.Symbol, FunctionSummary>,
   noTransformNodes: ReadonlySet<ts.Node>,
+  unchanged: (node: ts.Node) => boolean,
+  usedNames: Set<string>,
 ): HoistCandidate[] {
   const candidates: HoistCandidate[] = [];
   let counter = 0;
@@ -184,11 +210,14 @@ function findCandidates(
       loop.statement.statements.includes(node) &&
       loop.parent !== undefined &&
       (ts.isBlock(loop.parent) || ts.isSourceFile(loop.parent));
-    if (literal && loop && inLoopBlock) {
+    if (literal && loop && inLoopBlock && unchanged(loop)) {
       const scope = loop;
-      const use = reusable(symbol, decl.name, scope, checker, summaries);
+      const use = reusable(symbol, decl.name, scope, checker, summaries, literal.keys);
       if (use.ok && use.hasCall) {
-        const scratchName = `__hylo_h${counter++}`;
+        // A later round reads the names an earlier round wrote.
+        let scratchName = `__hylo_h${counter++}`;
+        while (usedNames.has(scratchName)) scratchName = `__hylo_h${counter++}`;
+        usedNames.add(scratchName);
         candidates.push({
           loop,
           constStatement: node,
@@ -209,21 +238,30 @@ export const hoistReusePass: Pass = {
   name: "hoist-reuse",
   transformer: (artifact: Artifact) => (context) => (sourceFile) => {
     const checker = artifact.oracle.checker;
-    const summaries = computeSummaries(sourceFile, checker);
+    // Summaries describe the callees as parsed. An earlier pass keeps their meaning.
+    const summaries = computeSummaries(artifact.sourceFile, checker);
     const candidateIndex = buildCandidateIndex(sourceFile, checker);
+    const usedNames = new Set<string>();
+    const collectNames = (node: ts.Node): void => {
+      if (ts.isIdentifier(node)) usedNames.add(node.text);
+      node.forEachChild(collectNames);
+    };
+    collectNames(artifact.sourceFile);
     const candidates = findCandidates(
       candidateIndex.objectAllocations,
       checker,
       summaries,
       artifact.noTransformNodes,
+      unchangedSince(artifact.sourceFile, sourceFile),
+      usedNames,
     );
     if (candidates.length === 0) return sourceFile;
 
-    const byLoop = new Map<ts.IterationStatement, HoistCandidate>();
+    const byLoop = new Map<ts.IterationStatement, HoistCandidate[]>();
     const byStatement = new Map<ts.VariableStatement, HoistCandidate>();
     const bySymbol = new Map<ts.Symbol, HoistCandidate>();
     for (const candidate of candidates) {
-      byLoop.set(candidate.loop, candidate);
+      byLoop.set(candidate.loop, [...(byLoop.get(candidate.loop) ?? []), candidate]);
       byStatement.set(candidate.constStatement, candidate);
       bySymbol.set(candidate.symbol, candidate);
       recordDecision(artifact, {
@@ -247,32 +285,34 @@ export const hoistReusePass: Pass = {
     const visit: ts.Visitor = (node) => {
       if (isNoTransformRoot(node, artifact.noTransformNodes)) return node;
       // A candidate loop: emit the hoisted scratch declaration, then the loop.
-      const loopCandidate = byLoop.get(node as ts.IterationStatement);
-      if (loopCandidate) {
-        const hoisted = factory.createVariableStatement(
-          undefined,
-          factory.createVariableDeclarationList(
-            [
-              factory.createVariableDeclaration(
-                factory.createIdentifier(loopCandidate.scratchName),
-                undefined,
-                undefined,
-                factory.createObjectLiteralExpression(
-                  loopCandidate.keys.map((key) =>
-                    factory.createPropertyAssignment(
-                      factory.createIdentifier(key),
-                      factory.createNumericLiteral(0),
+      const loopCandidates = byLoop.get(node as ts.IterationStatement);
+      if (loopCandidates) {
+        const hoisted = loopCandidates.map((loopCandidate) =>
+          factory.createVariableStatement(
+            undefined,
+            factory.createVariableDeclarationList(
+              [
+                factory.createVariableDeclaration(
+                  factory.createIdentifier(loopCandidate.scratchName),
+                  undefined,
+                  undefined,
+                  factory.createObjectLiteralExpression(
+                    loopCandidate.keys.map((key) =>
+                      factory.createPropertyAssignment(
+                        factory.createIdentifier(key),
+                        factory.createNumericLiteral(0),
+                      ),
                     ),
+                    false,
                   ),
-                  false,
                 ),
-              ),
-            ],
-            ts.NodeFlags.Const,
+              ],
+              ts.NodeFlags.Const,
+            ),
           ),
         );
         const rewrittenLoop = ts.visitEachChild(node, visit, context);
-        return [hoisted, rewrittenLoop];
+        return [...hoisted, rewrittenLoop];
       }
 
       // The candidate const: replace with field-assignment statements.

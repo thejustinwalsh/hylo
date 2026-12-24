@@ -9,6 +9,7 @@ export default defineConfig({
     },
   },
   test: {
+    setupFiles: ["./scripts/vitest-setup.ts"],
     include: ["packages/*/test/**/*.test.ts"],
     exclude: [...configDefaults.exclude, "**/.stryker-tmp/**", "**/*.bun.test.ts"],
     pool: "forks",
