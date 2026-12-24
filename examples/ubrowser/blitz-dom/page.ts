@@ -34,7 +34,6 @@ export interface PageOptions {
 }
 
 export interface PlayApi {
-  window: typeof globalThis;
   document: DomDocument;
   sleep(ms: number): Promise<unknown>;
   press(scancode: number): void;
@@ -45,7 +44,52 @@ export interface PlayApi {
 export function openPage(options: PageOptions) {
   const { html, offscreen = false, seconds = Infinity, play } = options;
   const host = createHost({ title: options.title, width: 1280, height: 800 });
-  Object.assign(globalThis, host.globals);
+  const gpu = host.globals as typeof host.globals & Record<string, unknown>;
+  // Written out by name so that Bun can trim the runtime.
+  Object.assign(globalThis, {
+    GPU: gpu.GPU,
+    GPUAdapter: gpu.GPUAdapter,
+    GPUAdapterInfo: gpu.GPUAdapterInfo,
+    GPUBindGroup: gpu.GPUBindGroup,
+    GPUBindGroupLayout: gpu.GPUBindGroupLayout,
+    GPUBuffer: gpu.GPUBuffer,
+    GPUBufferUsage: gpu.GPUBufferUsage,
+    GPUCanvasContext: gpu.GPUCanvasContext,
+    GPUColorWrite: gpu.GPUColorWrite,
+    GPUCommandBuffer: gpu.GPUCommandBuffer,
+    GPUCommandEncoder: gpu.GPUCommandEncoder,
+    GPUCompilationInfo: gpu.GPUCompilationInfo,
+    GPUCompilationMessage: gpu.GPUCompilationMessage,
+    GPUComputePassEncoder: gpu.GPUComputePassEncoder,
+    GPUComputePipeline: gpu.GPUComputePipeline,
+    GPUDevice: gpu.GPUDevice,
+    GPUDeviceLostInfo: gpu.GPUDeviceLostInfo,
+    GPUError: gpu.GPUError,
+    GPUExternalTexture: gpu.GPUExternalTexture,
+    GPUInternalError: gpu.GPUInternalError,
+    GPUMapMode: gpu.GPUMapMode,
+    GPUOutOfMemoryError: gpu.GPUOutOfMemoryError,
+    GPUPipelineError: gpu.GPUPipelineError,
+    GPUPipelineLayout: gpu.GPUPipelineLayout,
+    GPUQuerySet: gpu.GPUQuerySet,
+    GPUQueue: gpu.GPUQueue,
+    GPURenderBundle: gpu.GPURenderBundle,
+    GPURenderBundleEncoder: gpu.GPURenderBundleEncoder,
+    GPURenderPassEncoder: gpu.GPURenderPassEncoder,
+    GPURenderPipeline: gpu.GPURenderPipeline,
+    GPUSampler: gpu.GPUSampler,
+    GPUShaderModule: gpu.GPUShaderModule,
+    GPUShaderStage: gpu.GPUShaderStage,
+    GPUSubgroupMatrixConfig: gpu.GPUSubgroupMatrixConfig,
+    GPUSupportedFeatures: gpu.GPUSupportedFeatures,
+    GPUSupportedLimits: gpu.GPUSupportedLimits,
+    GPUTexture: gpu.GPUTexture,
+    GPUTextureUsage: gpu.GPUTextureUsage,
+    GPUTextureView: gpu.GPUTextureView,
+    GPUUncapturedErrorEvent: gpu.GPUUncapturedErrorEvent,
+    GPUValidationError: gpu.GPUValidationError,
+    WGSLLanguageFeatures: gpu.WGSLLanguageFeatures,
+  });
   patchWgpuBun(options.drawing);
 
   let rendered = false;
@@ -134,7 +178,8 @@ export function openPage(options: PageOptions) {
   // Libraries such as three.js log a failure and carry on without drawing.
   const logError = console.error;
   console.error = (...values: unknown[]) => {
-    const message = values.map(String).join(" ");
+    // String(value) could call any method, which stops Bun from trimming.
+    const message = values.map((v) => (typeof v === "string" ? v : Bun.inspect(v))).join(" ");
     // wgpu-bun announces its adapter on stderr.
     if (!message.startsWith("wgpu-bun: device on ")) errors.push(message);
     logError(...values);
@@ -181,7 +226,6 @@ export function openPage(options: PageOptions) {
     const started = performance.now();
     let done = false;
     const script = play?.({
-      window: globalThis,
       document,
       sleep: (ms: number) => new Promise((wake) => setTimeout(wake, ms)),
       press(scancode: number) {
@@ -193,7 +237,7 @@ export function openPage(options: PageOptions) {
     })
       .then(
         (result: unknown) => console.log("script:", JSON.stringify(result)),
-        (error: unknown) => errors.push(String((error as Error)?.stack ?? error)),
+        (error: unknown) => errors.push(Bun.inspect(error)),
       )
       .finally(() => (done = true));
 

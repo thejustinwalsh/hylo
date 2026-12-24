@@ -160,10 +160,40 @@ export interface VideoModule {
   HTMLVideoElement: new () => unknown;
   VideoFrame: new () => unknown;
 }
+type AudioConstructor =
+  | "BaseAudioContext"
+  | "OfflineAudioContext"
+  | "AudioBuffer"
+  | "AudioListener"
+  | "AudioNode"
+  | "AudioScheduledSourceNode"
+  | "AudioDestinationNode"
+  | "AudioParam"
+  | "AudioParamMap"
+  | "AudioWorklet"
+  | "AudioWorkletNode"
+  | "PeriodicWave"
+  | "ScriptProcessorNode"
+  | "AnalyserNode"
+  | "AudioBufferSourceNode"
+  | "BiquadFilterNode"
+  | "ChannelMergerNode"
+  | "ChannelSplitterNode"
+  | "ConstantSourceNode"
+  | "ConvolverNode"
+  | "DelayNode"
+  | "DynamicsCompressorNode"
+  | "GainNode"
+  | "IIRFilterNode"
+  | "MediaStreamAudioSourceNode"
+  | "OscillatorNode"
+  | "PannerNode"
+  | "StereoPannerNode"
+  | "WaveShaperNode";
 export interface AudioModule {
   AudioContext: new () => unknown;
   /** Host-provided WebAudio constructors, exposed on both globalThis and window. */
-  constructors?: Readonly<Record<string, unknown>>;
+  constructors?: Readonly<Partial<Record<AudioConstructor, unknown>>>;
 }
 // Compressed assets may use WebAssembly decoders.
 export interface WasmModule {
@@ -580,6 +610,41 @@ type Location = Record<
 >;
 declare const URL: new (url: string, base?: Location) => Location;
 
+// Each name is written out. A bundler has to keep every runtime API when names
+// that it cannot see are copied to the global object.
+function installAudio(g: Globals, from: NonNullable<AudioModule["constructors"]>): void {
+  if (from.BaseAudioContext) g.BaseAudioContext = from.BaseAudioContext;
+  if (from.OfflineAudioContext) g.OfflineAudioContext = from.OfflineAudioContext;
+  if (from.AudioBuffer) g.AudioBuffer = from.AudioBuffer;
+  if (from.AudioListener) g.AudioListener = from.AudioListener;
+  if (from.AudioNode) g.AudioNode = from.AudioNode;
+  if (from.AudioScheduledSourceNode) g.AudioScheduledSourceNode = from.AudioScheduledSourceNode;
+  if (from.AudioDestinationNode) g.AudioDestinationNode = from.AudioDestinationNode;
+  if (from.AudioParam) g.AudioParam = from.AudioParam;
+  if (from.AudioParamMap) g.AudioParamMap = from.AudioParamMap;
+  if (from.AudioWorklet) g.AudioWorklet = from.AudioWorklet;
+  if (from.AudioWorkletNode) g.AudioWorkletNode = from.AudioWorkletNode;
+  if (from.PeriodicWave) g.PeriodicWave = from.PeriodicWave;
+  if (from.ScriptProcessorNode) g.ScriptProcessorNode = from.ScriptProcessorNode;
+  if (from.AnalyserNode) g.AnalyserNode = from.AnalyserNode;
+  if (from.AudioBufferSourceNode) g.AudioBufferSourceNode = from.AudioBufferSourceNode;
+  if (from.BiquadFilterNode) g.BiquadFilterNode = from.BiquadFilterNode;
+  if (from.ChannelMergerNode) g.ChannelMergerNode = from.ChannelMergerNode;
+  if (from.ChannelSplitterNode) g.ChannelSplitterNode = from.ChannelSplitterNode;
+  if (from.ConstantSourceNode) g.ConstantSourceNode = from.ConstantSourceNode;
+  if (from.ConvolverNode) g.ConvolverNode = from.ConvolverNode;
+  if (from.DelayNode) g.DelayNode = from.DelayNode;
+  if (from.DynamicsCompressorNode) g.DynamicsCompressorNode = from.DynamicsCompressorNode;
+  if (from.GainNode) g.GainNode = from.GainNode;
+  if (from.IIRFilterNode) g.IIRFilterNode = from.IIRFilterNode;
+  if (from.MediaStreamAudioSourceNode)
+    g.MediaStreamAudioSourceNode = from.MediaStreamAudioSourceNode;
+  if (from.OscillatorNode) g.OscillatorNode = from.OscillatorNode;
+  if (from.PannerNode) g.PannerNode = from.PannerNode;
+  if (from.StereoPannerNode) g.StereoPannerNode = from.StereoPannerNode;
+  if (from.WaveShaperNode) g.WaveShaperNode = from.WaveShaperNode;
+}
+
 /** What install reads from the runtime, by name so that a bundler can see it. */
 interface Runtime {
   readonly navigator?: Record<
@@ -597,8 +662,7 @@ export function install(
 ): Session {
   // `window` is the host's object with every installed API on it. The global
   // object is never stored or passed as a value: a bundler can then see which
-  // runtime APIs the program uses and remove the rest. Globals forward to the
-  // host's object so viewport changes stay visible.
+  // runtime APIs the program uses and remove the rest.
   const hostWindow = platform.window as unknown as Globals;
   const runtime = g as Runtime;
   // Runtimes keep these fields on the prototype, so copy them by name.
@@ -618,17 +682,14 @@ export function install(
     removeEventListener: window.removeEventListener,
     dispatchEvent: window.dispatchEvent,
   });
-  const metric = (name: "innerWidth" | "innerHeight" | "devicePixelRatio") => ({
-    configurable: true,
-    enumerable: true,
-    get: () => window[name],
-    set: (value: number) => {
-      window[name] = value;
-    },
-  });
-  Object.defineProperty(g, "innerWidth", metric("innerWidth"));
-  Object.defineProperty(g, "innerHeight", metric("innerHeight"));
-  Object.defineProperty(g, "devicePixelRatio", metric("devicePixelRatio"));
+  // Plain values, refreshed before each frame. An accessor would receive the
+  // global object as `this`, and a bundler then has to keep every runtime API.
+  const syncMetrics = (): void => {
+    g.innerWidth = window.innerWidth;
+    g.innerHeight = window.innerHeight;
+    g.devicePixelRatio = window.devicePixelRatio;
+  };
+  syncMetrics();
   // Older audio code reads the prefixed constructor.
   const AudioContext = optional.audio?.AudioContext ?? runtime.AudioContext;
   const { fetch } = platform.net;
@@ -669,12 +730,15 @@ export function install(
     XMLHttpRequest: platform.net.XMLHttpRequest,
     ProgressEvent: platform.net.ProgressEvent,
     ...(optional.xml && { DOMParser: optional.xml.DOMParser }),
-    ...optional.video,
-    ...optional.audio?.constructors,
+    ...(optional.video && {
+      HTMLVideoElement: optional.video.HTMLVideoElement,
+      VideoFrame: optional.video.VideoFrame,
+    }),
     ...(AudioContext ? { AudioContext, webkitAudioContext: AudioContext } : {}),
     ...(optional.wasm && { WebAssembly: optional.wasm.WebAssembly }),
   };
   Object.assign(g, apis);
+  if (optional.audio?.constructors) installAudio(g, optional.audio.constructors);
   // Some runtimes define navigator without a setter.
   Object.defineProperty(g, "navigator", {
     configurable: true,
@@ -682,7 +746,7 @@ export function install(
     writable: true,
     value: navigator,
   });
-  Object.assign(hostWindow, apis, { navigator });
+  Object.assign(hostWindow, apis, optional.audio?.constructors, { navigator });
   if (runtime.performance) hostWindow.performance = runtime.performance;
 
   // input (optional): ubrowser owns the dispatch. Build the sinks that map each feed's typed emit to
@@ -754,6 +818,7 @@ export function install(
   }
   const pumpInput = (): void => {
     input?.pump?.(); // fill all queues once before any feed drains (prevents per-drain re-poll lag)
+    syncMetrics(); // resize listeners and the frame read the new size
     input?.pointer?.drain(pointerSink);
     input?.keyboard?.drain(keyboardSink);
     input?.gamepad?.drain(gamepadSink);
@@ -763,7 +828,9 @@ export function install(
   // The clock for rAF timestamps. performance is WinterCG (the runtime ships it, or a preset wires
   // it); core stays environment-agnostic and never reaches for a runtime-specific clock. If a
   // bespoke runtime lacks performance, the host passes an explicit timestamp to update().
-  const clockNow = (): number => runtime.performance?.now() ?? 0;
+  // The frame loop outlives install, so it keeps the clock and not the global object.
+  const clock = runtime.performance;
+  const clockNow = (): number => clock?.now() ?? 0;
 
   return {
     canvas: platform.canvas,

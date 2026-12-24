@@ -312,8 +312,22 @@ describe("install", () => {
     const platform = fakePlatform(() => {});
     install(platform, {}, globals);
     expect(globals.navigator).toEqual({ ...platform.navigator, language: "fr" });
+  });
+
+  test("global window sizes are plain values that follow the host before each frame", () => {
+    const globals: Record<string, unknown> = {};
+    const platform = fakePlatform(() => {});
+    const session = install(platform, {}, globals);
+    for (const name of ["innerWidth", "innerHeight", "devicePixelRatio"])
+      expect(Object.getOwnPropertyDescriptor(globals, name)).toHaveProperty("value");
     platform.window.devicePixelRatio = 3;
-    expect(globals.devicePixelRatio).toBe(3);
+    platform.window.innerWidth = 8;
+    const seen: unknown[] = [];
+    platform.raf.requestAnimationFrame(() =>
+      seen.push(globals.devicePixelRatio, globals.innerWidth),
+    );
+    session.update(0);
+    expect(seen).toEqual([3, 8]);
   });
 
   test("window holds the installed APIs and never the global object", () => {

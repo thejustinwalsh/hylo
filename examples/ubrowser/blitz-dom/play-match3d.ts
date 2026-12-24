@@ -1,7 +1,7 @@
 // Plays Match-3D through the window's input path: click Start, then steer each
 // column with arrow keys and drop it.
 const [RIGHT, LEFT, UP, SPACE] = [79, 80, 82, 44];
-export default async function ({ window, document, sleep, press, point }: any) {
+export default async function ({ document, sleep, press, point }: any) {
   await sleep(2500);
   const button = document.querySelector(".m3d-btn").getBoundingClientRect();
   const [x, y] = [button.x + button.width / 2, button.y + button.height / 2];
@@ -11,7 +11,7 @@ export default async function ({ window, document, sleep, press, point }: any) {
   await sleep(120);
   point(x, y);
   await sleep(1200);
-  const state = () => window.__game()?.snapshot();
+  const state = () => (globalThis as any).__game()?.snapshot();
   if (!state()) throw new Error("The Start button did not start the game");
   // Space also restarts a finished game, so add up the games.
   const games = [{ score: 0, lines: 0 }];

@@ -4,11 +4,12 @@ import { rmSync } from "node:fs";
 import { relative, dirname } from "node:path";
 import { inlinePage } from "../../../examples/ubrowser/blitz-dom/inline-page.ts";
 
-const { page, entry, outfile, play } = JSON.parse(process.argv[2]!) as {
+const { page, entry, outfile, play, explain } = JSON.parse(process.argv[2]!) as {
   page: string;
   entry: string;
   outfile: string;
   play?: string;
+  explain?: boolean;
 };
 const { html, scripts, title } = inlinePage(page);
 const specifier = (path: string) => {
@@ -43,6 +44,30 @@ const report = await run();
 if (seconds || ${!!play}) console.log(JSON.stringify(report));
 process.exit(report.errors.length ? 1 : 0);
 `;
+// Parts of Bun that a web page has no name for. Bun cannot prove that they are
+// unused, because the host loads native libraries, so remove them by name. A
+// call to a removed feature throws ERR_FEATURE_REMOVED.
+const unreachable = [
+  "aot",
+  "bundler",
+  "check",
+  "cli",
+  "inspector",
+  "install",
+  "interpreter",
+  "lint",
+  "node-vm",
+  "profiler",
+  "redis",
+  "run",
+  "s3",
+  "serve",
+  "shell",
+  "spawn",
+  "sql",
+  "sqlite",
+  "test",
+];
 await Bun.write(entry, source);
 try {
   const result = await Bun.build({
@@ -57,6 +82,22 @@ try {
           build.onLoad({ filter: /node-web-audio-api\/load-native\.js$/ }, () => ({
             loader: "js",
             contents: `import native from "./node-web-audio-api.${process.platform}-${process.arch}.node";\nexport default native;`,
+          }));
+          // A worklet starts a worker from a file and imports a run-time URL into it.
+          build.onLoad({ filter: /node-web-audio-api\/js\/AudioWorklet\.js$/ }, () => ({
+            loader: "js",
+            contents: `
+import { kCheckProcessorsCreated, kGetParameterDescriptors, kProcessorRegistered, kWorkletRelease } from "./lib/symbols.js";
+export class AudioWorklet {
+  port = null;
+  async addModule() {
+    throw new DOMException("AudioWorklet is not supported in a native build", "NotSupportedError");
+  }
+  async [kCheckProcessorsCreated]() {}
+  async [kWorkletRelease]() {}
+  [kProcessorRegistered]() { return false; }
+  [kGetParameterDescriptors]() { return undefined; }
+}`,
           }));
           // It also calls handlers by a run-time name, which keeps the whole runtime.
           build.onLoad({ filter: /node-web-audio-api\/js\/lib\/events\.js$/ }, async ({ path }) => {
@@ -89,7 +130,13 @@ try {
         },
       },
     ],
-    compile: { outfile, aot: true, trim: true },
+    compile: {
+      outfile,
+      aot: true,
+      trim: { remove: unreachable },
+      disallowCodeGenerationFromStrings: true,
+      explain: explain ? "trim" : false,
+    },
   } as Bun.BuildConfig);
   for (const log of result.logs) console.error(String(log));
   if (!result.success) process.exitCode = 1;
