@@ -177,14 +177,22 @@ function main([verb, ...rest]) {
       mkdirSync(dirname(golden), { recursive: true });
       writeFileSync(golden, text);
       console.log("wrote " + golden);
-    } else if (!existsSync(golden) || readFileSync(golden, "utf8") !== text) {
-      const expected = existsSync(golden) ? readFileSync(golden, "utf8").split("\n") : [];
+    } else {
+      // Git may check the file out with Windows line endings.
+      const recorded = existsSync(golden)
+        ? readFileSync(golden, "utf8").replaceAll("\r\n", "\n")
+        : "";
+      if (recorded === text) {
+        console.log(`${name}: as recorded`);
+        continue;
+      }
+      const expected = recorded.split("\n");
       console.error(`${name}: differs from linkage/${key}/${basename(golden)}`);
       for (const line of expected) if (line && !lines.includes(line)) console.error("  - " + line);
       for (const line of lines) if (!expected.includes(line)) console.error("  + " + line);
       console.error(`The whole file should be:\n${text}`);
       failed = true;
-    } else console.log(`${name}: as recorded`);
+    }
   }
   return failed ? 1 : 0;
 }

@@ -2,6 +2,7 @@
   "name": "@hylo/bundler",
   "version": "0.0.0",
   "private": true,
+  "description": "Builds a Vite game into a native app.",
   "homepage": "https://github.com/thejustinwalsh/hylo/tree/release/packages/bundler",
   "license": "MIT",
   "repository": {
@@ -10,14 +11,29 @@
     "directory": "packages/bundler"
   },
   "bin": {
-    "hylo": "src/cli.ts"
+    "hylo": "bin/hylo.js"
   },
+  "files": [
+    "bin",
+    "dist",
+    "src/script.ts"
+  ],
   "type": "module",
   "exports": {
     "./script": "./src/script.ts",
     "./vite": "./src/vite.ts"
   },
+  "scripts": {
+    "prepack": "node native/stage.mjs"
+  },
   "dependencies": {
+    "node-web-audio-api": "2.3.0",
+    "playwright-core": "1.66.1",
+    "postcss": "8.5.35",
+    "postcss-selector-parser": "7.2.1",
+    "wgpu-bun": "29.1.0"
+  },
+  "devDependencies": {
     "@hylo/plugin-vite": "workspace:*"
   },
   "optionalDependencies": {
@@ -25,5 +41,8 @@
     "@hylo/bundler-linux-arm64": "0.0.0",
     "@hylo/bundler-linux-x64": "0.0.0",
     "@hylo/bundler-win32-x64": "0.0.0"
+  },
+  "engines": {
+    "node": ">=22.14"
   }
 }

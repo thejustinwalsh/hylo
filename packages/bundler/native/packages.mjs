@@ -51,7 +51,19 @@ export function generate() {
     );
     files.set(join(folder, "LICENSE"), readFileSync(join(repository, "LICENSE"), "utf8"));
   }
-  files.set(mainPath, json({ ...main, optionalDependencies: optional }));
+  // What the host imports when an app is compiled, at the versions that the
+  // examples in this repository pin.
+  const read = (path) => JSON.parse(readFileSync(join(repository, path), "utf8"));
+  const audio = read("examples/ubrowser/webgpu/audio/package.json").dependencies;
+  const page = read("examples/ubrowser/dom-composition/package.json").devDependencies;
+  const dependencies = {
+    "node-web-audio-api": audio["node-web-audio-api"],
+    "playwright-core": page["playwright-core"],
+    postcss: page.postcss,
+    "postcss-selector-parser": page["postcss-selector-parser"],
+    "wgpu-bun": versions.wgpu,
+  };
+  files.set(mainPath, json({ ...main, dependencies, optionalDependencies: optional }));
   // The main package and the platform packages always have the same version.
   const changesets = join(repository, ".changeset/config.json");
   files.set(
