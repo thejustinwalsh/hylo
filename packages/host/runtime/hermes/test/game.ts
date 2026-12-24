@@ -1,5 +1,5 @@
-// Runs a built Vite page through blitz-dom/page.ts, unchanged, without the HTML
-// layer and audio. The clock moves 1/60 s for each drawn frame and the random
+// Runs a built Vite page through blitz-dom/page.ts, unchanged, without audio.
+// The clock moves 1/60 s for each drawn frame and the random
 // numbers are seeded, so Bun and Hermes must draw the same pixels.
 import { readTexture } from "../../../webgpu/binding.ts";
 import type { NativeDevice, NativeTexture } from "../../../webgpu/types/wgpu-bun";
@@ -48,6 +48,8 @@ const play: Record<number, () => void> = {
 };
 const kept = new Set([10, 100, 300]);
 let frame = 0;
+/** What the HUD says. The document closes at the end of the run. */
+let hud: string | undefined;
 let reading: Promise<void> | undefined;
 
 const { run } = openPage({
@@ -66,6 +68,7 @@ const { run } = openPage({
         clock += 1000 / 60;
         frame++;
         play[frame]?.();
+        if (frame === 300) hud = page.document.querySelector(".m3d-hud")?.textContent;
         if (!live && kept.has(frame)) {
           const at = frame;
           reading = readTexture(device, texture).then(({ pixels, width, height }) => {
@@ -98,7 +101,7 @@ console.log("the game's script ran");
 const report = await run();
 const snapshot = page.__game()?.snapshot();
 console.log("game:", JSON.stringify(snapshot));
-console.log("text:", page.document.querySelector(".m3d-hud")?.textContent);
+console.log("text:", hud);
 const { target, presented, fps, frameMs, gameMs, errors } = report;
 if (live) console.log(JSON.stringify({ target, presented, fps, frameMs, gameMs }));
 console.log(errors.length ? "FAILED " + errors.join("\n") : "game done");

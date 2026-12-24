@@ -1,6 +1,7 @@
 #!/bin/sh
 # app.sh macos|ios-sim <name> <script of bundle.ts>: links the script with the
 # host's window library, wgpu-native and SDL3 into .reports/hermes-apis/<target>/<name>.
+# The DOM library is the one that dom-library.sh builds.
 # With HYLO_BYTECODE=1 the program is bytecode in <name>.hbc, which builds fast.
 set -eu
 root=$(cd "$(dirname "$0")/../../../../.." && pwd)
@@ -13,6 +14,7 @@ target "$1"
 "$root/packages/bundler/native/hermes/experiments/surface/libraries.sh" "$1"
 to="$out/$1"
 gpu="$root/.reports/gpu/$1"
+dom="$root/.reports/blitz/$1"
 program=$2
 mkdir -p "$to"
 "$here/vendor.sh"
@@ -46,6 +48,7 @@ $cxx $flags -std=c++20 -c "$here/native.cpp" -o "$to/native.o"
 kit=UIKit
 [ "$1" != macos ] || kit=AppKit
 $cxx "$to/$program-main.o" $app "$to/externs.o" "$to/image.o" "$to/wgpu-shim.o" "$to/window.o" \
-  "$to/surface.o" "$to/vm.o" "$to/native.o" "$to/ada.o" "$library" "$gpu/lib/libwgpu_native.a" \
+  "$to/surface.o" "$to/vm.o" "$to/native.o" "$to/ada.o" "$library" \
+  "$dom/libhylo_blitz_dom.dylib" "$gpu/lib/libwgpu_native.a" \
   $link -F"$gpu" -framework SDL3 -framework Metal -framework QuartzCore -framework CoreGraphics \
-  -framework $kit -Wl,-rpath,@executable_path/Frameworks "-Wl,-rpath,$gpu" -o "$to/$program"
+  -framework $kit -Wl,-rpath,@executable_path/Frameworks "-Wl,-rpath,$gpu" "-Wl,-rpath,$dom" -o "$to/$program"
