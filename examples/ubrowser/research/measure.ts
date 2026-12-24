@@ -337,22 +337,24 @@ function resizeSurface() {
   };
 }
 
-// A callback that schedules another frame or cancels a sibling keeps predictable ordering.
+// A render loop asks for the next frame from the current one, and cancels once, when it stops.
 function frameQueue() {
   const raf = makeRaf();
   const trace: string[] = [];
-  raf.requestAnimationFrame((time) => {
-    trace.push(`first ${time}`);
-    raf.cancelAnimationFrame(cancelled);
-    raf.requestAnimationFrame((time) => trace.push(`next ${time}`));
-  });
-  const cancelled = raf.requestAnimationFrame(() => trace.push("cancelled"));
+  let next = 0;
+  const loop = (time: number) => {
+    trace.push(`frame ${time}`);
+    next = raf.requestAnimationFrame(loop);
+  };
+  next = raf.requestAnimationFrame(loop);
+  // The host calls drain once for each frame that it shows.
   raf.drain(16);
-  const afterFirst = [...trace];
   raf.drain(32);
-  assert.deepEqual(afterFirst, ["first 16"]);
-  assert.deepEqual(trace, ["first 16", "next 32"]);
-  return { afterFirst, trace };
+  // The game closes.
+  raf.cancelAnimationFrame(next);
+  raf.drain(48);
+  assert.deepEqual(trace, ["frame 16", "frame 32"]);
+  return { trace };
 }
 
 // A host can reuse its existing services and decorate a method without losing a live getter.
