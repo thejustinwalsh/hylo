@@ -1063,3 +1063,18 @@ input[type="range"] {
   color: var(--teal);
   font-size: 13px;
 }
+.recording {
+  max-width: none;
+  margin: 0 0 36px;
+}
+.recording video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.recording figcaption {
+  font-size: 14px;
+  margin-top: 10px;
+}

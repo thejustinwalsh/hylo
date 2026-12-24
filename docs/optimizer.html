@@ -13,7 +13,7 @@
  <a class="brand" href="index.html"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true" fill="none"><path d="M4 3v26M28 3v26" stroke="#58dfcc" stroke-width="4"/><path d="M4 8l12 8 12-8M4 24l12-8 12 8" stroke="#bb89ff" stroke-width="3.5"/></svg> Hylo<span>Compiler research</span></a>
  <div class="utility"><a href="#try">Quickstart</a><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute</a><a class="source" href="https://github.com/thejustinwalsh/hylo">GitHub ↗</a></div>
 </div>
-<nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html" aria-current="page">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html">Shaders</a><a href="native.html">Native compiler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
+<nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html" aria-current="page">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html">Shaders</a><a href="native.html">Native compiler</a><a href="bundler.html">App bundler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
 <main class="wrap"><article id="optimizer">
 <div class="lead">
  <div><h1>TypeScript optimizer</h1><p>Hylo is an experimental TypeScript and JavaScript optimizer. It analyzes source before bundling and emits JavaScript that can avoid temporary objects, repeated property reads, helper calls and loop overhead. Use it on a hot path, inspect the decisions and compare the two builds on your runtime.</p>
@@ -37,6 +37,7 @@
     </div>
   </figure></div>
 </div>
+
 
 <section class="optimizer-setup"><h2>Run the optimizer in Vite</h2><p>Install the package, then add Hylo in vite.config.ts. It runs the eight JavaScript passes listed below.</p>
   <div class="step"><pre><code class="setup-code">import { defineConfig } from 'vite';

@@ -12,6 +12,7 @@ import { benchmarksPage } from "./benchmarks-page.mjs";
 import { nativeResearch, shaderResearch } from "./compiler-research.mjs";
 import { optimizerIntro } from "./optimizer-guide.mjs";
 import { pluginResearch } from "./plugin-research.mjs";
+import { bundlerResearch } from "./bundler-research.mjs";
 import { ubrowserResearch } from "./ubrowser-research.mjs";
 import { test262Research } from "./test262-research.mjs";
 const read = (path) => readFileSync(path, "utf8").trimEnd();
@@ -227,6 +228,35 @@ export const pages = [
       ["native/runtime/src/hylo_arena.zig", "Arena allocator"],
       ["native/runtime/src/hylo_parallel.zig", "Parallel worker pool"],
     ],
+  },
+  {
+    id: "bundler",
+    nav: "App bundler",
+    category: "Native app builds",
+    title: "Native app bundler for web games",
+    intro:
+      "Hylo turns a Vite project that draws with WebGPU into a macOS app. The game's source stays the same, its HTML and CSS stay on screen, and its shaders are ready before play starts. You don't ship a browser.",
+    ...featuredResearch(bundlerResearch),
+    researchTitle: "Bundler features",
+    finding: "What an app can use",
+    facts: [
+      "The page runs in Bun with μBrowser's browser APIs. WebGPU goes through wgpu to Metal, and Blitz lays out and paints the HTML and CSS above the game. Blur filters in the page also apply to the game behind them.",
+      "Apps are for Macs with Apple silicon today. The game has to use WebGPU: a WebGL renderer does not run. Web workers and a development server are not supported yet.",
+      "After a render, the bundled three.js also prepares objects that the scene holds but does not show yet. A recording covers the pipelines that this step cannot see, such as those of materials that change later.",
+    ],
+    try: "Build Match-3D from a checkout",
+    requires:
+      'The bundler is experimental and is not on npm yet. In a Hylo checkout on a Mac with Apple silicon, follow the setup steps of the <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/ubrowser/blitz-dom/README.md">native host</a>. Then build and open the example game.',
+    cmd: "npm --prefix examples/match-3d ci\nbun run hylo build examples/match-3d\n./examples/match-3d/dist-native/match-3d",
+    links: [
+      ["packages/bundler/AGENTS.md", "Commands, recordings, loading screens and limits"],
+      ["examples/match-3d/README.md", "The example game and its license"],
+      ["packages/bundler/verify.ts", "Build, move and play check"],
+      ["packages/bundler/verify-scenes.ts", "Hidden object check"],
+      ["examples/ubrowser/blitz-dom/README.md", "Native host"],
+    ],
+    investigation:
+      "Build your own WebGPU game and compare it with Chrome. Report CSS that looks different, a browser API that is missing, or a shader that still compiles during play, with the smallest page that shows it.",
   },
   {
     id: "ubrowser",

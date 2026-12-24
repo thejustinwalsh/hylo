@@ -13,7 +13,7 @@
  <a class="brand" href="index.html"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true" fill="none"><path d="M4 3v26M28 3v26" stroke="#58dfcc" stroke-width="4"/><path d="M4 8l12 8 12-8M4 24l12-8 12 8" stroke="#bb89ff" stroke-width="3.5"/></svg> Hylo<span>Compiler research</span></a>
  <div class="utility"><a href="#try">Quickstart</a><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute</a><a class="source" href="https://github.com/thejustinwalsh/hylo">GitHub ↗</a></div>
 </div>
-<nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html">Shaders</a><a href="native.html" aria-current="page">Native compiler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
+<nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html">Shaders</a><a href="native.html" aria-current="page">Native compiler</a><a href="bundler.html">App bundler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
 <main class="wrap"><article id="native">
 <div class="lead">
  <div><h1>Native compiler</h1><p>Hylo compiles TypeScript and JavaScript to native executables using LLVM and a Zig runtime. The research targets numeric and interactive workloads with static lowering, arena allocation, vector operations and automatic parallelization. When values are dynamic, guarded specialization retains a generic execution path.</p>
@@ -29,6 +29,7 @@
     <p class="chart-note">Apple M4 · Node 26.9.0 · LLVM 22.1.8 · Zig 0.15.2. Median of five trials per workload. Native includes process startup amortized over 120 or 200 executions. Node is warmed up. Compilation excluded. All integer checksums matched.</p>
     <a class="chart-link" href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/native-research/reference.json">Raw timing samples and emitted code ↗</a></figure></div>
 </div>
+
 
 
 
@@ -128,5 +129,5 @@ bun run native-run --entry benchmarks/workloads/native-research/arena.ts --entry
 </article>
 
 <footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute a test or fix ↗</a>
-<a href="ubrowser.html">μBrowser →</a></footer>
+<a href="bundler.html">App bundler →</a></footer>
 </main></body></html>

@@ -4,6 +4,7 @@ import { pages } from "./pages.mjs";
 import { overviewCatalog, overviewHero } from "./overview-page.mjs";
 import { benchmarkComparison } from "./benchmarks-page.mjs";
 import { pluginHero } from "./plugin-research.mjs";
+import { bundlerHero, bundlerRun } from "./bundler-research.mjs";
 import { ubrowserHero } from "./ubrowser-research.mjs";
 import { test262Hero } from "./test262-research.mjs";
 import { optimizerGroups, optimizerLineDiff, optimizerSetup } from "./optimizer-guide.mjs";
@@ -116,6 +117,7 @@ function hero(page) {
   if (page.id === "index") return overviewHero();
   if (page.id === "benchmarks") return benchmarkComparison();
   if (page.id === "plugins") return pluginHero();
+  if (page.id === "bundler") return bundlerHero();
   if (page.id === "ubrowser") return ubrowserHero();
   if (page.id === "test262") return test262Hero();
   if (page.id === "native") return nativeHero();
@@ -232,11 +234,12 @@ ${first ? '<script src="simulation.js" defer></script>' : ""}
 </div>
 <nav aria-label="Products">${pages.map((item) => `<a href="${item.id}.html"${page === item ? ' aria-current="page"' : ""}>${item.nav}</a>`).join("")}</nav></div></header>
 <main class="wrap"><article id="${page.id}">
-<div class="lead${visual ? "" : " single"}">
+<div class="lead${visual && page.id !== "bundler" ? "" : " single"}">
  <div><h1>${escape(page.title)}</h1><p>${page.intro}</p>
 ${first ? '<div class="lead-actions"><a href="optimizer.html">Explore the optimizer →</a><a href="plugins.html#try">Install the plugins</a></div>' : page.id === "optimizer" ? '<div class="lead-actions"><a href="plugins.html#try">Install the optimizer →</a><a href="#scalar-replacement">See emitted code</a></div>' : ""}</div>
-${visual ? `<div>${visual}</div>` : ""}
+${visual && page.id !== "bundler" ? `<div>${visual}</div>` : ""}
 </div>
+${page.id === "bundler" ? visual + bundlerRun() : ""}
 ${first ? overviewCatalog : ""}
 ${setup(page)}
 ${catalogIndex(page)}${page.research ? "\n" + researchIndex(page) : ""}
