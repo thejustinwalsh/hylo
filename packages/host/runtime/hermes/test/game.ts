@@ -15,16 +15,20 @@ interface Setup {
   html: string;
   /** The folder's files, by name. */
   drawings: Record<string, string>;
-  /** Use the real clock and report the frame times, in the window or off screen. */
-  live?: "window" | "offscreen";
+  /** Use the real clock and report the frame times, in the window or off screen.
+   *  "fixed" keeps the seeds and the false clock, plays for 900 frames and prints
+   *  how long each took, so that two builds do the same work in each frame. */
+  live?: "window" | "offscreen" | "fixed";
 }
 const page = globalThis as unknown as Record<string, any> & { gameSetup: Setup };
 const { html, drawings, live } = page.gameSetup;
 
 provideWgpuInternals({ Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor });
+const realNow = performance.now.bind(performance);
+const fixed = live === "fixed";
 let clock = 1000;
 let startMs = 0;
-if (!live) {
+if (!live || fixed) {
   performance.now = () => clock;
   let seed = 1;
   Math.random = () => {
@@ -47,8 +51,15 @@ const play: Record<number, () => void> = {
   165: () => press("Space"),
   225: () => press("Space"),
 };
+if (fixed)
+  for (let at = 240, step = 0; at < 890; at += 15, step++)
+    play[at] = () =>
+      press(["ArrowLeft", "Space", "ArrowUp", "ArrowRight", "ArrowRight", "Space"][step % 6]!);
 const kept = new Set([10, 100, 300]);
 let frame = 0;
+// The slowest calls of the game's own frame function, for a real-time run.
+const times: number[] = [];
+const slowest: { frame: number; from: number; ms: number }[] = [];
 /** What the HUD says. The document closes at the end of the run. */
 let hud: string | undefined;
 let reading: Promise<void> | undefined;
@@ -62,22 +73,23 @@ const { run } = openPage({
     return text === undefined ? undefined : Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
   },
   offscreen: live !== "window",
-  seconds: live ? 12 : 310 / 60,
+  seconds: fixed ? 900 / 60 : live ? 12 : 310 / 60,
   createRecorder: () =>
     ({
       capture(device: NativeDevice, texture: NativeTexture) {
         clock += 1000 / 60;
         frame++;
         // Milliseconds from the program's start to the first drawn frame.
-        if (frame === 1) startMs = Math.round(performance.now());
+        if (frame === 1) startMs = Math.round(realNow());
         play[frame]?.();
         if (frame === 300) hud = page.document.querySelector(".m3d-hud")?.textContent;
-        if (!live && kept.has(frame)) {
+        if ((!live || fixed) && kept.has(frame)) {
           const at = frame;
           reading = readTexture(device, texture).then(({ pixels, width, height }) => {
             let hash = 0x811c9dc5;
             for (const byte of pixels) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
             console.log(`frame ${at}: ${width}x${height} ${hash.toString(16)}`);
+            if (fixed) return;
             // A quarter of the pixels in each direction, for a comparison. Android's
             // surfaces are RGBA and Apple's are BGRA.
             const order = String(texture.format).startsWith("bgra") ? [2, 1, 0, 3] : [0, 1, 2, 3];
@@ -97,6 +109,17 @@ const { run } = openPage({
       finish: async () => {},
     }) as never,
 });
+if (live) {
+  const request = page.requestAnimationFrame;
+  page.requestAnimationFrame = (call: FrameRequestCallback) =>
+    request((time: number) => {
+      const from = realNow();
+      call(time);
+      const ms = realNow() - from;
+      times[frame] = +((times[frame] ?? 0) + ms).toFixed(2);
+      slowest.push({ frame, from: Math.round(from), ms });
+    });
+}
 Object.assign(globalThis, { window: globalThis, self: globalThis });
 delete page.AudioContext;
 delete page.webkitAudioContext;
@@ -109,4 +132,8 @@ console.log("game:", JSON.stringify(snapshot));
 console.log("text:", hud);
 const { target, presented, fps, frameMs, gameMs, errors } = report;
 if (live) console.log(JSON.stringify({ target, presented, fps, frameMs, gameMs, startMs }));
+if (fixed) console.log("TIMES " + JSON.stringify(times));
+slowest.sort((a, b) => b.ms - a.ms);
+for (const { frame, from, ms } of slowest.slice(0, 12))
+  console.log(`slow: frame ${frame} at ${from} ms took ${ms.toFixed(1)} ms`);
 console.log(errors.length ? "FAILED " + errors.join("\n") : "game done");

@@ -11,6 +11,13 @@
 UNITS
 #undef U
 
+#ifdef HYLO_INSTALL
+void HYLO_INSTALL(void *vmRuntime);
+#define INSTALL HYLO_INSTALL
+#else
+#define INSTALL NULL
+#endif
+
 int main(int argc, char **argv) {
 #define U(name) sh_export_##name,
   const HyloUnit units[] = {UNITS};
@@ -24,5 +31,5 @@ int main(int argc, char **argv) {
   if (!files) files = SDL_GetBasePath();
 #endif
 #endif
-  return hylo_start(units, sizeof units / sizeof *units, argc > 1 ? argv[1] : NULL, files);
+  return hylo_start(units, sizeof units / sizeof *units, argc > 1 ? argv[1] : NULL, files, INSTALL);
 }

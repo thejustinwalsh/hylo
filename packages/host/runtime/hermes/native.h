@@ -24,9 +24,11 @@ typedef SHUnit *(*HyloUnit)(void);
  * Runs the units in order in one Hermes, then calls the program's frames and
  * timers until it has none left. `script` is an optional file of Hermes
  * bytecode or JavaScript that runs after the units. `files` is the folder that
- * fetch reads. Returns the exit code.
+ * fetch reads. `install` may be NULL. It gets Hermes' vm::Runtime before the first
+ * unit runs, for the fast paths of static code. Returns the exit code.
  */
-int hylo_start(const HyloUnit *units, int count, const char *script, const char *files);
+int hylo_start(const HyloUnit *units, int count, const char *script, const char *files,
+               void (*install)(void *vmRuntime));
 
 // vm.cpp. It uses the VM's own headers, native.cpp uses only JSI.
 void hylo_install_vm(void *vmRuntime);

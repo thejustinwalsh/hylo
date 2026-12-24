@@ -344,9 +344,10 @@ void loop(Runtime &rt) {
   }
 }
 
-#ifdef HYLO_GC_LOG
-// For measurements: HYLO_GC_LOG as a define prints each garbage collection at the
-// end. The variables HYLO_GC_INIT and HYLO_GC_MAX are heap sizes in MB, and
+#ifdef HYLO_MEASURE
+// For measurements: this define prints each garbage collection at the end. The
+// variable HYLO_PROFILE is a file for a trace of the bytecode, 2,000 samples a
+// second. The variables HYLO_GC_INIT and HYLO_GC_MAX are heap sizes in MB, and
 // HYLO_GC_OCCUPANCY is OccupancyTarget.
 struct Collection {
   double end, pause;
@@ -380,7 +381,8 @@ void printCollections() {
 
 }  // namespace
 
-extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, const char *folder) {
+extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, const char *folder,
+                          void (*install_more)(void *vmRuntime)) {
 #if defined(__ANDROID__) && defined(M_BIONIC_SET_HEAP_TAGGING_LEVEL)
   mallopt(M_BIONIC_SET_HEAP_TAGGING_LEVEL, M_HEAP_TAGGING_LEVEL_NONE);
 #endif
@@ -388,16 +390,22 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
   files = folder ? folder : "";
   auto runtime = facebook::hermes::makeHermesRuntime(
       ::hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true)
-#ifdef HYLO_GC_LOG
+#ifdef HYLO_MEASURE
           .withGCConfig(gcConfig())
+          .withEnableSampleProfiling(getenv("HYLO_PROFILE") != nullptr)
 #endif
           // Without it, a closure in a loop sees the last value of a let or a const.
           .withES6BlockScoping(true).build());
   Runtime &rt = *runtime;
   int code = 0;
+#ifdef HYLO_MEASURE
+  auto *profiler = jsi::castInterface<facebook::hermes::IHermesRootAPI>(facebook::hermes::makeHermesRootAPI());
+  if (getenv("HYLO_PROFILE")) profiler->enableSamplingProfiler(2000);
+#endif
   try {
     auto *hermes = jsi::castInterface<facebook::hermes::IHermes>(&rt);
     hylo_install_vm(hermes->getVMRuntimeUnsafe());
+    if (install_more) install_more(hermes->getVMRuntimeUnsafe());
     install(rt);
     for (int index = 0; index < count; ++index) {
       hermes->evaluateSHUnit(units[index]);
@@ -420,7 +428,11 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
     print(true, std::string("Uncaught ") + error.what());
     code = 1;
   }
-#ifdef HYLO_GC_LOG
+#ifdef HYLO_MEASURE
+  if (auto trace = getenv("HYLO_PROFILE")) {
+    profiler->disableSamplingProfiler();
+    profiler->dumpSampledTraceToFile(trace);
+  }
   printCollections();
 #endif
   // They hold values of the runtime, which ends now.

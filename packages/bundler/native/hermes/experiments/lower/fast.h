@@ -23,6 +23,7 @@ extern "C" {
 #endif
 SHLegacyValue hylo_get(SHRuntime *, const SHLegacyValue *, SHSymbolID, SHReadPropertyCacheEntry *);
 SHLegacyValue hylo_get_by_value(SHRuntime *, SHLegacyValue *, SHLegacyValue *);
+SHLegacyValue hylo_regexp(SHRuntime *, SHSymbolID, SHSymbolID);
 struct HyloSite;
 void hylo_look(SHRuntime *, SHLegacyValue *, SHSymbolID, struct HyloSite *, bool write);
 extern uint64_t hylo_collections;
@@ -211,4 +212,5 @@ static inline SHLegacyValue hylo_call(SHRuntime *shr, SHLegacyValue *frame, uint
 #define _sh_ljs_put_by_val_strict_rjs hylo_put_value
 #define _sh_ljs_put_by_val_numeric_strict_rjs hylo_put_numeric
 #define _sh_ljs_call hylo_call
+#define _sh_ljs_create_regexp hylo_regexp
 #endif

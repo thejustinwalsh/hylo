@@ -91,6 +91,22 @@ A frame of match-3d on the preset with its HTML layer, off screen at 2560 x 1600
 
 The fast paths of question 2 are not in this build.
 
+**Hitches.** The worst frame is the first use of a material, not the garbage collector. (**measured** on macOS, 900 frames with the same work in every run, five runs of each in turn, ms of the game's frame function without the start)
+
+|                                                   | All frames | Median | 95th | 99th | Worst |
+| ------------------------------------------------- | ---------- | ------ | ---- | ---- | ----- |
+| Hermes bytecode                                   | 5,250      | 4.87   | 9.28 | 17.3 | 129   |
+| Static Hermes                                     | 3,949      | 3.43   | 6.75 | 18.6 | 122   |
+| Static Hermes, fast paths of question 2           | 3,819      | 3.28   | 6.55 | 18.7 | 126   |
+| Static Hermes, fast paths with the RegExp literal | 3,488      | 3.27   | 6.13 | 12.2 | 98    |
+| Bun with its JIT, in an earlier round             | 2,223      | 2.11   | 3.91 | 6.2  | 65    |
+
+- **Which frame:** number 30, the click on START, which shows new materials. The first match has the next one (45 to 145 ms, by run). three.js builds the node graph of each new material and writes its shader. That is 129 of 155 samples of frame 30. The GPU driver's part is 9 ms.
+- **Not the collector:** 160 collections in 12 seconds take 54 to 77 ms together, and the longest takes 1.9 ms. The heap is 25 MB. A first heap of 512 MB and an occupancy target of 0.1 changed neither the worst frame nor the slowest 1%, so the settings stay at Hermes' defaults.
+- **Fixed by us:** Static Hermes compiles a regular expression literal each time the code reaches it, and bytecode has it ready. That was 27% of the time to build a material. The fast paths now compile each literal once and copy it, with Hermes' own function for `new RegExp(other)`. A new material takes 12.0 ms instead of 15.6 (`test/materials.ts`), against 4.8 in Bun.
+- **What remains** is spread over three.js: property reads and writes that miss the cache, and small objects. A collection empties the property cache of the fast paths, and this work collects often. A cache that survives a collection is the next step. A game can also build its materials early with `renderer.compileAsync()`.
+- The fast paths are still an experiment, on with `HYLO_FAST=1` in `test/app.sh`.
+
 Hermes compiles closures in loops wrongly by default: each sees the last value of a `let` or a `const`. `-Xes6-block-scoping`, and `withES6BlockScoping` in the runtime's settings, correct it. Every build needs both. It costs nothing that I can measure: it changes 0.6% of the lines of C for these programs, and programs built with and without it, run in turn, differ by less than 3% in time. The numbers in this section and in question 2 are from builds with the flag, except the Android column above and the share of each operation. (**measured**)
 
 ### Size
@@ -258,9 +274,10 @@ Times in `render()` vary by a tenth between runs. The count of instructions does
 | Property write   | The hidden class. Neither the old nor the new value is a pointer, so the collector needs no notice                 |
 | Array element    | An array, the index in range, the element exists. For a write: not frozen, and no pointers                         |
 | Call             | The callee is a compiled function                                                                                  |
+| RegExp literal   | The pattern and the flags. Each evaluation still makes a new object                                                |
 | Generated kernel | All of these, for every input and every place it writes, before the first write. Arrays that must differ do differ |
 
-[soundness.js](experiments/lower/soundness.js) runs 11,364 cases: every kernel with wrong values, missing, frozen, read-only and extra properties, getters, aliases, changed prototypes, proxies, and classes whose memory is used again. Bytecode, Static Hermes and the lowered program print the same results. Node prints others for some cases, in all three alike. As a check of the test, eight guards were removed one at a time. Seven removals change the results or crash. The eighth, the count for a dictionary among the prototypes, is a second check on something that Hermes already reports.
+[soundness.js](experiments/lower/soundness.js) runs 11,484 cases: every kernel with wrong values, missing, frozen, read-only and extra properties, getters, aliases, changed prototypes, proxies, classes whose memory is used again, and copies of regular expressions. Bytecode, Static Hermes and the lowered program print the same results. Node prints others for some cases, in all three alike. As a check of the test, eight guards were removed one at a time. Seven removals change the results or crash. The eighth, the count for a dictionary among the prototypes, is a second check on something that Hermes already reports.
 
 Not proven: more than one runtime or thread, compressed pointers, and a debug build of Hermes. The header mirrors private layouts of one Hermes commit. It checks the array layout and the numbers of the cell kinds, and must be tested again with each update.
 
