@@ -62,9 +62,9 @@ const page = openPage({
   title: ${JSON.stringify(named ?? title)},
   html: ${JSON.stringify(html)},
   baseUrl: pathToFileURL(join(resources, "index.html")).href,
-  drawing(key) {
+  drawing(name) {
     try {
-      return readFileSync(join(resources, "hylo-canvas", key + ".png"));
+      return readFileSync(join(resources, "hylo-canvas", name));
     } catch {
       return undefined;
     }

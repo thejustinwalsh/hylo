@@ -10,6 +10,19 @@ const shader = `
   return textureLoad(page, vec2u(at.xy), 0);
 }`;
 
+// Fills the target with a picture of another size, as a page's canvas fills its box.
+const stretch = `
+@group(0) @binding(0) var picture: texture_2d<f32>;
+@group(0) @binding(1) var smooth_edges: sampler;
+struct Corner { @builtin(position) at: vec4f, @location(0) uv: vec2f }
+@vertex fn vertex(@builtin(vertex_index) i: u32) -> Corner {
+  let uv = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return Corner(vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv);
+}
+@fragment fn fragment(corner: Corner) -> @location(0) vec4f {
+  return textureSampleLevel(picture, smooth_edges, corner.uv, 0.0);
+}`;
+
 // Reads `step` x `step` texels for each pixel.
 const shrink = `
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -84,6 +97,7 @@ export class Overlay {
   #format: GPUTextureFormat;
   #pipeline: GPURenderPipeline;
   #filters?: Pipelines;
+  #stretch?: { pipeline: GPURenderPipeline; from?: GPUTexture; group?: GPUBindGroup };
   #pixels = new Uint8Array(0);
   #size = "";
   #layers: { texture: GPUTexture; group: GPUBindGroup; backdrop?: Backdrop }[] = [];
@@ -112,6 +126,34 @@ export class Overlay {
       fragment: { module, entryPoint: "fragment", targets: [{ format, ...(blend && { blend }) }] },
       primitive: { topology: "triangle-list" },
     });
+  }
+
+  /** Draw `from`, which needs the TEXTURE_BINDING usage, over the whole of `to`. */
+  stretch(from: GPUTexture, to: GPUTexture): void {
+    const device = this.#device;
+    const own = (this.#stretch ??= { pipeline: this.#makePipeline(stretch, this.#format) });
+    if (own.from !== from) {
+      own.from = from;
+      own.group = device.createBindGroup({
+        layout: own.pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: from.createView() },
+          {
+            binding: 1,
+            resource: device.createSampler({ minFilter: "linear", magFilter: "linear" }),
+          },
+        ],
+      });
+    }
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [{ view: to.createView(), loadOp: "clear", storeOp: "store" }],
+    });
+    pass.setPipeline(own.pipeline);
+    pass.setBindGroup(0, own.group!);
+    pass.draw(3);
+    pass.end();
+    device.queue.submit([encoder.finish()]);
   }
 
   /**

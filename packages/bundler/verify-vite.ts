@@ -45,10 +45,24 @@ panel.className = "panel";
 document.body.appendChild(panel);
 const { width, height } = panel.getBoundingClientRect();
 if (width !== 123 || height !== 45) throw new Error("The panel is " + width + " by " + height);
+// The build saves how wide this text is, and the host has no 2D renderer to measure it.
+if (!document.fonts.check("20px Arial")) throw new Error("The fonts are not ready");
+const canvas = document.createElement("canvas");
+canvas.width = canvas.height = 64;
+const context = canvas.getContext("2d");
+context.font = "20px Arial";
+context.fillText("Hylo", (64 - context.measureText("Hylo").width) / 2, 40);
+window.__label(canvas);
 console.log("panel styled");
 `,
   );
-  appendFileSync(join(game, "main.js"), 'await import("./panel/panel.js");\n');
+  appendFileSync(
+    join(game, "main.js"),
+    `window.__label = (canvas) =>
+  scene.add(new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas) })));
+await import("./panel/panel.js");
+`,
+  );
   execFileSync(process.execPath, [join(game, "node_modules/vite/bin/vite.js"), "build"], {
     cwd: game,
     stdio: ["ignore", "ignore", "inherit"],

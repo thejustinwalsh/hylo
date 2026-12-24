@@ -13,7 +13,7 @@ import { audio } from "../webgpu/audio/provider.ts";
 import { quit } from "./quit.ts";
 import { DomDocument, DomElement, type DomEvent } from "./dom.ts";
 import { patchWgpuBun } from "./gpu.ts";
-import { CanvasElement, ImageElement } from "./media.ts";
+import { CanvasElement, ImageElement, setMeasurements } from "./media.ts";
 import { Overlay } from "./overlay.ts";
 import { recordShaders } from "./record-shaders.ts";
 import type { Recorder } from "./record.ts";
@@ -29,8 +29,8 @@ export interface PageOptions {
   /** HTML with its stylesheets inlined and its scripts removed. */
   html: string;
   baseUrl: string;
-  /** The PNG that the build baked for a 2D drawing. */
-  drawing(key: string): Uint8Array | undefined;
+  /** A file that the build baked: the PNG of a 2D drawing, or `text.json`. */
+  drawing(file: string): Uint8Array | undefined;
   /**
    * Compose frames into a texture instead of presenting them. A locked or
    * covered display gives the window no drawable.
@@ -123,6 +123,7 @@ export function openPage(options: PageOptions) {
   // A recording has to see each pipeline, in the order in which the page makes them.
   if (!options.shaders?.record && !options.recordPipelines) installAsyncPipelines();
   patchWgpuBun(options.drawing);
+  setMeasurements(() => options.drawing("text.json"));
   const saveShaders = shaders && options.shaders?.record ? recordShaders() : undefined;
   const pipelines = options.recordPipelines ? recordPipelines(options.recordPipelines) : undefined;
   const trace = options.trace ? new Trace() : undefined;
@@ -149,6 +150,22 @@ export function openPage(options: PageOptions) {
   // The page draws to a texture until its first frames are done.
   let onscreen = false;
   let spare: GPUTexture | undefined;
+  /** The window's picture while there is no window to show it, for a canvas of another size. */
+  let composed: GPUTexture | undefined;
+  /** Whether the page drew this frame straight into the window. */
+  let direct = false;
+  const textureOf = (old: GPUTexture | undefined, width: number, height: number) => {
+    if (old?.width === width && old.height === height) return old;
+    old?.destroy();
+    return (host.device as unknown as GPUDevice).createTexture({
+      size: { width, height },
+      format: host.gpu.getPreferredCanvasFormat() as GPUTextureFormat,
+      usage:
+        globals.GPUTextureUsage.RENDER_ATTACHMENT |
+        globals.GPUTextureUsage.COPY_SRC |
+        globals.GPUTextureUsage.TEXTURE_BINDING,
+    });
+  };
   function windowContext(canvas: CanvasElement) {
     if (presenting && presenting !== canvas)
       throw new Error("The window presents one WebGPU canvas");
@@ -174,21 +191,16 @@ export function openPage(options: PageOptions) {
       },
       getCurrentTexture() {
         rendered = true;
-        if (onscreen && host.context.prepareFrame()) {
-          return host.context.getCurrentTexture();
-        }
-        // The first frame configures the surface, which can leave it without a
-        // drawable. A page can always render, so give it a texture instead.
-        const { pixelWidth: width, pixelHeight: height } = host.metrics;
-        if (spare?.width !== width || spare.height !== height) {
-          spare?.destroy();
-          spare = (host.device as unknown as GPUDevice).createTexture({
-            size: { width, height },
-            format: host.gpu.getPreferredCanvasFormat() as GPUTextureFormat,
-            usage: globals.GPUTextureUsage.RENDER_ATTACHMENT | globals.GPUTextureUsage.COPY_SRC,
-          });
-        }
-        return spare;
+        // A game can draw fewer pixels than the window has, or more. The window
+        // can also have no drawable, as after its first configuration. The page
+        // then draws to a texture of its own size, and `present` scales it.
+        const width = Math.max(1, Math.floor(canvas.width));
+        const height = Math.max(1, Math.floor(canvas.height));
+        const { pixelWidth, pixelHeight } = host.metrics;
+        const fits = width === pixelWidth && height === pixelHeight;
+        direct = onscreen && fits && host.context.prepareFrame();
+        if (direct) return host.context.getCurrentTexture();
+        return (spare = textureOf(spare, width, height));
       },
     };
   }
@@ -250,10 +262,20 @@ export function openPage(options: PageOptions) {
     rendered = false;
     overlay ??= new Overlay(host.device!, host.gpu.getPreferredCanvasFormat());
     const drawable = onscreen && host.context.prepareFrame();
-    const texture = drawable
-      ? host.context.getCurrentTexture()
-      : (spare as unknown as ReturnType<typeof host.context.getCurrentTexture>);
+    type Target = ReturnType<typeof host.context.getCurrentTexture>;
+    let texture = drawable ? host.context.getCurrentTexture() : (spare as unknown as Target);
     const start = performance.now();
+    if (!direct && spare) {
+      const { pixelWidth, pixelHeight } = host.metrics;
+      const fits = spare.width === pixelWidth && spare.height === pixelHeight;
+      if (!drawable && !fits)
+        texture = (composed = textureOf(
+          composed,
+          pixelWidth,
+          pixelHeight,
+        )) as unknown as Target;
+      if (drawable || !fits) overlay.stretch(spare, texture as unknown as GPUTexture);
+    }
     if (overlay.draw(document, start, texture)) frames.painted++;
     frames.paint += performance.now() - start;
     recorder?.capture(host.device!, texture);

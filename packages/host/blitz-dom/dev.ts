@@ -138,10 +138,10 @@ const { run } = openPage({
       send({ type: "reload" });
     },
   },
-  drawing(key) {
-    const file = join(folder, "hylo-canvas", key + ".png");
+  drawing(name) {
+    const file = join(folder, "hylo-canvas", name);
     if (existsSync(file)) return readFileSync(file);
-    send({ type: "bake", key });
+    send({ type: "bake", key: name });
     return undefined;
   },
   offscreen: flags.includes("--offscreen"),
