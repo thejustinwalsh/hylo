@@ -1,0 +1,49 @@
+# The build container for the Linux libraries: Valve's Steam Runtime 3 "sniper"
+# SDK (Debian 11, glibc 2.31). A library built here loads on the Steam Deck, in
+# the Steam Linux Runtime, and on any distribution with glibc 2.31 or later.
+# https://gitlab.steamos.cloud/steamrt/steamrt/-/blob/steamrt/sniper/README.md
+#
+# build-linux.sh builds this image and runs build.sh in it.
+
+# The images are pinned by digest. To update, read the digest of the `latest` tag
+# of steamrt/sniper/sdk (x64) and steamrt/sniper/sdk/arm64 from the registry.
+ARG BASE=registry.gitlab.steamos.cloud/steamrt/sniper/sdk@sha256:ee829e4437aa6470b1c094ce52b99f4723ac4b32ccd0c8e13e8750a9949d728c
+FROM ${BASE}
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# The SDK has the compiler, cmake and the run-time libraries. These are the
+# headers that SDL3 needs for X11, Wayland and audio.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    libasound2-dev \
+    libdrm-dev \
+    libgbm-dev \
+    libpulse-dev \
+    libwayland-dev \
+    libx11-dev \
+    libxcursor-dev \
+    libxext-dev \
+    libxfixes-dev \
+    libxi-dev \
+    libxkbcommon-dev \
+    libxrandr-dev \
+    pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG RUSTUP_VERSION=1.28.2
+ARG RUSTUP_TARGET=x86_64-unknown-linux-gnu
+ARG RUSTUP_SHA256=20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c
+ARG RUST_VERSION
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+RUN curl --fail --silent --show-error --location --output /tmp/rustup-init \
+      "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/${RUSTUP_TARGET}/rustup-init" \
+    && echo "${RUSTUP_SHA256}  /tmp/rustup-init" | sha256sum -c - \
+    && chmod +x /tmp/rustup-init \
+    && /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "${RUST_VERSION}" \
+    && rm /tmp/rustup-init \
+    && chmod -R a+rwX /opt/rustup /opt/cargo
+
+WORKDIR /workspace
+CMD ["/bin/bash"]

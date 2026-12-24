@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+// Writes THIRD-PARTY-LICENSES.txt for a platform package: the license of every
+// Rust crate that is linked into the Blitz DOM library for that system.
+// Usage: node licenses.mjs <key> [output file]
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const targets = {
+  "darwin-arm64": "aarch64-apple-darwin",
+  "linux-x64": "x86_64-unknown-linux-gnu",
+  "linux-arm64": "aarch64-unknown-linux-gnu",
+  "win32-x64": "x86_64-pc-windows-msvc",
+};
+
+/** The crates that end up in the library: not build scripts, macros or tests. */
+export function linkedCrates(metadata) {
+  const nodes = new Map(metadata.resolve.nodes.map((node) => [node.id, node]));
+  const packages = new Map(metadata.packages.map((item) => [item.id, item]));
+  const seen = new Set();
+  const visit = (id) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    for (const { pkg, dep_kinds } of nodes.get(id).deps)
+      if (dep_kinds.some(({ kind }) => kind === null)) visit(pkg);
+  };
+  visit(metadata.resolve.root);
+  seen.delete(metadata.resolve.root);
+  return [...seen]
+    .map((id) => packages.get(id))
+    .filter((item) => !item.targets.every((target) => target.kind.includes("proc-macro")))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
+}
+
+/** One text: the crates with their license names, then each distinct license text once. */
+export function report(crates, textsOf) {
+  const texts = new Map();
+  const lines = [
+    "The Blitz DOM library contains these Rust crates. Each license text below is given once,",
+    "with the crates that carry it.",
+    "",
+  ];
+  for (const crate of crates) {
+    lines.push(`${crate.name} ${crate.version}: ${crate.license ?? "see its license file"}`);
+    for (const text of textsOf(crate)) {
+      const normal = text.replace(/\r\n/g, "\n").trim();
+      const key = createHash("sha256").update(normal).digest("hex");
+      if (!texts.has(key)) texts.set(key, { text: normal, crates: [] });
+      texts.get(key).crates.push(`${crate.name} ${crate.version}`);
+    }
+  }
+  for (const { text, crates: users } of texts.values())
+    lines.push("", "=".repeat(78), [...new Set(users)].join(", "), "=".repeat(78), "", text);
+  return lines.join("\n") + "\n";
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const [key, output = join(here, "../platforms", key ?? "", "THIRD-PARTY-LICENSES.txt")] =
+    process.argv.slice(2);
+  if (!targets[key])
+    throw new Error("usage: licenses.mjs <" + Object.keys(targets).join("|") + ">");
+  const manifest = join(here, "../../../examples/ubrowser/blitz-dom/Cargo.toml");
+  const metadata = JSON.parse(
+    execFileSync(
+      "cargo",
+      [
+        "metadata",
+        "--format-version",
+        "1",
+        "--locked",
+        "--filter-platform",
+        targets[key],
+        "--manifest-path",
+        manifest,
+      ],
+      { encoding: "utf8", maxBuffer: 1 << 28 },
+    ),
+  );
+  const crates = linkedCrates(metadata);
+  const missing = [];
+  const text = report(crates, (crate) => {
+    const folder = dirname(crate.manifest_path);
+    const files = readdirSync(folder).filter((name) =>
+      /^(?:licen[cs]e|copying|notice|unlicense|copyright)/i.test(name),
+    );
+    if (!files.length && !crate.license) missing.push(crate.name);
+    return files.sort().flatMap((name) => {
+      try {
+        return [readFileSync(join(folder, name), "utf8")];
+      } catch {
+        return []; // a folder of licenses
+      }
+    });
+  });
+  if (missing.length) throw new Error("No license found for " + missing.join(", "));
+  writeFileSync(output, text);
+  console.log(`${output}: ${crates.length} crates`);
+}

@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Build the native libraries of this system's platform package:
+# SDL3, the window library and the Blitz DOM library.
+# Usage: build.sh [output folder]   (default: ../platforms/<system>-<cpu>/lib)
+# Needs cmake, a C compiler, cargo and curl. On Linux, run it through build-linux.sh.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+repository="$(cd "$here/../../.." && pwd)"
+source "$here/versions.sh"
+
+case "$(uname -s)" in
+  Darwin) system=darwin ;;
+  Linux) system=linux ;;
+  MINGW* | MSYS* | CYGWIN*) system=win32 ;;
+  *) echo "No native build for $(uname -s)." >&2; exit 1 ;;
+esac
+case "$(uname -m)" in
+  arm64 | aarch64) cpu=arm64 ;;
+  x86_64 | amd64) cpu=x64 ;;
+  *) echo "No native build for $(uname -m)." >&2; exit 1 ;;
+esac
+key="$system-$cpu"
+checksum="WGPU_SHA256_${system}_${cpu}"
+if [[ -z "${!checksum:-}" ]]; then
+  echo "wgpu-bun has no package for $key, so there is no native build for it." >&2
+  exit 1
+fi
+out="${1:-$here/../platforms/$key/lib}"
+work="${HYLO_NATIVE_WORK:-$repository/.reports/native/$key}"
+jobs="${HYLO_NATIVE_JOBS:-4}"
+mkdir -p "$out" "$work"
+out="$(cd "$out" && pwd)"
+tar_options=()
+cmake_options=()
+if [[ $system == win32 ]]; then
+  # cmake and cargo are Windows programs and need Windows paths.
+  here="$(cygpath -m "$here")"
+  repository="$(cygpath -m "$repository")"
+  work="$(cygpath -m "$work")"
+  out="$(cygpath -m "$out")"
+  tar_options=(--force-local)
+  # Link the C runtime into each library, so that the app needs no redistributable.
+  cmake_options=(-DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded)
+  export RUSTFLAGS="-C target-feature=+crt-static"
+fi
+
+sha256() {
+  if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
+}
+# fetch <url> <sha256> <file>: download once, and refuse a file with another hash.
+fetch() {
+  if [[ ! -f "$3" || "$(sha256 "$3")" != "$2" ]]; then
+    curl --fail --silent --show-error --location --retry 3 --output "$3.part" "$1"
+    mv "$3.part" "$3"
+  fi
+  if [[ "$(sha256 "$3")" != "$2" ]]; then
+    echo "$3 does not have the pinned SHA-256 $2." >&2
+    exit 1
+  fi
+}
+
+fetch "$SDL_URL" "$SDL_SHA256" "$work/sdl.tar.gz"
+fetch "https://registry.npmjs.org/@wgpu-bun/$key/-/$key-$WGPU_VERSION.tgz" "${!checksum}" "$work/wgpu.tgz"
+rm -rf "$work/sdl-source" "$work/wgpu"
+mkdir -p "$work/sdl-source" "$work/wgpu"
+tar ${tar_options[@]+"${tar_options[@]}"} -xzf "$work/sdl.tar.gz" -C "$work/sdl-source" --strip-components 1
+tar ${tar_options[@]+"${tar_options[@]}"} -xzf "$work/wgpu.tgz" -C "$work/wgpu" --strip-components 1
+
+if [[ $system == darwin ]]; then
+  export MACOSX_DEPLOYMENT_TARGET="$MACOS_MINIMUM"
+fi
+sdl_options=()
+if [[ $system == linux ]]; then
+  # SDL loads X11, Wayland and the audio systems when it uses them, so the
+  # library needs none of them to start.
+  sdl_options=(-DSDL_UNIX_CONSOLE_BUILD=OFF -DSDL_X11=ON -DSDL_WAYLAND=ON -DSDL_WAYLAND_LIBDECOR=OFF
+    -DSDL_X11_XSCRNSAVER=OFF -DSDL_X11_XTEST=OFF)
+fi
+cmake -S "$work/sdl-source" -B "$work/sdl-build" -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$work/sdl" -DBUILD_SHARED_LIBS=ON -DSDL_STATIC=OFF \
+  -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
+  ${sdl_options[@]+"${sdl_options[@]}"} ${cmake_options[@]+"${cmake_options[@]}"}
+cmake --build "$work/sdl-build" --config Release --parallel "$jobs"
+cmake --install "$work/sdl-build" --config Release
+
+cmake -S "$here" -B "$work/window-build" -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$work/sdl" -DHYLO_WGPU="$work/wgpu" \
+  -DHYLO_WINDOW_SOURCE="$repository/examples/ubrowser/webgpu" ${cmake_options[@]+"${cmake_options[@]}"}
+cmake --build "$work/window-build" --config Release --parallel "$jobs"
+
+CARGO_TARGET_DIR="$work/blitz-target" cargo build --release --locked --jobs "$jobs" \
+  --manifest-path "$repository/examples/ubrowser/blitz-dom/Cargo.toml"
+
+case $system in
+  darwin)
+    cp -f "$work/sdl/lib/libSDL3.0.dylib" "$work/window-build/libhylo_webgpu_window.dylib" \
+      "$work/blitz-target/release/libhylo_blitz_dom.dylib" "$out/"
+    install_name_tool -id @rpath/libhylo_blitz_dom.dylib "$out/libhylo_blitz_dom.dylib"
+    for library in "$out"/*.dylib; do codesign --force --sign - "$library"; done
+    ;;
+  linux)
+    # cp follows the links to the one real file, which is loaded by its SONAME.
+    cp -fL "$work/sdl/lib/libSDL3.so.0" "$work/window-build/libhylo_webgpu_window.so" \
+      "$work/blitz-target/release/libhylo_blitz_dom.so" "$out/"
+    strip --strip-unneeded "$out"/*.so*
+    ;;
+  win32)
+    cp -f "$work/sdl/bin/SDL3.dll" "$work/window-build/Release/libhylo_webgpu_window.dll" "$out/"
+    cp -f "$work/blitz-target/release/hylo_blitz_dom.dll" "$out/libhylo_blitz_dom.dll"
+    ;;
+esac
+cp -f "$work/sdl-source/LICENSE.txt" "$out/../LICENSE-SDL3.txt"
+ls -l "$out"

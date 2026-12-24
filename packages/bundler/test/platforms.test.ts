@@ -1,0 +1,319 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { findNativeFiles } from "../src/native-files.ts";
+import { platformOf, platformPackageName, platforms, versions } from "../src/platforms.ts";
+// @ts-expect-error plain JavaScript without types
+import { linkedCrates, report } from "../native/licenses.mjs";
+// @ts-expect-error plain JavaScript without types
+import {
+  elfSignature,
+  formatOf,
+  machoSignature,
+  peSignature,
+  problems,
+} from "../native/linkage.mjs";
+// @ts-expect-error plain JavaScript without types
+import { generate } from "../native/packages.mjs";
+
+const folders: string[] = [];
+afterEach(() => {
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+
+const linux = platforms.find((platform) => platform.key === "linux-x64")!;
+
+/** An installed main package with the packages of one platform, as npm lays them out. */
+function install(platform = linux, { skip = [] as string[] } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "hylo-platforms-"));
+  folders.push(root);
+  const write = (path: string, text = "") => {
+    if (skip.some((part) => path.includes(part))) return;
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  const main = "node_modules/tool";
+  const own = "node_modules/tool-" + platform.key;
+  write(
+    main + "/package.json",
+    JSON.stringify({
+      name: "tool",
+      optionalDependencies: Object.fromEntries(
+        platforms.map(({ key }) => ["tool-" + key, "1.0.0"]),
+      ),
+    }),
+  );
+  write(own + "/package.json", "{}");
+  for (const file of Object.values(platform.libraries)) write(`${own}/lib/${file}`);
+  // npm puts a dependency of the platform package beside it or inside it.
+  write(`node_modules/${platform.wgpu}/package.json`, "{}");
+  for (const file of Object.values(platform.wgpuLibraries))
+    write(`node_modules/${platform.wgpu}/lib/${file}`);
+  write(`${own}/node_modules/${platform.bun.package}/package.json`, "{}");
+  write(`${own}/node_modules/${platform.bun.package}/${platform.bun.executable}`);
+  return { root, manifest: join(root, main, "package.json"), own: join(root, own) };
+}
+
+describe("platformOf", () => {
+  it("finds each supported system by its Node names", () => {
+    expect(platforms.map(({ key }) => key)).toEqual([
+      "darwin-arm64",
+      "linux-x64",
+      "linux-arm64",
+      "win32-x64",
+    ]);
+    for (const platform of platforms)
+      expect(platformOf({ platform: platform.os, arch: platform.cpu, glibc: true })).toBe(platform);
+  });
+
+  it("names the supported systems when the system is not one of them", () => {
+    expect(() => platformOf({ platform: "darwin", arch: "x64" })).toThrow(
+      "Native builds do not support darwin-x64. They support darwin-arm64, linux-x64, linux-arm64, win32-x64.",
+    );
+    expect(() => platformOf({ platform: "win32", arch: "arm64" })).toThrow("win32-arm64");
+  });
+
+  it("refuses Linux without glibc", () => {
+    expect(() => platformOf({ platform: "linux", arch: "x64", glibc: false })).toThrow(
+      "need glibc",
+    );
+    expect(platformOf({ platform: "linux", arch: "x64" })).toBe(linux);
+  });
+
+  it("gives Windows its own file names", () => {
+    const windows = platformOf({ platform: "win32", arch: "x64" });
+    expect(windows.libraries.sdl).toBe("SDL3.dll");
+    expect(windows.wgpuLibraries.native).toBe("wgpu_native.dll");
+    expect(windows.executableSuffix).toBe(".exe");
+    expect(windows.bun.executable).toBe("bin/bun.exe");
+    expect(linux.libraries.sdl).toBe("libSDL3.so.0");
+  });
+});
+
+describe("findNativeFiles", () => {
+  const system = { platform: "linux", arch: "x64", glibc: true };
+
+  it("finds the libraries, wgpu and Bun of the installed platform package", () => {
+    const { manifest, own, root } = install();
+    const files = findNativeFiles(manifest, system);
+    expect(files.platform).toBe(linux);
+    expect(files.libraries).toBe(join(own, "lib"));
+    expect(files.wgpu).toBe(join(root, "node_modules/@wgpu-bun/linux-x64/lib"));
+    expect(files.bun).toBe(join(own, "node_modules/@oven/bun-linux-x64/bin/bun"));
+  });
+
+  it("says how to get a platform package that is not installed", () => {
+    const { manifest } = install(linux, { skip: ["tool-linux-x64"] });
+    expect(() => findNativeFiles(manifest, system)).toThrow(
+      /tool-linux-x64 is not installed\. It has the native files for linux-x64 .* without --omit=optional/,
+    );
+  });
+
+  it("does not look for the package of another system", () => {
+    const { manifest } = install();
+    expect(() => findNativeFiles(manifest, { platform: "win32", arch: "x64" })).toThrow(
+      "tool-win32-x64 is not installed",
+    );
+    expect(() => findNativeFiles(manifest, { platform: "sunos", arch: "x64" })).toThrow(
+      "do not support sunos-x64",
+    );
+  });
+
+  it("names a library that the package lacks", () => {
+    const { manifest } = install(linux, { skip: ["libSDL3"] });
+    expect(() => findNativeFiles(manifest, system)).toThrow(/libSDL3\.so\.0 is missing/);
+  });
+
+  it("names a missing dependency of the platform package", () => {
+    const { manifest } = install(linux, { skip: ["@oven"] });
+    expect(() => findNativeFiles(manifest, system)).toThrow("@oven/bun-linux-x64 is not installed");
+  });
+});
+
+describe("platform packages", () => {
+  const files = generate() as Map<string, string>;
+
+  it("are generated from the platform table and the main package", () => {
+    for (const [path, text] of files) expect(readFileSync(path, "utf8"), path).toBe(text);
+  });
+
+  it("limit each package to its system and pin its dependencies", () => {
+    const main = JSON.parse(readFileSync(join(__dirname, "../package.json"), "utf8"));
+    for (const platform of platforms) {
+      const manifest = JSON.parse(
+        readFileSync(join(__dirname, "../platforms", platform.key, "package.json"), "utf8"),
+      );
+      expect(manifest.name).toBe(platformPackageName(main.name, platform.key));
+      expect(manifest.os).toEqual([platform.os]);
+      expect(manifest.cpu).toEqual([platform.cpu]);
+      expect(manifest.libc).toEqual(platform.os === "linux" ? ["glibc"] : undefined);
+      expect(manifest.dependencies).toEqual({
+        [platform.bun.package]: versions.bun,
+        [platform.wgpu]: versions.wgpu,
+      });
+      expect(manifest.files).toContain("lib");
+      expect(main.optionalDependencies[manifest.name]).toBe(manifest.version);
+      expect(manifest.version).toBe(main.version);
+    }
+    expect(Object.keys(main.optionalDependencies)).toHaveLength(platforms.length);
+  });
+
+  it("build against the wgpu version that they depend on", () => {
+    const pinned = readFileSync(join(__dirname, "../native/versions.sh"), "utf8");
+    expect(pinned).toContain(`WGPU_VERSION=${versions.wgpu}\n`);
+    for (const platform of platforms)
+      expect(pinned).toMatch(
+        new RegExp(`WGPU_SHA256_${platform.key.replace("-", "_")}=[0-9a-f]{64}\n`),
+      );
+  });
+});
+
+describe("linkage", () => {
+  const dynamic = `
+ 0x0000000000000001 (NEEDED)             Shared library: [libwgpu_native.so]
+ 0x0000000000000001 (NEEDED)             Shared library: [libSDL3.so.0]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+ 0x000000000000000e (SONAME)             Library soname: [libhylo_webgpu_window.so]
+ 0x000000000000001d (RUNPATH)            Library runpath: [$ORIGIN]`;
+  const versions = `
+  0x0010:   Name: GLIBC_2.2.5  Flags: none  Version: 3
+  0x0020:   Name: GLIBC_2.17  Flags: none  Version: 2
+  0x0030:   Name: GLIBC_2.4  Flags: none  Version: 4`;
+
+  it("reads what an ELF library needs and its newest glibc symbol", () => {
+    expect(elfSignature(dynamic, versions)).toEqual([
+      "# linkage v1",
+      "format elf",
+      "needed libSDL3.so.0",
+      "needed libc.so.6",
+      "needed libwgpu_native.so",
+      "rpath $ORIGIN",
+      "soname libhylo_webgpu_window.so",
+      "glibc 2.17",
+    ]);
+  });
+
+  it("reads the id, loads, search path and oldest system of a Mach-O library", () => {
+    const libraries = `lib.dylib:
+\t@rpath/libhylo_webgpu_window.dylib (compatibility version 0.0.0, current version 0.0.0)
+\t@rpath/libSDL3.0.dylib (compatibility version 5.0.0, current version 5.4.0)
+\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)`;
+    const commands = `Load command 9
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform 1
+    minos 13.0
+      sdk 15.5
+Load command 14
+          cmd LC_RPATH
+      cmdsize 32
+         path @loader_path (offset 12)`;
+    expect(machoSignature(libraries, commands, true)).toEqual([
+      "# linkage v1",
+      "format macho",
+      "id @rpath/libhylo_webgpu_window.dylib",
+      "load /usr/lib/libSystem.B.dylib",
+      "load @rpath/libSDL3.0.dylib",
+      "rpath @loader_path",
+      "minos 13.0",
+      "codesign present",
+    ]);
+  });
+
+  it("reads the imports of a PE library", () => {
+    // One section at file offset 0x200 that is mapped at 0x1000, with two imports.
+    const bytes = Buffer.alloc(0x400);
+    bytes.writeUInt16LE(0x5a4d, 0);
+    bytes.writeUInt32LE(0x40, 0x3c);
+    bytes.writeUInt32LE(0x4550, 0x40);
+    bytes.writeUInt16LE(1, 0x46); // sections
+    bytes.writeUInt16LE(240, 0x54); // size of the optional header
+    bytes.writeUInt16LE(0x20b, 0x58);
+    bytes.writeUInt32LE(0x1000, 0x58 + 112 + 8); // import table
+    const section = 0x58 + 240;
+    bytes.writeUInt32LE(0x200, section + 8);
+    bytes.writeUInt32LE(0x1000, section + 12);
+    bytes.writeUInt32LE(0x200, section + 16);
+    bytes.writeUInt32LE(0x200, section + 20);
+    bytes.writeUInt32LE(0x1100, 0x200 + 12);
+    bytes.writeUInt32LE(0x1110, 0x200 + 20 + 12);
+    bytes.write("SDL3.dll\0", 0x300, "latin1");
+    bytes.write("KERNEL32.dll\0", 0x310, "latin1");
+    expect(formatOf(bytes)).toBe("pe");
+    expect(peSignature(bytes)).toEqual([
+      "# linkage v1",
+      "format pe",
+      "import kernel32.dll",
+      "import sdl3.dll",
+    ]);
+  });
+
+  it("tells the formats apart", () => {
+    expect(formatOf(Buffer.from([0x7f, 0x45, 0x4c, 0x46]))).toBe("elf");
+    expect(formatOf(Buffer.from([0xcf, 0xfa, 0xed, 0xfe]))).toBe("macho");
+    expect(formatOf(Buffer.from("text"))).toBeUndefined();
+  });
+
+  it("reports build paths, a glibc that is too new and a missing signature", () => {
+    expect(problems(elfSignature(dynamic, versions), "2.31")).toEqual([]);
+    expect(problems(["glibc 2.34"], "2.31")).toEqual([
+      "needs glibc 2.34, which is newer than 2.31",
+    ]);
+    expect(problems(["glibc 2.4"], "2.31")).toEqual([]);
+    expect(problems(["rpath /home/runner/work/sdl/lib", "needed /tmp/libx.so"])).toHaveLength(2);
+    expect(problems(["load /opt/homebrew/lib/libSDL3.0.dylib"])).toHaveLength(1);
+    expect(problems(["load /usr/lib/libSystem.B.dylib", "rpath @loader_path"])).toEqual([]);
+    expect(problems(["codesign absent"])).toHaveLength(1);
+  });
+});
+
+describe("licenses", () => {
+  const crate = (name: string, kind = "lib", license = "MIT") => ({
+    id: name,
+    name,
+    version: "1.0.0",
+    license,
+    targets: [{ kind: [kind] }],
+  });
+  const metadata = {
+    packages: [
+      crate("root"),
+      crate("used"),
+      crate("deep"),
+      crate("macro", "proc-macro"),
+      crate("builder"),
+    ],
+    resolve: {
+      root: "root",
+      nodes: [
+        {
+          id: "root",
+          deps: [
+            { pkg: "used", dep_kinds: [{ kind: null }] },
+            { pkg: "macro", dep_kinds: [{ kind: null }] },
+            { pkg: "builder", dep_kinds: [{ kind: "build" }] },
+          ],
+        },
+        { id: "used", deps: [{ pkg: "deep", dep_kinds: [{ kind: "build" }, { kind: null }] }] },
+        { id: "deep", deps: [] },
+        { id: "macro", deps: [] },
+        { id: "builder", deps: [] },
+      ],
+    },
+  };
+
+  it("lists the crates that are linked, not the ones that only build", () => {
+    expect(linkedCrates(metadata).map((item: { name: string }) => item.name)).toEqual([
+      "deep",
+      "used",
+    ]);
+  });
+
+  it("gives each license text once with the crates that carry it", () => {
+    const text = report(linkedCrates(metadata), () => ["Permission is hereby granted\r\n"]);
+    expect(text).toContain("deep 1.0.0: MIT\nused 1.0.0: MIT\n");
+    expect(text.match(/Permission is hereby granted/g)).toHaveLength(1);
+    expect(text).toContain("deep 1.0.0, used 1.0.0");
+  });
+});

@@ -1,0 +1,31 @@
+{
+  "name": "@hylo/bundler-linux-arm64",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The native libraries of @hylo/bundler for linux-arm64.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thejustinwalsh/hylo.git",
+    "directory": "packages/bundler/platforms/linux-arm64"
+  },
+  "files": [
+    "lib",
+    "LICENSE",
+    "LICENSE-SDL3.txt",
+    "THIRD-PARTY-LICENSES.txt"
+  ],
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "libc": [
+    "glibc"
+  ],
+  "dependencies": {
+    "@oven/bun-linux-aarch64": "1.5.0",
+    "@wgpu-bun/linux-arm64": "29.1.0"
+  }
+}
