@@ -41,7 +41,23 @@ export function createHost(
     adapter = new globals.GPUAdapter(window.requestAdapter(), gpu);
     // Both requests pass through the surface-compatible native adapter.
     const compatible = adapter;
-    const originalRequestDevice = adapter.requestDevice.bind(adapter);
+    const nativeRequestDevice = adapter.requestDevice.bind(adapter);
+    // The standard has a feature that says an adapter is more than a
+    // compatibility one. wgpu does not list it, and three.js then turns off
+    // multisampling. Every Metal adapter has what it stands for.
+    const core = "core-features-and-limits" as GPUFeatureName;
+    const markCore = (owner: unknown) =>
+      void (owner as { features: Set<GPUFeatureName> }).features.add(core);
+    markCore(adapter);
+    const originalRequestDevice: typeof nativeRequestDevice = async (descriptor) => {
+      const required = [...((descriptor?.requiredFeatures ?? []) as Iterable<GPUFeatureName>)];
+      const made = await nativeRequestDevice({
+        ...descriptor,
+        requiredFeatures: required.filter((name) => name !== core),
+      } as typeof descriptor);
+      markCore(made);
+      return made;
+    };
     adapter.requestDevice = async (descriptor) => {
       if (closed || device || devicePending)
         throw new Error("The prototype supports one device per window");
