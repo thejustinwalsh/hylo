@@ -63,6 +63,19 @@ describe("the gate in emit applies to every pass", () => {
     },
   };
 
+  it("has every pass that plans from the parsed file ask what an earlier pass rewrote", () => {
+    // The checker and the parent pointers describe the file as parsed. A pass
+    // that plans from them must skip what an earlier pass has replaced.
+    // simplify is exempt: it rewrites the node it is visiting and nothing else.
+    // shader-aot-gate is exempt: it records a decision and rewrites nothing.
+    const directory = join(root, "passes");
+    const exempt = new Set(["simplify.ts", "shader-aot-gate.ts"]);
+    const missing = readdirSync(directory)
+      .filter((name) => name.endsWith(".ts") && !exempt.has(name))
+      .filter((name) => !readFileSync(join(directory, name), "utf8").includes("unchangedSince("));
+    expect(missing).toEqual([]);
+  });
+
   it("never runs a pass, even a new one, on a file with direct eval or `with`", () => {
     for (const code of [
       "function f(o) { const a = { x: 1 }; return eval('a.x') + o; }",

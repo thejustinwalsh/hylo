@@ -267,6 +267,23 @@ describe("shape-stabilization: an assignment consults Object.prototype", () => {
   });
 });
 
+describe("shape-stabilization: a statement an earlier pass rewrote is not folded", () => {
+  const program =
+    "function u(p) { return p.zz; }\nfunction probe(H) { const o = {}; o.w = H.v(1, 1) & u(H.go(2, 0.5, 3)); return o.w; }";
+
+  it("does not evaluate the value twice when inline ran first", () => {
+    // Found by fuzz seed 6151: the fold copied the statement as parsed into
+    // the literal, and the copy that inline had made stayed where it was.
+    const { applied } = same(program, [inlinePass, createShapeStabilizationPass(TRUSTING)]);
+    expect(applied).toEqual(["inline"]);
+  });
+
+  it("still folds when it runs first", () => {
+    const { applied } = same(program, [createShapeStabilizationPass(TRUSTING), inlinePass]);
+    expect(applied).toContain("shape-stabilization");
+  });
+});
+
 describe("scratch-elision: a field the literal lacks belongs to Object.prototype", () => {
   it("keeps the call of an inherited setter and getter", () => {
     const { applied } = same(
