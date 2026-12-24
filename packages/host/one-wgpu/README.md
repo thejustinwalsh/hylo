@@ -49,6 +49,18 @@ bun proof.ts bench copy 2560 1600
 
 `HYLO_BLITZ_COPY=1` makes the host copy the picture through memory with this library too.
 
+## As a static library
+
+For an app that links everything into itself, as on iOS and Android:
+
+```bash
+bash build-static.sh ios
+bash build-static.sh ios-simulator
+ANDROID_NDK_HOME=... bash build-static.sh android
+```
+
+Each writes `libhylo_one_wgpu.a` for arm64 to `target/static/`, with the functions of wgpu-native and the `dom_` functions of Blitz, and prints the system libraries to link with it. The Rust targets are `aarch64-apple-ios`, `aarch64-apple-ios-sim` and `aarch64-linux-android`.
+
 ## What is not tested
 
 Only macOS on Apple silicon was built and run. For iOS, Android, Linux (x64 and arm64) and Windows, `cargo check` passes with Rust 1.97.1, which shows that the code compiles and says nothing about linking or running.
