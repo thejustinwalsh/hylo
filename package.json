@@ -11,7 +11,7 @@
     "build": "tsc -b",
     "typecheck": "tsc -b",
     "test": "vitest run && bun run test:bun",
-    "test:properties": "vitest run packages/core/test/config-properties.test.ts packages/core/test/optimizer-properties.test.ts packages/core/test/numeric-emission.test.ts",
+    "test:properties": "vitest run packages/core/test/config-properties.test.ts packages/core/test/optimizer-properties.test.ts packages/core/test/optimizer-differential.test.ts packages/core/test/numeric-emission.test.ts",
     "test:mutation": "stryker run",
     "lint": "oxlint packages scripts",
     "verify": "bash scripts/check-ast-seam.sh && oxfmt --check packages && bun run lint && bun run build && bun run test && tsc -p packages/ubrowser/tsconfig.test.json && node examples/ubrowser/node.ts",
