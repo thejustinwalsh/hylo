@@ -69,6 +69,12 @@ extern "C" int hylo_run(const char *file) {
 #define U(name) hermes->evaluateSHUnit(sh_export_##name); rt.drainMicrotasks();
     UNITS
 #undef U
+    // A frame loop, if the program left one. Promises settle after each frame.
+    auto frame = rt.global().getProperty(rt, "hyloFrame");
+    if (frame.isObject()) {
+      auto run = frame.getObject(rt).getFunction(rt);
+      while (run.call(rt).getBool()) rt.drainMicrotasks();
+    }
     if (file) {
       std::ifstream stream(file, std::ios::binary);
       if (!stream) throw std::runtime_error(std::string("cannot read ") + file);

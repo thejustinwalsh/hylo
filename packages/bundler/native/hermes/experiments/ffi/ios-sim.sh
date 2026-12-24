@@ -9,4 +9,4 @@ out="$root/.reports/experiments/ffi-ios-sim"
 app "$out/HyloHermes.app" "$out/ffi"
 # An ad-hoc signature, which needs no certificate.
 codesign -f -s - "$out/HyloHermes.app" 2>/dev/null
-simulator "$out/HyloHermes.app" dev.hylo.hermes.experiment "from another thread"
+simulator "$out/HyloHermes.app" dev.hylo.hermes.experiment "awaited callback"

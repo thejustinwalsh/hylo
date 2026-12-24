@@ -1,0 +1,9 @@
+{
+  "name": "hylo-presets-experiment",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#runtime": { "hermes": "./runtime/hermes.ts", "bun": "./runtime/bun.ts" },
+    "#system": { "ios": "./system/ios.ts", "macos": "./system/macos.ts" }
+  }
+}
