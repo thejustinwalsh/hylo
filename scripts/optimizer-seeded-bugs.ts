@@ -262,7 +262,7 @@ function prepare(bug: SeededBug): string | undefined {
 }
 
 const filter = process.argv.slice(2).filter((argument) => !argument.startsWith("--"));
-const minutes = Number(process.env.SEEDED_BUG_MINUTES ?? "1.5");
+const minutes = Number(process.env.SEEDED_BUG_MINUTES ?? "3");
 const selected = BUGS.filter(
   (bug) => filter.length === 0 || filter.some((f) => bug.id.includes(f)),
 );

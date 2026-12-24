@@ -33,7 +33,7 @@ describe("generated programs behave the same after optimization", () => {
 
   // Few programs let the passes that need a vouched-for prototype apply.
   // These seeds do, so the run always compares those rewrites too.
-  const RARE = [51, 84, 116, 118];
+  const RARE = [51, 54, 99, 388];
   const groups = [
     ...starts.map((first) => Array.from({ length: CHUNK }, (_unused, index) => first + index)),
     RARE,
@@ -68,7 +68,7 @@ describe("generated programs behave the same after optimization", () => {
 describe("the shrinker", () => {
   it("cuts a failing program down to the statements that matter", () => {
     // Stand in for an optimizer bug: a program "fails" while it still logs a tuple element.
-    const program = [3, 4, 5, 6, 7, 8, 9]
+    const program = Array.from({ length: 60 }, (_unused, index) => index + 1)
       .map((seed) => programForSeed(seed))
       .find((candidate) => /H\.log\("e", /.test(render(candidate)))!;
     const failure = { configuration: "", fuse: 0, expected: "", actual: "", optimized: "" };

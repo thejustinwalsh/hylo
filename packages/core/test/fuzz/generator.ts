@@ -326,6 +326,10 @@ class Builder {
     this.shared.push(
       leaf(`function set2(o${any}, a${any})${this.type(": void")} { o.x = a; o.y = a; }`),
     );
+    if (!this.options.typed) {
+      // The same two writes in a function that is strict whatever the file is.
+      this.shared.push(leaf(`function set2s(o, a) { "use strict"; o.x = a; o.y = a; }`));
+    }
     // `==` converts an object, so it can call the object's own `valueOf`.
     this.shared.push(leaf(`function eq0(p${any})${any} { return p == 0 ? 1 : 2; }`));
     // A shared variable, and a function that changes it behind a caller's back.
@@ -411,7 +415,7 @@ class Builder {
         () => `let ${t} = ${a}; ${t} += ${o}.x; ${o}.y = ${t};`,
       ])();
       // A strict helper in a sloppy file: its failed writes throw, the caller's do not.
-      const directive = !this.options.strict && !this.options.typed && r.chance(0.3);
+      const directive = !this.options.strict && !this.options.typed && r.chance(0.5);
       this.shared.push(
         leaf(
           `function ${name}(${o}${any}, ${a}${any})${this.type(": void")} { ${directive ? '"use strict"; ' : ""}${body} }`,
@@ -665,6 +669,7 @@ class Builder {
       () => this.watchedObject(base),
       () => this.resultAsReference(base),
       () => this.changingArgument(base),
+      () => this.strictness(base),
       () => this.filler(base, r.int(4) + 2, 3),
     ];
     for (let count = r.int(2) + 1; count > 0; count--) body.push(...r.pick(scenarios)());
@@ -793,6 +798,19 @@ class Builder {
       ),
     ];
     const keys = ["x", "y", "zz", "w", "kind"];
+    if (this.options.hostilePrototypes && r.chance(0.4)) {
+      // An assignment finds this setter on the prototype. A definition would not.
+      const key = r.pick(["x", "y"]);
+      return [
+        leaf(
+          `Object.defineProperty(Object.prototype, "${key}", { set(v) { H.log("set ${key}", v); }, get() { return 3; }, configurable: true });`,
+        ),
+        leaf(`const ${o}${this.type(": any")} = {};`),
+        leaf(`${o}.x = ${this.num(scope, 1)};`),
+        leaf(`${o}.y = ${this.num(scope, 1)};`),
+        leaf(`H.log("built", ${o}.x + ${o}.y, Object.keys(${o}));`),
+      ];
+    }
     for (let count = r.int(4) + 1; count > 0; count--) {
       out.push(
         r.pick([
@@ -945,6 +963,15 @@ class Builder {
           () =>
             leaf(`${r.pick(this.voidHelpers)}(${r.pick([o, o, this.obj(inner, 1)])}, ${arg()});`),
           () => leaf(`${r.pick(this.voidHelpers)}(${o}, G0); H.log("call", ${o});`),
+          // A write to a frozen object throws in strict code and is dropped in sloppy code.
+          // A class body is always strict, so the call sits in one half the time.
+          () => {
+            const call = `try { ${r.pick(this.voidHelpers)}(Object.freeze({ x: 1, y: 2 }), ${this.num(inner, 0)}); H.log("call", "quiet"); } catch (e) { H.caught(e); }`;
+            const c = this.name("C");
+            return leaf(
+              r.chance(0.5) ? call : `class ${c} { static run() { ${call} } } ${c}.run();`,
+            );
+          },
           // A setter changes the variable that is also the second argument.
           () => {
             const s = this.name("s");
@@ -994,6 +1021,11 @@ class Builder {
       ),
     ];
     const clean = r.chance(0.5);
+    if (r.chance(0.15)) {
+      // The only use hands the object to code that keeps it.
+      loopBody.push(leaf(`H.keep(${p});`));
+      return [block(`for (let ${i} = 0; ${i} < ${r.int(3) + 2}; ${i}++) {`, loopBody)];
+    }
     if (loopBody[0]!.head.includes("valueOf")) {
       // The only use is a call that looks harmless, and hands the object to its own method.
       loopBody.push(leaf(`H.log("u", eq0(${p}));`));
@@ -1090,6 +1122,14 @@ class Builder {
     const out: Statement[] = [leaf(`const ${buf}${this.type(": any[]")} = [];`)];
     if (r.chance(0.5)) {
       // The plain form: commands of one shape, read in bounds, then a reset.
+      if (this.options.hostilePrototypes && r.chance(0.5)) {
+        // A program may watch `push`. Then one push per command is not three.
+        out.unshift(
+          leaf(
+            `{ const push = Array.prototype.push; Array.prototype.push = function (...items) { H.log("push", items.length); return push.apply(this, items); }; }`,
+          ),
+        );
+      }
       for (let count = r.int(3) + 1; count > 0; count--) {
         out.push(
           leaf(
@@ -1097,7 +1137,7 @@ class Builder {
           ),
         );
       }
-      if (r.chance(0.35)) {
+      if (r.chance(0.45)) {
         // A read that no loop bound covers: past the end it gives undefined, and the field read throws.
         const d = this.name("c");
         out.push(
@@ -1276,6 +1316,25 @@ class Builder {
     ];
   }
 
+  /**
+   * A write to a frozen object throws in strict code and is dropped in sloppy
+   * code. The helper and its caller differ in strictness: a class body is
+   * always strict, and so is a function that says so.
+   */
+  private strictness(scope: Scope): Statement[] {
+    const r = this.r;
+    const c = this.name("C");
+    const call = (helper: string) =>
+      `try { ${helper}(Object.freeze({ x: 1, y: 2 }), ${this.num(scope, 0)}); H.log("call", "quiet"); } catch (e) { H.caught(e); }`;
+    return [
+      leaf(
+        this.options.typed || r.chance(0.5)
+          ? `class ${c} { static run() { ${call("set2")} } } ${c}.run();`
+          : call("set2s"),
+      ),
+    ];
+  }
+
   /** A setter changes the variable that is also passed as the value to store. */
   private changingArgument(scope: Scope): Statement[] {
     const s = this.name("s");
@@ -1330,6 +1389,21 @@ class Builder {
         ]),
         leaf(`${kind} ${late} = ${bound};`),
         leaf(`H.log("late", ${f}());`),
+      ];
+    }
+    if (r.chance(0.25)) {
+      // A bare read that looks dead. It throws, and the rest of the function never runs.
+      return [
+        leaf(
+          r.pick([
+            `const ${this.name("u")} = ${late};`,
+            `${late};`,
+            `const ${this.name("u")} = [${late}];`,
+          ]),
+        ),
+        leaf(`H.t(${this.tick()});`),
+        leaf(`${r.pick(["const", "let"])} ${late} = ${this.num(scope, 0)};`),
+        leaf(`H.log("late", ${late});`),
       ];
     }
     return [
