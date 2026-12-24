@@ -1,6 +1,8 @@
 # linkage v1
 format macho
 id @rpath/libhylo_webgpu_window.dylib
+load /System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox
+load /System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio
 load /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
 load /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
 load /System/Library/Frameworks/Metal.framework/Versions/A/Metal

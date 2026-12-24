@@ -15,7 +15,7 @@ import { createRequire } from "node:module";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { hylo } from "@hylo/plugin-vite";
-import { transformNativeCss } from "../../../examples/ubrowser/dom-composition/native-css.mjs";
+import { transformNativeCss } from "../../host/dom-composition/native-css.mjs";
 import {
   describeShaders,
   metalToolchain,
@@ -278,8 +278,7 @@ function* files(directory: string): Generator<string> {
 /** Why this system cannot build an app, or undefined when it can. */
 export function unsupported(): string | undefined {
   try {
-    nativeFiles();
-    return undefined;
+    return nativeFiles().platform.notWorking;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
@@ -289,6 +288,8 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
   // Fails here, with the reason, on a system that has no native files.
   const native = nativeFiles();
   const { platform } = native;
+  // The command still builds, so that the tests show how far such a system gets.
+  if (platform.notWorking) console.warn("hylo: " + platform.notWorking);
   const root = resolve(options.root);
   const name = options.name ?? basename(root);
   if (!/^[\w.-]+$/.test(name)) throw new Error("The name can use letters, digits, ., _ and -");

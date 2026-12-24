@@ -21,7 +21,13 @@ export interface NativePlatform {
   readonly executableSuffix: string;
   /** The graphics API that the window uses. */
   readonly backend: "metal" | "vulkan" | "d3d12";
+  /** Why apps for this system do not work yet. The packages are still built and tested. */
+  readonly notWorking?: string;
 }
+
+const LINUX_NOT_WORKING =
+  "Linux apps do not work yet: the libraries build and load, but a built app stops with a " +
+  "segmentation fault in the test's software Vulkan driver. No Linux app has run on a real GPU.";
 
 const unix = (extension: string, sdl: string) => ({
   libraries: {
@@ -57,6 +63,7 @@ export const platforms: readonly NativePlatform[] = [
     wgpu: "@wgpu-bun/linux-x64",
     audio: "node-web-audio-api.linux-x64-gnu.node",
     backend: "vulkan",
+    notWorking: LINUX_NOT_WORKING,
     ...unix("so", "libSDL3.so.0"),
   },
   {
@@ -68,6 +75,7 @@ export const platforms: readonly NativePlatform[] = [
     wgpu: "@wgpu-bun/linux-arm64",
     audio: "node-web-audio-api.linux-arm64-gnu.node",
     backend: "vulkan",
+    notWorking: LINUX_NOT_WORKING,
     ...unix("so", "libSDL3.so.0"),
   },
   {

@@ -44,7 +44,9 @@ export function createHost(
     const nativeRequestDevice = adapter.requestDevice.bind(adapter);
     // The standard has a feature that says an adapter is more than a
     // compatibility one. wgpu does not list it, and three.js then turns off
-    // multisampling. Every Metal adapter has what it stands for.
+    // multisampling. wgpu's Metal, Vulkan and D3D12 backends implement core
+    // WebGPU, and the host accepts no adapter of another backend. Only wgpu's
+    // OpenGL backend is a compatibility one.
     const core = "core-features-and-limits" as GPUFeatureName;
     const markCore = (owner: unknown) =>
       void (owner as { features: Set<GPUFeatureName> }).features.add(core);

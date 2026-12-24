@@ -16,7 +16,7 @@ const usage = `Usage: hylo dev [folder]
 hylo dev starts the game's Vite dev server and opens the game in a native window, with hot updates.
 
 hylo build makes a native app folder from a Vite game, for the system that it runs on:
-macOS on arm64, Linux on x64 or arm64, or Windows on x64. The game's files don't change.
+macOS on arm64 or Windows on x64. Linux apps build but do not run yet. The game's files don't change.
 --optimize runs the Hylo optimizer on the game's code, or also on three.js.
 --shader-seconds is how long the build runs the app to record its shaders. The default is 4, and 0 records none.
 --metallib also compiles the recorded shaders with Xcode's Metal toolchain. This path is not verified yet.
