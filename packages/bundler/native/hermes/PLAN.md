@@ -43,7 +43,7 @@ World matrices of 4,680 three.js objects, best time in ms (**measured**, [experi
 | Static Hermes, no types                    | 2.94  | 3.38             |
 | Static Hermes, two matrix functions in C++ | 2.23  |                  |
 
-iOS does not let an App Store app use a JIT, so compare Static Hermes with the rows without one: it is about twice as fast as the best of them.
+iOS does not let an App Store app use a JIT, so compare Static Hermes with the rows without one: it is 1.8 times faster than Hermes bytecode on macOS, 1.4 times faster on Android, and more than twice as fast as Bun and Node.
 It is six to eight times slower than a JIT. A game that is limited by JavaScript on a Mac will not reach the same frame rate on iOS.
 
 "Bun without a JIT" uses JavaScriptCore's assembly interpreter. The community iOS port uses the slower C one, which was not measured.
