@@ -25,6 +25,7 @@ const entries = [
   "packages/host/blitz-dom/dev.ts",
   "packages/host/blitz-dom/splash-preview.ts",
   "packages/host/blitz-dom/bake.mjs",
+  "packages/host/blitz-dom/icon.mjs",
 ];
 
 /** What Node or Bun runs: the command, the plugins, and the modules that the Vite plugin loads by address. */

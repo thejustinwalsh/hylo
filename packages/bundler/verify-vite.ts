@@ -99,7 +99,7 @@ await import("./panel/panel.js");
     if (left.length) throw new Error("The build left " + left.join(", "));
 
     const output = execFileSync(
-      join(game, "dist-native/game"),
+      join(game, "dist-native/game.app/Contents/MacOS/game"),
       ["--hylo-offscreen", "--hylo-seconds=2"],
       { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 },
     );

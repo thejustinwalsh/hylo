@@ -42,7 +42,9 @@ try {
 
   const moved = join(folder, "moved");
   renameSync(join(folder, "built"), moved);
-  const output = execFileSync(join(moved, "match3d"), ["--hylo-offscreen"], {
+  const contents = join(moved, "match3d.app/Contents");
+  const executable = join(contents, "MacOS/match3d");
+  const output = execFileSync(executable, ["--hylo-offscreen"], {
     cwd: folder,
     env: {},
     encoding: "utf8",
@@ -67,15 +69,17 @@ try {
 
   // A damaged archive is rejected, and the app compiles its pipelines as usual.
   const archive = join(
-    moved,
-    "shaders",
-    readdirSync(join(moved, "shaders")).find((file) => file.endsWith(".metalarchive"))!,
+    contents,
+    "Resources/shaders",
+    readdirSync(join(contents, "Resources/shaders")).find((file) =>
+      file.endsWith(".metalarchive"),
+    )!,
   );
   const bytes = readFileSync(archive);
   bytes[bytes.length >> 1]! ^= 0xff;
   writeFileSync(archive, bytes);
   const damaged = JSON.parse(
-    execFileSync(join(moved, "match3d"), ["--hylo-offscreen", "--hylo-seconds=3"], {
+    execFileSync(executable, ["--hylo-offscreen", "--hylo-seconds=3"], {
       cwd: folder,
       env: {},
       encoding: "utf8",

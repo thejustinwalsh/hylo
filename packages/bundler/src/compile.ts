@@ -40,10 +40,11 @@ const specifier = (path: string) => {
 };
 const source = `
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { openPage } from ${specifier(hostFile("blitz-dom/page.ts"))};
 import { quit } from ${specifier(hostFile("blitz-dom/quit.ts"))};
+import { appFolders } from ${specifier(hostFile("webgpu/app-folders.ts"))};
 import { provideWgpuInternals } from ${specifier(hostFile("webgpu/wgpu-internals.ts"))};
 import { Arena } from ${specifier(join(wgpuSource, "desc/build.ts"))};
 import {
@@ -52,12 +53,11 @@ import {
 } from ${specifier(join(wgpuSource, "desc/pipeline.ts"))};
 provideWgpuInternals({ Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor });
 ${play ? `import play from ${specifier(play)};` : ""}
-const resources = join(dirname(process.execPath), "resources");
+const { resources, shaders } = appFolders;
 const seconds = process.argv.find((arg) => arg.startsWith("--hylo-seconds="));
 const record = process.argv.find((arg) => arg.startsWith("--hylo-record-shaders="));
 const pipelines = process.argv.find((arg) => arg.startsWith("--hylo-record-pipelines="));
 const replay = process.argv.find((arg) => arg.startsWith("--hylo-replay-pipelines="));
-const shaders = join(dirname(process.execPath), "shaders");
 const recording = record || pipelines;
 const packed =
   !recording && !process.argv.includes("--hylo-no-shaders") && existsSync(join(shaders, "pipelines.json"));
