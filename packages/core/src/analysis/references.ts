@@ -110,3 +110,20 @@ export function isDirectEval(node: ts.Node): boolean {
     callee = callee.expression;
   return ts.isIdentifier(callee) && callee.text === "eval";
 }
+
+/**
+ * Can another module read this binding? A pass sees one file, so an exported
+ * binding has uses it cannot rewrite. Covers `export const x`, `export { x as y }`
+ * and `export default x`.
+ */
+export function isExportedBinding(
+  declaration: ts.VariableDeclaration,
+  checker: ts.TypeChecker,
+): boolean {
+  const module = checker.getSymbolAtLocation(declaration.getSourceFile());
+  if (!module) return false;
+  return checker.getExportsOfModule(module).some((symbol) => {
+    const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+    return target.declarations?.includes(declaration) ?? false;
+  });
+}

@@ -2,7 +2,7 @@ import * as ts from "typescript";
 import type { Artifact } from "../artifact.ts";
 import type { Pass } from "../pass.ts";
 import { recordDecision, siteOf } from "../artifact.ts";
-import { enclosingScope, findReferences } from "../analysis/references.ts";
+import { enclosingScope, findReferences, isExportedBinding } from "../analysis/references.ts";
 import { isInsideNoTransform, isNoTransformRoot } from "../analysis/no-transform.ts";
 import { ProofBuilder } from "../analysis/proof.ts";
 
@@ -73,6 +73,7 @@ function arrayBufferDeclaration(
   }
   const declaration = list.declarations[0]!;
   if (!ts.isIdentifier(declaration.name) || !declaration.initializer) return undefined;
+  if (isExportedBinding(declaration, checker)) return undefined;
   let initializer = declaration.initializer;
   while (
     ts.isAsExpression(initializer) ||
@@ -168,6 +169,87 @@ function pushedFields(
   return undefined;
 }
 
+/** The statement `node` makes up on its own, when it is directly inside a block. */
+function blockStatement(node: ts.Node): ts.Statement | undefined {
+  const statement = node.parent;
+  return ts.isExpressionStatement(statement) && ts.isBlock(statement.parent)
+    ? statement
+    : undefined;
+}
+
+function isWrite(node: ts.Expression): boolean {
+  const { parent } = node;
+  if (ts.isBinaryExpression(parent)) {
+    return (
+      parent.left === node &&
+      parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    );
+  }
+  if (ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent)) {
+    return (
+      parent.operator === ts.SyntaxKind.PlusPlusToken ||
+      parent.operator === ts.SyntaxKind.MinusMinusToken
+    );
+  }
+  return ts.isDeleteExpression(parent);
+}
+
+/**
+ * Check `const command = buffer[index]`, the only indexed read the rewrite
+ * handles. Every use of `command` must read one of its fields, and the index
+ * must keep its value for as long as `command` is in scope.
+ */
+function commandReadProblem(
+  access: ts.ElementAccessExpression,
+  checker: ts.TypeChecker,
+  reads: string[],
+  blocks: ts.Block[],
+): string | undefined {
+  let value: ts.Expression = access;
+  while (ts.isNonNullExpression(value.parent)) value = value.parent;
+  const declaration = value.parent;
+  if (
+    !ts.isVariableDeclaration(declaration) ||
+    declaration.initializer !== value ||
+    !ts.isIdentifier(declaration.name) ||
+    !ts.isVariableDeclarationList(declaration.parent) ||
+    (declaration.parent.flags & ts.NodeFlags.Const) === 0 ||
+    declaration.parent.declarations.length !== 1 ||
+    !ts.isVariableStatement(declaration.parent.parent) ||
+    !ts.isBlock(declaration.parent.parent.parent)
+  ) {
+    return "an indexed command is not read into its own constant";
+  }
+  const block = declaration.parent.parent.parent;
+  const index = access.argumentExpression;
+  if (ts.isIdentifier(index)) {
+    const symbol = checker.getSymbolAtLocation(index);
+    if (!symbol || findReferences(symbol, block, checker).some(isWrite))
+      return "the command index changes while the command is in use";
+  } else if (!ts.isNumericLiteral(index)) {
+    return "the command index is not a variable or a number";
+  }
+  const symbol = checker.getSymbolAtLocation(declaration.name);
+  if (!symbol) return "the command has no symbol";
+  for (const ref of findReferences(symbol, block, checker)) {
+    if (ref === declaration.name) continue;
+    const read = ref.parent;
+    if (!ts.isPropertyAccessExpression(read) || read.expression !== ref)
+      return "a command escapes through a use that is not a field read";
+    if (isWrite(read)) return "a command field is written";
+    if (ts.isCallExpression(read.parent) && read.parent.expression === read)
+      return "a command field is called as a method";
+    reads.push(read.name.text);
+  }
+  blocks.push(block);
+  return undefined;
+}
+
+/**
+ * Accept only the uses that the rewrite below replaces. The declaration is
+ * removed, so any other use would refer to a missing variable.
+ */
 function classifyBuffer(
   statement: ts.VariableStatement,
   symbol: ts.Symbol,
@@ -175,14 +257,31 @@ function classifyBuffer(
 ):
   | { readonly ok: true; readonly fields: readonly string[] }
   | { readonly ok: false; readonly reason: string } {
+  if (!ts.isBlock(statement.parent))
+    return { ok: false, reason: "command buffer is not in a block" };
   const scope = enclosingScope(statement);
-  const fields: string[] = [];
-  const seen = new Set<string>();
+  let fields: readonly string[] | undefined;
+  const reads: string[] = [];
+  const blocks: ts.Block[] = [];
+  const resets: ts.Node[] = [];
   for (const ref of findReferences(symbol, scope, checker)) {
     const parent = ref.parent;
     if (ts.isVariableDeclaration(parent) && parent.name === ref) continue;
     if (ts.isPropertyAccessExpression(parent) && parent.expression === ref) {
-      if (parent.name.text === "length") continue;
+      if (parent.name.text === "length") {
+        if (!isWrite(parent)) continue;
+        const assignment = parent.parent;
+        if (
+          ts.isBinaryExpression(assignment) &&
+          assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+          ts.isNumericLiteral(assignment.right) &&
+          blockStatement(assignment)
+        ) {
+          resets.push(assignment);
+          continue;
+        }
+        return { ok: false, reason: "command buffer length is written other than by a reset" };
+      }
       if (
         parent.name.text === "push" &&
         ts.isCallExpression(parent.parent) &&
@@ -191,24 +290,38 @@ function classifyBuffer(
         const arg = parent.parent.arguments[0];
         if (!arg || parent.parent.arguments.length !== 1)
           return { ok: false, reason: "push arity is not one" };
+        if (!blockStatement(parent.parent))
+          return { ok: false, reason: "push is not a statement of its own" };
         const pushed = pushedFields(arg, checker);
         if (!pushed) return { ok: false, reason: "pushed command is not a plain object" };
-        for (const field of pushed.keys()) {
-          if (!seen.has(field)) {
-            seen.add(field);
-            fields.push(field);
-          }
-        }
+        const names = [...pushed.keys()];
+        fields ??= names;
+        // The same order keeps the evaluation order of the field values.
+        if (names.length !== fields.length || names.some((name, at) => name !== fields![at]))
+          return { ok: false, reason: "pushed commands have different fields" };
         continue;
       }
       return { ok: false, reason: "command buffer property access is not length or push" };
     }
-    if (ts.isElementAccessExpression(parent) && parent.expression === ref) continue;
+    if (ts.isElementAccessExpression(parent) && parent.expression === ref) {
+      const problem = commandReadProblem(parent, checker, reads, blocks);
+      if (problem) return { ok: false, reason: problem };
+      continue;
+    }
     return { ok: false, reason: "command buffer escapes through a non-buffer use" };
   }
-  return fields.length > 0
-    ? { ok: true, fields }
-    : { ok: false, reason: "command buffer has no object pushes" };
+  if (!fields?.length) return { ok: false, reason: "command buffer has no object pushes" };
+  if (reads.some((name) => !fields!.includes(name)))
+    return { ok: false, reason: "a command field is read that no push defines" };
+  // A reset drops the field arrays, but a command read earlier keeps its values.
+  const inside = (node: ts.Node, block: ts.Block) => node.pos >= block.pos && node.end <= block.end;
+  if (
+    resets.some(
+      (reset) => enclosingScope(reset) !== scope || blocks.some((block) => inside(reset, block)),
+    )
+  )
+    return { ok: false, reason: "the buffer can be reset while a command is in use" };
+  return { ok: true, fields };
 }
 
 export const commandBufferSroaPass: Pass = {

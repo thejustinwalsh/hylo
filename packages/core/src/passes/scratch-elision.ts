@@ -2,7 +2,7 @@ import * as ts from "typescript";
 import type { Artifact } from "../artifact.ts";
 import type { Pass } from "../pass.ts";
 import { recordDecision, siteOf } from "../artifact.ts";
-import { enclosingScope, findReferences } from "../analysis/references.ts";
+import { enclosingScope, findReferences, isExportedBinding } from "../analysis/references.ts";
 import { getAssertions } from "../analysis/assert.ts";
 import { ProofBuilder } from "../analysis/proof.ts";
 import { asPlainObjectLiteral } from "../analysis/field-state.ts";
@@ -360,6 +360,7 @@ function tupleAllocationStatement(
   if (!ts.isVariableStatement(statement)) return undefined;
   const elements = tupleElements(current);
   if (!elements || elements.length === 0) return undefined;
+  if (isExportedBinding(declaration, checker)) return undefined;
   const symbol = checker.getSymbolAtLocation(declaration.name);
   return symbol ? { statement, declaration, symbol, elements } : undefined;
 }
@@ -496,6 +497,7 @@ function analyze(
     const decl = scratchAllocation?.declaration;
     const symbol = allocation.symbol;
     if (!scratchAllocation || !decl || !symbol || !ts.isIdentifier(decl.name)) continue;
+    if (isExportedBinding(decl, checker)) continue;
     if (isInsideNoTransform(scratchAllocation.statement, noTransformNodes)) continue;
     const initializer = scratchAllocation.initializer;
     if (!initializer) continue;

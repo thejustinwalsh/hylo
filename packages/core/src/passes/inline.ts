@@ -119,6 +119,19 @@ function isInlinePureExpression(
   return isProvablyPure(next ?? node, checker);
 }
 
+/**
+ * Copy a node without its position. The printer reads literals and comments
+ * from the file being emitted, so a node of another file must not keep its
+ * offsets: they would select unrelated text there.
+ */
+function detached<T extends ts.Node>(node: T): T {
+  if (node.pos < 0) return node;
+  // `cloneNode` is public at run time but missing from the declarations.
+  const { cloneNode } = ts.factory as unknown as { cloneNode<N extends ts.Node>(node: N): N };
+  const copy = cloneNode(node);
+  return ts.setTextRange(copy, { pos: -1, end: -1 });
+}
+
 function isDeclarationName(node: ts.Identifier): boolean {
   const parent = node.parent;
   return (
@@ -511,6 +524,7 @@ export const inlinePass: Pass = {
       target: InlinableFunction,
       valuesBySymbol: Map<ts.Symbol, ts.Expression>,
     ): ts.Expression => {
+      const foreign = target.returnExpression!.getSourceFile() !== sourceFile;
       const substitute: ts.Visitor = (n) => {
         if (ts.isShorthandPropertyAssignment(n)) {
           const s =
@@ -530,7 +544,8 @@ export const inlinePass: Pass = {
           const value = s ? valuesBySymbol.get(s) : undefined;
           if (value) return value;
         }
-        return ts.visitEachChild(n, substitute, context);
+        const next = ts.visitEachChild(n, substitute, context);
+        return foreign ? detached(next) : next;
       };
       for (const local of target.localInits) {
         valuesBySymbol.set(
@@ -679,13 +694,15 @@ export const inlinePass: Pass = {
         const target = applyMap.get(call)!.target;
         const valuesBySymbol = new Map<ts.Symbol, ts.Expression>();
         target.paramSymbols.forEach((p, i) => valuesBySymbol.set(p, call.arguments[i]!));
+        const foreign = target.bodyStatements![0]?.getSourceFile() !== sourceFile;
         const substitute: ts.Visitor = (n) => {
           if (ts.isIdentifier(n)) {
             const s = checker.getSymbolAtLocation(n);
             const value = s ? valuesBySymbol.get(s) : undefined;
             if (value) return value;
           }
-          return ts.visitEachChild(n, substitute, context);
+          const next = ts.visitEachChild(n, substitute, context);
+          return foreign ? detached(next) : next;
         };
         return factory.createBlock(
           target.bodyStatements!.map((stmt) => ts.visitNode(stmt, substitute, ts.isStatement)!),
