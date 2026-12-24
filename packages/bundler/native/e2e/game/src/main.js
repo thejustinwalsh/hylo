@@ -4,6 +4,7 @@ import * as THREE from "three/webgpu";
 
 const colors = [0x33aa66, 0xaa3366];
 const renderer = new THREE.WebGPURenderer({ antialias: false });
+renderer.setPixelRatio(devicePixelRatio);
 renderer.setSize(innerWidth, innerHeight);
 document.getElementById("app").appendChild(renderer.domElement);
 

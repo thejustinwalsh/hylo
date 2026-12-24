@@ -102,7 +102,10 @@ export function platformOf(
   const key = `${system.platform}-${system.arch}`;
   const found = platforms.find((platform) => platform.key === key);
   const supported = platforms.map((platform) => platform.key).join(", ");
-  if (!found) throw new Error(`Native builds do not support ${key}. They support ${supported}.`);
+  if (!found)
+    throw new Error(
+      `Native builds do not support ${key}: wgpu-bun has no native package for it. They support ${supported}.`,
+    );
   if (found.libc && system.glibc === false)
     throw new Error(
       `Native builds on Linux need glibc, and this system uses another C library. They support ${supported}.`,

@@ -4,8 +4,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { buildPage } from "./build.ts";
+import { hostCommand } from "./native-app.ts";
 import {
   emptyRecording,
   mergeRecordings,
@@ -17,10 +17,6 @@ import {
   writeRecording,
 } from "./recordings.ts";
 import type { StepReport } from "./script.ts";
-
-const runner = fileURLToPath(
-  new URL("../../../packages/host/blitz-dom/run.sh", import.meta.url),
-);
 
 export interface RecordOptions {
   readonly root: string;
@@ -67,20 +63,26 @@ export async function record(options: RecordOptions): Promise<{ ok: boolean; add
   try {
     const dist = join(stage, "dist");
     await buildPage(root, dist, "none");
+    const runner = hostCommand("blitz-dom/run.ts", join(stage, "lib"));
     for (const script of scripts.length ? scripts : [undefined]) {
       const file = join(stage, "session.json");
       rmSync(file, { force: true });
       if (!script) console.log("Play the game. Close the window to finish the session.");
       const { status, stdout } = spawnSync(
-        "bash",
+        runner.command,
         [
-          runner,
+          runner.script,
           join(dist, "index.html"),
           "--record-pipelines=" + file,
           ...(script ? ["--offscreen", "--play=" + script] : []),
           ...(options.seconds === undefined ? [] : ["--seconds=" + options.seconds]),
         ],
-        { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8", maxBuffer: 1 << 28 },
+        {
+          stdio: ["ignore", "pipe", "inherit"],
+          encoding: "utf8",
+          maxBuffer: 1 << 28,
+          env: runner.env,
+        },
       );
       const label = script ? relative(process.cwd(), script) : "session";
       if (status !== 0) {

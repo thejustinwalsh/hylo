@@ -1,8 +1,10 @@
 // Reads a splash page and puts its files into it. The app has no other copy of them.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hostCommand } from "./native-app.ts";
 
 export const SPLASH_FILE = "hylo-splash.html";
 const builtIn = fileURLToPath(new URL("splash.html", import.meta.url));
@@ -67,10 +69,10 @@ export function inlineSplash(html: string, path: string): string {
 
 /** Open the page in a window with made-up progress, or write one frame of it to a PNG. */
 export function previewSplash(html: string, title: string, shot?: string): void {
-  const runner = fileURLToPath(
-    new URL("../../../packages/host/blitz-dom/run.sh", import.meta.url),
-  );
-  const { status } = spawnSync("bash", [runner, "--splash-preview"], {
+  const libraries = mkdtempSync(join(tmpdir(), "hylo-splash-"));
+  const runner = hostCommand("blitz-dom/splash-preview.ts", libraries);
+  const { status } = spawnSync(runner.command, [runner.script], {
+    env: runner.env,
     input: JSON.stringify({
       html,
       title,
@@ -79,5 +81,6 @@ export function previewSplash(html: string, title: string, shot?: string): void 
     }),
     stdio: ["pipe", "ignore", "inherit"],
   });
+  rmSync(libraries, { recursive: true, force: true });
   if (status !== 0) throw new Error("The splash page could not be shown");
 }

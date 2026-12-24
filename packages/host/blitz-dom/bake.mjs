@@ -14,9 +14,7 @@ const served = /^https?:/.test(page);
 const root = served
   ? resolve(flags.find((flag) => flag.startsWith("--out=")).slice(6))
   : dirname(resolve(page));
-const { chromium } = createRequire(new URL("../dom-composition/package.json", import.meta.url))(
-  "playwright-core",
-);
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
 const server = createServer((request, response) => {
   const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
@@ -27,9 +25,15 @@ const server = createServer((request, response) => {
 }).listen(0, "127.0.0.1");
 await new Promise((ready) => server.once("listening", ready));
 
-const browser = await chromium.launch({
-  executablePath: process.env.HYLO_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-});
+// HYLO_CHROME names a browser. Otherwise use the Chrome that is installed.
+const browser = await chromium
+  .launch(process.env.HYLO_CHROME ? { executablePath: process.env.HYLO_CHROME } : { channel: "chrome" })
+  .catch((error) => {
+    throw new Error(
+      "Google Chrome is needed to draw the page's canvas textures. Install it, or set HYLO_CHROME " +
+        "to a Chromium browser. " + error.message.split("\n")[0],
+    );
+  });
 try {
   const tab = await browser.newPage();
   const errors = [];

@@ -5,19 +5,11 @@
 //
 // dist/packages/bundler/src/cli.js   the command, bundled for Node
 // dist/packages/bundler/src/...      compile.ts and what it imports, for the pinned Bun
-// dist/examples/ubrowser/...         the host that is compiled into each app
+// dist/packages/host/...             the host that is compiled into each app
 //
 // Usage: node stage.mjs   (needs bun for the bundle)
 import { execFileSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,6 +22,7 @@ const entries = [
   "packages/bundler/src/script.ts",
   "packages/host/blitz-dom/page.ts",
   "packages/host/blitz-dom/run.ts",
+  "packages/host/blitz-dom/splash-preview.ts",
   "packages/host/blitz-dom/bake.mjs",
 ];
 
@@ -92,15 +85,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const entry of readdirSync(join(bundler, "src"), { withFileTypes: true }))
     if (entry.isFile() && !/\.ts$/.test(entry.name))
       cpSync(join(bundler, "src", entry.name), join(dist, "packages/bundler/src", entry.name));
-  // The command finds the platform package from this manifest, and bake.mjs
-  // finds playwright-core from the one beside it. Both resolve upwards into
-  // the node_modules that the main package is installed in.
+  // The command finds the platform package from this manifest. The host finds
+  // its packages upwards, in the node_modules that the main package is in.
   cpSync(join(bundler, "package.json"), join(dist, "packages/bundler/package.json"));
-  mkdirSync(join(dist, "examples/ubrowser/dom-composition"), { recursive: true });
-  writeFileSync(
-    join(dist, "examples/ubrowser/dom-composition/package.json"),
-    '{ "type": "module" }\n',
-  );
   writeFileSync(join(dist, "package.json"), '{ "type": "module" }\n');
   execFileSync(
     "bun",

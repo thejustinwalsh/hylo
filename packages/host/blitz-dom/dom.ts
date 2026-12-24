@@ -1,17 +1,14 @@
 // The DOM interfaces a game uses, backed by a Blitz document. Blitz owns the
 // tree, styles and layout. These wrappers hold handles and event listeners.
 import { CString, dlopen, ptr, toArrayBuffer, type Pointer } from "bun:ffi";
-import { libraryDirectory } from "../webgpu/host-paths.ts";
+import { domLibrary } from "../webgpu/host-paths.ts";
 import { asPointer } from "../webgpu/ffi-pointer.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { UbEvent } from "../../../packages/ubrowser/core.ts";
 
-const extension = process.platform === "darwin" ? "dylib" : "so";
 const { symbols: native } = dlopen(
-  Bun.isStandaloneExecutable
-    ? join(libraryDirectory, `libhylo_blitz_dom.${extension}`)
-    : join(import.meta.dir, "target/release", "libhylo_blitz_dom." + extension),
+  domLibrary,
   {
     dom_new: { args: ["ptr", "usize", "ptr", "usize", "u32", "u32", "f32"], returns: "ptr" },
     dom_free: { args: ["ptr"], returns: "void" },
