@@ -55,6 +55,8 @@ try {
   // The game's recordings cover a play that the build did not see.
   if (typeof result.shaders === "string") throw new Error("No shaders: " + result.shaders);
   const { shaders } = report;
+  if (!report.splash?.pipelines || report.splash.failures.length)
+    throw new Error("The app did not prepare its pipelines: " + JSON.stringify(report.splash));
   if (
     !shaders?.pipelinesFromArchive ||
     !shaders.librariesLoaded ||

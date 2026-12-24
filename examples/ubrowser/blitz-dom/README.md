@@ -13,13 +13,13 @@ node bake.mjs path/to/dist/index.html
 
 `bake.mjs` runs the page in Chrome and saves each texture that the game paints with Canvas 2D as a PNG. The native canvas only identifies the drawing and loads its PNG. A drawing that was not baked fails with an error.
 
-Options: `--offscreen` composes frames without presenting them, `--play=script.ts` drives the input, `--record=out.mp4` needs ffmpeg, and `--seconds=N` ends the run. Anything that the page or a library logs as an error fails the run.
+Options: `--offscreen` composes frames without presenting them, `--play=script.ts` drives the input, `--record=out.mp4` needs ffmpeg, `--shot=out.png` writes the last frame, and `--seconds=N` ends the run. Anything that the page or a library logs as an error fails the run.
 
 `css-support.ts` compares Blitz with Chrome for each CSS feature in `css-cases.mjs`. [native-css.mjs](../dom-composition/native-css.mjs) rewrites the CSS that differs.
 
 ## Limits
 
 - The document is painted by its own GPU device and copied through memory each frame.
-- `backdrop-filter` blurs the document, not the game's pixels behind it.
-- Web fonts and other network resources are not loaded.
+- `backdrop-filter` filters the element's whole box, without its rounded corners, and does nothing inside a group with opacity, a filter or a blend mode.
+- Nothing is loaded from the network. The bundler adds Google Fonts to the app. Other web fonts must be files beside the page.
 - One WebGPU canvas per page.

@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { readTexture } from "../webgpu/binding.ts";
+import { encodePng, readTexture } from "../webgpu/binding.ts";
 import { inlinePage } from "./inline-page.ts";
 import { openPage } from "./page.ts";
 import { Recorder } from "./record.ts";
@@ -13,15 +13,29 @@ const option = (name: string) =>
 const page = args.find((arg) => !arg.startsWith("--"));
 if (!page)
   throw new Error(
-    "usage: run.ts <dist/index.html> [--play=script.ts] [--seconds=N] [--record=out.mp4] [--record-pipelines=out.json] [--offscreen]",
+    "usage: run.ts <dist/index.html> [--play=script.ts] [--seconds=N] [--record=out.mp4] [--shot=last-frame.png] [--record-pipelines=out.json] [--offscreen]",
   );
 const root = dirname(resolve(page));
 const recordPath = option("record");
+const shotPath = option("shot");
+/** Writes the last frame of the run. */
+function lastFrame(path: string): Pick<Recorder, "capture" | "settle" | "finish"> {
+  let frame: ReturnType<typeof readTexture> | undefined;
+  return {
+    capture: (device, texture) => void (frame = readTexture(device, texture)),
+    settle: async () => void (await frame),
+    async finish() {
+      if (!frame) return;
+      const { pixels, width, height, format } = await frame;
+      await Bun.write(path, encodePng(pixels, width, height, { format }));
+    },
+  };
+}
 const pipelinePath = option("record-pipelines");
 const playPath = option("play");
 const { html, scripts, title } = inlinePage(resolve(page));
 
-const run = openPage({
+const { run } = openPage({
   title,
   html,
   baseUrl: pathToFileURL(resolve(page)).href,
@@ -35,7 +49,9 @@ const run = openPage({
   recordPipelines: pipelinePath && resolve(pipelinePath),
   createRecorder: recordPath
     ? (metrics) => new Recorder(recordPath, metrics as never, readTexture)
-    : undefined,
+    : shotPath
+      ? () => lastFrame(shotPath) as Recorder
+      : undefined,
 });
 // Unbundled code can mix `window.x` and bare `x`, so here they are one object.
 // A native build resolves both at compile time instead.

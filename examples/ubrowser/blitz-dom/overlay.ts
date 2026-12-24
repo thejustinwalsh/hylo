@@ -1,5 +1,5 @@
 import type { NativeDevice, NativeTexture } from "../webgpu/types/wgpu-bun";
-import type { DomDocument } from "./dom.ts";
+import type { Backdrop, DomDocument } from "./dom.ts";
 
 const shader = `
 @group(0) @binding(0) var page: texture_2d<f32>;
@@ -10,78 +10,284 @@ const shader = `
   return textureLoad(page, vec2u(at.xy), 0);
 }`;
 
-/** Blends the painted document over the window's frame. */
+// Reads `step` x `step` texels for each pixel.
+const shrink = `
+@group(0) @binding(0) var picture: texture_2d<f32>;
+@group(0) @binding(2) var<uniform> step: vec4u;
+@vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn fragment(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  let last = textureDimensions(picture) - 1u;
+  var sum = vec3f(0.0);
+  for (var y = 0u; y < step.x; y++) {
+    for (var x = 0u; x < step.x; x++) {
+      sum += textureLoad(picture, min(vec2u(at.xy) * step.x + vec2u(x, y), last), 0).rgb;
+    }
+  }
+  return vec4f(sum / f32(step.x * step.x), 1.0);
+}`;
+const blur = `
+struct Blur { direction: vec2f, deviation: f32, radius: f32 }
+@group(0) @binding(0) var picture: texture_2d<f32>;
+@group(0) @binding(1) var mirrored: sampler;
+@group(0) @binding(2) var<uniform> blur: Blur;
+@vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn fragment(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  let size = vec2f(textureDimensions(picture));
+  var sum = vec4f(0.0);
+  for (var i = -blur.radius; i <= blur.radius; i += 1.0) {
+    let weight = exp(-0.5 * i * i / (blur.deviation * blur.deviation));
+    let texel = (at.xy + i * blur.direction) / size;
+    sum += vec4f(textureSampleLevel(picture, mirrored, texel, 0.0).rgb * weight, weight);
+  }
+  return vec4f(sum.rgb / sum.a, 1.0);
+}`;
+// Puts the filtered picture back over its area.
+const restore = `
+struct Restore { origin: vec2f, size: vec2f, color: mat4x4f, constant: vec3f, opacity: f32 }
+@group(0) @binding(0) var picture: texture_2d<f32>;
+@group(0) @binding(1) var mirrored: sampler;
+@group(0) @binding(2) var<uniform> restore: Restore;
+@vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn fragment(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  let source = textureSampleLevel(picture, mirrored, (at.xy - restore.origin) / restore.size, 0.0);
+  let color = (restore.color * vec4f(source.rgb, 1.0)).rgb + restore.constant;
+  return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)) * restore.opacity, restore.opacity);
+}`;
+
+const over: GPUBlendState = {
+  color: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+  alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+};
+
+interface Step {
+  pipeline: GPURenderPipeline;
+  group: GPUBindGroup;
+  view: GPUTextureView;
+}
+
+interface Pipelines {
+  shrink: GPURenderPipeline;
+  blur: GPURenderPipeline;
+  restore: GPURenderPipeline;
+  sampler: GPUSampler;
+}
+
+/** Draws the painted document over the window's frame. */
 export class Overlay {
   #device: GPUDevice;
+  #format: GPUTextureFormat;
   #pipeline: GPURenderPipeline;
+  #filters?: Pipelines;
   #pixels = new Uint8Array(0);
-  #texture?: GPUTexture;
-  #group?: GPUBindGroup;
+  #size = "";
+  #layers: { texture: GPUTexture; group: GPUBindGroup; backdrop?: Backdrop }[] = [];
+  #count = 0;
+  /** What one backdrop needs, for the filter and area that `key` names. */
+  #scratch: {
+    key: string;
+    copy: GPUTexture;
+    owned: { destroy(): void }[];
+    steps: Step[];
+    last: GPUBindGroup;
+  }[] = [];
 
   constructor(native: NativeDevice, format: string) {
     // The checked binding types cover only what the window host uses.
-    const device = (this.#device = native as unknown as GPUDevice);
-    const module = device.createShaderModule({ code: shader });
-    this.#pipeline = device.createRenderPipeline({
+    this.#device = native as unknown as GPUDevice;
+    this.#format = format as GPUTextureFormat;
+    this.#pipeline = this.#makePipeline(shader, this.#format, over);
+  }
+
+  #makePipeline(code: string, format: GPUTextureFormat, blend?: GPUBlendState) {
+    const module = this.#device.createShaderModule({ code });
+    return this.#device.createRenderPipeline({
       layout: "auto",
       vertex: { module, entryPoint: "vertex" },
-      fragment: {
-        module,
-        entryPoint: "fragment",
-        targets: [
-          {
-            format: format as GPUTextureFormat,
-            blend: {
-              color: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
-              alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
-            },
-          },
-        ],
-      },
+      fragment: { module, entryPoint: "fragment", targets: [{ format, ...(blend && { blend }) }] },
       primitive: { topology: "triangle-list" },
     });
   }
 
-  /** Returns true when the document was repainted. */
-  draw(document: DomDocument, time: number, target: NativeTexture): boolean {
+  /**
+   * Returns true when the document was repainted. The target needs the
+   * COPY_SRC usage if the document has a `backdrop-filter`.
+   */
+  draw(document: DomDocument, time: number, target: NativeTexture, clear = false): boolean {
     const { width, height } = target;
     const device = this.#device;
-    if (this.#texture?.width !== width || this.#texture.height !== height) {
-      this.#texture?.destroy();
+    if (this.#size !== width + "x" + height) {
+      this.#size = width + "x" + height;
       this.#pixels = new Uint8Array(width * height * 4);
-      this.#texture = device.createTexture({
-        size: { width, height },
-        format: "rgba8unorm",
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-      });
-      this.#group = device.createBindGroup({
-        layout: this.#pipeline.getBindGroupLayout(0),
-        entries: [{ binding: 0, resource: this.#texture.createView() }],
-      });
+      for (const { texture } of this.#layers.splice(0)) texture.destroy();
+      this.#count = 0;
     }
-    const painted = document.paint(time, this.#pixels);
-    if (painted)
+    const painted = document.paint(time);
+    if (painted) this.#count = painted;
+    let changed = false;
+    for (let i = 0; i < painted; i++) {
+      const result = document.layer(i, this.#pixels);
+      const layer = (this.#layers[i] ??= this.#layer(width, height));
+      layer.backdrop = result.backdrop;
+      if (!result.changed) continue;
+      changed = true;
       device.queue.writeTexture(
-        { texture: this.#texture! },
+        { texture: layer.texture },
         this.#pixels,
         { bytesPerRow: width * 4, rowsPerImage: height },
         { width, height },
       );
+    }
     const encoder = device.createCommandEncoder();
-    const pass = encoder.beginRenderPass({
-      colorAttachments: [
-        {
-          view: (target as unknown as GPUTexture).createView(),
-          loadOp: "load",
-          storeOp: "store",
-        },
-      ],
-    });
-    pass.setPipeline(this.#pipeline);
-    pass.setBindGroup(0, this.#group!);
-    pass.draw(3);
-    pass.end();
+    const picture = target as unknown as GPUTexture;
+    const view = picture.createView();
+    for (let i = 0; i < this.#count; i++) {
+      const { group, backdrop } = this.#layers[i]!;
+      const filtered = backdrop && this.#filter(encoder, picture, backdrop, i);
+      const loadOp = clear && !i ? "clear" : "load";
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [{ view, loadOp, storeOp: "store" }],
+      });
+      if (filtered) {
+        const { x, y, width, height } = filtered;
+        pass.setPipeline(this.#filters!.restore);
+        pass.setBindGroup(0, filtered.group);
+        pass.setScissorRect(x, y, width, height);
+        pass.draw(3);
+        pass.setScissorRect(0, 0, target.width, target.height);
+      }
+      pass.setPipeline(this.#pipeline);
+      pass.setBindGroup(0, group);
+      pass.draw(3);
+      pass.end();
+    }
     device.queue.submit([encoder.finish()]);
-    return painted;
+    return changed;
+  }
+
+  #layer(
+    width: number,
+    height: number,
+  ): { texture: GPUTexture; group: GPUBindGroup; backdrop?: Backdrop } {
+    const texture = this.#device.createTexture({
+      size: { width, height },
+      format: "rgba8unorm",
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    const group = this.#device.createBindGroup({
+      layout: this.#pipeline.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: texture.createView() }],
+    });
+    return { texture, group };
+  }
+
+  #filter(encoder: GPUCommandEncoder, picture: GPUTexture, backdrop: Backdrop, index: number) {
+    const device = this.#device;
+    const filters = (this.#filters ??= {
+      shrink: this.#makePipeline(shrink, this.#format),
+      blur: this.#makePipeline(blur, this.#format),
+      restore: this.#makePipeline(restore, this.#format, over),
+      sampler: device.createSampler({
+        addressModeU: "mirror-repeat",
+        addressModeV: "mirror-repeat",
+        minFilter: "linear",
+        magFilter: "linear",
+      }),
+    });
+    const x = Math.round(backdrop.area.left);
+    const y = Math.round(backdrop.area.top);
+    const width = Math.min(picture.width, Math.round(backdrop.area.right)) - x;
+    const height = Math.min(picture.height, Math.round(backdrop.area.bottom)) - y;
+    if (width < 1 || height < 1) return undefined;
+    // A wide blur has no detail, so do it on a smaller picture.
+    const step = backdrop.blur >= 12 ? 4 : backdrop.blur >= 6 ? 2 : 1;
+    const small = { width: Math.ceil(width / step), height: Math.ceil(height / step) };
+
+    const key = JSON.stringify([backdrop, width, height]);
+    if (this.#scratch[index]?.key !== key) {
+      for (const old of this.#scratch[index]?.owned ?? []) old.destroy();
+      const owned: { destroy(): void }[] = [];
+      const make = (size: GPUExtent3DDict, usage: number) => {
+        const texture = device.createTexture({
+          size,
+          format: this.#format,
+          usage: GPUTextureUsage.TEXTURE_BINDING | usage,
+        });
+        owned.push(texture);
+        return texture;
+      };
+      const bind = (
+        pipeline: GPURenderPipeline,
+        from: GPUTexture,
+        values: Float32Array | Uint32Array,
+      ) => {
+        const buffer = device.createBuffer({
+          size: values.byteLength,
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        });
+        owned.push(buffer);
+        device.queue.writeBuffer(buffer, 0, values as Float32Array<ArrayBuffer>);
+        const sampler = { binding: 1, resource: filters.sampler };
+        return device.createBindGroup({
+          layout: pipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: from.createView() },
+            ...(pipeline === filters.shrink ? [] : [sampler]),
+            { binding: 2, resource: { buffer } },
+          ],
+        });
+      };
+      const copy = make({ width, height }, GPUTextureUsage.COPY_DST);
+      const one = make(small, GPUTextureUsage.RENDER_ATTACHMENT);
+      const steps: Step[] = [
+        {
+          pipeline: filters.shrink,
+          group: bind(filters.shrink, copy, new Uint32Array([step, 0, 0, 0])),
+          view: one.createView(),
+        },
+      ];
+      const deviation = backdrop.blur / step;
+      if (deviation > 0) {
+        const two = make(small, GPUTextureUsage.RENDER_ATTACHMENT);
+        const radius = Math.ceil(deviation * 3);
+        const blurred = (from: GPUTexture, to: GPUTexture, x: number, y: number) =>
+          steps.push({
+            pipeline: filters.blur,
+            group: bind(filters.blur, from, new Float32Array([x, y, deviation, radius])),
+            view: to.createView(),
+          });
+        blurred(one, two, 1, 0);
+        blurred(two, one, 0, 1);
+      }
+      const c = backdrop.color;
+      const values = new Float32Array([
+        ...[x, y, small.width * step, small.height * step],
+        // WGSL stores a matrix by column. The picture is opaque.
+        ...[0, 1, 2, 3].flatMap((column) => [0, 1, 2, 3].map((row) => c[row * 5 + column]!)),
+        ...[c[4]!, c[9]!, c[14]!, backdrop.opacity],
+      ]);
+      this.#scratch[index] = { key, copy, owned, steps, last: bind(filters.restore, one, values) };
+    }
+    const { copy, steps, last } = this.#scratch[index]!;
+    encoder.copyTextureToTexture(
+      { texture: picture, origin: { x, y } },
+      { texture: copy },
+      { width, height },
+    );
+    for (const { pipeline, group, view } of steps) {
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [{ view, loadOp: "clear", storeOp: "store" }],
+      });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
+      pass.draw(3);
+      pass.end();
+    }
+    return { x, y, width, height, group: last };
   }
 }

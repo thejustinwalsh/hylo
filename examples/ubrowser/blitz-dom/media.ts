@@ -21,8 +21,7 @@ export class CanvasElement extends DomElement {
     super(document, handle);
   }
   getContext(type: string): object | null {
-    if (type === "webgpu" && !this.#traced)
-      return (this.#context ??= this.createContext(this));
+    if (type === "webgpu" && !this.#traced) return (this.#context ??= this.createContext(this));
     if (type === "2d" && !this.#context) return (this.#traced ??= tracer.trace(this));
     return null;
   }
@@ -51,8 +50,13 @@ export class ImageElement extends DomElement {
   get src() {
     return this.#src;
   }
+  /** Blitz loads and draws the image too, but only one that is in the page. */
+  override inserted() {
+    if (this.#src) this.setAttribute("src", this.#src);
+  }
   set src(url: string) {
     this.#src = url;
+    if (this.parentNode) this.setAttribute("src", url);
     this.complete = false;
     void this.#load(url);
   }

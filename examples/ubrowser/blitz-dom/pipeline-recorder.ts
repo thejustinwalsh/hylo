@@ -100,13 +100,10 @@ export function recordPipelines(file: string): PipelineRecorder {
   };
 }
 
-/**
- * Create every recorded pipeline on `device`, so that a build compiles it.
- * Returns why each one that failed did. A failure is not an error of the page:
- * the game may have changed, or this GPU may lack a feature.
- */
-export async function replayPipelines(device: GPUDevice, recording: Recording): Promise<string[]> {
-  const failures: string[] = [];
+type Creator = { render(descriptor: never): unknown; compute(descriptor: never): unknown };
+
+/** Makes the objects of a recorded descriptor again, and shares those that repeat. */
+function rebuilder(device: GPUDevice, recording: Recording) {
   const modules = new Map<string, GPUShaderModule>();
   const layouts = new Map<string, GPUBindGroupLayout>();
   const once = <T>(cache: Map<string, T>, key: string, create: () => T): T => {
@@ -114,40 +111,94 @@ export async function replayPipelines(device: GPUDevice, recording: Recording): 
     if (value === undefined) cache.set(key, (value = create()));
     return value;
   };
-  for (const [key, { kind, layout, descriptor }] of Object.entries(recording.pipelines)) {
-    device.pushErrorScope("validation");
-    let failure: string | undefined;
-    try {
-      const full: Fields = { ...descriptor };
-      full.layout =
-        layout === "auto"
-          ? layout
-          : device.createPipelineLayout({
-              bindGroupLayouts: layout.map(
-                (group) =>
-                  group &&
-                  once(layouts, JSON.stringify(group), () =>
-                    device.createBindGroupLayout(group as never),
-                  ),
-              ) as GPUBindGroupLayout[],
-            });
-      for (const name of ["vertex", "fragment", "compute"]) {
-        const stage = descriptor[name] as { module: string } | undefined;
-        if (stage)
-          full[name] = {
-            ...stage,
-            module: once(modules, stage.module, () =>
-              device.createShaderModule({ code: recording.modules[stage.module]! }),
-            ),
-          };
-      }
-      if (kind === "render") device.createRenderPipeline(full as never);
-      else device.createComputePipeline(full as never);
-    } catch (error) {
-      failure = error instanceof Error ? error.message : "unknown error";
+  return ({ kind, layout, descriptor }: PipelineRecord, create: Creator): unknown => {
+    const full: Fields = { ...descriptor };
+    full.layout =
+      layout === "auto"
+        ? layout
+        : device.createPipelineLayout({
+            bindGroupLayouts: layout.map(
+              (group) =>
+                group &&
+                once(layouts, JSON.stringify(group), () =>
+                  device.createBindGroupLayout(group as never),
+                ),
+            ) as GPUBindGroupLayout[],
+          });
+    for (const name of ["vertex", "fragment", "compute"]) {
+      const stage = descriptor[name] as { module: string } | undefined;
+      if (stage)
+        full[name] = {
+          ...stage,
+          module: once(modules, stage.module, () =>
+            device.createShaderModule({ code: recording.modules[stage.module]! }),
+          ),
+        };
     }
-    failure ??= (await device.popErrorScope())?.message;
-    if (failure) failures.push(`${key.slice(0, 12)}: ${failure.split("\n")[0]}`);
+    return kind === "render" ? create.render(full as never) : create.compute(full as never);
+  };
+}
+
+const describeFailure = (key: string, error: unknown) =>
+  `${key.slice(0, 12)}: ${error instanceof Error ? error.message.trim().split("\n").at(-1)!.trim() : "unknown error"}`;
+
+/**
+ * Create every recorded pipeline on `device`, so that a build compiles it.
+ * Returns why each one that failed did. A failure is not an error of the page:
+ * the game may have changed, or this GPU may lack a feature.
+ */
+export async function replayPipelines(device: GPUDevice, recording: Recording): Promise<string[]> {
+  const failures: string[] = [];
+  const rebuild = rebuilder(device, recording);
+  for (const [key, record] of Object.entries(recording.pipelines)) {
+    device.pushErrorScope("validation");
+    let failure: unknown;
+    try {
+      rebuild(record, {
+        render: (descriptor) => device.createRenderPipeline(descriptor),
+        compute: (descriptor) => device.createComputePipeline(descriptor),
+      });
+    } catch (error) {
+      failure = error;
+    }
+    failure ??= await device.popErrorScope();
+    if (failure) failures.push(describeFailure(key, failure));
   }
+  return failures;
+}
+
+/**
+ * The same on other threads, for a player's machine. `onDone` is called for
+ * each pipeline, also for one that failed: the game then makes it as usual.
+ */
+export async function precachePipelines(
+  device: GPUDevice,
+  recording: Recording,
+  onDone: () => void,
+): Promise<string[]> {
+  const failures: string[] = [];
+  const rebuild = rebuilder(device, recording);
+  const pending: Promise<unknown>[] = [];
+  let slice = performance.now();
+  for (const [key, record] of Object.entries(recording.pipelines)) {
+    // Parsing WGSL happens on this thread, so let the window draw in between.
+    if (performance.now() - slice > 6) {
+      await new Promise((next) => setImmediate(next));
+      slice = performance.now();
+    }
+    try {
+      const pipeline = rebuild(record, {
+        render: (descriptor) => device.createRenderPipelineAsync(descriptor),
+        compute: (descriptor) => device.createComputePipelineAsync(descriptor),
+      }) as Promise<unknown>;
+      pending.push(
+        pipeline.catch((error) => failures.push(describeFailure(key, error))).finally(onDone),
+      );
+    } catch (error) {
+      failures.push(describeFailure(key, error));
+      onDone();
+    }
+  }
+  await Promise.all(pending);
   return failures;
 }

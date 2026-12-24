@@ -6,7 +6,7 @@ import {
   pointerFromState,
   type UbEvent,
 } from "../../../packages/ubrowser/core.ts";
-import { globals, readTexture } from "../webgpu/binding.ts";
+import { globals } from "../webgpu/binding.ts";
 import { createHost } from "../webgpu/host.ts";
 import { openShaders } from "../webgpu/shader-cache.ts";
 import { audio } from "../webgpu/audio/provider.ts";
@@ -16,6 +16,8 @@ import { CanvasElement, ImageElement } from "./media.ts";
 import { Overlay } from "./overlay.ts";
 import { recordShaders } from "./record-shaders.ts";
 import type { Recorder } from "./record.ts";
+import { openSplash, type SplashReport } from "./splash.ts";
+import { GPUPipelineError, installAsyncPipelines } from "../webgpu/async-pipelines.ts";
 import { recordPipelines, replayPipelines } from "./pipeline-recorder.ts";
 import { createScriptApi, type Script } from "../../../packages/bundler/src/script.ts";
 import type { Recording } from "../../../packages/bundler/src/recordings.ts";
@@ -43,6 +45,9 @@ export interface PageOptions {
   recordPipelines?: string;
   /** Create these pipelines at the end of the run, so that a build compiles them. */
   replay?: Recording;
+  /** Pipelines to make on other threads before the page's code loads, and what to show then. */
+  precache?: Recording;
+  splash?: string;
   /** Report what each slow frame spent its time on. */
   trace?: boolean;
   /** Drives the input for a test or a recording. */
@@ -50,12 +55,18 @@ export interface PageOptions {
   createRecorder?: (metrics: { pixelWidth: number; pixelHeight: number }) => Recorder;
 }
 
-/** Install the browser APIs. Load the page's scripts next, then call the result. */
+/** Install the browser APIs. Then call `splash`, load the page's scripts and call `run`. */
 export function openPage(options: PageOptions) {
   const { html, offscreen = false, seconds = Infinity, play } = options;
   // Before the first device, so that every pipeline is seen.
   const shaders = options.shaders && openShaders(options.shaders.directory, options.shaders.record);
-  const host = createHost({ title: options.title, width: 1280, height: 800 });
+  const host = createHost({
+    title: options.title,
+    width: 1280,
+    height: 800,
+    offscreen,
+    hidden: true,
+  });
   const gpu = host.globals as typeof host.globals & Record<string, unknown>;
   // Written out by name so that Bun can trim the runtime.
   Object.assign(globalThis, {
@@ -81,7 +92,7 @@ export function openPage(options: PageOptions) {
     GPUInternalError: gpu.GPUInternalError,
     GPUMapMode: gpu.GPUMapMode,
     GPUOutOfMemoryError: gpu.GPUOutOfMemoryError,
-    GPUPipelineError: gpu.GPUPipelineError,
+    GPUPipelineError,
     GPUPipelineLayout: gpu.GPUPipelineLayout,
     GPUQuerySet: gpu.GPUQuerySet,
     GPUQueue: gpu.GPUQueue,
@@ -102,6 +113,8 @@ export function openPage(options: PageOptions) {
     GPUValidationError: gpu.GPUValidationError,
     WGSLLanguageFeatures: gpu.WGSLLanguageFeatures,
   });
+  // A recording has to see each pipeline, in the order in which the page makes them.
+  if (!options.shaders?.record && !options.recordPipelines) installAsyncPipelines();
   patchWgpuBun(options.drawing);
   const saveShaders = shaders && options.shaders?.record ? recordShaders() : undefined;
   const pipelines = options.recordPipelines ? recordPipelines(options.recordPipelines) : undefined;
@@ -119,9 +132,14 @@ export function openPage(options: PageOptions) {
         : tag === "img"
           ? new ImageElement(owner, handle)
           : new DomElement(owner, handle),
+    options.baseUrl,
   );
 
   let presenting: CanvasElement | undefined;
+  type Surface = Parameters<typeof host.context.configure>[0];
+  let surface: Surface | undefined;
+  // The page draws to a texture until its first frames are done.
+  let onscreen = false;
   let spare: GPUTexture | undefined;
   function windowContext(canvas: CanvasElement) {
     if (presenting && presenting !== canvas)
@@ -131,19 +149,24 @@ export function openPage(options: PageOptions) {
     return {
       canvas,
       // Nothing is painted behind the window, so its surface is always opaque.
-      configure: (configuration: { usage?: number }) =>
-        offscreen ||
-        host.context.configure({
-          ...(configuration as Parameters<typeof host.context.configure>[0]),
+      configure(configuration: { usage?: number }) {
+        surface = {
+          ...(configuration as Surface),
           usage:
             (configuration.usage ?? globals.GPUTextureUsage.RENDER_ATTACHMENT) |
-            (options.createRecorder ? globals.GPUTextureUsage.COPY_SRC : 0),
+            // The document can blur the frame behind it.
+            globals.GPUTextureUsage.COPY_SRC,
           alphaMode: "opaque",
-        }),
-      unconfigure: () => host.context.unconfigure(),
+        };
+        if (onscreen) host.context.configure(surface);
+      },
+      unconfigure() {
+        surface = undefined;
+        if (onscreen) host.context.unconfigure();
+      },
       getCurrentTexture() {
         rendered = true;
-        if (!offscreen && host.context.prepareFrame()) {
+        if (onscreen && host.context.prepareFrame()) {
           return host.context.getCurrentTexture();
         }
         // The first frame configures the surface, which can leave it without a
@@ -164,7 +187,9 @@ export function openPage(options: PageOptions) {
 
   if (trace) {
     const paint = document.paint.bind(document);
-    document.paint = (time, pixels) => trace.time("documentPaint", () => paint(time, pixels));
+    document.paint = (time) => trace.time("documentPaint", () => paint(time));
+    const layer = document.layer.bind(document);
+    document.layer = (index, pixels) => trace.time("documentPaint", () => layer(index, pixels));
   }
   const events = makeEventTarget();
   host.platform.document = Object.assign(document, events) as never;
@@ -211,15 +236,15 @@ export function openPage(options: PageOptions) {
     if (!rendered) return;
     rendered = false;
     overlay ??= new Overlay(host.device!, host.gpu.getPreferredCanvasFormat());
-    const onscreen = !offscreen && host.context.prepareFrame();
-    const texture = onscreen
+    const drawable = onscreen && host.context.prepareFrame();
+    const texture = drawable
       ? host.context.getCurrentTexture()
       : (spare as unknown as ReturnType<typeof host.context.getCurrentTexture>);
     const start = performance.now();
     if (overlay.draw(document, start, texture)) frames.painted++;
     frames.paint += performance.now() - start;
     recorder?.capture(host.device!, texture);
-    if (onscreen) host.context.presentFrame();
+    if (drawable) host.context.presentFrame();
     frames.count++;
   };
 
@@ -231,7 +256,14 @@ export function openPage(options: PageOptions) {
     );
   }
   const Audio = audio.AudioContext as new (...args: unknown[]) => { resume(): Promise<void> };
-  class TracedAudio extends Audio {
+  // It runs in real time without a sound device.
+  class SilentAudio extends Audio {
+    constructor(...[settings]: unknown[]) {
+      super({ ...(settings as object), sinkId: { type: "none" } });
+    }
+  }
+  const Context: typeof Audio = offscreen ? SilentAudio : Audio;
+  class TracedAudio extends Context {
     constructor(...args: unknown[]) {
       const start = performance.now();
       super(...args);
@@ -243,7 +275,7 @@ export function openPage(options: PageOptions) {
   }
   const session = install(host.platform, {
     ...host.optional,
-    audio: trace ? { ...audio, AudioContext: TracedAudio } : audio,
+    audio: { ...audio, AudioContext: trace ? TracedAudio : Context },
     baseUrl: options.baseUrl,
   });
   addEventListener("resize", () =>
@@ -251,7 +283,63 @@ export function openPage(options: PageOptions) {
   );
   addEventListener("error", (event) => errors.push(String((event as ErrorEvent).message)));
 
-  return async function run() {
+  let splash: Awaited<ReturnType<typeof openSplash>> | undefined;
+  let splashReport: SplashReport | undefined;
+  let loading = false;
+  let ticking: Promise<void> | undefined;
+  /** Show the splash page until `run` has the page's first frames. */
+  async function showSplash() {
+    if (!options.precache && !options.splash) return;
+    splash = await openSplash(host, {
+      html: options.splash ?? "",
+      title: options.title,
+      ...(options.precache && { recording: options.precache }),
+      offscreen: offscreen || !options.splash,
+    });
+    loading = true;
+    // The page's code can wait for files or the GPU as it loads. Draw meanwhile.
+    ticking = (async () => {
+      while (loading) {
+        // The player closed the window.
+        if (!host.pump()) process.exit(0);
+        await splash!.tick();
+      }
+    })();
+    await splash.work;
+  }
+
+  /** Run the page out of sight until it draws smoothly. Then put it in the window. */
+  async function firstFrames() {
+    loading = false;
+    await ticking;
+    const limit = performance.now() + 30_000;
+    let drawn = 0;
+    while (!errors.length && performance.now() < limit) {
+      const before = performance.now();
+      const count = frames.count;
+      if (host.step(session, before) === "closed") process.exit(0);
+      if (frames.count > count) drawn++;
+      // The first frames also upload textures and geometry. Give up on a page that stays slow.
+      if (drawn > 1 && (performance.now() - before < 40 || drawn > 20)) break;
+      await (splash ? splash.tick() : new Promise((next) => setImmediate(next)));
+    }
+    if (splash) {
+      splash.ready();
+      while (!splash.over) {
+        if (!host.pump()) process.exit(0);
+        await splash.tick();
+      }
+      splashReport = splash.close();
+    }
+    if (offscreen) return;
+    host.setVisible(true);
+    onscreen = true;
+    if (surface) host.context.configure(surface);
+  }
+
+  async function run() {
+    await firstFrames();
+    Object.assign(frames, { count: 0, painted: 0, paint: 0, script: 0 });
     host.device!.onuncapturederror = (event) => errors.push(event.error.message);
     recorder = options.createRecorder?.(host.metrics);
 
@@ -332,6 +420,7 @@ export function openPage(options: PageOptions) {
       acquisitions: host.context.acquisitions,
       errors,
       ...(shaders && { shaders: shaders.counts() }),
+      ...(splashReport && { splash: splashReport }),
       ...(pipelines && { recorded: pipelines.counts() }),
       ...(scripting.steps.length && { steps: scripting.steps }),
       ...(replayed && { replayed }),
@@ -339,5 +428,6 @@ export function openPage(options: PageOptions) {
     };
     document.close();
     return report;
-  };
+  }
+  return { splash: showSplash, run };
 }

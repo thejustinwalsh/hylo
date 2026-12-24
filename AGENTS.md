@@ -10,6 +10,7 @@ Hylo is an experimental TypeScript and JavaScript compiler and runtime toolkit. 
 | [packages/oracle-strada](packages/oracle-strada/AGENTS.md) | TypeScript program and checker adapter used by the core. |
 | [packages/plugin-vite](packages/plugin-vite/AGENTS.md), [packages/plugin-bun](packages/plugin-bun/AGENTS.md) | Build-system adapters. They use the core's default JavaScript pass pipeline and return transformed modules. |
 | [packages/cli](packages/cli/AGENTS.md) | Builds native executables and compares native results with Node. |
+| [packages/bundler](packages/bundler/AGENTS.md) | Builds a WebGPU web game into a native app, and records its shaders. |
 | [native](native/AGENTS.md) | LLVM backend, Zig runtime, and ahead-of-time shader compiler. |
 | [native/gpu](native/gpu/AGENTS.md) | Standalone Rust GPU host handles, completions, direct Metal experiments and generated ABI. |
 | [packages/ubrowser](packages/ubrowser/AGENTS.md) | Browser-style animation, input and canvas APIs for host runtimes. |

@@ -11,7 +11,8 @@ function blitz(html: string): Uint8Array {
   const dom = new DomDocument(html, { pixelWidth: width, pixelHeight: height, scale: 1 });
   dom.querySelector("[autofocus]")?.focus();
   const pixels = new Uint8Array(width * height * 4);
-  dom.paint(0, pixels);
+  dom.paint(0);
+  dom.layer(0, pixels);
   dom.close();
   return pixels;
 }
@@ -41,10 +42,9 @@ const rows = cases.map(([name, css, body], index) => {
   return {
     name,
     differs: +difference(blitz(documents[index]!), reference).toFixed(1),
-    transformed: +difference(
-      blitz(document(transformNativeCss(css).css, body)),
-      reference,
-    ).toFixed(1),
+    transformed: +difference(blitz(document(transformNativeCss(css).css, body)), reference).toFixed(
+      1,
+    ),
   };
 });
 console.table(rows);
