@@ -3,7 +3,8 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { makeMacApp, pageIcon, plist, readPlist } from "../src/mac-app.ts";
+import { appIcon, pageIcon } from "../src/app-info.ts";
+import { makeMacApp, plist, readPlist } from "../src/mac-app.ts";
 
 describe("pageIcon", () => {
   it("reads the favicon and the theme color in any attribute order", () => {
@@ -87,3 +88,29 @@ describe.runIf(process.platform === "darwin")("makeMacApp", () => {
     expect(() => makeMacApp(out, built, { version: "next" })).toThrow("must start with a number");
   });
 });
+
+it("draws a favicon as an .ico file with every size that Windows uses", () => {
+  const folder = mkdtempSync(join(tmpdir(), "hylo-icon-"));
+  try {
+    writeFileSync(join(folder, "index.html"), `<link rel=icon href="icon.svg">`);
+    writeFileSync(
+      join(folder, "icon.svg"),
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>`,
+    );
+    const target = join(folder, "icon.ico");
+    expect(appIcon(folder, target, folder)).toBe(true);
+    const file = readFileSync(target);
+    const sizes = Array.from({ length: file.readUInt16LE(4) }, (_, index) => {
+      const entry = 6 + 16 * index;
+      const png = file
+        .subarray(file.readUInt32LE(entry + 12))
+        .subarray(0, file.readUInt32LE(entry + 8));
+      expect(png.toString("latin1", 1, 4)).toBe("PNG");
+      expect(png.readUInt32BE(16) % 256).toBe(file[entry]);
+      return png.readUInt32BE(16);
+    });
+    expect(sizes).toEqual([16, 20, 24, 32, 40, 48, 64, 128, 256]);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}, 30_000);

@@ -25,7 +25,7 @@ macOS on arm64, Linux on x64 or arm64, or Windows on x64. The game's files don't
 --metallib also compiles the recorded shaders with Xcode's Metal toolchain. This path is not verified yet.
 On macOS the result is an app bundle with an icon and a signature. --no-app makes a plain folder with an executable.
 --app-id is the app's identifier, such as com.example.game. --app-version defaults to the one in package.json.
---icon is an .icns file or a square image. The default is the page's favicon.
+--icon is a square image, or an .icns file on macOS or an .ico file on Windows. The default is the page's favicon.
 --category is the App Store category, such as public.app-category.puzzle-games.
 --info-plist and --entitlements are property list files. Their entries are added to the ones that the build writes.
 --sign is the certificate to sign with. The default signs for use on this Mac only.

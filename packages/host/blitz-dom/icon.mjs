@@ -1,12 +1,13 @@
-// Draws an app icon in every size that macOS wants, as an .iconset folder.
-// Usage: node icon.mjs <image> <folder.iconset> <background color> [--finished]
+// Draws an app icon in every size that a system wants: an .iconset folder for
+// macOS, or an .ico file for Windows.
+// Usage: node icon.mjs <image> <folder.iconset | file.ico> <background color> [--finished]
 // A favicon goes on the rounded tile that macOS icons have. --finished keeps an
 // image that was made as an app icon as it is.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { openChrome } from "./chrome.mjs";
 
-const [image, folder, background, finished] = process.argv.slice(2);
+const [image, target, background, finished] = process.argv.slice(2);
 const types = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
@@ -16,11 +17,19 @@ const types = {
 };
 const type = types[extname(image).toLowerCase()];
 if (!type) throw new Error(image + " is not an SVG, PNG, JPEG, WebP or ICO image");
+const windows = extname(target) === ".ico";
+// The name and size of each image.
+const sizes = windows
+  ? [16, 20, 24, 32, 40, 48, 64, 128, 256].map((size) => [String(size), size])
+  : [16, 32, 128, 256, 512].flatMap((points) => [
+      [`icon_${points}x${points}.png`, points],
+      [`icon_${points}x${points}@2x.png`, points * 2],
+    ]);
 const browser = await openChrome("draw the app's icon");
 try {
   const tab = await browser.newPage();
   const icons = await tab.evaluate(
-    async ({ url, background, finished }) => {
+    async ({ url, background, finished, sizes }) => {
       const art = new Image();
       art.src = url;
       await art.decode();
@@ -47,9 +56,7 @@ try {
         [62, 32],
       ].every(([x, y]) => sample.getImageData(x, y, 1, 1).data[3] > 250);
       const icons = {};
-      for (const points of [16, 32, 128, 256, 512])
-        for (const scale of [1, 2]) {
-          const size = points * scale;
+      for (const [name, size] of sizes) {
           const canvas = draw(size, (context) => {
             if (finished) return place(context, 0, 0, size);
             // Apple's grid: a tile of 824 in a square of 1024, with corners of 185.
@@ -63,7 +70,7 @@ try {
             else place(context, 224 * unit, 224 * unit, 576 * unit);
           });
           const bytes = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
-          icons[`icon_${points}x${points}${scale === 2 ? "@2x" : ""}.png`] = bytes.toBase64();
+          icons[name] = bytes.toBase64();
         }
       return icons;
     },
@@ -71,11 +78,35 @@ try {
       url: `data:${type};base64,${readFileSync(image, "base64")}`,
       background,
       finished: !!finished,
+      sizes,
     },
   );
-  mkdirSync(folder, { recursive: true });
-  for (const [name, data] of Object.entries(icons))
-    writeFileSync(join(folder, name), Buffer.from(data, "base64"));
+  const images = Object.entries(icons).map(([name, data]) => [name, Buffer.from(data, "base64")]);
+  if (windows) writeFileSync(target, ico(images.map(([size, png]) => [Number(size), png])));
+  else {
+    mkdirSync(target, { recursive: true });
+    for (const [name, png] of images) writeFileSync(join(target, name), png);
+  }
 } finally {
   await browser.close();
+}
+
+/** An .ico file with a PNG for each size. */
+function ico(images) {
+  const header = Buffer.alloc(6 + 16 * images.length);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(images.length, 4);
+  let offset = header.length;
+  images.forEach(([size, png], index) => {
+    const entry = 6 + 16 * index;
+    // 0 stands for 256.
+    header.writeUInt8(size % 256, entry);
+    header.writeUInt8(size % 256, entry + 1);
+    header.writeUInt16LE(1, entry + 4);
+    header.writeUInt16LE(32, entry + 6);
+    header.writeUInt32LE(png.length, entry + 8);
+    header.writeUInt32LE(offset, entry + 12);
+    offset += png.length;
+  });
+  return Buffer.concat([header, ...images.map(([, png]) => png)]);
 }

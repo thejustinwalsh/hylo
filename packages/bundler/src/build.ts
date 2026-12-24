@@ -34,6 +34,7 @@ import {
 import { saveFonts } from "./fonts.ts";
 import { precacheScenes } from "./scene-precache.ts";
 import { readSplash } from "./splash.ts";
+import { appIcon, appVersion, NO_ICON } from "./app-info.ts";
 import { makeMacApp, type AppOptions } from "./mac-app.ts";
 import { copyLibraries, hostFolder, nativeFiles } from "./native-app.ts";
 import { PAGE_BUILD } from "./vite.ts";
@@ -75,8 +76,9 @@ export interface BuildOptions {
    */
   readonly splash?: string | false;
   /**
-   * Settings of the app bundle, `<name>.app`, that a macOS build makes. false
-   * makes a plain folder with an executable, as other systems get.
+   * The id, version and icon of the app. A macOS build makes an app bundle,
+   * `<name>.app`, and false makes a plain folder with an executable instead,
+   * as other systems get. On Windows the executable has the icon and version.
    */
   readonly app?: false | AppOptions;
   /** Print what Bun keeps of the runtime, or where each object is allocated. */
@@ -89,10 +91,19 @@ export interface BuildOptions {
   readonly aot?: boolean;
 }
 
+/** What Bun writes into a Windows executable. */
+export interface WindowsDetails {
+  readonly hideConsole: boolean;
+  readonly icon?: string;
+  readonly title: string;
+  readonly description: string;
+  readonly version: string;
+}
+
 export interface BuildResult {
   /** The macOS app bundle, when the build made one. */
   readonly app?: string;
-  /** What to know about the app bundle. */
+  /** What to know about the app's icon, id and signature. */
   readonly notes?: readonly string[];
   readonly executable: string;
   readonly executableBytes: number;
@@ -377,6 +388,22 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
     const app = join(stage, "app");
     copyLibraries(native, join(app, "lib"));
     const file = name + platform.executableSuffix;
+    const notes: string[] = [];
+    let windows: WindowsDetails | undefined;
+    if (platform.os === "win32") {
+      const { icon: wanted, version } = options.app || {};
+      const icon = join(stage, "icon.ico");
+      const drawn = appIcon(dist, icon, stage, wanted);
+      if (!drawn) notes.push(NO_ICON);
+      windows = {
+        // A console window would open beside the game.
+        hideConsole: true,
+        ...(drawn && { icon }),
+        title: options.title ?? name,
+        description: options.title ?? name,
+        version: appVersion(root, version),
+      };
+    }
 
     execFileSync(
       native.bun,
@@ -390,6 +417,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
           title: options.title ?? null,
           ...(options.play && { play: resolve(options.play) }),
           aot,
+          ...(windows && { windows }),
           ...(options.explain && { explain: options.explain }),
         }),
       ],
@@ -421,25 +449,27 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
           )
         : "not recorded";
     let built = app;
-    let macApp: Pick<BuildResult, "app" | "notes"> = {};
+    let macApp: string | undefined;
     let executable = join(out, file);
     if (options.app !== false && platform.os === "darwin") {
       built = join(stage, "bundle");
-      const notes = makeMacApp(
-        built,
-        { folder: app, name, title: options.title ?? name, root, dist, work: stage },
-        options.app ?? {},
+      notes.push(
+        ...makeMacApp(
+          built,
+          { folder: app, name, title: options.title ?? name, root, dist, work: stage },
+          options.app ?? {},
+        ),
       );
-      const path = join(out, name + ".app");
-      macApp = { app: path, notes };
-      executable = join(path, "Contents/MacOS", file);
+      macApp = join(out, name + ".app");
+      executable = join(macApp, "Contents/MacOS", file);
     }
     rmSync(out, { recursive: true, force: true });
     moveFolder(built, out);
     let bytes = 0;
     for (const file of files(out)) bytes += statSync(file).size;
     return {
-      ...macApp,
+      ...(macApp && { app: macApp }),
+      notes,
       executable,
       executableBytes: statSync(executable).size,
       bytes,

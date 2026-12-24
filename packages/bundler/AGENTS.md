@@ -48,7 +48,7 @@ native({
   app: {
     id: "com.example.game",
     version: "1.2.0",
-    icon: "icon.icns",
+    icon: "icon.png",
     macos: {
       category: "public.app-category.puzzle-games",
       infoPlist: { NSHumanReadableCopyright: "My studio" },
@@ -60,6 +60,8 @@ native({
 ```
 
 Every setting is optional. The version comes from the game's `package.json`. The icon is the page's favicon: one that fills its square covers the rounded tile of a macOS icon, and any other sits on a tile in the page's `theme-color`. An `icon` file is used as it is. 
+
+On Windows the executable has the icon, title and version, and opens no console window. The favicon is used without a tile, and `icon` can be an .ico file. A PNG or SVG image works on both systems. Linux apps have no icon yet.
 
 Settings have one place: the options of a plugin, or the flags of the command. `hylo build` does not read the plugin's options from the Vite config. It takes every setting as a flag: `--app-id`, `--app-version`, `--icon`, `--category`, `--sign`, and `--info-plist` and `--entitlements` with property list files.
 

@@ -1,16 +1,8 @@
 // Turns a built app folder into a macOS app bundle, with an icon and a signature.
 import { execFileSync } from "node:child_process";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
-import { extname, join } from "node:path";
-import { hostFolder } from "./native-app.ts";
+import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { appIcon, appVersion, NO_ICON } from "./app-info.ts";
 
 /** A value of a property list, such as Info.plist. */
 export type PlistValue =
@@ -21,13 +13,14 @@ export type PlistValue =
   | { readonly [key: string]: PlistValue };
 
 export interface AppOptions {
-  /** The app's identifier, such as com.example.game. Set your own before you share the app. */
+  /** The macOS app's identifier, such as com.example.game. Set your own before you share the app. */
   readonly id?: string;
   /** The default is the version in the game's package.json. */
   readonly version?: string;
   /**
-   * An .icns file, or a square image of 1024 pixels, used as it is. The
-   * default is the page's favicon on a rounded tile.
+   * A square image of at least 1024 pixels, used as it is. macOS also takes an
+   * .icns file and Windows an .ico file. The default is the page's favicon,
+   * which macOS shows on a rounded tile.
    */
   readonly icon?: string;
   /** Settings of the macOS app. */
@@ -70,42 +63,6 @@ export const readPlist = (file: string): Record<string, PlistValue> =>
     execFileSync("plutil", ["-convert", "json", "-o", "-", file], { encoding: "utf8" }),
   ) as Record<string, PlistValue>;
 
-/** The attributes of the page's first `tag` with `attribute` set to a value that `matches`. */
-function findTag(html: string, tag: string, attribute: string, matches: RegExp) {
-  for (const [, text = ""] of html.matchAll(new RegExp(`<${tag}\\b([^>]*)>`, "gi"))) {
-    const attributes: Record<string, string> = {};
-    for (const [, name = "", double, single, bare] of text.matchAll(
-      /([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g,
-    ))
-      attributes[name.toLowerCase()] = double ?? single ?? bare ?? "";
-    if (matches.test(attributes[attribute] ?? "")) return attributes;
-  }
-  return undefined;
-}
-
-/** The page's icon and theme color. */
-export function pageIcon(html: string): { href?: string; background: string } {
-  const href =
-    findTag(html, "link", "rel", /^(?:shortcut )?icon$/i)?.href ??
-    findTag(html, "link", "rel", /^apple-touch-icon$/i)?.href;
-  const color = findTag(html, "meta", "name", /^theme-color$/i)?.content;
-  return { ...(href && { href }), background: color || "#1c1c22" };
-}
-
-/** Write the page's own icon to a file in `folder`, or return undefined when it has none. */
-function favicon(dist: string, href: string | undefined, folder: string): string | undefined {
-  const data = href && /^data:image\/(svg\+xml|png|jpeg|webp|x-icon)(;base64)?,(.*)$/s.exec(href);
-  if (data) {
-    const extension = { "svg+xml": "svg", jpeg: "jpg", "x-icon": "ico" }[data[1]!] ?? data[1]!;
-    const file = join(folder, "favicon." + extension);
-    writeFileSync(file, data[2] ? Buffer.from(data[3]!, "base64") : decodeURIComponent(data[3]!));
-    return file;
-  }
-  if (!href || /^[a-z]+:/i.test(href)) return undefined;
-  const path = decodeURIComponent(new URL(href, "http://page/").pathname);
-  return [join(dist, path)].find((file) => existsSync(file));
-}
-
 export interface MacApp {
   /** The folder with the executable, lib/, resources/ and shaders/. */
   readonly folder: string;
@@ -128,16 +85,7 @@ export function makeMacApp(target: string, app: MacApp, options: AppOptions): st
   if (!/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(id))
     throw new Error(`The app id ${id} must look like com.example.game`);
   if (!options.id) notes.push(`the app id is ${id}; set your own before you share the app`);
-  const manifest = join(app.root, "package.json");
-  const version =
-    options.version ??
-    (existsSync(manifest)
-      ? (JSON.parse(readFileSync(manifest, "utf8")) as { version?: string }).version
-      : undefined) ??
-    "1.0.0";
-  // macOS takes up to three numbers, without the suffix of a prerelease.
-  const numbers = /^\d+(?:\.\d+){0,2}/.exec(version)?.[0];
-  if (!numbers) throw new Error(`The app version ${version} must start with a number`);
+  const version = appVersion(app.root, options.version);
 
   const bundle = join(target, app.name + ".app");
   const contents = join(bundle, "Contents");
@@ -152,25 +100,8 @@ export function makeMacApp(target: string, app: MacApp, options: AppOptions): st
   ] as const)
     if (existsSync(join(app.folder, from))) renameSync(join(app.folder, from), join(resources, to));
 
-  const page = pageIcon(readFileSync(join(app.dist, "index.html"), "utf8"));
-  const icon = options.icon ?? favicon(app.dist, page.href, app.work);
-  if (!icon) notes.push("the app has no icon, because the page has no favicon file");
-  else if (extname(icon) === ".icns") copyFileSync(icon, join(resources, "icon.icns"));
-  else {
-    const set = join(app.work, "icon.iconset");
-    execFileSync(
-      process.execPath,
-      [
-        join(hostFolder, "blitz-dom/icon.mjs"),
-        icon,
-        set,
-        page.background,
-        ...(options.icon ? ["--finished"] : []),
-      ],
-      { stdio: ["ignore", "ignore", "inherit"] },
-    );
-    execFileSync("iconutil", ["-c", "icns", set, "-o", join(resources, "icon.icns")]);
-  }
+  const icon = appIcon(app.dist, join(resources, "icon.icns"), app.work, options.icon);
+  if (!icon) notes.push(NO_ICON);
 
   writeFileSync(
     join(contents, "Info.plist"),
@@ -183,8 +114,8 @@ export function makeMacApp(target: string, app: MacApp, options: AppOptions): st
       CFBundleInfoDictionaryVersion: "6.0",
       CFBundleName: app.title,
       CFBundlePackageType: "APPL",
-      CFBundleShortVersionString: numbers,
-      CFBundleVersion: numbers,
+      CFBundleShortVersionString: version,
+      CFBundleVersion: version,
       ...(macos.category && { LSApplicationCategoryType: macos.category }),
       LSMinimumSystemVersion: "13.0",
       NSHighResolutionCapable: true,

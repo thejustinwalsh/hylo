@@ -67,6 +67,34 @@ export function checkReport(output) {
   return { ...result, presented: report.presented, target: report.target };
 }
 
+/** Checks that the system shows the magenta icon of the test game for the app. */
+function checkIcon(executable, name) {
+  if (process.platform === "darwin" && executable.includes(".app/")) {
+    if (!existsSync(join(dirname(executable), "../Resources/icon.icns")))
+      throw new Error("The app has no icon");
+  } else if (process.platform === "win32") {
+    const script = `
+      Add-Type -AssemblyName System.Drawing
+      $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($env:HYLO_APP).ToBitmap()
+      $color = $icon.GetPixel($icon.Width / 2, $icon.Height / 2)
+      $info = (Get-Item $env:HYLO_APP).VersionInfo
+      @{ color = @($color.R, $color.G, $color.B); title = $info.ProductName; version = $info.FileVersion } | ConvertTo-Json -Compress`;
+    const shown = JSON.parse(
+      execFileSync("powershell", ["-NoProfile", "-Command", script], {
+        encoding: "utf8",
+        env: { ...process.env, HYLO_APP: executable },
+      }),
+    );
+    console.log("Windows shows", JSON.stringify(shown));
+    const [red, green, blue] = shown.color;
+    if (red < 200 || green > 60 || blue < 200) throw new Error("The app has another icon");
+    if (shown.title !== name) throw new Error(`The app's title is not ${name}`);
+    const file = readFileSync(executable);
+    const subsystem = file.readUInt16LE(file.readUInt32LE(0x3c) + 24 + 68);
+    if (subsystem !== 2) throw new Error("The app opens a console window");
+  }
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -111,6 +139,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const bundled = join(resolve(values.app), name + ".app/Contents/MacOS", name);
     const executable = existsSync(bundled) ? bundled : join(resolve(values.app), name + suffix);
     if (!existsSync(executable)) throw new Error("There is no app at " + executable);
+    checkIcon(executable, name);
     const { status, stdout, stderr } = spawnSync(executable, ["--hylo-offscreen"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
