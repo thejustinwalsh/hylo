@@ -21,6 +21,8 @@ import { isPublished, planFor } from "../native/publish.mjs";
 // @ts-expect-error plain JavaScript without types
 import { needsBuild } from "../native/release-plan.mjs";
 // @ts-expect-error plain JavaScript without types
+import { closure, relativeImports } from "../native/stage.mjs";
+// @ts-expect-error plain JavaScript without types
 import { folderOf } from "../native/unpack.mjs";
 
 const folders: string[] = [];
@@ -370,5 +372,53 @@ describe("release", () => {
     expect(() => folderOf({ name: "other-win32-x64", version: "1.2.0" }, main)).toThrow(
       "is not a platform package of tool",
     );
+  });
+});
+
+describe("the staged main package", () => {
+  it("finds relative imports of every form, and no package imports", () => {
+    const text = `
+      import { a } from "./a.ts";
+      import type { B } from "../b/b";
+      export * from "./c.mjs";
+      import "./side.ts";
+      import fs from "node:fs";
+      import three from "three";
+      const page = new URL("./page.html", import.meta.url);
+      const later = await import("./later.ts");`;
+    expect(relativeImports(text).sort()).toEqual(
+      ["../b/b", "./a.ts", "./c.mjs", "./later.ts", "./page.html", "./side.ts"].sort(),
+    );
+  });
+
+  it("collects what the entries reach and refuses a path outside the repository", () => {
+    const sources: Record<string, string> = {
+      "/r/x/entry.ts": 'import "./a.ts"; import type { T } from "../y/types";',
+      "/r/x/a.ts": 'import "./entry.ts"; new URL("./page.html", import.meta.url);',
+      "/r/x/page.html": "",
+      "/r/y/types.d.ts": "",
+      "/r/x/unused.ts": "",
+      "/r/x/escape.ts": 'import "../../outside.ts";',
+    };
+    const read = (path: string) => sources[path]!;
+    const isFile = (path: string) => path in sources;
+    expect(closure("/r", ["x/entry.ts"], read, isFile)).toEqual([
+      "x/a.ts",
+      "x/entry.ts",
+      "x/page.html",
+      "y/types.d.ts",
+    ]);
+    expect(() => closure("/r", ["x/escape.ts"], read, isFile)).toThrow("outside the repository");
+    expect(() => closure("/r", ["x/missing.ts"], read, isFile)).toThrow("does not exist");
+  });
+
+  it("includes the host and the files of the platform table", () => {
+    const files = closure(join(__dirname, "../../.."), [
+      "packages/bundler/src/compile.ts",
+      "examples/ubrowser/blitz-dom/page.ts",
+    ]);
+    expect(files).toContain("examples/ubrowser/webgpu/native-window.ts");
+    expect(files).toContain("packages/ubrowser/core.ts");
+    expect(files.every((file: string) => !file.includes("node_modules"))).toBe(true);
   });
 });
