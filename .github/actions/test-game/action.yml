@@ -2,7 +2,7 @@ name: Test the packed packages with a game
 description: >
   Installs the packed packages into a project outside the repository, as a game
   developer would. Builds the test game with npx and with bunx, runs each app
-  off screen and checks what it drew. The job checks the repository out first.
+  off screen and checks what it drew. On Linux it runs a copy that is not compiled ahead of time. The job checks the repository out first.
 inputs:
   key:
     description: The platform key of the runner, as in linux-x64.
@@ -34,12 +34,21 @@ runs:
       install: false
       node-version: ""
       artifact: game-${{ inputs.key }}
+      smoke-test: true
   - name: Run the app that npx built
     shell: bash
     run: |
+      # On Linux the app for players is compiled ahead of time and needs a GPU,
+      # so this checks the copy that runs on the software driver.
+      app="$RUNNER_TEMP/game-npm/dist-native"
       run=()
-      if [[ "$RUNNER_OS" == Linux ]]; then run=(xvfb-run -a); fi
-      ${run[@]+"${run[@]}"} node packages/bundler/native/e2e/run.mjs check --app "$RUNNER_TEMP/game-npm/dist-native" --name game
+      if [[ "$RUNNER_OS" == Linux ]]; then
+        run=(xvfb-run -a)
+        ldd "$app/game" "$app"/lib/*.so* | tee "$RUNNER_TEMP/ldd.txt"
+        if grep "not found" "$RUNNER_TEMP/ldd.txt"; then exit 1; fi
+        app+=-smoke
+      fi
+      ${run[@]+"${run[@]}"} node packages/bundler/native/e2e/run.mjs check --app "$app" --name game
   - name: Install the test game with bun
     shell: bash
     run: node packages/bundler/native/e2e/run.mjs prepare --tarballs "$RUNNER_TEMP/tarballs" --work "$RUNNER_TEMP/game-bun" --manager bun
@@ -53,9 +62,18 @@ runs:
       install: false
       node-version: ""
       artifact: ""
+      smoke-test: true
   - name: Run the app that bunx built
     shell: bash
     run: |
+      # On Linux the app for players is compiled ahead of time and needs a GPU,
+      # so this checks the copy that runs on the software driver.
+      app="$RUNNER_TEMP/game-bun/dist-native"
       run=()
-      if [[ "$RUNNER_OS" == Linux ]]; then run=(xvfb-run -a); fi
-      ${run[@]+"${run[@]}"} node packages/bundler/native/e2e/run.mjs check --app "$RUNNER_TEMP/game-bun/dist-native" --name game
+      if [[ "$RUNNER_OS" == Linux ]]; then
+        run=(xvfb-run -a)
+        ldd "$app/game" "$app"/lib/*.so* | tee "$RUNNER_TEMP/ldd.txt"
+        if grep "not found" "$RUNNER_TEMP/ldd.txt"; then exit 1; fi
+        app+=-smoke
+      fi
+      ${run[@]+"${run[@]}"} node packages/bundler/native/e2e/run.mjs check --app "$app" --name game

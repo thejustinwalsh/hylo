@@ -36,7 +36,7 @@ import { precacheScenes } from "./scene-precache.ts";
 import { readSplash } from "./splash.ts";
 import { appIcon, appVersion, NO_ICON } from "./app-info.ts";
 import { makeMacApp, type AppOptions } from "./mac-app.ts";
-import { copyLibraries, hostFolder, nativeFiles } from "./native-app.ts";
+import { copyLibraries, hardwareAdapter, hostFolder, nativeFiles } from "./native-app.ts";
 import { PAGE_BUILD } from "./vite.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
 
@@ -84,9 +84,9 @@ export interface BuildOptions {
   /** Print what Bun keeps of the runtime, or where each object is allocated. */
   readonly explain?: "trim" | "allocations";
   /**
-   * Compile the app ahead of time. The default is on for macOS and Windows.
-   * On Linux such an app may not make memory executable, which stops Mesa's
-   * software Vulkan driver.
+   * Compile the app ahead of time, which is the default. On Linux such an app
+   * forbids its process to make memory executable, and Mesa's software Vulkan
+   * driver then stops it. Pass false for an app that runs on that driver.
    */
   readonly aot?: boolean;
 }
@@ -126,38 +126,55 @@ function recordShaders(
   seconds: number | undefined,
   metallib: boolean,
   recorded: { sessions: number; recording: Recording },
+  /** Why the app does not run here, in which case only the committed recordings are packed. */
+  skip?: string,
 ) {
   const notes: string[] = [];
   const replay = capture + "-replay.json";
   const session = capture + "-session.json";
   const pipelines = Object.keys(recorded.recording.pipelines).length;
   if (pipelines) writeFileSync(replay, JSON.stringify(recorded.recording));
-  try {
-    const output = execFileSync(
-      join(app, name),
-      [
-        "--hylo-offscreen",
-        "--hylo-record-shaders=" + capture,
-        "--hylo-record-pipelines=" + session,
-        ...(seconds === undefined ? [] : ["--hylo-seconds=" + seconds]),
-        ...(pipelines ? ["--hylo-replay-pipelines=" + replay] : []),
-      ],
-      { stdio: ["ignore", "pipe", "pipe"], timeout: 180_000, encoding: "utf8" },
-    );
-    if (pipelines) {
-      const { replayed } = JSON.parse(output.trim().split("\n").at(-1)!) as {
-        replayed: { failures: string[] };
-      };
-      notes.push(
-        `${pipelines - replayed.failures.length} of ${pipelines} recorded pipelines ` +
-          `from ${recorded.sessions} files in ${RECORDINGS_FOLDER}`,
-        ...replayed.failures.map((failure) => "could not create pipeline " + failure),
+  if (skip) notes.push(skip);
+  else
+    try {
+      const output = execFileSync(
+        join(app, name),
+        [
+          "--hylo-offscreen",
+          "--hylo-record-shaders=" + capture,
+          "--hylo-record-pipelines=" + session,
+          ...(seconds === undefined ? [] : ["--hylo-seconds=" + seconds]),
+          ...(pipelines ? ["--hylo-replay-pipelines=" + replay] : []),
+        ],
+        { stdio: ["ignore", "pipe", "pipe"], timeout: 180_000, encoding: "utf8" },
       );
+      if (pipelines) {
+        const { replayed } = JSON.parse(output.trim().split("\n").at(-1)!) as {
+          replayed: { failures: string[] };
+        };
+        notes.push(
+          `${pipelines - replayed.failures.length} of ${pipelines} recorded pipelines ` +
+            `from ${recorded.sessions} files in ${RECORDINGS_FOLDER}`,
+          ...replayed.failures.map((failure) => "could not create pipeline " + failure),
+        );
+      }
+    } catch (error) {
+      const { stderr, signal, status, code } = error as {
+        code?: string;
+        stderr?: string;
+        signal?: string | null;
+        status?: number | null;
+      };
+      const output = String(stderr ?? "").trim();
+      const crash = output.split("\n").find((line) => /^panic: |Segmentation fault/.test(line));
+      // A crash is not a missing recording: the app would crash for a player too.
+      if (code !== "ETIMEDOUT" && (crash || signal || (status ?? 0) >= 128))
+        throw new Error(
+          `The app crashed in its recording run (${crash ?? signal ?? "exit code " + status}), so there is no build. ` +
+            `Run it again with --shader-seconds 0 to build without that run.`,
+        );
+      notes.push("the recording run failed: " + (output.split("\n").at(-1) || String(error)));
     }
-  } catch (error) {
-    const output = String((error as { stderr?: string }).stderr ?? "").trim();
-    notes.push("the recording run failed: " + (output.split("\n").at(-1) || String(error)));
-  }
   // A run that fails late, such as a play script, has still recorded its shaders.
   // The app makes these pipelines on other threads as it starts, on any GPU.
   const seen = existsSync(session)
@@ -171,10 +188,10 @@ function recordShaders(
   }
   // Only Metal has a shader cache to pack. Other systems keep the pipelines alone.
   if (!existsSync(join(capture, "capture.json")))
-    return (
-      notes[0] ??
-      (count ? `${count} pipelines to prepare, no Metal shaders` : "the run recorded nothing")
-    );
+    return skip
+      ? (count ? `${count} recorded pipelines to prepare; ` : "") + skip
+      : (notes[0] ??
+          (count ? `${count} pipelines to prepare, no Metal shaders` : "the run recorded nothing"));
   const compiler = metallib ? metalToolchain() : undefined;
   const summary = packShaders(
     capture,
@@ -352,7 +369,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
   // Fails here, with the reason, on a system that has no native files.
   const native = nativeFiles();
   const { platform } = native;
-  const aot = options.aot ?? platform.aot;
+  const aot = options.aot ?? true;
   if (options.explain && !aot)
     throw new Error("--explain needs an app that is compiled ahead of time. Add --aot.");
   const root = resolve(options.root);
@@ -437,6 +454,19 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
         cpSync(file, join(app, "resources", path), { recursive: true });
     }
     const seconds = options.shaderSeconds ?? 4;
+    // An app that is compiled ahead of time stops on Linux's software Vulkan
+    // driver, so the recording run needs a GPU there.
+    let skip: string | undefined;
+    if (seconds > 0 && aot && platform.os === "linux") {
+      const adapter = hardwareAdapter(join(stage, "probe-lib"));
+      rmSync(join(stage, "probe-lib"), { recursive: true, force: true });
+      if (!adapter.hardware)
+        skip =
+          `no recording run, because this machine has no GPU` +
+          (adapter.name ? ` (only ${adapter.name})` : "") +
+          `. The app's shaders come from the recordings in ${RECORDINGS_FOLDER}/, ` +
+          `which \`hylo record\` makes on a machine with a GPU`;
+    }
     const shaders =
       seconds > 0
         ? recordShaders(
@@ -446,6 +476,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
             options.play ? undefined : seconds,
             !!options.metallib,
             recorded,
+            skip,
           )
         : "not recorded";
     let built = app;
