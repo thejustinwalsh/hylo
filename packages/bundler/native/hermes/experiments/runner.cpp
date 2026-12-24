@@ -2,9 +2,11 @@
 // one Hermes runtime. UNITS lists the units: -DUNITS="U(ffi) U(app)".
 #include <hermes/hermes.h>
 #include <hermes/VM/static_h.h>
+#include <jsi/instrumentation.h>
 #include <jsi/jsi.h>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -36,7 +38,24 @@ static void line(const std::string &text) {
 }
 #endif
 
+#ifdef __APPLE__
+#include <libproc.h>
+#include <time.h>
+#include <unistd.h>
+#endif
+
+// Milliseconds. On a busy Mac, HYLO_CLOCK=cpu counts this thread's time only, and
+// HYLO_CLOCK=instructions counts millions of instructions of the whole process.
 static double now() {
+#ifdef __APPLE__
+  static const std::string clock = getenv("HYLO_CLOCK") ? getenv("HYLO_CLOCK") : "";
+  if (clock == "cpu") return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) / 1e6;
+  if (clock == "instructions") {
+    rusage_info_v4 usage;
+    proc_pid_rusage(getpid(), RUSAGE_INFO_V4, reinterpret_cast<rusage_info_t *>(&usage));
+    return usage.ri_instructions / 1e6;
+  }
+#endif
   using namespace std::chrono;
   return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
 }
@@ -54,6 +73,12 @@ extern "C" int hylo_run(const char *file) {
         line(text);
         return jsi::Value::undefined();
       }));
+  rt.global().setProperty(rt, "gc", jsi::Function::createFromHostFunction(
+      rt, jsi::PropNameID::forAscii(rt, "gc"), 0,
+      [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) {
+        rt.instrumentation().collectGarbage("test");
+        return jsi::Value::undefined();
+      }));
   auto performance = jsi::Object(rt);
   performance.setProperty(rt, "now", jsi::Function::createFromHostFunction(
       rt, jsi::PropNameID::forAscii(rt, "now"), 0,
@@ -61,6 +86,9 @@ extern "C" int hylo_run(const char *file) {
         return jsi::Value(now());
       }));
   rt.global().setProperty(rt, "performance", performance);
+  if (getenv("HYLO_VERBOSE")) rt.global().setProperty(rt, "verbose", true);
+  if (const char *frames = getenv("HYLO_FRAMES"))
+    rt.global().setProperty(rt, "frames", atoi(frames));
   try {
     auto *hermes = jsi::castInterface<facebook::hermes::IHermes>(&rt);
 #ifdef INSTALL

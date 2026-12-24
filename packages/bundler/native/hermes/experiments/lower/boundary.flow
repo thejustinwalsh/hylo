@@ -1,0 +1,26 @@
+// A typed class, and the accessors a compiler would generate for untyped code.
+class Vector {
+  x: number; y: number; z: number;
+  constructor(x: number, y: number, z: number) { this.x = x; this.y = y; this.z = z; }
+}
+class Other { a: number; constructor(a: number) { this.a = a; } }
+
+// `any as Vector` only checks for an object, so each accessor checks the class.
+function checked(value: any): Vector {
+  if (!(value instanceof Vector)) throw new TypeError("not a Vector");
+  return (value: Vector);
+}
+globalThis.typed = {
+  create: function (x: any, y: any, z: any): any { return new Vector((x: number), (y: number), (z: number)); },
+  getX: function (value: any): any { return checked(value).x; },
+  setX: function (value: any, x: any): any { checked(value).x = (x: number); return x; },
+  other: function (): any { return new Other(1); },
+  length: function (value: any): any { const v: Vector = checked(value); return v.x * v.x + v.y * v.y + v.z * v.z; },
+  inside: function (count: any): any {
+    const v: Vector = new Vector(1, 2, 3);
+    let sum: number = 0;
+    const n: number = (count: number);
+    for (let i: number = 0; i < n; i++) { v.x = i; sum += v.x; }
+    return sum;
+  },
+};
