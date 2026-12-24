@@ -41,7 +41,7 @@ static double now() {
   return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
 }
 
-int hylo_run(const char *file) {
+extern "C" int hylo_run(const char *file) {
   auto runtime = facebook::hermes::makeHermesRuntime(
       ::hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).build());
   jsi::Runtime &rt = *runtime;
