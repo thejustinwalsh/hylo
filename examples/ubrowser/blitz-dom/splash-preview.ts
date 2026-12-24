@@ -29,5 +29,5 @@ while (!splash.over && host.pump()) {
   if (splash.progress() === 1) splash.ready();
   await splash.tick();
 }
-console.log(JSON.stringify(splash.close()));
+console.log(JSON.stringify(await splash.close()));
 process.exit(0);

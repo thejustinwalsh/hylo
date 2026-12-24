@@ -252,8 +252,15 @@ export function createHost(
         shown = true;
         nativeWindow.setVisible(visible);
       },
-      step(session: Session, time: number): "presented" | "skipped" | "closed" {
+      /** Run one frame. `behind` is for a session that does not draw to the window yet. */
+      step(session: Session, time: number, behind = false): "presented" | "skipped" | "closed" {
         if (!pump()) return "closed";
+        if (behind) {
+          // It must run even while macOS shows no part of the window.
+          session.update(time);
+          gpu.processEvents();
+          return "skipped";
+        }
         if ((nativeWindow.hidden && shown) || metrics.pixelWidth <= 0 || metrics.pixelHeight <= 0)
           return "skipped";
         if (surface.configured && !surface.prepareFrame()) return "skipped";
