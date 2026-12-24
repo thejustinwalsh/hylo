@@ -12,18 +12,18 @@
 // The library cannot move a graph that the page is using: it aborted the
 // process about once in 30 runs, and it can stop the main thread for good.
 import { dlopen, ptr } from "bun:ffi";
-import { join } from "node:path";
 import * as native from "node-web-audio-api";
-import { libraryDirectory } from "../host-paths.ts";
+import { windowLibrary } from "../host-paths.ts";
 
 function openDevice() {
   try {
-    return dlopen(join(libraryDirectory, "libhylo_webgpu_window.dylib"), {
+    return dlopen(windowLibrary(), {
       hylo_audio_prepare: { args: [], returns: "void" },
       hylo_audio_output: { args: ["ptr", "ptr"], returns: "i32" },
     }).symbols;
   } catch {
-    // An older window library. The first context then pays for the device.
+    // A system other than macOS, or an older window library. The first
+    // context then pays for the device.
     return undefined;
   }
 }

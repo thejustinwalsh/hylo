@@ -55,7 +55,7 @@ The emitter refuses a graph that it cannot compile correctly, with an `Unsupport
 
 WGSL is the input because it is what the app holds at run time. It covers every three.js version and material, and naga's library for the same text defines the interface that the replacement must keep. A TSL graph of a whole material would need the lights, fog, tone mapping and instancing of the renderer to be rebuilt first.
 
-The output takes the place of naga's library in [shaders.m](../../examples/ubrowser/webgpu/shaders.m). It has the same entry point, buffer, texture and sampler slots, struct layouts, loop bounds, index clamps and integer rules. The slots are read from the library that naga wrote.
+The output takes the place of naga's library in [shaders.m](../../packages/host/webgpu/shaders.m). It has the same entry point, buffer, texture and sampler slots, struct layouts, loop bounds, index clamps and integer rules. The slots are read from the library that naga wrote.
 
 ```sh
 bun native/shader/wgsl/verify.ts <shaders folder> [--out <shaders folder>] [--timing 5] [--json]

@@ -4,7 +4,6 @@ import { CString, dlopen, ptr, toArrayBuffer, type Pointer } from "bun:ffi";
 import { domLibrary } from "../webgpu/host-paths.ts";
 import { asPointer } from "../webgpu/ffi-pointer.ts";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
 import type { UbEvent } from "../../../packages/ubrowser/core.ts";
 
 const { symbols: native } = dlopen(
