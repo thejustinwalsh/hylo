@@ -6,6 +6,14 @@ import { ProofBuilder } from "../analysis/proof.ts";
 import { buildCandidateIndex } from "../analysis/candidates.ts";
 import { isInsideNoTransform, isNoTransformRoot } from "../analysis/no-transform.ts";
 import { loopProfitability, rankByProfitability } from "../analysis/profitability.ts";
+import {
+  enclosingScope,
+  findReferences,
+  isAssignmentTarget,
+  isInNestedFunction,
+  requiresReference,
+  unchangedSince,
+} from "../analysis/references.ts";
 
 interface BoundCachePlan {
   readonly loop: ts.ForStatement;
@@ -241,7 +249,7 @@ function receiverPrivateBeforeLoop(
 }
 
 function bodyKeepsLengthStable(
-  body: ts.Statement,
+  body: ts.Node,
   receiverSymbol: ts.Symbol,
   checker: ts.TypeChecker,
 ): { ok: boolean; reason?: string } {
@@ -289,11 +297,63 @@ function bodyKeepsLengthStable(
   return safe ? { ok: true } : { ok: false, reason: reason ?? "loop body is not stable" };
 }
 
+const appendingArrayMethodNames = new Set(["pop", "push", "shift", "unshift"]);
+
+/**
+ * The checks above name the uses that are known to change or leak the array.
+ * This one names the uses that are known not to, and refuses the rest: a use
+ * it does not recognise could hand the array to code that runs during the
+ * loop. Reads are safe anywhere. A direct write or push is safe only in the
+ * loop's own function and outside the loop, where it cannot run while the
+ * loop does.
+ */
+function everyUseKeepsLength(
+  loop: ts.ForStatement,
+  receiverSymbol: ts.Symbol,
+  checker: ts.TypeChecker,
+): boolean {
+  const declaration = receiverSymbol.valueDeclaration!;
+  const scope = enclosingScope(declaration);
+  const loopIsDirect = enclosingScope(loop) === scope;
+  for (const ref of findReferences(receiverSymbol, scope, checker)) {
+    const parent = ref.parent;
+    if (ts.isVariableDeclaration(parent) && parent.name === ref) continue;
+    const member =
+      (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
+      parent.expression === ref
+        ? parent
+        : undefined;
+    if (member && !requiresReference(member)) continue;
+    if (
+      (ts.isSpreadElement(parent) && parent.expression === ref) ||
+      (ts.isForOfStatement(parent) && parent.expression === ref)
+    ) {
+      continue;
+    }
+    const insideLoop = ref.pos >= loop.pos && ref.end <= loop.end;
+    if (!member || insideLoop || !loopIsDirect || isInNestedFunction(ref, scope)) return false;
+    if (isAssignmentTarget(member)) continue;
+    const call = member.parent;
+    if (
+      ts.isPropertyAccessExpression(member) &&
+      appendingArrayMethodNames.has(member.name.text) &&
+      ts.isCallExpression(call) &&
+      call.expression === member &&
+      ts.isExpressionStatement(call.parent)
+    ) {
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
 function planLoopBoundCache(
   loop: ts.ForStatement,
   contexts: readonly StatementListContext[] | undefined,
   checker: ts.TypeChecker,
   factory: ts.NodeFactory,
+  unchanged: (node: ts.Node) => boolean,
 ): { plan?: BoundCachePlan; blocked?: string } {
   const initializer = loop.initializer;
   if (!initializer || !ts.isVariableDeclarationList(initializer)) return {};
@@ -328,6 +388,18 @@ function planLoopBoundCache(
       blocked: stableBody.reason ?? "loop body can mutate, capture, or escape the length receiver",
     };
   }
+  // The step and the condition run once per iteration, like the body.
+  for (const part of [loop.incrementor, condition.left]) {
+    if (part && !bodyKeepsLengthStable(part, receiverSymbol!, checker).ok) {
+      return { blocked: "loop step can mutate, capture, or escape the length receiver" };
+    }
+  }
+  if (!everyUseKeepsLength(loop, receiverSymbol!, checker)) {
+    return { blocked: "length receiver has a use that could change its length during the loop" };
+  }
+  if (!unchanged(enclosingScope(receiverSymbol!.valueDeclaration!))) {
+    return { blocked: "an earlier pass rewrote the scope of the length receiver" };
+  }
 
   return {
     plan: {
@@ -348,6 +420,7 @@ export const loopBoundCachePass: Pass = {
     const candidateIndex = buildCandidateIndex(sourceFile, checker);
     const statementContexts = collectLoopStatementContexts(sourceFile);
     const plans = new Map<ts.ForStatement, BoundCachePlan>();
+    const unchanged = unchangedSince(artifact.sourceFile, sourceFile);
 
     for (const candidate of rankByProfitability(candidateIndex.loops, loopProfitability)) {
       const node = candidate.node;
@@ -359,6 +432,7 @@ export const loopBoundCachePass: Pass = {
         statementContexts.get(node),
         checker,
         factory,
+        unchanged,
       );
       if (plan) {
         plans.set(node, plan);
