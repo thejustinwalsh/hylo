@@ -241,7 +241,7 @@ export const pages = [
     finding: "What an app can use",
     facts: [
       "The page runs in Bun with μBrowser's browser APIs. WebGPU goes through wgpu to Metal, and Blitz lays out and paints the HTML and CSS above the game. Blur filters in the page also apply to the game behind them.",
-      "Apps are for Macs with Apple silicon today. The game has to use WebGPU: a WebGL renderer does not run. Web workers and a development server are not supported yet.",
+      "Apps are for Macs with Apple silicon today. The game has to use WebGPU: a WebGL renderer does not run. Web workers are not supported yet.",
       "After a render, the bundled three.js also prepares objects that the scene holds but does not show yet. A recording covers the pipelines that this step cannot see, such as those of materials that change later.",
     ],
     try: "Build Match-3D from a checkout",
@@ -252,6 +252,7 @@ export const pages = [
       ["packages/bundler/AGENTS.md", "Commands, recordings, loading screens and limits"],
       ["examples/match-3d/README.md", "The example game and its license"],
       ["packages/bundler/verify.ts", "Build, move and play check"],
+      ["packages/bundler/verify-dev.ts", "Hot update check"],
       ["packages/bundler/verify-scenes.ts", "Hidden object check"],
       ["examples/ubrowser/blitz-dom/README.md", "Native host"],
     ],

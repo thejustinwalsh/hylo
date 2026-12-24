@@ -21,7 +21,7 @@
 
 </div>
 <figure class="recording"><video controls playsinline loop preload="none" poster="match-3d.jpg" width="1600" height="582" aria-label="The same Match-3D game in Chrome on the left and in the Hylo app on the right"><source src="match-3d.mp4" type="video/mp4"></video>
-    <figcaption>Match-3D in Chrome (left) and as a Hylo app (right). Both windows were recorded together on one Mac, with the same pieces and the same scripted moves. The sound is from the Hylo app.</figcaption></figure><section class="optimizer-setup" id="vite"><h2>Add it to your Vite build</h2>
+    <figcaption>Match-3D in Chrome (left) and as a Hylo app (right). Both windows were recorded together on one Mac, with the same pieces and the same scripted moves. The sound is from the Hylo app.</figcaption></figure><section class="optimizer-setup" id="vite"><h2>Add it to your Vite project</h2>
   <p>With the plugin, <code>vite build</code> writes the web build to <code>dist</code> and the native app to <code>dist-native</code>. On a system that cannot build apps yet, it warns and makes only the web build. The game must draw with WebGPU.</p>
   <p>Add the plugin to vite.config.ts. The path leads to your Hylo checkout.</p><div class="step"><pre><code>import { defineConfig } from "vite";
 import { native } from "../hylo/packages/bundler/src/vite.ts";
@@ -30,8 +30,14 @@ export default defineConfig({
   plugins: [native({ title: "My game" })],
 });</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
   <p>The bundler is not on npm yet, so <a href="#try">set up a checkout first</a>.</p>
+  <h2 id="dev">Edit the running app</h2>
+  <p>With the same plugin, <code>vite</code> also opens the game in a native window beside the dev server. A saved change reaches the window through Vite's hot updates, as it does in a browser tab. Set <code>dev: false</code> to serve only the web page.</p>
+  <figure class="recording"><img src="hot-update.jpg" width="1600" height="520" loading="lazy" alt="Two captures of one native window. The game's title is purple, then larger and green.">
+    <figcaption>One Match-3D window before and after a change to the title in <code>ui.css</code>. The game did not restart.</figcaption></figure>
+  <p>Code updates in place where a module accepts them with <code>import.meta.hot</code>. Any other change starts the game again, as Vite reloads a page. A game that paints textures on a 2D canvas needs Google Chrome on the Mac, which draws them once.</p>
   <h2>Or use the command line</h2>
   <p>The commands need no change to the game's config. Run them in the Hylo checkout.</p>
+  <p>Open the game in a native window with hot updates.</p><div class="step"><pre><code>bun run hylo dev path/to/your-game</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
   <p>Build the app from the folder that has your game's <code>index.html</code>.</p><div class="step"><pre><code>bun run hylo build path/to/your-game</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
   <p>Play the game once to record its shaders. The next build prepares them.</p><div class="step"><pre><code>bun run hylo record path/to/your-game</code></pre><button type="button" aria-label="Copy command">Copy</button></div></section>
 
@@ -64,12 +70,12 @@ export default defineConfig({
     <p class="explain">The build warns about each place that reads the window by a name known only at run time. Those places can keep features in the app that it does not use. This output comes from the bundler's own rewrite.</p>
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/src/window-access.ts">Source</a> · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/test/window-access.test.ts">Evidence</a></p></section></div>
 
-<div class="body"><h2>What an app can use</h2><p>The page runs in Bun with μBrowser's browser APIs. WebGPU goes through wgpu to Metal, and Blitz lays out and paints the HTML and CSS above the game. Blur filters in the page also apply to the game behind them.</p><p>Apps are for Macs with Apple silicon today. The game has to use WebGPU: a WebGL renderer does not run. Web workers and a development server are not supported yet.</p><p>After a render, the bundled three.js also prepares objects that the scene holds but does not show yet. A recording covers the pipelines that this step cannot see, such as those of materials that change later.</p>
+<div class="body"><h2>What an app can use</h2><p>The page runs in Bun with μBrowser's browser APIs. WebGPU goes through wgpu to Metal, and Blitz lays out and paints the HTML and CSS above the game. Blur filters in the page also apply to the game behind them.</p><p>Apps are for Macs with Apple silicon today. The game has to use WebGPU: a WebGL renderer does not run. Web workers are not supported yet.</p><p>After a render, the bundled three.js also prepares objects that the scene holds but does not show yet. A recording covers the pipelines that this step cannot see, such as those of materials that change later.</p>
 <h2 id="try">Build Match-3D from a checkout</h2><p>The bundler is experimental and is not on npm yet. In a Hylo checkout on a Mac with Apple silicon, follow the setup steps of the <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/ubrowser/blitz-dom/README.md">native host</a>. Then build and open the example game.</p>
 <div class="step" id="quickstart-command"><pre><code>npm --prefix examples/match-3d ci
 bun run hylo build examples/match-3d
 ./examples/match-3d/dist-native/match-3d</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/AGENTS.md">Commands, recordings, loading screens and limits</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/match-3d/README.md">The example game and its license</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/verify.ts">Build, move and play check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/verify-scenes.ts">Hidden object check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/ubrowser/blitz-dom/README.md">Native host</a></li></ul></details>
+<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/AGENTS.md">Commands, recordings, loading screens and limits</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/match-3d/README.md">The example game and its license</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/verify.ts">Build, move and play check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/verify-dev.ts">Hot update check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/verify-scenes.ts">Hidden object check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/ubrowser/blitz-dom/README.md">Native host</a></li></ul></details>
 <h2>Open investigation</h2><p>Build your own WebGPU game and compare it with Chrome. Report CSS that looks different, a browser API that is missing, or a shader that still compiles during play, with the smallest page that shows it. <a href="https://github.com/thejustinwalsh/hylo/issues">Contribute an experiment or fix.</a></p></div>
 </article>
 
