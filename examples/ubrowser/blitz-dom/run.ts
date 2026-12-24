@@ -13,10 +13,11 @@ const option = (name: string) =>
 const page = args.find((arg) => !arg.startsWith("--"));
 if (!page)
   throw new Error(
-    "usage: run.ts <dist/index.html> [--play=script.ts] [--seconds=N] [--record=out.mp4] [--offscreen]",
+    "usage: run.ts <dist/index.html> [--play=script.ts] [--seconds=N] [--record=out.mp4] [--record-pipelines=out.json] [--offscreen]",
   );
 const root = dirname(resolve(page));
 const recordPath = option("record");
+const pipelinePath = option("record-pipelines");
 const playPath = option("play");
 const { html, scripts, title } = inlinePage(resolve(page));
 
@@ -31,6 +32,7 @@ const run = openPage({
   offscreen: args.includes("--offscreen"),
   seconds: Number(option("seconds") ?? Infinity),
   play: playPath ? (await import(resolve(playPath))).default : undefined,
+  recordPipelines: pipelinePath && resolve(pipelinePath),
   createRecorder: recordPath
     ? (metrics) => new Recorder(recordPath, metrics as never, readTexture)
     : undefined,

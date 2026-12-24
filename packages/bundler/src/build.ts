@@ -8,6 +8,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join, relative, resolve } from "node:path";
@@ -20,6 +21,7 @@ import {
   packShaders,
   type ShaderSummary,
 } from "./shaders.ts";
+import { readRecordings, RECORDINGS_FOLDER, type Recording } from "./recordings.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
 
 const repository = fileURLToPath(new URL("../../..", import.meta.url));
@@ -70,38 +72,51 @@ function recordShaders(
   capture: string,
   seconds: number | undefined,
   metallib: boolean,
+  recorded: { sessions: number; recording: Recording },
 ) {
-  let failure: string | undefined;
+  const notes: string[] = [];
+  const replay = capture + "-replay.json";
+  const pipelines = Object.keys(recorded.recording.pipelines).length;
+  if (pipelines) writeFileSync(replay, JSON.stringify(recorded.recording));
   try {
-    execFileSync(
+    const output = execFileSync(
       join(app, name),
       [
         "--hylo-offscreen",
         "--hylo-record-shaders=" + capture,
         ...(seconds === undefined ? [] : ["--hylo-seconds=" + seconds]),
+        ...(pipelines ? ["--hylo-replay-pipelines=" + replay] : []),
       ],
-      { stdio: ["ignore", "ignore", "pipe"], timeout: 180_000 },
+      { stdio: ["ignore", "pipe", "pipe"], timeout: 180_000, encoding: "utf8" },
     );
+    if (pipelines) {
+      const { replayed } = JSON.parse(output.trim().split("\n").at(-1)!) as {
+        replayed: { failures: string[] };
+      };
+      notes.push(
+        `${pipelines - replayed.failures.length} of ${pipelines} recorded pipelines ` +
+          `from ${recorded.sessions} files in ${RECORDINGS_FOLDER}`,
+        ...replayed.failures.map((failure) => "could not create pipeline " + failure),
+      );
+    }
   } catch (error) {
-    const output = String((error as { stderr?: Buffer }).stderr ?? "").trim();
-    failure = "the recording run failed: " + (output.split("\n").at(-1) || String(error));
+    const output = String((error as { stderr?: string }).stderr ?? "").trim();
+    notes.push("the recording run failed: " + (output.split("\n").at(-1) || String(error)));
   }
   // A run that fails late, such as a play script, has still recorded its shaders.
-  if (!existsSync(join(capture, "capture.json"))) return failure ?? "the run recorded nothing";
+  if (!existsSync(join(capture, "capture.json"))) return notes[0] ?? "the run recorded nothing";
   const compiler = metallib ? metalToolchain() : undefined;
   const summary = packShaders(
     capture,
     join(app, "shaders"),
     compiler ? { metallib: compiler } : {},
   );
-  const notes = [failure, metallib && !compiler && NO_METAL_TOOLCHAIN].filter(
-    (note): note is string => !!note,
-  );
+  if (metallib && !compiler) notes.push(NO_METAL_TOOLCHAIN);
   return { ...summary, notes: [...summary.notes, ...notes] };
 }
 
 /** Build the page with the game's own Vite and config, without changing its files. */
-async function buildPage(
+export async function buildPage(
   root: string,
   dist: string,
   optimize: Optimize,
@@ -162,6 +177,10 @@ async function buildPage(
     process.chdir(cwd);
   }
   if (!existsSync(join(dist, "index.html"))) throw new Error("The build has no index.html");
+  // Draw the page's canvas textures in a browser and keep them as images.
+  execFileSync(process.execPath, [join(host, "bake.mjs"), join(dist, "index.html")], {
+    stdio: ["ignore", "ignore", "inherit"],
+  });
   return { dynamic, optimizations };
 }
 
@@ -187,15 +206,14 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     !existsSync(join(out, "lib/libhylo_blitz_dom.dylib"))
   )
     throw new Error(out + " is not a native build. Choose another output folder.");
+  // Read these first, so that a damaged file fails before the long steps.
+  const recorded = readRecordings(join(root, RECORDINGS_FOLDER));
   mkdirSync(join(out, ".."), { recursive: true });
   // Build beside the output so that a failed build leaves the last one in place.
   const stage = mkdtempSync(out + ".tmp-");
   try {
     const dist = join(stage, "dist");
     const page = await buildPage(root, dist, options.optimize ?? "none");
-    execFileSync(process.execPath, [join(host, "bake.mjs"), join(dist, "index.html")], {
-      stdio: ["ignore", "ignore", "inherit"],
-    });
 
     const app = join(stage, "app");
     mkdirSync(join(app, "lib"), { recursive: true });
@@ -238,6 +256,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
             join(stage, "shaders"),
             options.play ? undefined : seconds,
             !!options.metallib,
+            recorded,
           )
         : "not recorded";
     rmSync(out, { recursive: true, force: true });

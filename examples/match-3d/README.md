@@ -21,4 +21,10 @@ bun run hylo build examples/match-3d
 ./examples/match-3d/dist-native/match-3d
 ```
 
-The game has no Hylo code. The bundler makes every change that a native build needs.
+The build compiles the shaders recorded in [hylo-shaders](hylo-shaders/scenes.ts). After a change to the game's materials or to three.js, record them again:
+
+```sh
+bun run hylo record examples/match-3d --scripts --replace
+```
+
+The game has no Hylo code. The script in `hylo-shaders` runs only while recording. The bundler makes every change that a native build needs.

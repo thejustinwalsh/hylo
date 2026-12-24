@@ -16,6 +16,9 @@ import { CanvasElement, ImageElement } from "./media.ts";
 import { Overlay } from "./overlay.ts";
 import { recordShaders } from "./record-shaders.ts";
 import type { Recorder } from "./record.ts";
+import { recordPipelines, replayPipelines } from "./pipeline-recorder.ts";
+import { createScriptApi, type Script } from "../../../packages/bundler/src/script.ts";
+import type { Recording } from "../../../packages/bundler/src/recordings.ts";
 import { Trace, traceGpu } from "./trace.ts";
 
 export interface PageOptions {
@@ -36,18 +39,15 @@ export interface PageOptions {
    * what it compiled there instead, for the build to pack.
    */
   shaders?: { directory: string; record?: boolean };
+  /** Keep the pipelines that this session creates in a file, for a later build. */
+  recordPipelines?: string;
+  /** Create these pipelines at the end of the run, so that a build compiles them. */
+  replay?: Recording;
   /** Report what each slow frame spent its time on. */
   trace?: boolean;
   /** Drives the input for a test or a recording. */
-  play?: (page: PlayApi) => Promise<unknown>;
+  play?: Script;
   createRecorder?: (metrics: { pixelWidth: number; pixelHeight: number }) => Recorder;
-}
-
-export interface PlayApi {
-  document: DomDocument;
-  sleep(ms: number): Promise<unknown>;
-  press(scancode: number): void;
-  point(clientX: number, clientY: number, buttons?: number): void;
 }
 
 /** Install the browser APIs. Load the page's scripts next, then call the result. */
@@ -104,6 +104,7 @@ export function openPage(options: PageOptions) {
   });
   patchWgpuBun(options.drawing);
   const saveShaders = shaders && options.shaders?.record ? recordShaders() : undefined;
+  const pipelines = options.recordPipelines ? recordPipelines(options.recordPipelines) : undefined;
   const trace = options.trace ? new Trace() : undefined;
   if (trace) traceGpu(trace);
 
@@ -256,16 +257,13 @@ export function openPage(options: PageOptions) {
 
     const started = performance.now();
     let done = false;
-    const script = play?.({
-      document,
-      sleep: (ms: number) => new Promise((wake) => setTimeout(wake, ms)),
-      press(scancode: number) {
-        host.pushKey(scancode, true);
-        host.pushKey(scancode, false);
-      },
-      point: (clientX: number, clientY: number, buttons = 0) =>
-        void (scripted.pointer = { clientX, clientY, buttons }),
-    })
+    const scripting = createScriptApi({
+      document: document as unknown as Document,
+      key: (scancode, down) => host.pushKey(scancode, down),
+      point: (clientX, clientY, buttons) => void (scripted.pointer = { clientX, clientY, buttons }),
+      pipelines: () => pipelines?.counts().pipelines ?? 0,
+    });
+    const script = play?.(scripting.api)
       .then(
         (result: unknown) => console.log("script:", JSON.stringify(result)),
         (error: unknown) => errors.push(Bun.inspect(error)),
@@ -273,6 +271,7 @@ export function openPage(options: PageOptions) {
       .finally(() => (done = true));
 
     trace?.start();
+    let saved = started;
     while (!done && performance.now() - started < seconds * 1000 && !errors.length) {
       const before = performance.now();
       const paintBefore = frames.paint;
@@ -281,6 +280,10 @@ export function openPage(options: PageOptions) {
       frames.script += time;
       gameTimes.push(time - (frames.paint - paintBefore));
       trace?.endFrame(time);
+      if (pipelines && before - saved > 2000) {
+        saved = before;
+        pipelines.save();
+      }
       await recorder?.settle();
       // Presentation waits for the display. Off screen, pace at 60 Hz.
       const wait = offscreen ? 1000 / 60 - (performance.now() - before) : 0;
@@ -288,6 +291,16 @@ export function openPage(options: PageOptions) {
     }
     void script;
     const elapsed = (performance.now() - started) / 1000;
+    pipelines?.save();
+    let replayed: { pipelines: number; failures: string[] } | undefined;
+    if (options.replay) {
+      if (!host.device) errors.push("The page made no GPU device for the recorded pipelines");
+      else
+        replayed = {
+          pipelines: Object.keys(options.replay.pipelines).length,
+          failures: await replayPipelines(host.device as unknown as GPUDevice, options.replay),
+        };
+    }
     if (saveShaders) {
       if (!shaders!.save()) errors.push("The shaders could not be saved");
       saveShaders(options.shaders!.directory);
@@ -319,6 +332,9 @@ export function openPage(options: PageOptions) {
       acquisitions: host.context.acquisitions,
       errors,
       ...(shaders && { shaders: shaders.counts() }),
+      ...(pipelines && { recorded: pipelines.counts() }),
+      ...(scripting.steps.length && { steps: scripting.steps }),
+      ...(replayed && { replayed }),
       ...(trace && { trace: trace.report() }),
     };
     document.close();
