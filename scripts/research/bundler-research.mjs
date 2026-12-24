@@ -105,11 +105,22 @@ export function bundlerHero() {
     <figcaption>Match-3D in Chrome (left) and as a Hylo app (right). Both windows were recorded together on one Mac, with the same pieces and the same scripted moves. The sound is from the Hylo app.</figcaption></figure>`;
 }
 
+const viteConfig = `import { defineConfig } from "vite";
+import { native } from "../hylo/packages/bundler/src/vite.ts";
+
+export default defineConfig({
+  plugins: [native({ title: "My game" })],
+});`;
+
 export function bundlerRun() {
   const command = (label, code) =>
     `<p>${label}</p><div class="step"><pre><code>${code}</code></pre><button type="button" aria-label="Copy command">Copy</button></div>`;
-  return `<section class="optimizer-setup"><h2>Run it on your game</h2>
-  <p>Point Hylo at the folder that has your game's <code>index.html</code>. The game must draw with WebGPU. <a href="#try">Set up a checkout first</a>, because the bundler is not on npm yet.</p>
-  ${command("Build the app. It goes in the game's dist-native folder.", "bun run hylo build path/to/your-game")}
+  return `<section class="optimizer-setup" id="vite"><h2>Add it to your Vite build</h2>
+  <p>With the plugin, <code>vite build</code> writes the web build to <code>dist</code> and the native app to <code>dist-native</code>. On a system that cannot build apps yet, it warns and makes only the web build. The game must draw with WebGPU.</p>
+  ${command("Add the plugin to vite.config.ts. The path leads to your Hylo checkout.", viteConfig)}
+  <p>The bundler is not on npm yet, so <a href="#try">set up a checkout first</a>.</p>
+  <h2>Or use the command line</h2>
+  <p>The commands need no change to the game's config. Run them in the Hylo checkout.</p>
+  ${command("Build the app from the folder that has your game's <code>index.html</code>.", "bun run hylo build path/to/your-game")}
   ${command("Play the game once to record its shaders. The next build prepares them.", "bun run hylo record path/to/your-game")}</section>`;
 }

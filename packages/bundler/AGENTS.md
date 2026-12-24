@@ -4,6 +4,17 @@
 
 [src/build.ts](src/build.ts) runs the steps. [src/window-access.ts](src/window-access.ts) resolves `window.x` to `globalThis.x` so that Bun can trim the runtime. [src/compile.ts](src/compile.ts) runs in the pinned Bun. The host lives in [examples/ubrowser/blitz-dom](../../examples/ubrowser/blitz-dom/README.md). Follow its setup steps first.
 
+## Vite plugin
+
+[src/vite.ts](src/vite.ts) makes a game's own `vite build` write the app beside the web build. It takes the options of `hylo build`, with paths from the Vite root:
+
+```ts
+import { native } from "../hylo/packages/bundler/src/vite.ts";
+export default { plugins: [native({ title: "My game" })] };
+```
+
+The page of the app is a second build, because its assets, window access and three.js differ from the web build. It loads the same config, where the plugin does nothing. The plugin also does nothing for a server bundle or with `--watch`. A system that cannot build apps gets a warning and the web build. A failed app build fails `vite build`. `node packages/bundler/verify-vite.ts` builds a small game this way and runs it.
+
 ## Runtime size
 
 `compile.ts` removes the parts of Bun that a web page has no name for. A call to a removed part throws `ERR_FEATURE_REMOVED`. Bun removes other unused APIs only when it can see every use, so never store the global object, pass it to a function, define an accessor on it or read it by a run-time name. Run `hylo build --explain trim` to see what is kept and why.
