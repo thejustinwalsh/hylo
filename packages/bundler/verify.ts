@@ -1,7 +1,7 @@
 // Builds the Match-3D example, plays it from another folder and checks its size.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,6 +49,41 @@ try {
   const report = JSON.parse(output.trim().split("\n").at(-1)!);
   if (report.errors.length) throw new Error(report.errors.join("\n"));
   console.log(JSON.stringify(report));
+
+  // The build recorded the shaders of the same play, and the moved app finds them.
+  if (typeof result.shaders === "string") throw new Error("No shaders: " + result.shaders);
+  const { shaders } = report;
+  if (!shaders?.pipelinesFromArchive || !shaders.librariesLoaded || shaders.rejected)
+    throw new Error("The app did not use its packed shaders: " + JSON.stringify(shaders));
+
+  // A damaged archive is rejected, and the app compiles its pipelines as usual.
+  const archive = join(
+    moved,
+    "shaders",
+    readdirSync(join(moved, "shaders")).find((file) => file.endsWith(".metalarchive"))!,
+  );
+  const bytes = readFileSync(archive);
+  bytes[bytes.length >> 1]! ^= 0xff;
+  writeFileSync(archive, bytes);
+  const damaged = JSON.parse(
+    execFileSync(join(moved, "match3d"), ["--hylo-offscreen", "--hylo-seconds=3"], {
+      cwd: folder,
+      env: {},
+      encoding: "utf8",
+      timeout: 90_000,
+    })
+      .trim()
+      .split("\n")
+      .at(-1)!,
+  );
+  if (damaged.errors.length) throw new Error(damaged.errors.join("\n"));
+  if (
+    damaged.shaders.pipelinesFromArchive ||
+    !damaged.shaders.pipelinesCompiled ||
+    !damaged.shaders.rejected
+  )
+    throw new Error("A damaged archive was not rejected: " + JSON.stringify(damaged.shaders));
+  console.log("damaged archive:", damaged.shaders.note);
 } finally {
   rmSync(folder, { recursive: true, force: true });
 }

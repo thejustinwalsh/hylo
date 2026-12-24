@@ -14,6 +14,9 @@ entry=cube.ts
 if [[ "${1:-}" == --r3f ]]; then
   entry=fiber.tsx
   shift
+elif [[ "${1:-}" == --shader-cache ]]; then
+  entry=shader-cache-proof.ts
+  shift
 elif [[ "${1:-}" == --audio ]]; then
   test -f audio/node_modules/node-web-audio-api/package.json || {
     echo "Run npm --prefix audio ci --ignore-scripts first." >&2

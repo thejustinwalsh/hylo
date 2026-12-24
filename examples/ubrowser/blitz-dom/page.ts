@@ -8,12 +8,15 @@ import {
 } from "../../../packages/ubrowser/core.ts";
 import { globals, readTexture } from "../webgpu/binding.ts";
 import { createHost } from "../webgpu/host.ts";
+import { openShaders } from "../webgpu/shader-cache.ts";
 import { audio } from "../webgpu/audio/provider.ts";
 import { DomDocument, DomElement, type DomEvent } from "./dom.ts";
 import { patchWgpuBun } from "./gpu.ts";
 import { CanvasElement, ImageElement } from "./media.ts";
 import { Overlay } from "./overlay.ts";
+import { recordShaders } from "./record-shaders.ts";
 import type { Recorder } from "./record.ts";
+import { Trace, traceGpu } from "./trace.ts";
 
 export interface PageOptions {
   title: string;
@@ -28,6 +31,13 @@ export interface PageOptions {
    */
   offscreen?: boolean;
   seconds?: number;
+  /**
+   * The folder of precompiled Metal shaders. With `record`, the run writes
+   * what it compiled there instead, for the build to pack.
+   */
+  shaders?: { directory: string; record?: boolean };
+  /** Report what each slow frame spent its time on. */
+  trace?: boolean;
   /** Drives the input for a test or a recording. */
   play?: (page: PlayApi) => Promise<unknown>;
   createRecorder?: (metrics: { pixelWidth: number; pixelHeight: number }) => Recorder;
@@ -43,6 +53,8 @@ export interface PlayApi {
 /** Install the browser APIs. Load the page's scripts next, then call the result. */
 export function openPage(options: PageOptions) {
   const { html, offscreen = false, seconds = Infinity, play } = options;
+  // Before the first device, so that every pipeline is seen.
+  const shaders = options.shaders && openShaders(options.shaders.directory, options.shaders.record);
   const host = createHost({ title: options.title, width: 1280, height: 800 });
   const gpu = host.globals as typeof host.globals & Record<string, unknown>;
   // Written out by name so that Bun can trim the runtime.
@@ -91,6 +103,9 @@ export function openPage(options: PageOptions) {
     WGSLLanguageFeatures: gpu.WGSLLanguageFeatures,
   });
   patchWgpuBun(options.drawing);
+  const saveShaders = shaders && options.shaders?.record ? recordShaders() : undefined;
+  const trace = options.trace ? new Trace() : undefined;
+  if (trace) traceGpu(trace);
 
   let rendered = false;
   const scale = () => host.metrics.pixelWidth / host.metrics.width;
@@ -146,6 +161,10 @@ export function openPage(options: PageOptions) {
     };
   }
 
+  if (trace) {
+    const paint = document.paint.bind(document);
+    document.paint = (time, pixels) => trace.time("documentPaint", () => paint(time, pixels));
+  }
   const events = makeEventTarget();
   host.platform.document = Object.assign(document, events) as never;
   let pressed = false;
@@ -210,9 +229,20 @@ export function openPage(options: PageOptions) {
       () => scripted.pointer ?? { clientX: 0, clientY: 0, buttons: 0 },
     );
   }
+  const Audio = audio.AudioContext as new (...args: unknown[]) => { resume(): Promise<void> };
+  class TracedAudio extends Audio {
+    constructor(...args: unknown[]) {
+      const start = performance.now();
+      super(...args);
+      trace!.spans.push({ frame: trace!.frame, name: "audioStart", ms: performance.now() - start });
+    }
+    override resume() {
+      return trace!.time("audioResume", () => super.resume());
+    }
+  }
   const session = install(host.platform, {
     ...host.optional,
-    audio,
+    audio: trace ? { ...audio, AudioContext: TracedAudio } : audio,
     baseUrl: options.baseUrl,
   });
   addEventListener("resize", () =>
@@ -242,6 +272,7 @@ export function openPage(options: PageOptions) {
       )
       .finally(() => (done = true));
 
+    trace?.start();
     while (!done && performance.now() - started < seconds * 1000 && !errors.length) {
       const before = performance.now();
       const paintBefore = frames.paint;
@@ -249,6 +280,7 @@ export function openPage(options: PageOptions) {
       const time = performance.now() - before;
       frames.script += time;
       gameTimes.push(time - (frames.paint - paintBefore));
+      trace?.endFrame(time);
       await recorder?.settle();
       // Presentation waits for the display. Off screen, pace at 60 Hz.
       const wait = offscreen ? 1000 / 60 - (performance.now() - before) : 0;
@@ -256,6 +288,10 @@ export function openPage(options: PageOptions) {
     }
     void script;
     const elapsed = (performance.now() - started) / 1000;
+    if (saveShaders) {
+      if (!shaders!.save()) errors.push("The shaders could not be saved");
+      saveShaders(options.shaders!.directory);
+    }
     await recorder?.finish();
     gameTimes.sort((a, b) => a - b);
     const gameTime = (rank: number) =>
@@ -282,6 +318,8 @@ export function openPage(options: PageOptions) {
       rssMb: Math.round(process.memoryUsage().rss / 1e6),
       acquisitions: host.context.acquisitions,
       errors,
+      ...(shaders && { shaders: shaders.counts() }),
+      ...(trace && { trace: trace.report() }),
     };
     document.close();
     return report;

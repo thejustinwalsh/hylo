@@ -14,6 +14,6 @@ test -e "$native/include/webgpu.h"
 mkdir -p .reports
 # Link the same pinned shared library that the isolated Bun runner loads.
 clang -std=c17 -Wall -Wextra -Werror -dynamiclib \
-  $(pkg-config --cflags sdl3) -I"$native/include" window.c \
+  $(pkg-config --cflags sdl3) -I"$native/include" window.c -fno-objc-arc shaders.m -framework Metal -framework Foundation \
   $(pkg-config --libs sdl3) "$native/lib/libwgpu_native.dylib" \
   -Wl,-rpath,"$native/lib" -o .reports/libhylo_webgpu_window.dylib
