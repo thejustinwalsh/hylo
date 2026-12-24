@@ -46,7 +46,9 @@ const APPS = {
       if (state.selected !== null && !state.objects.some((o) => o.name === state.selected)) {
         problems.push("selected object is not in the scene");
       }
-      if (!finite(state.camera) || !finite(state.pivot) || !finite(state.bounds)) {
+      // With no object left the box is empty, and three.js writes an empty box as infinite.
+      const bounded = state.objects.length === 0 || finite(state.bounds);
+      if (!finite(state.camera) || !finite(state.pivot) || !bounded) {
         problems.push("a matrix or bound is not finite");
       }
       for (const object of state.objects) {
