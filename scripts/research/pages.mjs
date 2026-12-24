@@ -241,7 +241,7 @@ export const pages = [
     finding: "What an app can use",
     facts: [
       "The page runs in Bun with μBrowser's browser APIs. WebGPU goes through wgpu to Metal, and Blitz lays out and paints the HTML and CSS above the game. Blur filters in the page also apply to the game behind them.",
-      "Apps work on Macs with Apple silicon today. The Windows x64 build passes the test game with software rendering, but no one has run it on a real graphics card yet. Linux apps build but crash, so they do not work yet. The game has to use WebGPU: a WebGL renderer does not run. Web workers are not supported yet.",
+      "Apps work on Macs with Apple silicon today. Windows x64 and Linux apps run the test game with software rendering in CI, but no one has tried them on a real graphics card yet. The game has to use WebGPU: a WebGL renderer does not run. Web workers are not supported yet.",
       "After a render, the bundled three.js also prepares objects that the scene holds but does not show yet. A recording covers the pipelines that this step cannot see, such as those of materials that change later.",
     ],
     try: "Build Match-3D from a checkout",
