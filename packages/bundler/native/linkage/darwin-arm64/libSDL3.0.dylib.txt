@@ -1,0 +1,26 @@
+# linkage v1
+format macho
+id @rpath/libSDL3.0.dylib
+load /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+load /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+load /System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox
+load /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+load /System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa
+load /System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio
+load /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+load /System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+load /System/Library/Frameworks/CoreHaptics.framework/Versions/A/CoreHaptics
+load /System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia
+load /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+load /System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo
+load /System/Library/Frameworks/ForceFeedback.framework/Versions/A/ForceFeedback
+load /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+load /System/Library/Frameworks/GameController.framework/Versions/A/GameController
+load /System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+load /System/Library/Frameworks/Metal.framework/Versions/A/Metal
+load /System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore
+load /System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers
+load /usr/lib/libSystem.B.dylib
+load /usr/lib/libobjc.A.dylib
+minos 13.0
+codesign present

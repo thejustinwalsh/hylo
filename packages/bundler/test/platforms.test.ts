@@ -15,7 +15,13 @@ import {
   problems,
 } from "../native/linkage.mjs";
 // @ts-expect-error plain JavaScript without types
-import { generate } from "../native/packages.mjs";
+import { generate, upToDate } from "../native/packages.mjs";
+// @ts-expect-error plain JavaScript without types
+import { isPublished, planFor } from "../native/publish.mjs";
+// @ts-expect-error plain JavaScript without types
+import { needsBuild } from "../native/release-plan.mjs";
+// @ts-expect-error plain JavaScript without types
+import { folderOf } from "../native/unpack.mjs";
 
 const folders: string[] = [];
 afterEach(() => {
@@ -135,7 +141,8 @@ describe("platform packages", () => {
   const files = generate() as Map<string, string>;
 
   it("are generated from the platform table and the main package", () => {
-    for (const [path, text] of files) expect(readFileSync(path, "utf8"), path).toBe(text);
+    for (const [path, text] of files) expect(upToDate(path, text), path).toBe(true);
+    expect(upToDate(join(__dirname, "../package.json"), "{}")).toBe(false);
   });
 
   it("limit each package to its system and pin its dependencies", () => {
@@ -315,5 +322,53 @@ describe("licenses", () => {
     expect(text).toContain("deep 1.0.0: MIT\nused 1.0.0: MIT\n");
     expect(text.match(/Permission is hereby granted/g)).toHaveLength(1);
     expect(text).toContain("deep 1.0.0, used 1.0.0");
+  });
+});
+
+describe("release", () => {
+  const notFound = () => {
+    throw Object.assign(new Error("failed"), {
+      stderr: "npm error code E404\nnpm error 404 Not Found",
+    });
+  };
+
+  it("asks npm whether a version exists", () => {
+    expect(isPublished("tool", "1.0.0", () => '"1.0.0"\n')).toBe(true);
+    expect(isPublished("tool", "1.0.0", () => "")).toBe(false);
+    expect(isPublished("tool", "1.0.0", notFound)).toBe(false);
+    // A failed lookup must not look like a missing version, which would publish.
+    expect(() =>
+      isPublished("tool", "1.0.0", () => {
+        throw Object.assign(new Error("failed"), { stderr: "npm error code ETIMEDOUT" });
+      }),
+    ).toThrow("failed");
+  });
+
+  it("skips private packages and versions that npm has, so a release can run again", () => {
+    expect(planFor({ name: "tool", version: "1.0.0", private: true }, () => false)).toBe("private");
+    expect(planFor({ name: "tool", version: "1.0.0" }, () => true)).toBe("published");
+    expect(planFor({ name: "tool", version: "1.0.0" }, () => false)).toBe("publish");
+  });
+
+  it("builds the native libraries only when there is something to publish", () => {
+    const manifest = { name: "tool", version: "1.0.0" };
+    const plan = (options: object) =>
+      needsBuild({ dryRun: false, pending: 0, manifest, published: () => false, ...options });
+    expect(plan({})).toBe(true);
+    expect(plan({ pending: 2 })).toBe(false);
+    expect(plan({ published: () => true })).toBe(false);
+    expect(plan({ manifest: { ...manifest, private: true } })).toBe(false);
+    expect(plan({ dryRun: true, pending: 2, published: () => true })).toBe(true);
+  });
+
+  it("accepts a built package only for this checkout's name and version", () => {
+    const main = { name: "tool", version: "1.2.0" };
+    expect(folderOf({ name: "tool-win32-x64", version: "1.2.0" }, main)).toBe("win32-x64");
+    expect(() => folderOf({ name: "tool-win32-x64", version: "1.1.0" }, main)).toThrow(
+      "was built as 1.1.0, but this is 1.2.0",
+    );
+    expect(() => folderOf({ name: "other-win32-x64", version: "1.2.0" }, main)).toThrow(
+      "is not a platform package of tool",
+    );
   });
 });

@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // Writes the package of each platform from the table in src/platforms.ts and
-// the name and version of the main package. Run it after changing either.
+// the name and version of the main package, and puts them in one changesets
+// group. Run it after changing either.
 // Usage: node packages.mjs [--check]
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { platformPackageName, platforms, versions } from "../src/platforms.ts";
 
 const bundler = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -50,13 +52,31 @@ export function generate() {
     files.set(join(folder, "LICENSE"), readFileSync(join(repository, "LICENSE"), "utf8"));
   }
   files.set(mainPath, json({ ...main, optionalDependencies: optional }));
+  // The main package and the platform packages always have the same version.
+  const changesets = join(repository, ".changeset/config.json");
+  files.set(
+    changesets,
+    json({
+      ...JSON.parse(readFileSync(changesets, "utf8")),
+      fixed: [[main.name, ...Object.keys(optional)]],
+    }),
+  );
   return files;
+}
+
+/** Whether a file already has the generated content. The formatter may reorder JSON keys. */
+export function upToDate(path, text) {
+  if (!existsSync(path)) return false;
+  const current = readFileSync(path, "utf8");
+  return path.endsWith(".json")
+    ? isDeepStrictEqual(JSON.parse(current), JSON.parse(text))
+    : current === text;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let stale = false;
   for (const [path, text] of generate()) {
-    if (existsSync(path) && readFileSync(path, "utf8") === text) continue;
+    if (upToDate(path, text)) continue;
     stale = true;
     if (process.argv.includes("--check")) console.error(path + " is out of date");
     else {

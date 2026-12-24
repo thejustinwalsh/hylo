@@ -96,6 +96,7 @@ case $system in
     cp -f "$work/sdl/lib/libSDL3.0.dylib" "$work/window-build/libhylo_webgpu_window.dylib" \
       "$work/blitz-target/release/libhylo_blitz_dom.dylib" "$out/"
     install_name_tool -id @rpath/libhylo_blitz_dom.dylib "$out/libhylo_blitz_dom.dylib"
+    strip -x "$out"/*.dylib
     for library in "$out"/*.dylib; do codesign --force --sign - "$library"; done
     ;;
   linux)

@@ -1,0 +1,59 @@
+# Platform packages
+
+A native build needs three libraries that this repository compiles: the window library, SDL3 and the Blitz DOM library. Each supported system gets them from its own npm package in [../platforms](../platforms), so that a user needs no compiler. The main package lists every platform package as an optional dependency, and npm and Bun install only the one whose `os`, `cpu` and `libc` fields match.
+
+| Package key    | Built on                              | Graphics API |
+| -------------- | ------------------------------------- | ------------ |
+| `darwin-arm64` | macOS 15 runner, for macOS 13 and up  | Metal        |
+| `linux-x64`    | Steam Runtime 3 container, glibc 2.31 | Vulkan       |
+| `linux-arm64`  | Steam Runtime 3 container, glibc 2.31 | Vulkan       |
+| `win32-x64`    | Windows runner, static C runtime      | D3D12        |
+
+Each platform package depends on the `@wgpu-bun` package with wgpu-native and on the pinned Bun for that system. Those two are not copied into it.
+
+[src/platforms.ts](../src/platforms.ts) is the table of systems and file names. [src/native-files.ts](../src/native-files.ts) finds the installed files and explains what to do when the system is not supported or the package is missing.
+
+## Names
+
+The name of the main package is in [../package.json](../package.json) and nowhere else. A platform package is called `<main name>-<key>`. After changing the name, the version or the table, run:
+
+```bash
+node packages/bundler/native/packages.mjs
+```
+
+It writes the platform `package.json` files, the optional dependencies of the main package and the fixed group in `.changeset/config.json`. A test fails when they are out of date.
+
+## Build
+
+```bash
+bash packages/bundler/native/build.sh         # macOS and Windows (Git Bash)
+bash packages/bundler/native/build-linux.sh   # Linux, needs Docker
+node packages/bundler/native/licenses.mjs <key>
+node packages/bundler/native/linkage.mjs check packages/bundler/platforms/<key>/lib --key <key>
+```
+
+`build.sh` needs cmake, a C compiler, cargo and curl. It downloads SDL3 and the `@wgpu-bun` package of the system, checks each against the SHA-256 in [versions.sh](versions.sh), and writes the libraries to `platforms/<key>/lib`. Nothing it downloads or builds is committed.
+
+`build-linux.sh` runs the same script in [the Steam Runtime "sniper" SDK](linux-builder.Dockerfile), pinned by digest. A library built there loads on the Steam Deck, in the Steam Linux Runtime and on distributions with glibc 2.31 or later. SDL3 loads X11, Wayland and the audio systems only when it uses them, so it starts without any of them. The window asks for X11 first and falls back to Wayland; `SDL_VIDEODRIVER=wayland` forces Wayland, which no test runs yet.
+
+`licenses.mjs` writes `THIRD-PARTY-LICENSES.txt` with the license of every Rust crate in the Blitz DOM library. The SDL3 license is copied by the build.
+
+## Linkage check
+
+[linkage.mjs](linkage.mjs) records for each library what it needs, where it looks for it, and the oldest system it loads on. The files are in [linkage/](linkage). The check fails when a build differs from them, when a library refers to a path of the build machine, when a macOS library is not signed, or when a Linux library needs a glibc newer than `--max-glibc`. After an intended change, run `capture` in place of `check` on that system, or copy the text that the failed check prints, and commit it.
+
+## Workflows
+
+- [native.yml](../../../.github/workflows/native.yml) builds each platform package on its own GitHub-hosted runner, packs it, installs the tarball into an empty project outside the checkout, and runs [smoke.ts](smoke.ts) there with the pinned Bun. The smoke test loads the libraries as an app does, lays out a document, opens a window and gets an adapter. Linux uses Xvfb and the lavapipe software Vulkan driver, and Windows the adapter that the runner has.
+- [release.yml](../../../.github/workflows/release.yml) is the changesets flow, with the actions from `thejustinwalsh/workflows`. See [the release steps](#release).
+- [changeset.yml](../../../.github/workflows/changeset.yml) writes a changeset for a pull request.
+
+## Release
+
+1. Changes land on `release` with changesets. The Release workflow opens or updates a "chore: release" pull request that bumps the versions.
+2. Merging that pull request runs the workflow again. With no pending changesets and a version that npm lacks, it builds the native libraries on every system, publishes the platform packages with [publish.mjs](publish.mjs), and then lets `changeset publish` publish the main package. Changesets alone would publish them all at once, in no order.
+3. A version that npm already has is skipped, so a failed run can be started again.
+
+Run the workflow by hand with `dry-run` checked to build and pack everything and publish nothing.
+
+While `"private": true` is in the main `package.json`, nothing is published and the workflow only maintains the release pull request.
