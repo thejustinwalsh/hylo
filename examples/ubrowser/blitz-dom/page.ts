@@ -10,6 +10,7 @@ import { globals } from "../webgpu/binding.ts";
 import { createHost } from "../webgpu/host.ts";
 import { openShaders } from "../webgpu/shader-cache.ts";
 import { audio } from "../webgpu/audio/provider.ts";
+import { quit } from "./quit.ts";
 import { DomDocument, DomElement, type DomEvent } from "./dom.ts";
 import { patchWgpuBun } from "./gpu.ts";
 import { CanvasElement, ImageElement } from "./media.ts";
@@ -52,6 +53,12 @@ export interface PageOptions {
   trace?: boolean;
   /** Drives the input for a test or a recording. */
   play?: Script;
+  /** Runs beside a dev server, which serves the page at `baseUrl`. */
+  dev?: {
+    /** The page's file URL, for the fonts that the document loads. */
+    documentUrl: string;
+    reload(): void;
+  };
   createRecorder?: (metrics: { pixelWidth: number; pixelHeight: number }) => Recorder;
 }
 
@@ -132,8 +139,9 @@ export function openPage(options: PageOptions) {
         : tag === "img"
           ? new ImageElement(owner, handle)
           : new DomElement(owner, handle),
-    options.baseUrl,
+    options.dev?.documentUrl ?? options.baseUrl,
   );
+  document.inlineImages = !!options.dev;
 
   let presenting: CanvasElement | undefined;
   type Surface = Parameters<typeof host.context.configure>[0];
@@ -230,6 +238,11 @@ export function openPage(options: PageOptions) {
     if (!message.startsWith("wgpu-bun: device on ")) errors.push(message);
     logError(...values);
   };
+  const fail = (message: string) => {
+    // A loop can repeat its error in each frame. Show it once while someone edits.
+    if (options.dev && errors.at(-1) !== message) logError(message);
+    errors.push(message);
+  };
   let overlay: Overlay | undefined;
   let recorder: Recorder | undefined;
   canvas.present = () => {
@@ -278,10 +291,11 @@ export function openPage(options: PageOptions) {
     audio: { ...audio, AudioContext: trace ? TracedAudio : Context },
     baseUrl: options.baseUrl,
   });
+  if (options.dev) location.reload = options.dev.reload;
   addEventListener("resize", () =>
     document.resize(host.metrics.pixelWidth, host.metrics.pixelHeight, scale()),
   );
-  addEventListener("error", (event) => errors.push(String((event as ErrorEvent).message)));
+  addEventListener("error", (event) => fail(String((event as ErrorEvent).message)));
 
   let splash: Awaited<ReturnType<typeof openSplash>> | undefined;
   let splashReport: SplashReport | undefined;
@@ -301,7 +315,7 @@ export function openPage(options: PageOptions) {
     ticking = (async () => {
       while (loading) {
         // The player closed the window.
-        if (!host.pump()) process.exit(0);
+        if (!host.pump()) quit(0);
         await splash!.tick();
       }
     })();
@@ -317,7 +331,7 @@ export function openPage(options: PageOptions) {
     while (!errors.length && performance.now() < limit) {
       const before = performance.now();
       const count = frames.count;
-      if (host.step(session, before) === "closed") process.exit(0);
+      if (host.step(session, before, true) === "closed") quit(0);
       if (frames.count > count) drawn++;
       // The first frames also upload textures and geometry. Give up on a page that stays slow.
       if (drawn > 1 && (performance.now() - before < 40 || drawn > 20)) break;
@@ -326,10 +340,10 @@ export function openPage(options: PageOptions) {
     if (splash) {
       splash.ready();
       while (!splash.over) {
-        if (!host.pump()) process.exit(0);
+        if (!host.pump()) quit(0);
         await splash.tick();
       }
-      splashReport = splash.close();
+      splashReport = await splash.close();
     }
     if (offscreen) return;
     host.setVisible(true);
@@ -340,7 +354,7 @@ export function openPage(options: PageOptions) {
   async function run() {
     await firstFrames();
     Object.assign(frames, { count: 0, painted: 0, paint: 0, script: 0 });
-    host.device!.onuncapturederror = (event) => errors.push(event.error.message);
+    if (host.device) host.device.onuncapturederror = (event) => fail(event.error.message);
     recorder = options.createRecorder?.(host.metrics);
 
     const started = performance.now();
@@ -360,10 +374,13 @@ export function openPage(options: PageOptions) {
 
     trace?.start();
     let saved = started;
-    while (!done && performance.now() - started < seconds * 1000 && !errors.length) {
+    while (!done && performance.now() - started < seconds * 1000) {
+      // While someone edits the game, an error is not the end of the session.
+      if (errors.length && !options.dev) break;
       const before = performance.now();
       const paintBefore = frames.paint;
-      if (host.step(session, before) === "closed") break;
+      const step = host.step(session, before);
+      if (step === "closed") break;
       const time = performance.now() - before;
       frames.script += time;
       gameTimes.push(time - (frames.paint - paintBefore));
@@ -373,8 +390,8 @@ export function openPage(options: PageOptions) {
         pipelines.save();
       }
       await recorder?.settle();
-      // Presentation waits for the display. Off screen, pace at 60 Hz.
-      const wait = offscreen ? 1000 / 60 - (performance.now() - before) : 0;
+      // Presentation waits for the display. Off screen or behind another window, pace at 60 Hz.
+      const wait = offscreen || step === "skipped" ? 1000 / 60 - (performance.now() - before) : 0;
       await new Promise((next) => (wait > 1 ? setTimeout(next, wait) : setImmediate(next)));
     }
     void script;

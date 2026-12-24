@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { encodePng, readTexture } from "../webgpu/binding.ts";
 import { inlinePage } from "./inline-page.ts";
 import { openPage } from "./page.ts";
+import { quit } from "./quit.ts";
 import { Recorder } from "./record.ts";
 
 const args = process.argv.slice(2);
@@ -59,4 +60,4 @@ Object.assign(globalThis, { window: globalThis, self: globalThis });
 for (const script of scripts) await import(script);
 const report = await run();
 console.log(JSON.stringify(report));
-process.exit(report.errors.length ? 1 : 0);
+quit(report.errors.length ? 1 : 0);

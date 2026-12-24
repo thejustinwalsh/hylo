@@ -32,6 +32,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { openPage } from "./page.ts";
+import { quit } from "./quit.ts";
 ${play ? `import play from ${specifier(play)};` : ""}
 const resources = join(dirname(process.execPath), "resources");
 const seconds = process.argv.find((arg) => arg.startsWith("--hylo-seconds="));
@@ -71,7 +72,7 @@ await page.splash();
 ${scripts.map((script) => `await import(${specifier(script)});`).join("\n")}
 const report = await page.run();
 if (seconds || record || pipelines || ${!!play}) console.log(JSON.stringify(report));
-process.exit(report.errors.length ? 1 : 0);
+quit(report.errors.length ? 1 : 0);
 `;
 // Parts of Bun that a web page has no name for. Bun cannot prove that they are
 // unused, because the host loads native libraries, so remove them by name. A

@@ -91,6 +91,7 @@ export async function openSplash(host: ReturnType<typeof createHost>, options: S
   });
 
   let frames = 0;
+  let covered = false;
   let readyAt = Infinity;
   const progress = () => (total ? done / total : 1);
   updateSplash(document, options.title, progress(), false);
@@ -131,7 +132,9 @@ export async function openSplash(host: ReturnType<typeof createHost>, options: S
         frames++;
       }
       host.gpu.processEvents();
-      await new Promise((next) => (offscreen ? setTimeout(next, 8) : setImmediate(next)));
+      covered = !target;
+      const wait = offscreen ? 8 : covered ? 16 : 0;
+      await new Promise((next) => (wait ? setTimeout(next, wait) : setImmediate(next)));
     },
     progress,
     /** The page behind the splash can show. */
@@ -140,11 +143,23 @@ export async function openSplash(host: ReturnType<typeof createHost>, options: S
     },
     /** The splash was ready for as long as its page asked. */
     get over() {
-      // The host opens the window after three frames.
-      return frames > 3 && elapsed() >= readyAt + exit;
+      // The host opens the window after three frames. macOS shows none behind another window.
+      return (frames > 3 || covered) && elapsed() >= readyAt + exit;
     },
-    close(): SplashReport {
+    /** Give the window to the page. */
+    async close(): Promise<SplashReport> {
       document.close();
+      if (!offscreen) {
+        // The page presents from another GPU queue, so a frame still waiting in this
+        // one could reach the window after the page's first. Work that follows the
+        // last present ends only when nothing waits any more.
+        const fence = gpu.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_DST });
+        const encoder = gpu.createCommandEncoder();
+        encoder.clearBuffer(fence);
+        gpu.queue.submit([encoder.finish()]);
+        await gpu.queue.onSubmittedWorkDone();
+        fence.destroy();
+      }
       if (!offscreen) host.context.unconfigure();
       spare?.destroy();
       device.destroy();
