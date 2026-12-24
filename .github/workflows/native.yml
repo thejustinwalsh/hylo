@@ -200,6 +200,17 @@ jobs:
           run=()
           if [[ "$RUNNER_OS" == Linux ]]; then run=(xvfb-run -a); fi
           ${run[@]+"${run[@]}"} node packages/bundler/native/e2e/run.mjs check --app "$RUNNER_TEMP/game-npm/dist-native" --name game
+      - name: Show where the app stops
+        if: failure() && runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends gdb
+          cd "$RUNNER_TEMP/game-npm/dist-native"
+          for flags in "--hylo-offscreen" "--hylo-offscreen --hylo-no-shaders"; do
+            echo "== $flags"
+            # shellcheck disable=SC2086
+            xvfb-run -a gdb -batch -ex "handle SIGPWR SIGXCPU SIGUSR1 nostop noprint" -ex run \
+              -ex "info sharedlibrary" -ex bt -ex "thread apply all bt 12" --args ./game $flags 2>&1 | tail -150 || true
+          done
       - name: Install the test game with bun
         run: node packages/bundler/native/e2e/run.mjs prepare --tarballs "$RUNNER_TEMP/tarballs" --work "$RUNNER_TEMP/game-bun" --manager bun
       - name: Build it with bunx
