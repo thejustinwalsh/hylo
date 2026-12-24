@@ -1,11 +1,11 @@
 // Real createRenderPipelineAsync and createComputePipelineAsync. wgpu-native has
 // none, so wgpu-bun makes the pipeline before it returns the promise. Here the
 // window library makes it on another thread.
-import { dlopen, CString, type Pointer } from "bun:ffi";
-import { availableParallelism } from "node:os";
+import { availableParallelism, openLibrary, type Pointer } from "../runtime/bun.ts";
 import { globals } from "./binding.ts";
 import { windowLibrary } from "./host-paths.ts";
 import { wgpuInternals } from "./wgpu-internals.ts";
+import { pipelineSymbols } from "./window-symbols.ts";
 
 type Pipeline = GPURenderPipeline | GPUComputePipeline;
 type Constructor = new (handle: Pointer, label?: string) => Pipeline;
@@ -31,12 +31,7 @@ export class GPUPipelineError extends DOMException {
 /** Install once, before a page asks for a pipeline. */
 export function installAsyncPipelines(): void {
   const { Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor } = wgpuInternals();
-  const { symbols: native } = dlopen(windowLibrary(), {
-    hylo_pipeline_start: { args: ["ptr", "ptr", "bool"], returns: "ptr" },
-    hylo_pipeline_done: { args: ["ptr"], returns: "bool" },
-    hylo_pipeline_error: { args: ["ptr"], returns: "ptr" },
-    hylo_pipeline_take: { args: ["ptr"], returns: "ptr" },
-  });
+  const native = openLibrary(windowLibrary(), pipelineSymbols);
   const limit = Math.max(2, availableParallelism() - 2);
   const waiting: Job[] = [];
   const running = new Set<Job>();
@@ -75,7 +70,7 @@ export function installAsyncPipelines(): void {
         keep: [arena, device, layout, stages],
         start: () => native.hylo_pipeline_start(handle, packed as Pointer, compute) as Pointer,
         finish(pointer) {
-          const message = new CString(native.hylo_pipeline_error(pointer) as Pointer).toString();
+          const message = String(native.hylo_pipeline_error(pointer));
           const Class = (compute
             ? globals.GPUComputePipeline
             : globals.GPURenderPipeline) as unknown as Constructor;

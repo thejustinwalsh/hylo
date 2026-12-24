@@ -1,4 +1,4 @@
-import type { Pointer } from "bun:ffi";
+import type { Pointer } from "../runtime/bun.ts";
 
 // The prototype's JS wrappers use numeric pointers. Refuse a representation
 // that cannot be transported without losing address bits.

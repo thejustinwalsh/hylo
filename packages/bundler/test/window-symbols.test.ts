@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { windowSymbols } from "../../host/webgpu/window-symbols.ts";
+import {
+  audioSymbols,
+  pipelineSymbols,
+  shaderSymbols,
+  windowSymbols,
+} from "../../host/webgpu/window-symbols.ts";
 import type { NativeType } from "../../host/runtime/symbols.ts";
 
 // A wrong row corrupts memory without an error, so compare each with the C code.
@@ -32,12 +37,16 @@ function declared(source: string) {
   return found;
 }
 
-describe("the table of window functions", () => {
+describe("the tables of C functions", () => {
   const read = (name: string) =>
     readFileSync(new URL("../../host/webgpu/" + name, import.meta.url), "utf8");
-  const functions = declared(read("window.c") + "\n" + read("surface.c"));
+  const functions = declared(
+    ["window.c", "surface.c", "shaders.m", "audio-device.c"].map(read).join("\n"),
+  );
 
-  it.each(Object.entries(windowSymbols))("declares %s as the C code does", (name, symbol) => {
+  it.each(
+    Object.entries({ ...windowSymbols, ...shaderSymbols, ...audioSymbols, ...pipelineSymbols }),
+  )("declares %s as the C code does", (name, symbol) => {
     expect(functions.get(name)).toEqual(symbol);
   });
 });

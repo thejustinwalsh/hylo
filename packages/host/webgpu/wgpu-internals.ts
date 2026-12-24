@@ -2,7 +2,7 @@
 // its package.json does not export. Whoever starts the host finds those files
 // and passes them in: compile.ts by path for an app, wgpu-source.ts for a run
 // from source.
-import type { Pointer } from "bun:ffi";
+import type { Pointer } from "../runtime/bun.ts";
 
 export interface WgpuInternals {
   Arena: new () => object;

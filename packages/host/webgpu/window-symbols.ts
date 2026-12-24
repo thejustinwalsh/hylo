@@ -22,3 +22,25 @@ export const windowSymbols = {
   hylo_window_present: { args: ["ptr"], returns: "i32" },
   hylo_window_discard: { args: ["ptr"], returns: "void" },
 } as const satisfies Symbols;
+
+/** The C functions of shaders.m. Only the macOS library has them. */
+export const shaderSymbols = {
+  hylo_shaders_open: { args: ["ptr", "i32"], returns: "i32" },
+  hylo_shaders_counts: { args: ["ptr"], returns: "void" },
+  hylo_shaders_note: { args: [], returns: "cstring" },
+  hylo_shaders_save: { args: [], returns: "i32" },
+} as const satisfies Symbols;
+
+/** The C functions of audio-device.c. Only the macOS library has them. */
+export const audioSymbols = {
+  hylo_audio_prepare: { args: [], returns: "void" },
+  hylo_audio_output: { args: ["ptr", "ptr"], returns: "i32" },
+} as const satisfies Symbols;
+
+/** The C functions of window.c. */
+export const pipelineSymbols = {
+  hylo_pipeline_start: { args: ["ptr", "ptr", "bool"], returns: "ptr" },
+  hylo_pipeline_done: { args: ["ptr"], returns: "bool" },
+  hylo_pipeline_error: { args: ["ptr"], returns: "cstring" },
+  hylo_pipeline_take: { args: ["ptr"], returns: "ptr" },
+} as const satisfies Symbols;
