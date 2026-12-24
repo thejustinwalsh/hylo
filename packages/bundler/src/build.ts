@@ -74,6 +74,12 @@ export interface BuildOptions {
   readonly splash?: string | false;
   /** Print what Bun keeps of the runtime, or where each object is allocated. */
   readonly explain?: "trim" | "allocations";
+  /**
+   * Compile the app ahead of time. The default is on for macOS and Windows.
+   * On Linux such an app may not make memory executable, which stops Mesa's
+   * software Vulkan driver.
+   */
+  readonly aot?: boolean;
 }
 
 export interface BuildResult {
@@ -278,7 +284,8 @@ function* files(directory: string): Generator<string> {
 /** Why this system cannot build an app, or undefined when it can. */
 export function unsupported(): string | undefined {
   try {
-    return nativeFiles().platform.notWorking;
+    nativeFiles();
+    return undefined;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
@@ -288,8 +295,9 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
   // Fails here, with the reason, on a system that has no native files.
   const native = nativeFiles();
   const { platform } = native;
-  // The command still builds, so that the tests show how far such a system gets.
-  if (platform.notWorking) console.warn("hylo: " + platform.notWorking);
+  const aot = options.aot ?? platform.aot;
+  if (options.explain && !aot)
+    throw new Error("--explain needs an app that is compiled ahead of time. Add --aot.");
   const root = resolve(options.root);
   const name = options.name ?? basename(root);
   if (!/^[\w.-]+$/.test(name)) throw new Error("The name can use letters, digits, ., _ and -");
@@ -331,6 +339,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
           splash,
           title: options.title ?? null,
           ...(options.play && { play: resolve(options.play) }),
+          aot,
           ...(options.explain && { explain: options.explain }),
         }),
       ],

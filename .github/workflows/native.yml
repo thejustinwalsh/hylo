@@ -161,28 +161,9 @@ jobs:
       matrix:
         include:
           - { key: darwin-arm64, runner: macos-15 }
-          - { key: win32-x64, runner: windows-2025 }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/test-game
-        with:
-          key: ${{ matrix.key }}
-
-  game-linux:
-    # Linux apps do not run yet: the app stops in the software Vulkan driver.
-    # This job is separate so that it shows the failure without hiding the others.
-    needs: [main, package]
-    name: game on ${{ matrix.key }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
           - { key: linux-x64, runner: ubuntu-24.04 }
           - { key: linux-arm64, runner: ubuntu-24.04-arm }
+          - { key: win32-x64, runner: windows-2025 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

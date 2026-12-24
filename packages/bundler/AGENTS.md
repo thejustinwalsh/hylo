@@ -5,10 +5,10 @@
 | System | Graphics API |
 | --- | --- |
 | macOS on arm64 | Metal |
-| Linux on x64 and arm64, with glibc: **not working yet** | Vulkan |
+| Linux on x64 and arm64, with glibc 2.35 or later | Vulkan |
 | Windows on x64 | D3D12 |
 
-On Linux the libraries build and load, and `hylo build` makes an app, but the app stops with a segmentation fault in the software Vulkan driver of the test, and none has run on a real GPU. `hylo dev` and the Vite plugin refuse Linux until that is fixed. `hylo build` warns and builds, and the `game-linux` job of the Native packages workflow fails until an app runs.
+On macOS and Windows, Bun compiles the app ahead of time (`aot`). On Linux it does not: an ahead-of-time executable forbids its whole process to make memory executable (`PR_SET_MDWE`), and Mesa's software Vulkan driver, which compiles shaders to machine code at run time, then stops with a segmentation fault. A Linux app keeps Bun's interpreter and JIT instead and is about 13 MB larger. `--aot` and `--no-aot` override the default. Linux apps have only run on that software driver in CI, never on a GPU.
 
 An Intel Mac and Windows on arm64 are not supported, because wgpu-bun has no native package for them. Bun cannot compile an app for another system, so build on each one. The [build action](../../.github/actions/build-game/README.md) does that on GitHub runners.
 
