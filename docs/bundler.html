@@ -20,8 +20,8 @@
 </div>
 
 </div>
-<figure class="recording"><video controls playsinline muted loop preload="none" poster="match-3d.jpg" width="1600" height="582" aria-label="The same Match-3D game in Chrome on the left and in the Hylo app on the right"><source src="match-3d.mp4" type="video/mp4"></video>
-    <figcaption>Match-3D in Chrome (left) and as a Hylo app (right). Both windows were recorded together on one Mac, with the same pieces and the same scripted moves. No sound.</figcaption></figure><section class="optimizer-setup"><h2>Run it on your game</h2>
+<figure class="recording"><video controls playsinline loop preload="none" poster="match-3d.jpg" width="1600" height="582" aria-label="The same Match-3D game in Chrome on the left and in the Hylo app on the right"><source src="match-3d.mp4" type="video/mp4"></video>
+    <figcaption>Match-3D in Chrome (left) and as a Hylo app (right). Both windows were recorded together on one Mac, with the same pieces and the same scripted moves. The sound is from the Hylo app.</figcaption></figure><section class="optimizer-setup"><h2>Run it on your game</h2>
   <p>Point Hylo at the folder that has your game's <code>index.html</code>. The game must draw with WebGPU. <a href="#try">Set up a checkout first</a>, because the bundler is not on npm yet.</p>
   <p>Build the app. It goes in the game's dist-native folder.</p><div class="step"><pre><code>bun run hylo build path/to/your-game</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
   <p>Play the game once to record its shaders. The next build prepares them.</p><div class="step"><pre><code>bun run hylo record path/to/your-game</code></pre><button type="button" aria-label="Copy command">Copy</button></div></section>
