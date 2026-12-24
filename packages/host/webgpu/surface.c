@@ -67,6 +67,40 @@ void hylo_surface_destroy_view(void *view) {
     (void)view;
 }
 
+#elif defined(SDL_PLATFORM_ANDROID)
+
+SDL_WindowFlags hylo_surface_window_flags(void) {
+    return 0;
+}
+
+WGPUBackendType hylo_surface_backend(void) {
+    return WGPUBackendType_Vulkan;
+}
+
+bool hylo_surface_prepare(void) {
+    return true;
+}
+
+// Android destroys this window when the app leaves the screen, and SDL then has
+// another one. The caller must make a new surface after that.
+WGPUSurface hylo_surface_create(WGPUInstance instance, SDL_Window *window, void **view) {
+    *view = NULL;
+    WGPUSurfaceSourceAndroidNativeWindow source = WGPU_SURFACE_SOURCE_ANDROID_NATIVE_WINDOW_INIT;
+    source.window = SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+                                           SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
+    if (!source.window) {
+        SDL_SetError("the app is not on the screen, so it has no window");
+        return NULL;
+    }
+    WGPUSurfaceDescriptor descriptor = WGPU_SURFACE_DESCRIPTOR_INIT;
+    descriptor.nextInChain = &source.chain;
+    return wgpuInstanceCreateSurface(instance, &descriptor);
+}
+
+void hylo_surface_destroy_view(void *view) {
+    (void)view;
+}
+
 #else // Linux and other systems with X11 or Wayland
 
 SDL_WindowFlags hylo_surface_window_flags(void) {
