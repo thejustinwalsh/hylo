@@ -13,6 +13,12 @@ Each platform package depends on the `@wgpu-bun` package with wgpu-native and on
 
 [src/platforms.ts](../src/platforms.ts) is the table of systems and file names. [src/native-files.ts](../src/native-files.ts) finds the installed files and explains what to do when the system is not supported or the package is missing.
 
+An Intel Mac (`darwin-x64`) and Windows on arm64 (`win32-arm64`) have no package, because `@wgpu-bun` has none for them. On Linux, the `@wgpu-bun` shim library needs glibc 2.34, so that is the oldest system an app runs on, although the libraries built here need only 2.31.
+
+## Main package
+
+The main package has the `hylo` command and the host's sources, because every app is compiled from them. [stage.mjs](stage.mjs) runs before `npm pack`. It writes `dist/`, which mirrors the needed part of the repository under the same paths: the command bundled to JavaScript for Node, and the TypeScript files of [packages/host](../../host) that the pinned Bun compiles into an app. The dependencies of the main package are those of `packages/host/package.json`.
+
 ## Names
 
 The name of the main package is in [../package.json](../package.json) and nowhere else. A platform package is called `<main name>-<key>`. After changing the name, the version or the table, run:
@@ -45,6 +51,8 @@ node packages/bundler/native/linkage.mjs check packages/bundler/platforms/<key>/
 ## Workflows
 
 - [native.yml](../../../.github/workflows/native.yml) builds each platform package on its own GitHub-hosted runner, packs it, installs the tarball into an empty project outside the checkout, and runs [smoke.ts](smoke.ts) there with the pinned Bun. The smoke test loads the libraries as an app does, lays out a document, opens a window and gets an adapter. Linux uses Xvfb and the lavapipe software Vulkan driver, and Windows the adapter that the runner has.
+- The `game` jobs of the same workflow are the end-to-end test. [e2e/run.mjs](e2e/run.mjs) installs the packed main and platform packages into a project outside the checkout, once with npm and once with Bun. The [build action](../../../.github/actions/build-game/README.md) builds [the test game](e2e/game) there with `npx hylo` and `bunx hylo`. Then each app runs off screen with its play script, which checks a rendered pixel before and after a key press and the text of the page.
+- [.github/actions/build-game](../../../.github/actions/build-game/README.md) is the action that a game's own repository uses to build its app on each system.
 - [release.yml](../../../.github/workflows/release.yml) is the changesets flow, with the actions from `thejustinwalsh/workflows`. See [the release steps](#release).
 - [changeset.yml](../../../.github/workflows/changeset.yml) writes a changeset for a pull request.
 

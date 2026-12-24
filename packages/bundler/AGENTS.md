@@ -1,8 +1,29 @@
 # Native bundler
 
-`bun run hylo build <folder>` builds a Vite game with its own Vite and config, then compiles the page and the native host into a macOS arm64 app folder. The game's files must not change.
+`bun run hylo build <folder>` builds a Vite game with its own Vite and config, then compiles the page and the native host into an app folder for the system that the build runs on. The game's files must not change.
 
-[src/build.ts](src/build.ts) runs the steps. [src/window-access.ts](src/window-access.ts) resolves `window.x` to `globalThis.x` so that Bun can trim the runtime. [src/compile.ts](src/compile.ts) runs in the pinned Bun. The host lives in [packages/host/blitz-dom](../../packages/host/blitz-dom/README.md). Follow its setup steps first.
+| System | Graphics API |
+| --- | --- |
+| macOS on arm64 | Metal |
+| Linux on x64 and arm64, with glibc | Vulkan |
+| Windows on x64 | D3D12 |
+
+An Intel Mac and Windows on arm64 are not supported, because wgpu-bun has no native package for them. Bun cannot compile an app for another system, so build on each one. The [build action](../../.github/actions/build-game/README.md) does that on GitHub runners.
+
+[src/build.ts](src/build.ts) runs the steps. [src/window-access.ts](src/window-access.ts) resolves `window.x` to `globalThis.x` so that Bun can trim the runtime. [src/compile.ts](src/compile.ts) runs in the pinned Bun. The host's sources are in [packages/host](../host).
+
+The build compiles no C or Rust. The window, SDL3 and Blitz DOM libraries, wgpu-native and the pinned Bun come from the platform package of the system, which [src/native-app.ts](src/native-app.ts) finds. In a checkout, build that package's libraries once, and again after a change to the host's C or Rust code:
+
+```bash
+bun install
+bash packages/bundler/native/build.sh   # on Linux: build-linux.sh
+```
+
+[native/AGENTS.md](native/AGENTS.md) describes the platform packages, the npm package, CI and the release.
+
+The Metal shader cache below exists only on macOS. On Linux and Windows the app ships the recorded pipelines and makes them as it starts, and wgpu compiles each shader then.
+
+A build draws the page's canvas textures in Google Chrome. Set `HYLO_CHROME` to use another Chromium browser, or run `hylo browser` to download one.
 
 ## Vite plugin
 
