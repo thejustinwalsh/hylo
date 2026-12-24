@@ -20,7 +20,7 @@ runner "$out" bytecode "" ""
 program() {
   node "$here/bundle.mjs" "$game" "$1" "$out/$1.js"
   node "$here/kernels.mjs" mark "$out/$1.js" "$packages" "$out/$1-marked.js" "$out/$1.json"
-  "$h/host/hermesc" -w -O -emit-binary -out "$out/$1.hbc" "$out/$1.js"
+  "$h/host/hermesc" -w -O -Xes6-block-scoping -emit-binary -out "$out/$1.hbc" "$out/$1.js"
   unit "$1" "$out/$1.js" "$out"
   unit "$1_marked" "$out/$1-marked.js" "$out"
   node "$here/kernels.mjs" patch "$out/$1_marked.c" "$out/$1.json" "$out/$1-lowered.c"

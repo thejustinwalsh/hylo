@@ -13,7 +13,7 @@ Times are the best of many runs. Medians were up to four times higher, so compar
 5. **Generate the Xcode and Gradle projects** from the options that `native()` and `hylo build` already have. Do not add a config file.
 
 The Hermes preset and most of the browser APIs exist now, in [packages/host/runtime/hermes](../../../host/runtime/hermes) (question 5). With them match-3d plays in Hermes with its real HTML layer, on macOS and in an app on an Android emulator. Audio has a working proof, and nothing has run on iOS since the preset exists.
-The largest open item is the cost of the renderer: with Static Hermes, three.js spends about 10 microseconds of JavaScript on each draw call on this Mac, and 85% of a frame is not math. Fewer draw calls gain more than any compiler work (question 2).
+The largest open item is the cost of the renderer: with Static Hermes, three.js spends about 9 microseconds of JavaScript on each draw call on this Mac, and 85% of a frame is not math. Fewer draw calls gain more than any compiler work (question 2).
 
 ## What the experiments show
 
@@ -50,32 +50,32 @@ World matrices of 4,680 three.js objects, best time in ms (**measured**, [experi
 
 |                                            | macOS | Android emulator |
 | ------------------------------------------ | ----- | ---------------- |
-| Bun with its JIT                           | 0.39  | 0.58             |
-| Bun without a JIT                          | 6.77  | 7.50             |
-| Node with its JIT                          | 0.49  |                  |
-| Node without a JIT                         | 7.46  |                  |
-| Hermes bytecode                            | 5.44  | 4.90             |
-| Static Hermes, no types                    | 2.94  | 3.38             |
-| Static Hermes, two matrix functions in C++ | 2.23  |                  |
+| Bun with its JIT                           | 0.37  | 0.58             |
+| Bun without a JIT                          | 6.13  | 7.50             |
+| Node with its JIT                          | 0.46  |                  |
+| Node without a JIT                         | 6.58  |                  |
+| Hermes bytecode                            | 4.26  | 4.90             |
+| Static Hermes, no types                    | 2.57  | 3.38             |
+| Static Hermes, two matrix functions in C++ | 1.96  |                  |
 
-iOS does not let an App Store app use a JIT, so compare Static Hermes with the rows without one: it is 1.8 times faster than Hermes bytecode on macOS, 1.4 times faster on Android, and more than twice as fast as Bun and Node.
-It is six to eight times slower than a JIT. A game that is limited by JavaScript on a Mac will not reach the same frame rate on iOS.
+iOS does not let an App Store app use a JIT, so compare Static Hermes with the rows without one: it is 1.7 times faster than Hermes bytecode on macOS, 1.4 times faster on Android, and more than twice as fast as Bun and Node.
+It is six to seven times slower than a JIT. A game that is limited by JavaScript on a Mac will not reach the same frame rate on iOS.
 
 "Bun without a JIT" uses JavaScriptCore's assembly interpreter. The community iOS port uses the slower C one, which was not measured.
 
 The results are the same: every engine gives the same bits after rounding to the 32-bit floats that the GPU receives. As 64-bit numbers, Hermes equals Bun on macOS. Node and Android differ in the last bits of `Math.sin`, which comes from each system's math library.
 
-A frame of match-3d on the preset, off screen at 2560 x 1600 on macOS, in ms of the main thread, with the WebGPU calls (**measured**, two runs of 12 s each; other builds slowed the second):
+A frame of match-3d on the preset with its HTML layer, off screen at 2560 x 1600 on macOS, in ms of the main thread, with the WebGPU calls (**measured**, two runs of 12 s each on a quiet Mac):
 
 |                         | Median   | 95th percentile |
 | ----------------------- | -------- | --------------- |
-| Bun with its JIT        | 2.4, 5.0 | 5.6, 7.2        |
-| Static Hermes, no types | 3.1, 6.4 | 4.2, 10.1       |
-| Hermes bytecode         | 5.3, 7.8 | 7.0, 11.9       |
+| Bun with its JIT        | 2.9, 2.8 | 6.4, 6.2        |
+| Static Hermes, no types | 4.9, 4.7 | 7.0, 7.0        |
+| Hermes bytecode         | 6.2, 6.1 | 7.4, 7.5        |
 
-These times are from before the HTML layer. The fast paths of question 2 are not in this build.
+The fast paths of question 2 are not in this build.
 
-Hermes compiles closures in loops wrongly by default: each sees the last value of a `let` or a `const`. `-Xes6-block-scoping`, and `withES6BlockScoping` in the runtime's settings, correct it. Every build needs both. The other times in this section and in question 2 are from before this flag. (**measured** that it is needed, not what it costs)
+Hermes compiles closures in loops wrongly by default: each sees the last value of a `let` or a `const`. `-Xes6-block-scoping`, and `withES6BlockScoping` in the runtime's settings, correct it. Every build needs both. It costs nothing that I can measure: it changes 0.6% of the lines of C for these programs, and programs built with and without it, run in turn, differ by less than 3% in time. The numbers in this section and in question 2 are from builds with the flag, except the Android column above and the share of each operation. (**measured**)
 
 ### Size
 
@@ -125,11 +125,11 @@ The question was whether Hylo's optimizer can add annotations so that more code 
 
 | The same update code                             |      |
 | ------------------------------------------------ | ---- |
-| Hermes bytecode                                  | 4.45 |
-| Static Hermes, no types                          | 2.42 |
-| Static Hermes, types                             | 1.08 |
-| Static Hermes, types, and sine and cosine from C | 0.73 |
-| Node with its JIT                                | 0.41 |
+| Hermes bytecode                                  | 4.08 |
+| Static Hermes, no types                          | 2.29 |
+| Static Hermes, types                             | 1.00 |
+| Static Hermes, types, and sine and cosine from C | 0.69 |
+| Node with its JIT                                | 0.39 |
 
 All Hermes rows have identical bits.
 
@@ -190,7 +190,7 @@ By operation, before any change: 36% is property reads that miss Hermes' inline 
 
 The unknown uses could go through generated accessors ([boundary.flow](experiments/lower/boundary.flow)). That is slow, and not safe yet:
 
-- An accessor takes about 24 ns, against 3.7 ns for a normal property. A factory takes 15 ns, against 12 ns for `new`.
+- An accessor takes about 22 ns, against 3.7 ns for a normal property. A factory takes 14 ns, against 11 ns for `new`.
 - One forgotten write fails silently: `v.x = 9` leaves the old value.
 - `instanceof` does not protect memory. `Object.create(Object.getPrototypeOf(v))` passes it and has no fields. A sound check must compare the hidden class.
 
@@ -198,10 +198,10 @@ The unknown uses could go through generated accessors ([boundary.flow](experimen
 
 |                              | Elements in an array | `Float64Array` | 16 fields |
 | ---------------------------- | -------------------- | -------------- | --------- |
-| Untyped                      | 383                  | 528            | 160       |
-| Untyped, with the fast paths | 192                  | 634            | 172       |
-| Typed                        | 120                  | not possible   | 72        |
-| Generated C with checks      | **42**               | 626            | 81        |
+| Untyped                      | 273                  | 394            | 126       |
+| Untyped, with the fast paths | 123                  | 439            | 115       |
+| Typed                        | 86                   | not possible   | 63        |
+| Generated C with checks      | **41**               | 443            | 62        |
 | Node with its JIT            | 20                   | 38             | 26        |
 
 | Kind of code                                  | Use                                                                                     |
@@ -218,19 +218,19 @@ The unknown uses could go through generated accessors ([boundary.flow](experimen
 
 | Best ms, macOS             | World matrices | `render()` |
 | -------------------------- | -------------- | ---------- |
-| Hermes bytecode            | 2.85           | 76.6       |
-| Static Hermes              | 1.43           | 51.1       |
-| Static Hermes, fast paths  | 0.80           | 41.8       |
-| Static Hermes, and kernels | 0.70           | 40.8       |
-| Node with its JIT          | 0.28           | 9.0        |
-| Node without a JIT         | 4.45           | 71.3       |
+| Hermes bytecode            | 2.69           | 72.0       |
+| Static Hermes              | 1.41           | 43.6       |
+| Static Hermes, fast paths  | 0.78           | 34.6       |
+| Static Hermes, and kernels | 0.70           | 35.0       |
+| Node with its JIT          | 0.27           | 8.3        |
+| Node without a JIT         | 4.43           | 69.0       |
 
 | Best ms, Android emulator  | World matrices | `render()` |
 | -------------------------- | -------------- | ---------- |
-| Hermes bytecode            | 2.39           | 85.3       |
-| Static Hermes              | 1.53           | 61.1       |
-| Static Hermes, fast paths  | 0.84           | 45.9       |
-| Static Hermes, and kernels | 0.81           | 45.4       |
+| Hermes bytecode            | 2.42           | 79.7       |
+| Static Hermes              | 1.55           | 56.5       |
+| Static Hermes, fast paths  | 0.83           | 44.5       |
+| Static Hermes, and kernels | 0.82           | 46.9       |
 
 Times in `render()` vary by a tenth between runs. The count of instructions does not: the fast paths remove 20% of them, and the kernels 0.4% more. The program grows from 10.9 to 13.4 MB.
 
@@ -550,7 +550,7 @@ Changes outside this folder, for their owners: the steps of question 3 in `packa
 
 ## Risks
 
-- **Speed.** A frame with 4,053 draw calls takes 43 ms of JavaScript on this Mac, and 10 ms with a JIT. A phone is slower. A game needs a budget of draw calls: about 1,000 cost 10 ms here.
+- **Speed.** A frame with 4,053 draw calls takes 35 ms of JavaScript on this Mac, and 8 ms with a JIT. A phone is slower. A game needs a budget of draw calls: about 1,000 cost 9 ms here.
 - **Private layouts.** The fast paths depend on Hermes' memory layout. Its compiler could do the same inside: offer the property cache to the Hermes project.
 - **Pinned Hermes.** We depend on a development branch. Update it with these experiments as the test.
 - **Compile time.** One C file of 22 MB. Splitting the bundle into several units would let clang run in parallel. (**inferred**)

@@ -22,7 +22,7 @@ size() { stat -f %z "$1"; }
   echo '})().catch(e=>print("page error",e&&e.message||e));'
 } > "$out/game.js"
 unit game "$out/game.js" "$out"
-"$h/host/hermesc" -w -O -emit-binary -out "$out/game.hbc" "$out/game.js"
+"$h/host/hermesc" -w -O -Xes6-block-scoping -emit-binary -out "$out/game.hbc" "$out/game.js"
 echo "game: JavaScript $(size "$out/game.js"), bytecode $(size "$out/game.hbc"), C $(size "$out/game.c") bytes"
 if [ "${1:-}" = --game ]; then
   /usr/bin/time $cc $cflags -Os -fno-strict-aliasing -c "$out/game.c" -o "$out/game.o"
@@ -38,7 +38,7 @@ cp "$here/scene.js" "$here/intrinsics.js" "$game/"
   --target=es2022 --log-level=error "--outfile=$out/scene.js"
 { echo 'globalThis.print=console.log;'; cat "$out/scene.js"; } > "$out/node.cjs"
 unit scene "$out/scene.js" "$out"
-"$h/host/hermesc" -w -O -emit-binary -out "$out/scene.hbc" "$out/scene.js"
+"$h/host/hermesc" -w -O -Xes6-block-scoping -emit-binary -out "$out/scene.hbc" "$out/scene.js"
 [ "$out/scene.o" -nt "$out/scene.js" ] ||
   $cc $cflags -fno-strict-aliasing -c "$out/scene.c" -o "$out/scene.o"
 $cxx $cflags -std=c++17 -fno-rtti -ffp-contract=off -c "$here/intrinsics.cpp" -o "$out/intrinsics.o"
