@@ -144,6 +144,17 @@ jobs:
           run=()
           if [[ "$RUNNER_OS" == Linux ]]; then run=(xvfb-run -a); fi
           ${run[@]+"${run[@]}"} "$bun" packages/bundler/native/smoke.ts "$project/package.json"
+      - name: Load the package in the Steam Runtime 3 container
+        if: runner.os == 'Linux'
+        # The container has glibc 2.31 and no display, so this run opens no window.
+        run: |
+          project="$RUNNER_TEMP/smoke"
+          docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp \
+            --volume "$GITHUB_WORKSPACE":/workspace:ro --volume "$project":/project:ro --workdir /workspace \
+            hylo-linux-builder bash -c '
+              ldd --version | head -1
+              bun="$(ls /project/node_modules/@oven/bun-*/bin/bun | head -1)"
+              "$bun" packages/bundler/native/smoke.ts /project/package.json --no-window'
       - name: Check how the libraries link
         if: ${{ !cancelled() }}
         run: |

@@ -19,6 +19,7 @@ const copy = (from: string, names: object) => {
 };
 copy(files.wgpu, platform.wgpuLibraries);
 copy(files.libraries, platform.libraries);
+cpSync(files.shim, join(folder, platform.wgpuLibraries.shim));
 const report: Record<string, unknown> = { platform: platform.key, bun: Bun.version };
 try {
   // Windows looks for a DLL's imports beside the executable, not beside the
@@ -34,6 +35,12 @@ try {
     wgpuAdapterRelease: { args: ["ptr"], returns: "void" },
   }).symbols;
   report.wgpu = "0x" + wgpu.wgpuGetVersion().toString(16);
+  // The shim and the audio binding: on Linux the package's own builds.
+  const shim = dlopen(join(folder, platform.wgpuLibraries.shim), {
+    wgpu_bun_shim_abi_version: { args: [], returns: "u32" },
+  }).symbols;
+  report.shim = shim.wgpu_bun_shim_abi_version();
+  if (files.audio) report.audio = Object.keys(require(files.audio)).length;
   const window = dlopen(join(folder, platform.libraries.window), {
     hylo_window_error: { args: [], returns: "cstring" },
     // The signatures are copies of the host's. The game jobs test the host's own.

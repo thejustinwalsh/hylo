@@ -135,7 +135,7 @@ export function problems(lines, maxGlibc) {
   return found;
 }
 
-const isLibrary = (name) => /\.(?:dylib|dll)$|\.so(?:\.\d+)*$/.test(name);
+const isLibrary = (name) => /\.(?:dylib|dll|node)$|\.so(?:\.\d+)*$/.test(name);
 
 function main([verb, ...rest]) {
   const option = (name) => {

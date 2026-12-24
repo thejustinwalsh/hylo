@@ -56,6 +56,10 @@ function install(platform = linux, { skip = [] as string[] } = {}) {
   );
   write(own + "/package.json", "{}");
   for (const file of Object.values(platform.libraries)) write(`${own}/lib/${file}`);
+  if (platform.rebuilt) {
+    write(`${own}/lib/${platform.wgpuLibraries.shim}`);
+    write(`${own}/lib/${platform.audio}`);
+  }
   // npm puts a dependency of the platform package beside it or inside it.
   write(`node_modules/${platform.wgpu}/package.json`, "{}");
   for (const file of Object.values(platform.wgpuLibraries))
@@ -121,6 +125,21 @@ describe("findNativeFiles", () => {
       ...linux.libraries,
       dom: "libwgpu_native.so",
     });
+  });
+
+  it("takes the shim and the audio binding from the platform package where it builds them", () => {
+    const { manifest, own } = install();
+    const files = findNativeFiles(manifest, system);
+    expect(files.shim).toBe(join(own, "lib/libwgpu_bun_shim.so"));
+    expect(files.audio).toBe(join(own, "lib/node-web-audio-api.linux-x64-gnu.node"));
+    const mac = install(platformOf({ platform: "darwin", arch: "arm64" }));
+    const other = findNativeFiles(mac.manifest, { platform: "darwin", arch: "arm64" });
+    expect(other.shim).toBe(
+      join(mac.root, "node_modules/@wgpu-bun/darwin-arm64/lib/libwgpu_bun_shim.dylib"),
+    );
+    expect(other.audio).toBeUndefined();
+    const missing = install(linux, { skip: ["gnu.node"] });
+    expect(() => findNativeFiles(missing.manifest, system)).toThrow("gnu.node is missing");
   });
 
   it("says how to get a platform package that is not installed", () => {
