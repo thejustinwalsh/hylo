@@ -861,8 +861,9 @@ export class DomDocument {
    * textures. Returns false if the library cannot do that.
    */
   share(device: { readonly handle: Pointer }): boolean {
-    sharedGpu?.dom_share_device(this.pointer, device.handle);
-    return !!sharedGpu;
+    const shared = sharedGpu();
+    shared?.dom_share_device(this.pointer, device.handle);
+    return !!shared;
   }
   /** Write a layer's premultiplied RGBA to `target`, if it changed. */
   layer(
@@ -873,7 +874,7 @@ export class DomDocument {
     const changed =
       target instanceof Uint8Array
         ? native.dom_layer(this.pointer, index, values, ptr(target), target.length)
-        : sharedGpu!.dom_layer_texture(this.pointer, index, values, target.handle);
+        : sharedGpu()!.dom_layer_texture(this.pointer, index, values, target.handle);
     const [left, top, right, bottom, blur, opacity, ...rest] = values as unknown as number[];
     if (blur! < 0) return { changed };
     const area = { left: left!, top: top!, right: right!, bottom: bottom! };

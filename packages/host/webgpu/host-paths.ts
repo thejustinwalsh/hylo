@@ -32,6 +32,10 @@ export function configureNativeLibraries() {
   process.env.WGPU_BUN_IMPL = "wgpu-native";
   process.env.WGPU_NATIVE_LIB = join(bundled, platform.wgpuLibraries.native);
   process.env.WGPU_BUN_SHIM_LIB = join(bundled, platform.wgpuLibraries.shim);
+  // wgpu-bun 29.1 refuses wgpu-native 30 unless told. one-wgpu/README.md lists the
+  // differences in the C interface, and what was tested.
+  if (domLibrary === process.env.WGPU_NATIVE_LIB)
+    process.env.WGPU_BUN_ALLOW_UNTESTED_GENERATION = "1";
 }
 
 let window: string | undefined;
