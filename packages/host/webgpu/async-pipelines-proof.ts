@@ -101,11 +101,16 @@ check(true, "eight pipelines draw the same pixels as the synchronous call");
 
 device.pushErrorScope("validation");
 const bad = device.createRenderPipelineAsync(descriptor(modules[0]!, "missing"));
-const good = device.createRenderPipelineAsync(descriptor(modules[1]!));
-const error = await bad.then(
+const outcome = bad.then(
   () => undefined,
   (reason: unknown) => reason,
 );
+// wgpu-native 29 has one stack of error scopes for all threads, so there only one job at a time
+// surely gets its own error. The library of ../one-wgpu has a stack for each.
+const scopes = domLibrary === process.env.WGPU_NATIVE_LIB || process.argv.includes("--scopes");
+if (!scopes) await outcome;
+const good = device.createRenderPipelineAsync(descriptor(modules[1]!));
+const error = await outcome;
 check(
   error instanceof GPUPipelineError && /missing/i.test(error.message),
   "an invalid pipeline rejects its promise with the reason",
@@ -115,8 +120,7 @@ check((await device.popErrorScope()) === null, "its error does not reach a scope
 check(!uncaptured.length, "no error is left uncaptured");
 
 // Many valid and invalid pipelines at once, while this thread has scopes and errors of its own.
-// wgpu-native 29 has one stack of scopes for all threads and cannot pass this.
-if (domLibrary === process.env.WGPU_NATIVE_LIB || process.argv.includes("--scopes")) {
+if (scopes) {
   const wrong: string[] = [];
   const jobs = Array.from({ length: 48 }, async (_, i) => {
     const entry = i % 2 ? `missing_${i}_` : "f";
@@ -131,20 +135,20 @@ if (domLibrary === process.env.WGPU_NATIVE_LIB || process.argv.includes("--scope
   });
   let pending = true;
   const all = Promise.all(jobs).then(() => (pending = false));
-  let scopes = 0;
-  for (; pending; scopes++) {
-    const bad = scopes % 2 === 1;
+  let used = 0;
+  for (; pending; used++) {
+    const bad = used % 2 === 1;
     device.pushErrorScope("validation");
     await Bun.sleep(1);
-    if (bad) device.createBuffer({ label: `page_${scopes}_`, size: 4, usage: 0 });
+    if (bad) device.createBuffer({ label: `page_${used}_`, size: 4, usage: 0 });
     await Bun.sleep(1);
     const message = (await device.popErrorScope())?.message ?? "";
-    if (bad ? !message.includes(`page_${scopes}_`) : message)
-      wrong.push(`scope ${scopes}: ${message || "no error"}`);
+    if (bad ? !message.includes(`page_${used}_`) : message)
+      wrong.push(`scope ${used}: ${message || "no error"}`);
   }
   await all;
   if (wrong.length) console.error(wrong.slice(0, 6).join("\n"));
-  check(scopes > 3, `this thread used ${scopes} scopes meanwhile`);
+  check(used > 3, `this thread used ${used} scopes meanwhile`);
   check(!wrong.length, `each error reaches its own pipeline or scope (${wrong.length} did not)`);
   check(!uncaptured.length, "still no error is left uncaptured");
 } else console.log("not checked: wgpu-native 29 mixes the error scopes of threads");
