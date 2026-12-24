@@ -64,6 +64,12 @@ export const plist = (item: PlistValue): string =>
 <plist version="1.0">${value(item)}</plist>
 `;
 
+/** Read a property list file, such as an entitlements file from Xcode. */
+export const readPlist = (file: string): Record<string, PlistValue> =>
+  JSON.parse(
+    execFileSync("plutil", ["-convert", "json", "-o", "-", file], { encoding: "utf8" }),
+  ) as Record<string, PlistValue>;
+
 /** The attributes of the page's first `tag` with `attribute` set to a value that `matches`. */
 function findTag(html: string, tag: string, attribute: string, matches: RegExp) {
   for (const [, text = ""] of html.matchAll(new RegExp(`<${tag}\\b([^>]*)>`, "gi"))) {

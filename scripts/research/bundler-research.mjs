@@ -145,7 +145,7 @@ export function bundlerRun() {
   ${command("Give the app its own identifier before you share it.", appOptions)}
   <p>Without a certificate in <code>app.macos.identity</code>, the signature is only for the Mac that built the app. Notarization is not tested yet.</p>
   <h2>Or use the command line</h2>
-  <p>The commands work with a Vite game and need no change to its config. Run them in the Hylo checkout.</p>
+  <p>The commands work with a Vite game and need no change to its config. Every plugin option has a flag, listed by <code>bun run hylo build --help</code>. The command does not read options from the Vite config. Run it in the Hylo checkout.</p>
   ${command("Open the game in a native window with hot updates.", "bun run hylo dev path/to/your-game")}
   ${command("Build the app from the folder that has your game's <code>index.html</code>.", "bun run hylo build path/to/your-game")}
   ${command("Play the game once to record its shaders. The next build prepares them.", "bun run hylo record path/to/your-game")}</section>`;

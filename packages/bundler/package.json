@@ -24,7 +24,10 @@
   ],
   "type": "module",
   "exports": {
-    "./bun": "./src/bun.ts",
+    "./bun": {
+      "types": "./src/bun.ts",
+      "default": "./bun.js"
+    },
     "./script": "./src/script.ts",
     "./vite": {
       "types": "./src/vite.ts",
