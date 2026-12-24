@@ -31,4 +31,8 @@ blitz-paint = { path = "vendor/blitz-paint" }
 [profile.release]
 debug = 0
 
+# ../one-wgpu builds these sources with this feature.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("shared-gpu"))'] }
+
 [workspace]

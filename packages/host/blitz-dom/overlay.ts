@@ -111,6 +111,9 @@ export class Overlay {
   #filters?: Pipelines;
   #stretch?: { pipeline: GPURenderPipeline; from?: GPUTexture; group?: GPUBindGroup };
   #pixels = new Uint8Array(0);
+  /** The document that paints straight into the textures of the layers. */
+  #document?: DomDocument;
+  #direct = false;
   #size = "";
   #layers: { texture: GPUTexture; group: GPUBindGroup; backdrop?: Backdrop }[] = [];
   #count = 0;
@@ -175,21 +178,30 @@ export class Overlay {
   draw(document: DomDocument, time: number, target: NativeTexture, clear = false): boolean {
     const { width, height } = target;
     const device = this.#device;
+    if (this.#document !== document) {
+      this.#document = document;
+      this.#size = "";
+      this.#direct = document.share(device as unknown as NativeDevice);
+    }
     if (this.#size !== width + "x" + height) {
       this.#size = width + "x" + height;
-      this.#pixels = new Uint8Array(width * height * 4);
       for (const { texture } of this.#layers.splice(0)) texture.destroy();
       this.#count = 0;
+      this.#pixels = new Uint8Array(this.#direct ? 0 : width * height * 4);
     }
     const painted = document.paint(time);
     if (painted) this.#count = painted;
     let changed = false;
     for (let i = 0; i < painted; i++) {
-      const result = document.layer(i, this.#pixels);
       const layer = (this.#layers[i] ??= this.#layer(width, height));
+      const result = document.layer(
+        i,
+        this.#direct ? (layer.texture as unknown as NativeTexture) : this.#pixels,
+      );
       layer.backdrop = result.backdrop;
       if (!result.changed) continue;
       changed = true;
+      if (this.#direct) continue;
       device.queue.writeTexture(
         { texture: layer.texture },
         this.#pixels,
@@ -231,7 +243,9 @@ export class Overlay {
     const texture = this.#device.createTexture({
       size: { width, height },
       format: "rgba8unorm",
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      usage:
+        GPUTextureUsage.TEXTURE_BINDING |
+        (this.#direct ? GPUTextureUsage.RENDER_ATTACHMENT : GPUTextureUsage.COPY_DST),
     });
     const group = this.#device.createBindGroup({
       layout: this.#pipeline.getBindGroupLayout(0),
