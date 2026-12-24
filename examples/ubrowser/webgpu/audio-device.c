@@ -1,7 +1,7 @@
 // The first CoreAudio call of a process connects to the audio server, which
-// takes about 80 ms. hylo_audio_prepare makes that call on a background
-// thread. After it, hylo_audio_output reads the default output device's
-// sample rate and channel count in well under a millisecond.
+// takes about 80 ms, and the first output unit costs about 20 ms more.
+// hylo_audio_prepare pays both on a background thread, so that the first
+// AudioContext of the app does not. hylo_audio_output says when that is done.
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
 #include <dispatch/dispatch.h>
@@ -51,7 +51,14 @@ static void connect_server(void *unused) {
   // Finding the output unit loads the component registry, which is also paid once.
   AudioComponentDescription output = {kAudioUnitType_Output, kAudioUnitSubType_HALOutput,
                                       kAudioUnitManufacturer_Apple, 0, 0};
-  AudioComponentFindNext(NULL, &output);
+  AudioComponent component = AudioComponentFindNext(NULL, &output);
+  // The first output unit of a process loads its code and reads the device.
+  // Make one and discard it. It is never started, so nothing is played.
+  AudioUnit unit = NULL;
+  if (component && AudioComponentInstanceNew(component, &unit) == noErr && unit) {
+    if (AudioUnitInitialize(unit) == noErr) AudioUnitUninitialize(unit);
+    AudioComponentInstanceDispose(unit);
+  }
   atomic_store(&state, 2);
 }
 

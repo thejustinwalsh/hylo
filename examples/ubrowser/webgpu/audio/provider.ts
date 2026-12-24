@@ -1,6 +1,6 @@
 import * as native from "node-web-audio-api";
 import type { AudioModule } from "../../../../packages/ubrowser/core.ts";
-import { AudioContext, prepareAudio } from "./context.ts";
+import { prepareAudio } from "./context.ts";
 
 // Loading the provider is the app's start, not a frame: pay the one-time costs here.
 prepareAudio();
@@ -8,7 +8,7 @@ prepareAudio();
 // The provider uses WebAudio's native Node-API objects directly. Install only
 // audio constructors, preserving the host's generic events and media services.
 export const audio: AudioModule = {
-  AudioContext,
+  AudioContext: native.AudioContext,
   constructors: {
     BaseAudioContext: native.BaseAudioContext,
     OfflineAudioContext: native.OfflineAudioContext,
