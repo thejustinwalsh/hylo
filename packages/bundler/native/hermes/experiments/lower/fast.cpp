@@ -18,6 +18,7 @@
 #include <hermes/VM/Callable.h>
 #include <hermes/VM/JSArray.h>
 #include <hermes/VM/JSObject.h>
+#include <hermes/VM/JSRegExp.h>
 #include <hermes/VM/Operations.h>
 #include <hermes/VM/PropertyAccessor.h>
 #include <hermes/VM/StaticHUtils.h>
@@ -28,6 +29,8 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
+#include <unordered_map>
 
 using namespace hermes::vm;
 
@@ -267,12 +270,45 @@ extern "C" void hylo_look(SHRuntime *shr, SHLegacyValue *source, SHSymbolID name
   site->collections = hylo_collections;
 }
 
+/// A regular expression literal. Hermes compiles its pattern each time the code
+/// reaches it. This compiles it once, into an object that no code sees, and Hermes'
+/// own constructor for a copy of a RegExp shares the result.
+static std::unordered_map<uint64_t, size_t> literals;
+static std::deque<PinnedHermesValue> compiled; // Its elements do not move.
+
+extern "C" SHLegacyValue hylo_regexp(SHRuntime *shr, SHSymbolID pattern, SHSymbolID flags) {
+  Runtime &runtime = getRuntime(shr);
+  uint64_t key = static_cast<uint64_t>(pattern) << 32 | flags;
+  auto found = literals.find(key);
+  if (found == literals.end()) {
+    // It throws when the pattern is wrong.
+    SHLegacyValue first = _sh_ljs_create_regexp(shr, pattern, flags);
+    compiled.emplace_back(*toPHV(&first));
+    found = literals.emplace(key, compiled.size() - 1).first;
+  }
+  auto made = [&]() -> CallResult<HermesValue> {
+    GCScopeMarkerRAII marker{runtime};
+    Handle<JSRegExp> copy = runtime.makeHandle(JSRegExp::create(runtime));
+    auto text = runtime.makeHandle(runtime.getStringPrimFromSymbolID(SymbolID::unsafeCreate(flags)));
+    if (JSRegExp::initialize(copy, runtime, Handle<JSRegExp>::vmcast(&compiled[found->second]), text) ==
+        ExecutionStatus::EXCEPTION)
+      return ExecutionStatus::EXCEPTION;
+    return copy.getHermesValue();
+  }();
+  if (LLVM_UNLIKELY(made == ExecutionStatus::EXCEPTION)) _sh_throw_current(shr);
+  return *made;
+}
+
 /// Checks the mirrored layouts and connects the cache to the collector.
 extern "C" void hylo_fast_install(void *vm) {
   Runtime &runtime = *static_cast<Runtime *>(vm);
   SHRuntime *shr = getSHRuntime(runtime);
   cache.runtime = &runtime;
-  runtime.addCustomRootsFunction([](GC *, RootAcceptor &) { ++hylo_collections; COUNT("collections"); });
+  runtime.addCustomRootsFunction([](GC *, RootAcceptor &acceptor) {
+    ++hylo_collections;
+    COUNT("collections");
+    for (auto &expression : compiled) acceptor.accept(expression);
+  });
 #ifdef HYLO_VALUES
   GCScope scope{runtime};
   auto array = runtime.ignoreAllocationFailure(JSArray::create(runtime, 3, 0));

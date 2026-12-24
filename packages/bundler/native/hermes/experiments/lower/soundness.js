@@ -373,6 +373,33 @@ for (let i = 0; i < 20; i++) {
   put(list, 1, i);
   attempt("kept", () => [old, list]);
 }
+// 3. A literal makes a new RegExp each time, with its own lastIndex and properties.
+const expressions = [
+  () => /a(b)?/g,
+  () => /a(b)?/g,
+  () => /a(b)?/,
+  () => /(?<year>\d+)-(?<month>\d+)/u,
+  () => /[^a-z\u00e9]+/giy,
+  () => /^/ms,
+];
+for (let i = 0; i < 40; i++) {
+  const make = expressions[i % 6];
+  const one = make(),
+    two = make();
+  attempt("a RegExp", () => [one === two, one.source, one.flags, one.lastIndex, String(one)]);
+  attempt("lastIndex", () => {
+    const found = one.exec("ab 2024-12 É");
+    return [found && [...found], found && found.groups && { ...found.groups }, one.lastIndex, two.lastIndex];
+  });
+  one.kept = i;
+  two.lastIndex = 1;
+  if (one.compile) one.compile("z", "i");
+  if (i % 7 === 0) collect();
+  attempt("the next one", () => {
+    const next = make();
+    return [next.kept, next.source, next.flags, next.lastIndex, "xab 1-2".replace(next, "<$1>")];
+  });
+}
 const parent = new Object3D(),
   child = new Object3D();
 parent.add(child);

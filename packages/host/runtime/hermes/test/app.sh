@@ -5,7 +5,8 @@
 # On Android the program is lib<name>.so, for apk.sh.
 # HYLO_TEST_C is a C++ file that is linked too, and <file>.ts has its functions.
 # HYLO_TEST_LINK is what the linker gets for a library, and HYLO_TEST_TABLES the file with its functions.
-# HYLO_TEST_FLAGS are more flags for the C++ files, as -DHYLO_GC_LOG.
+# HYLO_TEST_FLAGS are more flags for the C++ files, as -DHYLO_MEASURE.
+# HYLO_FAST=1 compiles the script with the fast paths of experiments/lower.
 # With HYLO_BYTECODE=1 the program is bytecode in <name>.hbc, which builds fast.
 set -eu
 root=$(cd "$(dirname "$0")/../../../../.." && pwd)
@@ -37,14 +38,20 @@ if ! cmp -s "$new/externs.js" "$to/externs.js" || [ ! -f "$to/externs.o" ]; then
 fi
 units='U(externs)'
 app=
+fast=
 if [ -n "${HYLO_BYTECODE:-}" ]; then
   "$h/host/hermesc" -w -O -Xes6-block-scoping -emit-binary -out "$to/$program.hbc" "$3"
 else
   units="$units U(app)"
   mkdir -p "$to/$program-unit"
   unit app "$3" "$to/$program-unit"
-  $cc $flags -fno-strict-aliasing -c "$to/$program-unit/app.c" -o "$to/$program-unit/app.o"
-  app="$to/$program-unit/app.o"
+  if [ -n "${HYLO_FAST:-}" ]; then
+    lower="$root/packages/bundler/native/hermes/experiments/lower"
+    fast="-include $lower/fast.h"
+    $cxx $cflags -std=c++17 -c "$lower/fast.cpp" -o "$to/fast.o"
+  fi
+  $cc $flags $fast -fno-strict-aliasing -c "$to/$program-unit/app.c" -o "$to/$program-unit/app.o"
+  app="$to/$program-unit/app.o${fast:+ $to/fast.o}"
 fi
 window=
 if [ "$1" != macos ]; then
@@ -58,7 +65,7 @@ $cc $flags $window -c "$here/../../webgpu/window.c" -o "$to/window.o"
 for file in image.c wgpu-shim.c ../../webgpu/surface.c; do
   $cc $flags -c "$here/$file" -o "$to/$(basename "$file" .c).o"
 done
-$cc $flags "-DUNITS=$units" -c "$here/main.c" -o "$to/$program-main.o"
+$cc $flags "-DUNITS=$units" ${fast:+-DHYLO_INSTALL=hylo_fast_install} -c "$here/main.c" -o "$to/$program-main.o"
 $cxx $flags -std=c++20 -fno-rtti -c "$here/vm.cpp" -o "$to/vm.o"
 $cxx $flags ${HYLO_TEST_FLAGS:-} -std=c++20 -c "$here/native.cpp" -o "$to/native.o"
 $cxx $flags -std=c++20 -c "$here/system-$system.cpp" -o "$to/system.o"
