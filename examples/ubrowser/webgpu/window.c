@@ -59,11 +59,13 @@ void hylo_window_close(HyloWindow *host) {
     free(host);
 }
 
-HyloWindow *hylo_window_create(WGPUInstance instance, const char *title, int32_t width, int32_t height) {
+HyloWindow *hylo_window_create(WGPUInstance instance, const char *title, int32_t width, int32_t height, bool hidden, bool background) {
     if (active || !instance || !title || width <= 0 || height <= 0) {
         fail("create window", "expected a valid instance and a single positive-sized window");
         return NULL;
     }
+    // An off-screen run stays out of the Dock and does not take the keyboard.
+    if (background) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         fail("SDL_Init", SDL_GetError());
         return NULL;
@@ -78,7 +80,8 @@ HyloWindow *hylo_window_create(WGPUInstance instance, const char *title, int32_t
     host->instance = instance;
     if (!SDL_SetHint(SDL_HINT_VIDEO_METAL_AUTO_RESIZE_DRAWABLE, "0")) goto sdl_error;
     host->window = SDL_CreateWindow(title, width, height,
-        SDL_WINDOW_METAL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+        SDL_WINDOW_METAL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+        (hidden ? SDL_WINDOW_HIDDEN : 0));
     if (!host->window) goto sdl_error;
     host->view = SDL_Metal_CreateView(host->window);
     if (!host->view) goto sdl_error;
@@ -93,7 +96,8 @@ HyloWindow *hylo_window_create(WGPUInstance instance, const char *title, int32_t
         hylo_window_close(host);
         return NULL;
     }
-    if (!SDL_ShowWindow(host->window) || !SDL_RaiseWindow(host->window) || !read_metrics(host)) goto sdl_error;
+    if (!hidden && (!SDL_ShowWindow(host->window) || !SDL_RaiseWindow(host->window))) goto sdl_error;
+    if (!read_metrics(host)) goto sdl_error;
     return host;
 
 sdl_error:
@@ -143,6 +147,11 @@ int32_t hylo_window_set_visible(HyloWindow *host, bool visible) {
         return fail("hide window", SDL_GetError());
     }
     return 1;
+}
+
+int32_t hylo_window_set_opacity(HyloWindow *host, float opacity) {
+    if (!host) return fail("opacity", "closed window");
+    return SDL_SetWindowOpacity(host->window, opacity) ? 1 : fail("opacity", SDL_GetError());
 }
 
 int32_t hylo_window_hidden(HyloWindow *host) {
@@ -350,4 +359,81 @@ int32_t hylo_window_present(HyloWindow *host) {
 void hylo_window_discard(HyloWindow *host) {
     // JS releases the acquired texture first. Reconfigure next time if required.
     if (host) host->outstanding = false;
+}
+
+// Pipelines made on other threads. The caller keeps the descriptor and all that
+// it points to until the job is done, and limits how many run at once.
+typedef struct {
+    WGPUDevice device;
+    const void *descriptor;
+    bool compute;
+    void *pipeline;
+    char error[512];
+    SDL_AtomicInt done;
+} HyloPipelineJob;
+
+static void pipeline_error(WGPUPopErrorScopeStatus status, WGPUErrorType type,
+                           WGPUStringView message, void *userdata1, void *userdata2) {
+    (void)status;
+    (void)userdata2;
+    HyloPipelineJob *job = userdata1;
+    if (type == WGPUErrorType_NoError) return;
+    size_t length = message.length == WGPU_STRLEN ? strlen(message.data) : message.length;
+    snprintf(job->error, sizeof(job->error), "%.*s", (int)length, message.data);
+    if (!job->error[0]) snprintf(job->error, sizeof(job->error), "unknown error");
+}
+
+static int run_pipeline_job(void *context) {
+    HyloPipelineJob *job = context;
+    // wgpu-native keeps error scopes per thread. Without one, an error would
+    // call into JavaScript from this thread.
+    wgpuDevicePushErrorScope(job->device, WGPUErrorFilter_Validation);
+    job->pipeline = job->compute
+                        ? (void *)wgpuDeviceCreateComputePipeline(job->device, job->descriptor)
+                        : (void *)wgpuDeviceCreateRenderPipeline(job->device, job->descriptor);
+    wgpuDevicePopErrorScope(job->device, (WGPUPopErrorScopeCallbackInfo){
+                                             .mode = WGPUCallbackMode_AllowSpontaneous,
+                                             .callback = pipeline_error,
+                                             .userdata1 = job,
+                                         });
+    wgpuDeviceRelease(job->device);
+    SDL_SetAtomicInt(&job->done, 1);
+    return 0;
+}
+
+/// Start to make a pipeline. Poll the result with hylo_pipeline_done.
+HyloPipelineJob *hylo_pipeline_start(WGPUDevice device, const void *descriptor, bool compute) {
+    HyloPipelineJob *job = calloc(1, sizeof(*job));
+    if (!job) return NULL;
+    wgpuDeviceAddRef(device);
+    job->device = device;
+    job->descriptor = descriptor;
+    job->compute = compute;
+    // naga recurses, so give the thread as much stack as a main thread has.
+    SDL_PropertiesID options = SDL_CreateProperties();
+    SDL_SetPointerProperty(options, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, (void *)run_pipeline_job);
+    SDL_SetStringProperty(options, SDL_PROP_THREAD_CREATE_NAME_STRING, "hylo-pipeline");
+    SDL_SetPointerProperty(options, SDL_PROP_THREAD_CREATE_USERDATA_POINTER, job);
+    SDL_SetNumberProperty(options, SDL_PROP_THREAD_CREATE_STACKSIZE_NUMBER, 8 << 20);
+    SDL_Thread *thread = SDL_CreateThreadWithProperties(options);
+    SDL_DestroyProperties(options);
+    if (thread) SDL_DetachThread(thread);
+    else run_pipeline_job(job);
+    return job;
+}
+
+bool hylo_pipeline_done(HyloPipelineJob *job) {
+    return SDL_GetAtomicInt(&job->done) != 0;
+}
+
+/// Empty when the pipeline is valid.
+const char *hylo_pipeline_error(HyloPipelineJob *job) {
+    return job->error;
+}
+
+/// Free a finished job. The caller owns the pipeline.
+void *hylo_pipeline_take(HyloPipelineJob *job) {
+    void *pipeline = job->pipeline;
+    free(job);
+    return pipeline;
 }

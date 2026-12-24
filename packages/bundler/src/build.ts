@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -21,7 +22,16 @@ import {
   packShaders,
   type ShaderSummary,
 } from "./shaders.ts";
-import { readRecordings, RECORDINGS_FOLDER, type Recording } from "./recordings.ts";
+import {
+  mergeRecordings,
+  parseRecording,
+  readRecordings,
+  RECORDINGS_FOLDER,
+  type Recording,
+} from "./recordings.ts";
+import { saveFonts } from "./fonts.ts";
+import { precacheScenes } from "./scene-precache.ts";
+import { readSplash } from "./splash.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
 
 const repository = fileURLToPath(new URL("../../..", import.meta.url));
@@ -36,6 +46,8 @@ export interface BuildOptions {
   readonly root: string;
   readonly out?: string;
   readonly name?: string;
+  /** The window's title. The default is the page's own. */
+  readonly title?: string;
   /** Test input compiled into the executable. */
   readonly play?: string;
   readonly optimize?: Optimize;
@@ -49,6 +61,16 @@ export interface BuildOptions {
    * toolchain. Without the toolchain the build says so and packs the source.
    */
   readonly metallib?: boolean;
+  /**
+   * Compile the pipelines of three.js objects that a scene has but does not
+   * show yet, so that showing them does not stall a frame. The default is true.
+   */
+  readonly precacheScenes?: boolean;
+  /**
+   * The page to show while the app makes its recorded pipelines. The default is
+   * hylo-splash.html in the game's folder, or else a built-in page. false shows none.
+   */
+  readonly splash?: string | false;
   /** Print what Bun keeps of the runtime, or where each object is allocated. */
   readonly explain?: "trim" | "allocations";
 }
@@ -59,6 +81,8 @@ export interface BuildResult {
   /** The whole folder, with the native libraries and assets. */
   readonly bytes: number;
   readonly dynamic: readonly (DynamicAccess & { readonly file: string })[];
+  /** The number of web font files in the app, or why they could not be saved. */
+  readonly fonts: number | string;
   /** The number of changes that each optimizer pass made. */
   readonly optimizations: Readonly<Record<string, number>>;
   /** The packed shaders, or why there are none. */
@@ -76,6 +100,7 @@ function recordShaders(
 ) {
   const notes: string[] = [];
   const replay = capture + "-replay.json";
+  const session = capture + "-session.json";
   const pipelines = Object.keys(recorded.recording.pipelines).length;
   if (pipelines) writeFileSync(replay, JSON.stringify(recorded.recording));
   try {
@@ -84,6 +109,7 @@ function recordShaders(
       [
         "--hylo-offscreen",
         "--hylo-record-shaders=" + capture,
+        "--hylo-record-pipelines=" + session,
         ...(seconds === undefined ? [] : ["--hylo-seconds=" + seconds]),
         ...(pipelines ? ["--hylo-replay-pipelines=" + replay] : []),
       ],
@@ -105,6 +131,15 @@ function recordShaders(
   }
   // A run that fails late, such as a play script, has still recorded its shaders.
   if (!existsSync(join(capture, "capture.json"))) return notes[0] ?? "the run recorded nothing";
+  // The app makes these pipelines on other threads as it starts, on any GPU.
+  mkdirSync(join(app, "shaders"), { recursive: true });
+  const seen = existsSync(session)
+    ? [parseRecording(readFileSync(session, "utf8"), "the recording run")]
+    : [];
+  writeFileSync(
+    join(app, "shaders", "pipelines.json"),
+    JSON.stringify(mergeRecordings([...seen, recorded.recording])),
+  );
   const compiler = metallib ? metalToolchain() : undefined;
   const summary = packShaders(
     capture,
@@ -120,7 +155,8 @@ export async function buildPage(
   root: string,
   dist: string,
   optimize: Optimize,
-): Promise<Pick<BuildResult, "dynamic" | "optimizations">> {
+  scenes = true,
+): Promise<Pick<BuildResult, "dynamic" | "optimizations" | "fonts">> {
   const entry = createRequire(join(root, "package.json")).resolve("vite/package.json");
   const { exports, module } = createRequire(entry)(entry) as {
     exports: Record<string, { import?: string | { default: string } } | string>;
@@ -159,6 +195,17 @@ export async function buildPage(
       },
       plugins: [
         ...(optimize === "none" ? [] : [optimizer]),
+        ...(scenes
+          ? [
+              {
+                name: "hylo:precache-scenes",
+                transform(code: string, id: string) {
+                  const changed = precacheScenes(code, id);
+                  return changed === undefined ? undefined : { code: changed, map: null };
+                },
+              },
+            ]
+          : []),
         {
           name: "hylo:window",
           enforce: "post",
@@ -181,7 +228,14 @@ export async function buildPage(
   execFileSync(process.execPath, [join(host, "bake.mjs"), join(dist, "index.html")], {
     stdio: ["ignore", "ignore", "inherit"],
   });
-  return { dynamic, optimizations };
+  let fonts: number | string;
+  try {
+    fonts = await saveFonts(dist);
+  } catch (error) {
+    // Without the network, the app still works with the system's fonts.
+    fonts = error instanceof Error ? error.message : String(error);
+  }
+  return { dynamic, optimizations, fonts };
 }
 
 function* files(directory: string): Generator<string> {
@@ -208,12 +262,18 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     throw new Error(out + " is not a native build. Choose another output folder.");
   // Read these first, so that a damaged file fails before the long steps.
   const recorded = readRecordings(join(root, RECORDINGS_FOLDER));
+  const splash = options.splash === false ? null : readSplash(root, options.splash);
   mkdirSync(join(out, ".."), { recursive: true });
   // Build beside the output so that a failed build leaves the last one in place.
   const stage = mkdtempSync(out + ".tmp-");
   try {
     const dist = join(stage, "dist");
-    const page = await buildPage(root, dist, options.optimize ?? "none");
+    const page = await buildPage(
+      root,
+      dist,
+      options.optimize ?? "none",
+      options.precacheScenes ?? true,
+    );
 
     const app = join(stage, "app");
     mkdirSync(join(app, "lib"), { recursive: true });
@@ -234,6 +294,8 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
           page: join(dist, "index.html"),
           entry: join(host, "." + basename(stage) + ".ts"),
           outfile: join(app, name),
+          splash,
+          title: options.title ?? null,
           ...(options.play && { play: resolve(options.play) }),
           ...(options.explain && { explain: options.explain }),
         }),
@@ -283,6 +345,9 @@ export function describe(result: BuildResult): string {
       ? `shaders: none, so the app compiles them as it runs (${result.shaders})`
       : describeShaders(result.shaders),
   );
+  if (typeof result.fonts === "string")
+    lines.push(`warning: the web fonts are not in the app: ${result.fonts}`);
+  else if (result.fonts) lines.push(`web fonts: ${result.fonts}`);
   for (const { file, line, text } of result.dynamic)
     lines.push(`warning: ${file}:${line} reads the window by a run-time name: ${text}`);
   return lines.join("\n");

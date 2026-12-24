@@ -24,12 +24,43 @@ A recording is JSON with WGSL and complete WebGPU pipeline descriptors under SHA
 
 The app compiles the packed sources on other threads as it starts, and takes pipelines from the archive. A shader that the recording did not reach compiles as before. So does one whose file is missing or changed. The archive only works on the GPU and system build that made it. On any other Mac the app still compiles the packed sources early, and Metal builds the pipelines from them. The report of a run has the counts under `shaders`. Pass `--hylo-no-shaders` to run without them and `--hylo-trace` to see what each slow frame spent its time on.
 
+The app also ships the recording as `shaders/pipelines.json`. Before the game's code loads, it makes every recorded pipeline on other threads with a device of its own. Metal keeps the result, so the game's own pipelines are ready on any GPU and system build.
+
+`createRenderPipelineAsync` and `createComputePipelineAsync` are real here: [async-pipelines.ts](../../examples/ubrowser/webgpu/async-pipelines.ts) makes them on other threads, while wgpu-bun would block. While recording they block, so that every pipeline is seen.
+
+[src/scene-precache.ts](src/scene-precache.ts) changes three.js's WebGPU module in the build. After a render it looks for objects that the scene has but does not show, because they are hidden or out of view, and passes them to `compileAsync`. `--no-scene-precache` turns it off. It does not cover an object that is added in view, a material that changes later, shadow passes, or a scene with its own `onBeforeRender`. A recording covers those.
+
 `--metallib` also compiles the sources with Xcode's Metal toolchain, so that the app compiles nothing. Without the toolchain the build says so and packs the sources. This path has not run on a machine with the toolchain yet.
 
 The build prints which compiler made each shader. Today all of them come from the naga inside wgpu-native. The [Hylo shader compiler](../../native/shader/README.md) cannot compile a shader of a whole three.js material yet.
 
+## Splash screen
+
+The window opens with a splash page. It stays while the app prepares its pipelines, loads the game's code and runs the game's first frames out of sight, until one takes less than 40 ms. The window is transparent until macOS has its first frames, so it never shows black. Put `hylo-splash.html` in the game's folder or pass `--splash file`. `--splash none` shows none. `hylo splash <folder>` shows the page with made-up progress, and `--shot out.png` writes one frame.
+
+The page is HTML and CSS without scripts. Its images (PNG, JPEG, WebP), fonts (TTF, OTF) and stylesheets come from files beside it and are built into the app. The host sets these on it:
+
+| On the page | Value |
+| --- | --- |
+| `--progress` on the root element | 0 to 1, for example `width: calc(var(--progress) * 100%)` |
+| `data-state` on the root element | `loading`, then `ready` |
+| Text of `[data-progress]` elements | The progress as a percentage |
+| Text of `[data-title]` elements | The game's title |
+
+`ready` means that the game's own picture is ready to replace the page.
+
+`<html data-min-ms="1500" data-exit-ms="300">` keeps the page for at least 1.5 s, and for 0.3 s after it is ready so that it can animate out. [src/splash.html](src/splash.html) is the built-in page.
+
+## Window and page
+
+`--title` sets the window's title. The default is the page's `<title>`. A run with `--hylo-offscreen` opens no window and plays no sound.
+
+[src/fonts.ts](src/fonts.ts) downloads the Google Fonts stylesheets that the page or its code names, and their fonts, into the app. The app itself loads no style or font from the network. If the download fails, the build warns and the app uses the system's fonts. A stylesheet URL that the code puts together at run time is not found. Check that each font's license allows a copy in an app.
+
+`backdrop-filter` works over the game's canvas. Blitz's renderer ignores it, so [backdrop.rs](../../examples/ubrowser/blitz-dom/src/backdrop.rs) splits the painted page there and [overlay.ts](../../examples/ubrowser/blitz-dom/overlay.ts) filters the picture between the layers. The filtered area is the element's box without its rounded corners. An element inside a group with opacity, a filter or a blend mode has no backdrop.
+
 ## Tests
 
-Run `bunx vitest run packages/bundler` for the unit tests. `bun run test:bundler` also builds [Match-3D](../../examples/match-3d/README.md), checks the executable's size, moves the app to another folder and plays it there. The play must compile no pipeline, although the build saw only the menu and the recordings. It also checks that the moved app uses its packed shaders and rejects a damaged archive. It needs the host's setup steps and `npm --prefix examples/match-3d ci`. `bun run verify:webgpu:shaders` compares the pixels of precompiled and normally compiled shaders and damages each kind of file. For another game pass `--play script.ts` and run the output with `--hylo-offscreen`. A page or library error gives a non-zero exit code.
+Run `bunx vitest run packages/bundler` for the unit tests. `bun run test:bundler` also checks scene precaching on [a small scene](test/fixtures/hidden-objects/main.js), builds [Match-3D](../../examples/match-3d/README.md), checks the executable's size, moves the app to another folder and plays it there. The play must compile no pipeline, although the build saw only the menu and the recordings. It also checks that the moved app uses its packed shaders and rejects a damaged archive. It needs the host's setup steps and `npm --prefix examples/match-3d ci`. `bun run verify:webgpu:async` checks pipelines made on other threads. `bun run verify:webgpu:shaders` compares the pixels of precompiled and normally compiled shaders and damages each kind of file. For another game pass `--play script.ts` and run the output with `--hylo-offscreen`. A page or library error gives a non-zero exit code.
 
 Not built yet: a dev server, the Hylo optimizer passes, workers and WebGL.

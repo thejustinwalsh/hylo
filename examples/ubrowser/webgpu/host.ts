@@ -15,15 +15,27 @@ import { SurfaceContext } from "./surface-context.ts";
 
 // The application host owns SDL, the WebGPU instance, the compatible adapter,
 // and the single requested device. μBrowser owns the browser-style event loop.
-export function createHost(options = { title: "Hylo WebGPU", width: 320, height: 240 }) {
+export function createHost(
+  options: {
+    title: string;
+    width: number;
+    height: number;
+    /** Never show the window. The page still runs, and draws to its own textures. */
+    offscreen?: boolean;
+    /** Open the window at the first `setVisible(true)`. Until then the page runs without it. */
+    hidden?: boolean;
+  } = { title: "Hylo WebGPU", width: 320, height: 240 },
+) {
   configureNativeLibraries();
   const gpu = create(["backend=metal"]);
   let window: NativeWindow | undefined;
   let adapter: Adapter | undefined;
   let device: Device | undefined;
   let devicePending = false;
+  let splashDevice: Device | undefined;
   let context: SurfaceContext | undefined;
   let closed = false;
+  let shown = !options.offscreen && !options.hidden;
   try {
     window = new NativeWindow(gpu.instance, options);
     adapter = new globals.GPUAdapter(window.requestAdapter(), gpu);
@@ -52,7 +64,10 @@ export function createHost(options = { title: "Hylo WebGPU", width: 320, height:
     };
     gpu.getPreferredCanvasFormat = () => window!.preferredFormat();
     const nativeWindow = window;
-    const surface = new SurfaceContext(nativeWindow, (candidate) => candidate === device);
+    const surface = new SurfaceContext(
+      nativeWindow,
+      (candidate) => candidate === device || candidate === splashDevice,
+    );
     context = surface;
     let metrics: Metrics = nativeWindow.metrics();
     let resized = false;
@@ -166,6 +181,30 @@ export function createHost(options = { title: "Hylo WebGPU", width: 320, height:
         },
       },
     };
+    /** Set while the open window is transparent, until its first frames are on the screen. */
+    let reveal: { presented: number; deadline: number } | undefined;
+    /** Take the window's events. Returns false when it was closed. */
+    const pump = () => {
+      if (closed || !nativeWindow.pump()) return false;
+      const next = nativeWindow.metrics();
+      if (
+        next.width !== metrics.width ||
+        next.height !== metrics.height ||
+        next.pixelWidth !== metrics.pixelWidth ||
+        next.pixelHeight !== metrics.pixelHeight
+      ) {
+        metrics = next;
+        resized = true;
+      }
+      if (
+        reveal &&
+        (surface.presented >= reveal.presented || performance.now() > reveal.deadline)
+      ) {
+        reveal = undefined;
+        nativeWindow.setOpacity(1);
+      }
+      return true;
+    };
     return {
       platform,
       optional,
@@ -180,6 +219,24 @@ export function createHost(options = { title: "Hylo WebGPU", width: 320, height:
       get metrics() {
         return metrics;
       },
+      pump,
+      /**
+       * A device for a splash screen, with everything that the adapter supports.
+       * The caller destroys it when the page's own first frame is ready.
+       */
+      async requestSplashDevice(): Promise<Device> {
+        const { features, limits } = compatible as unknown as GPUAdapter;
+        const requiredLimits: Record<string, number> = {};
+        for (const name in limits) {
+          const value = limits[name as keyof GPUSupportedLimits];
+          if (typeof value === "number") requiredLimits[name] = value;
+        }
+        splashDevice = await originalRequestDevice({
+          requiredFeatures: [...features] as GPUFeatureName[],
+          requiredLimits,
+        });
+        return splashDevice;
+      },
       resize(width: number, height: number) {
         nativeWindow.resize(width, height);
       },
@@ -187,21 +244,17 @@ export function createHost(options = { title: "Hylo WebGPU", width: 320, height:
         nativeWindow.pushKey(scancode, down);
       },
       setVisible(visible: boolean) {
+        // A window is black until macOS shows its first frame. Keep it transparent until then.
+        if (visible && !shown) {
+          nativeWindow.setOpacity(0);
+          reveal = { presented: surface.presented + 3, deadline: performance.now() + 1000 };
+        }
+        shown = true;
         nativeWindow.setVisible(visible);
       },
       step(session: Session, time: number): "presented" | "skipped" | "closed" {
-        if (closed || !nativeWindow.pump()) return "closed";
-        const next = nativeWindow.metrics();
-        if (
-          next.width !== metrics.width ||
-          next.height !== metrics.height ||
-          next.pixelWidth !== metrics.pixelWidth ||
-          next.pixelHeight !== metrics.pixelHeight
-        ) {
-          metrics = next;
-          resized = true;
-        }
-        if (nativeWindow.hidden || metrics.pixelWidth <= 0 || metrics.pixelHeight <= 0)
+        if (!pump()) return "closed";
+        if ((nativeWindow.hidden && shown) || metrics.pixelWidth <= 0 || metrics.pixelHeight <= 0)
           return "skipped";
         if (surface.configured && !surface.prepareFrame()) return "skipped";
         const before = surface.presented;

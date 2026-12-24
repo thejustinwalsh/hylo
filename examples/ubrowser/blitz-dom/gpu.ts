@@ -122,16 +122,18 @@ export function patchWgpuBun(find: DrawingLookup): void {
     sources.set(module, descriptor.code);
     return module;
   });
-  wrap("createRenderPipeline", (next, descriptor) =>
-    next({
-      ...descriptor,
-      vertex: withEntryPoint("vertex", descriptor.vertex),
-      fragment: withEntryPoint("fragment", descriptor.fragment),
-    }),
-  );
-  wrap("createComputePipeline", (next, descriptor) =>
-    next({ ...descriptor, compute: withEntryPoint("compute", descriptor.compute) }),
-  );
+  for (const name of ["createRenderPipeline", "createRenderPipelineAsync"])
+    wrap(name, (next, descriptor) =>
+      next({
+        ...descriptor,
+        vertex: withEntryPoint("vertex", descriptor.vertex),
+        fragment: withEntryPoint("fragment", descriptor.fragment),
+      }),
+    );
+  for (const name of ["createComputePipeline", "createComputePipelineAsync"])
+    wrap(name, (next, descriptor) =>
+      next({ ...descriptor, compute: withEntryPoint("compute", descriptor.compute) }),
+    );
   Object.assign(device, { createRenderBundleEncoder: () => new RenderBundleEncoder() });
   Object.assign(prototype("GPURenderPassEncoder"), {
     executeBundles(this: GPURenderPassEncoder, bundles: { commands: Command[] }[]) {

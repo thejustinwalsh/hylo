@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { transformNativeCss } from "../dom-composition/native-css.mjs";
 
 /**
@@ -15,6 +15,18 @@ export function inlinePage(path: string) {
   };
   const attribute = (tag: string, name: string) =>
     new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`, "i").exec(tag)?.[1];
+  // A stylesheet names its files from its own folder, and the page from another.
+  const stylesheet = (file: string) =>
+    readFileSync(file, "utf8").replace(
+      /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]*))\s*\)/gi,
+      (all, a?: string, b?: string, c?: string) => {
+        const url = a ?? b ?? c ?? "";
+        if (!url || /^(?:[a-z][a-z+.-]*:|\/\/|#)/i.test(url)) return all;
+        const from = dirname(url.startsWith("/") ? path : file);
+        const target = relative(dirname(path), resolve(from, url.replace(/^\//, "./")));
+        return `url("${target}")`;
+      },
+    );
   const source = readFileSync(path, "utf8");
   const html = source
     .replace(/<script\b[^>]*>\s*<\/script>/gi, (tag) => {
@@ -25,7 +37,7 @@ export function inlinePage(path: string) {
     .replace(/<link\b[^>]*>/gi, (tag) => {
       const href = attribute(tag, "href");
       if (attribute(tag, "rel")?.toLowerCase() !== "stylesheet" || !href) return "";
-      return `<style>${readFileSync(local(href), "utf8")}</style>`;
+      return `<style>${stylesheet(local(href))}</style>`;
     })
     .replace(
       /(<style\b[^>]*>)([^]*?)<\/style>/gi,

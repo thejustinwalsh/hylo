@@ -4,12 +4,23 @@ import { rmSync } from "node:fs";
 import { relative, dirname } from "node:path";
 import { inlinePage } from "../../../examples/ubrowser/blitz-dom/inline-page.ts";
 
-const { page, entry, outfile, play, explain } = JSON.parse(process.argv[2]!) as {
+const {
+  page,
+  entry,
+  outfile,
+  play,
+  explain,
+  splash,
+  title: named,
+} = JSON.parse(process.argv[2]!) as {
   page: string;
   entry: string;
   outfile: string;
   play?: string;
   explain?: "trim" | "allocations";
+  /** The splash page, or null for none. */
+  splash: string | null;
+  title: string | null;
 };
 const { html, scripts, title } = inlinePage(page);
 const specifier = (path: string) => {
@@ -28,8 +39,11 @@ const record = process.argv.find((arg) => arg.startsWith("--hylo-record-shaders=
 const pipelines = process.argv.find((arg) => arg.startsWith("--hylo-record-pipelines="));
 const replay = process.argv.find((arg) => arg.startsWith("--hylo-replay-pipelines="));
 const shaders = join(dirname(process.execPath), "shaders");
-const run = openPage({
-  title: ${JSON.stringify(title)},
+const recording = record || pipelines;
+const packed =
+  !recording && !process.argv.includes("--hylo-no-shaders") && existsSync(join(shaders, "pipelines.json"));
+const page = openPage({
+  title: ${JSON.stringify(named ?? title)},
   html: ${JSON.stringify(html)},
   baseUrl: pathToFileURL(join(resources, "index.html")).href,
   drawing(key) {
@@ -48,11 +62,14 @@ const run = openPage({
       : undefined,
   recordPipelines: pipelines?.slice(24),
   replay: replay && JSON.parse(readFileSync(replay.slice(24), "utf8")),
+  precache: packed ? JSON.parse(readFileSync(join(shaders, "pipelines.json"), "utf8")) : undefined,
+  splash: recording ? undefined : ${splash === null ? "undefined" : JSON.stringify(splash)},
   seconds: seconds ? Number(seconds.slice(15)) : Infinity,
   ${play ? "play," : ""}
 });
+await page.splash();
 ${scripts.map((script) => `await import(${specifier(script)});`).join("\n")}
-const report = await run();
+const report = await page.run();
 if (seconds || record || pipelines || ${!!play}) console.log(JSON.stringify(report));
 process.exit(report.errors.length ? 1 : 0);
 `;

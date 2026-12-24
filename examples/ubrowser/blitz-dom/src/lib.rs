@@ -7,7 +7,7 @@
 //! Strings are UTF-8 pointer and length pairs. A returned string stays valid in
 //! the document's scratch buffer until the next call.
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use anyrender::{AntiAliasing, PaintScene, RenderContext, Scene};
 use blitz_dom::{
@@ -17,6 +17,7 @@ use blitz_dom::{
 use blitz_html::{HtmlDocument, HtmlProvider};
 use blitz_paint::paint_scene;
 use blitz_traits::{
+    net::{Bytes, NetHandler, NetProvider, Request, Url},
     shell::{ColorScheme, Viewport},
     time::Timestamp,
 };
@@ -26,7 +27,9 @@ use peniko::{
     kurbo::{Affine, Rect},
 };
 
+mod backdrop;
 mod renderer;
+use backdrop::{Backdrop, Layer};
 use renderer::Renderer;
 
 /// A canvas whose pixels are presented underneath the document. It erases what
@@ -60,10 +63,70 @@ impl Widget for Cutout {
     }
 }
 
+/// The name of a font file that the bundler saved for a URL: 64-bit FNV-1a.
+fn hash(url: &str) -> u64 {
+    url.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
+    })
+}
+
+/// Loads the images and fonts of a document from `data:` URLs and from the
+/// files beside the page. Blitz decodes them. Nothing is read from the network.
+struct PageFiles {
+    root: Option<PathBuf>,
+}
+
+impl PageFiles {
+    fn read(&self, request: &Request) -> Result<Vec<u8>, String> {
+        let url = &request.url;
+        match url.scheme() {
+            "data" => data_url::DataUrl::process(url.as_str())
+                .map_err(|error| format!("{error:?}"))?
+                .decode_to_vec()
+                .map(|(bytes, _)| bytes)
+                .map_err(|error| format!("{error:?}")),
+            "https" => {
+                let name = format!("hylo-fonts/{:016x}", hash(url.as_str()));
+                let path = self.root.as_ref().ok_or("the document has no files")?.join(name);
+                std::fs::read(path).map_err(|_| "the build did not add it to the app".into())
+            }
+            "file" => {
+                let path = url.to_file_path().map_err(|()| "not a local file")?;
+                let path = path.canonicalize().map_err(|error| error.to_string())?;
+                match &self.root {
+                    Some(root) if path.starts_with(root) => {
+                        std::fs::read(path).map_err(|error| error.to_string())
+                    }
+                    _ => Err("the file is outside the page's folder".into()),
+                }
+            }
+            scheme => Err(format!("{scheme}: URLs do not load in a document")),
+        }
+    }
+}
+
+impl NetProvider for PageFiles {
+    fn fetch(&self, _: usize, request: Request, handler: Box<dyn NetHandler>) {
+        let url = request.url.to_string();
+        match self.read(&request) {
+            Ok(bytes) => handler.bytes(url, Bytes::from(bytes)),
+            Err(error) => {
+                let shown: String = url.chars().take(200).collect();
+                eprintln!("{shown} failed to load: {error}");
+                handler.error(url, error);
+            }
+        }
+    }
+}
+
 pub struct Dom {
     doc: HtmlDocument,
     renderer: Renderer,
     size: (u32, u32),
+    scale: f32,
+    layers: Vec<Layer>,
+    /// Whether each layer differs from its previous pixels.
+    changed: Vec<bool>,
     dirty: bool,
     laid_out: bool,
     now: Duration,
@@ -156,25 +219,38 @@ impl Dom {
 }
 
 /// # Safety
-/// `html` must point to `len` readable bytes.
+/// `html` and `base` must point to `len` and `base_len` readable bytes. `base` is
+/// the file URL of the page, or empty when the document has no files.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dom_new(
     html: *const u8,
     len: usize,
+    base: *const u8,
+    base_len: usize,
     width: u32,
     height: u32,
     scale: f32,
 ) -> *mut Dom {
     let html = unsafe { str_arg(html, len) };
+    let base = unsafe { str_arg(base, base_len) };
+    let root = Url::parse(base)
+        .ok()
+        .and_then(|url| url.to_file_path().ok())
+        .and_then(|page| page.parent()?.canonicalize().ok());
     let config = DocumentConfig {
         viewport: Some(Viewport::new(width, height, scale, ColorScheme::Dark)),
         html_parser_provider: Some(Arc::new(HtmlProvider)),
+        net_provider: Some(Arc::new(PageFiles { root })),
+        base_url: (!base.is_empty()).then(|| base.to_owned()),
         ..Default::default()
     };
     Box::into_raw(Box::new(Dom {
         doc: HtmlDocument::from_html(html, config),
         renderer: Renderer::new(width, height),
         size: (width, height),
+        scale,
+        layers: Vec::new(),
+        changed: Vec::new(),
         dirty: true,
         laid_out: false,
         now: Duration::ZERO,
@@ -247,6 +323,8 @@ api! {
 
     fn dom_resize(dom, width: u32, height: u32, scale: f32) {
         dom.size = (width, height);
+        dom.scale = scale;
+        dom.layers.clear();
         dom.doc.set_viewport(Viewport::new(width, height, scale, ColorScheme::Dark));
         dom.renderer.resize(width, height);
         dom.touch();
@@ -442,24 +520,48 @@ api! {
         dom.touch();
     }
 
-    /// Paint premultiplied RGBA into `out` when something changed.
-    fn dom_paint(dom, millis: f64, out: *mut u8, len: usize) -> bool {
+    /// Paint the document. Returns its number of layers, or 0 when all of their
+    /// pixels are still current. Read the layers with `dom_layer`.
+    fn dom_paint(dom, millis: f64) -> u32 {
         dom.now = Duration::from_secs_f64((millis / 1000.).max(0.));
         if !dom.dirty && !dom.doc.is_animating() {
-            return false;
+            return 0;
         }
         let (width, height) = dom.size;
-        if len != width as usize * height as usize * 4 {
-            return false;
-        }
         dom.laid_out = false;
         dom.layout();
         dom.dirty = false;
+        let mut scene = Scene::new();
+        paint_scene(&mut scene, &mut dom.doc, 1.0, width, height, 0, 0);
+        let page = Rect::new(0., 0., f64::from(width), f64::from(height));
+        let layers = backdrop::split(scene, page, dom.scale);
+        dom.changed.resize(layers.len(), true);
+        for (i, layer) in layers.iter().enumerate() {
+            // An animation can run without a visible change, such as in a hidden
+            // element. A layer that was not read yet stays changed.
+            if dom.layers.get(i).is_none_or(|before| before.scene != layer.scene) {
+                dom.changed[i] = true;
+            }
+        }
+        dom.layers = layers;
+        dom.layers.len() as u32
+    }
+
+    /// Copy one layer's `Backdrop` to `backdrop`, with a blur below 0 for none.
+    /// Write premultiplied RGBA into `out` and return true if the pixels changed.
+    fn dom_layer(dom, index: u32, backdrop: *mut Backdrop, out: *mut u8, len: usize) -> bool {
+        let index = index as usize;
+        let Some(layer) = dom.layers.get(index) else { return false };
+        let none = Backdrop { area: [0.; 4], blur: -1., opacity: 0., color: [0.; 20] };
+        // SAFETY: the caller supplies space for one `Backdrop`.
+        unsafe { *backdrop = layer.backdrop.unwrap_or(none) };
+        if !dom.changed[index] || len != dom.size.0 as usize * dom.size.1 as usize * 4 {
+            return false;
+        }
+        dom.changed[index] = false;
         // SAFETY: the caller supplies `len` writable bytes.
         let pixels = unsafe { std::slice::from_raw_parts_mut(out, len) };
-        let doc = &mut dom.doc;
-        dom.renderer.render(|scene| paint_scene(scene, doc, 1.0, width, height, 0, 0), pixels);
+        dom.renderer.render(|scene| layer.scene.replay(scene, Affine::IDENTITY), pixels);
         true
     }
 }
-

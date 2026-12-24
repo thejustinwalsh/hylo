@@ -12,7 +12,7 @@ const { symbols: native } = dlopen(
     ? join(libraryDirectory, `libhylo_blitz_dom.${extension}`)
     : join(import.meta.dir, "target/release", "libhylo_blitz_dom." + extension),
   {
-    dom_new: { args: ["ptr", "usize", "u32", "u32", "f32"], returns: "ptr" },
+    dom_new: { args: ["ptr", "usize", "ptr", "usize", "u32", "u32", "f32"], returns: "ptr" },
     dom_free: { args: ["ptr"], returns: "void" },
     dom_release: { args: ["ptr", "u32"], returns: "void" },
     dom_resize: { args: ["ptr", "u32", "u32", "f32"], returns: "void" },
@@ -36,7 +36,8 @@ const { symbols: native } = dlopen(
     dom_cutout: { args: ["ptr", "u32"], returns: "void" },
     image_decode: { args: ["ptr", "usize", "ptr"], returns: "ptr" },
     image_free: { args: ["ptr", "usize"], returns: "void" },
-    dom_paint: { args: ["ptr", "f64", "ptr", "usize"], returns: "bool" },
+    dom_paint: { args: ["ptr", "f64"], returns: "u32" },
+    dom_layer: { args: ["ptr", "u32", "ptr", "ptr", "usize"], returns: "bool" },
   },
 );
 
@@ -47,6 +48,16 @@ function text(value: unknown): [Uint8Array, number] {
   return bytes.length ? [bytes, bytes.length] : [empty, 0];
 }
 const kebab = (name: string) => name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+
+/** How to filter the picture behind a layer. The lengths are in device pixels. */
+export interface Backdrop {
+  area: { left: number; top: number; right: number; bottom: number };
+  /** Standard deviation. */
+  blur: number;
+  opacity: number;
+  /** Four rows of five, for straight-alpha RGBA and a constant. */
+  color: number[];
+}
 
 /** Decode PNG, JPEG or WebP to straight-alpha RGBA. */
 export function decodeImage(bytes: Uint8Array) {
@@ -109,8 +120,11 @@ export class DomNode {
   }
   insertBefore<T extends DomNode>(child: T, anchor: DomNode | null): T {
     native.dom_insert(this.ownerDocument.pointer, this.handle, child.handle, anchor?.handle ?? 0);
+    child.inserted();
     return child;
   }
+  /** Runs after the node gets a parent. */
+  inserted(): void {}
   append(...nodes: (DomNode | string)[]): void {
     for (const node of nodes)
       this.appendChild(node instanceof DomNode ? node : this.ownerDocument.createTextNode(node));
@@ -158,9 +172,14 @@ export class DomNode {
   /** Bubble from this node to the root element. */
   dispatchEvent(event: DomEvent): boolean {
     let stopped = false;
-    event.target = this;
-    event.stopPropagation = () => void (stopped = true);
-    event.preventDefault = () => void (event.defaultPrevented = true);
+    // A standard Event has these as read-only accessors.
+    const set = (name: keyof DomEvent, value: unknown) =>
+      Object.defineProperty(event, name, { value, writable: true, configurable: true });
+    set("target", this);
+    set("currentTarget", this);
+    set("defaultPrevented", event.defaultPrevented ?? false);
+    set("stopPropagation", () => void (stopped = true));
+    set("preventDefault", () => void (event.defaultPrevented = true));
     for (let node: DomNode | null = this; node && !stopped; node = node.parentNode)
       node.invoke(event);
     return !event.defaultPrevented;
@@ -224,6 +243,19 @@ export class DomElement extends DomNode {
   }
   set className(value: string) {
     this.setAttribute("class", value);
+  }
+  // Links and stylesheets.
+  get rel() {
+    return this.getAttribute("rel") ?? "";
+  }
+  set rel(value: string) {
+    this.setAttribute("rel", value);
+  }
+  get href() {
+    return this.getAttribute("href") ?? "";
+  }
+  set href(value: string) {
+    this.setAttribute("href", value);
   }
   get classList() {
     const names = () => new Set(this.className.split(/\s+/).filter((name) => name));
@@ -378,10 +410,14 @@ export class DomDocument {
     viewport: { pixelWidth: number; pixelHeight: number; scale: number },
     createElement = (document: DomDocument, handle: number, _tag: string) =>
       new DomElement(document, handle),
+    /** The page's file URL. Images and fonts load from its folder. */
+    baseUrl = "",
   ) {
     this.#create = createElement;
     const { pixelWidth, pixelHeight, scale } = viewport;
-    const pointer = asPointer(native.dom_new(...text(html), pixelWidth, pixelHeight, scale));
+    const pointer = asPointer(
+      native.dom_new(...text(html), ...text(baseUrl), pixelWidth, pixelHeight, scale),
+    );
     if (!pointer) throw new Error("Blitz could not create the document");
     this.pointer = pointer;
     let top = this.documentElement as DomNode;
@@ -418,9 +454,7 @@ export class DomDocument {
   }
 
   createElement = (tag: string): DomElement =>
-    this.wrap(
-      native.dom_create_element(this.pointer, ...text(tag.toLowerCase())),
-    ) as DomElement;
+    this.wrap(native.dom_create_element(this.pointer, ...text(tag.toLowerCase()))) as DomElement;
   createElementNS = (_: string | null, tag: string): DomElement => this.createElement(tag);
   createTextNode = (data: string): DomText =>
     this.wrap(native.dom_create_text(this.pointer, ...text(data))) as DomText;
@@ -454,9 +488,21 @@ export class DomDocument {
   resize(pixelWidth: number, pixelHeight: number, scale: number) {
     native.dom_resize(this.pointer, pixelWidth, pixelHeight, scale);
   }
-  /** Paint straight-alpha RGBA. Returns false when the previous pixels are current. */
-  paint(time: number, pixels: Uint8Array): boolean {
-    return native.dom_paint(this.pointer, time, ptr(pixels), pixels.length);
+  /**
+   * Paint the document. Returns its number of layers, or 0 when all of their
+   * pixels are current. A layer starts at each element with a `backdrop-filter`.
+   */
+  paint(time: number): number {
+    return native.dom_paint(this.pointer, time);
+  }
+  /** Write a layer's premultiplied RGBA to `pixels`, if it changed. */
+  layer(index: number, pixels: Uint8Array): { changed: boolean; backdrop?: Backdrop } {
+    const values = new Float32Array(26);
+    const changed = native.dom_layer(this.pointer, index, values, ptr(pixels), pixels.length);
+    const [left, top, right, bottom, blur, opacity, ...color] = values as unknown as number[];
+    if (blur! < 0) return { changed };
+    const area = { left: left!, top: top!, right: right!, bottom: bottom! };
+    return { changed, backdrop: { area, blur: blur!, opacity: opacity!, color } };
   }
   close() {
     if (this.#closed) return;

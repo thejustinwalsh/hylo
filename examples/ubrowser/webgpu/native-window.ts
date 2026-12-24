@@ -6,12 +6,13 @@ import { keyFromSdl, type NativeKey } from "./keys.ts";
 
 const ffi = dlopen(join(libraryDirectory, "libhylo_webgpu_window.dylib"), {
   hylo_window_error: { args: [], returns: "cstring" },
-  hylo_window_create: { args: ["ptr", "ptr", "i32", "i32"], returns: "ptr" },
+  hylo_window_create: { args: ["ptr", "ptr", "i32", "i32", "bool", "bool"], returns: "ptr" },
   hylo_window_close: { args: ["ptr"], returns: "void" },
   hylo_window_pump: { args: ["ptr"], returns: "i32" },
   hylo_window_metrics: { args: ["ptr", "ptr"], returns: "i32" },
   hylo_window_resize: { args: ["ptr", "i32", "i32"], returns: "i32" },
   hylo_window_set_visible: { args: ["ptr", "bool"], returns: "i32" },
+  hylo_window_set_opacity: { args: ["ptr", "f32"], returns: "i32" },
   hylo_window_hidden: { args: ["ptr"], returns: "i32" },
   hylo_window_pointer: { args: ["ptr", "ptr"], returns: "u32" },
   hylo_window_next_key: { args: ["ptr", "ptr"], returns: "i32" },
@@ -55,10 +56,26 @@ export class NativeWindow {
   #texture = new BigUint64Array(1);
   #key = new Uint32Array(5);
 
-  constructor(instance: Pointer, options: { title: string; width: number; height: number }) {
+  constructor(
+    instance: Pointer,
+    options: {
+      title: string;
+      width: number;
+      height: number;
+      offscreen?: boolean;
+      hidden?: boolean;
+    },
+  ) {
     const title = Buffer.from(options.title + "\0");
     this.#window = asPointer(
-      native.hylo_window_create(instance, ptr(title), options.width, options.height),
+      native.hylo_window_create(
+        instance,
+        ptr(title),
+        options.width,
+        options.height,
+        options.offscreen === true || options.hidden === true,
+        options.offscreen === true,
+      ),
     );
     check(this.#window);
   }
@@ -90,6 +107,10 @@ export class NativeWindow {
 
   setVisible(visible: boolean): void {
     check(native.hylo_window_set_visible(this.handle, visible));
+  }
+
+  setOpacity(opacity: number): void {
+    check(native.hylo_window_set_opacity(this.handle, opacity));
   }
 
   get hidden(): boolean {

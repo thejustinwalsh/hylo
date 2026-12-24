@@ -11,4 +11,9 @@ test -f "$here/target/release/libhylo_blitz_dom.dylib" || {
 export WGPU_BUN_IMPL=wgpu-native
 export WGPU_NATIVE_LIB="$native/libwgpu_native.dylib"
 export WGPU_BUN_SHIM_LIB="$native/libwgpu_bun_shim.dylib"
-exec "$webgpu/node_modules/@oven/bun-darwin-aarch64/bin/bun" "$here/run.ts" "$@"
+entry=run.ts
+if [[ "${1:-}" == --splash-preview ]]; then
+  entry=splash-preview.ts
+  shift
+fi
+exec "$webgpu/node_modules/@oven/bun-darwin-aarch64/bin/bun" "$here/$entry" "$@"

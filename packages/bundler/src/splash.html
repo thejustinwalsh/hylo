@@ -1,0 +1,44 @@
+<!doctype html>
+<html data-exit-ms="150">
+  <style>
+    html {
+      --accent: #7dd3fc;
+      --background: #0b0d12;
+      --text: #e5e7eb;
+      height: 100%;
+      background: var(--background);
+      color: var(--text);
+      font-family: system-ui, sans-serif;
+    }
+    body {
+      height: 100%;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 28px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 34px;
+      font-weight: 600;
+    }
+    .track {
+      width: 280px;
+      height: 4px;
+      border-radius: 2px;
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.12);
+    }
+    .bar {
+      height: 100%;
+      width: calc(var(--progress) * 100%);
+      background: var(--accent);
+    }
+  </style>
+  <body>
+    <h1 data-title></h1>
+    <div class="track"><div class="bar"></div></div>
+  </body>
+</html>

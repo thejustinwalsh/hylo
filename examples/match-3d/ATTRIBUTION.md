@@ -8,11 +8,12 @@ This folder is a modified copy of [Match-3D.js](https://github.com/fecolinhares/
 
 ## Changes
 
-The renderer uses WebGPU and TSL in place of WebGL and GLSL:
+The renderer uses WebGPU and TSL in place of WebGL and GLSL, and one style is fixed:
 
 - `src/render/SceneManager.js` creates a `WebGPURenderer` and fails if WebGPU is missing.
 - `src/render/Particles.js` uses node materials.
 - `src/render/PostFX.js` uses the TSL render pipeline.
+- `src/ui/ui.css` clips the menu card, so that its moving highlight stays inside.
 - `src/main.js` waits for the renderer to start.
 - `vite.config.js` resolves `three` to its WebGPU build.
 - `package.json` and `package-lock.json` use three.js 0.184.0.
