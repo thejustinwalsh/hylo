@@ -2,6 +2,10 @@
 #include <android/asset_manager_jni.h>
 #include <jni.h>
 #include <functional>
+#include <stdexcept>
+#ifdef HYLO_SDL
+#include <SDL3/SDL.h>
+#endif
 
 // Hermes frees native state on a thread that attaches to the Java VM through
 // fbjni, so fbjni needs the VM first.
@@ -38,12 +42,13 @@ struct Frame {
   }
 };
 
-/** The application, which any thread can find. */
-jobject application(JNIEnv *env) {
-  jclass thread = env->FindClass("android/app/ActivityThread");
-  if (!thread) return nullptr;
-  jmethodID current = env->GetStaticMethodID(thread, "currentApplication", "()Landroid/app/Application;");
-  return current ? env->CallStaticObjectMethod(thread, current) : nullptr;
+/** The activity, as a local reference. Only an app has one. */
+jobject activity() {
+#ifdef HYLO_SDL
+  return static_cast<jobject>(SDL_GetAndroidActivity());
+#else
+  return nullptr;
+#endif
 }
 }  // namespace
 
@@ -67,7 +72,7 @@ std::string hyloLocale() {
 std::string hyloFormatNumber(double value, int leastDigits, int mostDigits, bool grouping) {
   Frame frame;
   JNIEnv *env = frame.env;
-  if (!env) return "";
+  if (!env) throw std::runtime_error("a number needs the Java VM for its format");
   jclass type = env->FindClass("java/text/NumberFormat");
   jobject format = env->CallStaticObjectMethod(
       type, env->GetStaticMethodID(type, "getNumberInstance", "()Ljava/text/NumberFormat;"));
@@ -85,7 +90,7 @@ std::string hyloFormatNumber(double value, int leastDigits, int mostDigits, bool
 std::string hyloDataFolder() {
   Frame frame;
   JNIEnv *env = frame.env;
-  jobject app = env ? application(env) : nullptr;
+  jobject app = env ? activity() : nullptr;
   if (!app) return "";
   jobject folder = env->CallObjectMethod(
       app, env->GetMethodID(env->GetObjectClass(app), "getFilesDir", "()Ljava/io/File;"));
@@ -97,7 +102,7 @@ std::string hyloDataFolder() {
 std::optional<std::vector<uint8_t>> hyloPackedFile(const std::string &path) {
   Frame frame;
   JNIEnv *env = frame.env;
-  jobject app = env ? application(env) : nullptr;
+  jobject app = env ? activity() : nullptr;
   if (!app) return std::nullopt;
   jobject assets = env->CallObjectMethod(
       app, env->GetMethodID(env->GetObjectClass(app), "getAssets", "()Landroid/content/res/AssetManager;"));

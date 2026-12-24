@@ -75,12 +75,14 @@ const { run } = openPage({
             let hash = 0x811c9dc5;
             for (const byte of pixels) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
             console.log(`frame ${at}: ${width}x${height} ${hash.toString(16)}`);
-            // A quarter of the pixels in each direction, for a comparison.
+            // A quarter of the pixels in each direction, for a comparison. Android's
+            // surfaces are RGBA and Apple's are BGRA.
+            const order = String(texture.format).startsWith("bgra") ? [2, 1, 0, 3] : [0, 1, 2, 3];
             const small = new Uint8Array((width >> 2) * (height >> 2) * 4);
             for (let y = 0, to = 0; y < height >> 2; y++)
               for (let x = 0; x < width >> 2; x++, to += 4)
                 for (let i = 0; i < 4; i++)
-                  small[to + i] = pixels[(y * 4 * width + x * 4) * 4 + i]!;
+                  small[to + i] = pixels[(y * 4 * width + x * 4) * 4 + order[i]!]!;
             for (let from = 0; from < small.length; from += 3072)
               console.log(
                 `PIXELS${at} ` + btoa(String.fromCharCode(...small.subarray(from, from + 3072))),

@@ -1,7 +1,10 @@
 #!/bin/sh
-# app.sh macos|ios-sim <name> <script of bundle.ts>: links the script with the
+# app.sh macos|ios-sim|android <name> <script of bundle.ts>: links the script with the
 # host's window library, wgpu-native and SDL3 into .reports/hermes-apis/<target>/<name>.
 # The DOM library is the one that dom-library.sh builds.
+# On Android the program is lib<name>.so, for apk.sh.
+# HYLO_TEST_C is a C++ file that is linked too, and <file>.ts has its functions.
+# HYLO_TEST_LINK is what the linker gets for a library, and HYLO_TEST_TABLES the file with its functions.
 # With HYLO_BYTECODE=1 the program is bytecode in <name>.hbc, which builds fast.
 set -eu
 root=$(cd "$(dirname "$0")/../../../../.." && pwd)
@@ -19,10 +22,12 @@ dom="$root/.reports/blitz/$1"
 program=$2
 mkdir -p "$to"
 "$here/vendor.sh"
-flags="$cflags -I$here -I$out/vendor -I$gpu/include/webgpu -F$gpu -DADA_INCLUDE_URL_PATTERN=0"
+flags="$cflags -DHYLO_SDL -I$here -I$out/vendor -I$gpu/include -I$gpu/include/webgpu -F$gpu -DADA_INCLUDE_URL_PATTERN=0"
 
 new="$to/externs-new"
-"$bun" "$here/print-externs.ts" "$wgpu" "$new"
+more=${HYLO_TEST_C:-}
+tables=${HYLO_TEST_TABLES:-${more:+"${more%.*}.ts"}}
+"$bun" "$here/print-externs.ts" "$wgpu" "$new" ${tables:+"$tables"}
 if ! cmp -s "$new/externs.js" "$to/externs.js" || [ ! -f "$to/externs.o" ]; then
   cp "$new/externs.js" "$new/externs.h" "$to/"
   unit externs "$to/externs.js" "$to" -typed -strict
@@ -39,18 +44,45 @@ else
   $cc $flags -fno-strict-aliasing -c "$to/$program-unit/app.c" -o "$to/$program-unit/app.o"
   app="$to/$program-unit/app.o"
 fi
-for file in image.c wgpu-shim.c ../../webgpu/window.c ../../webgpu/surface.c; do
+window=
+if [ "$1" != macos ]; then
+  $cc $flags -c "$here/window-phone.c" -o "$to/window-phone.o"
+  app="$app $to/window-phone.o"
+  window=-DSDL_SetWindowOpacity=hylo_phone_window_opacity
+fi
+if [ "$1" = android ]; then
+  window="$window -DSDL_GetWindowSize=hylo_android_window_size
+    -DwgpuSurfaceGetCapabilities=hylo_android_get_capabilities
+    -DwgpuSurfaceCapabilitiesFreeMembers=hylo_android_free_capabilities
+    -DwgpuSurfaceConfigure=hylo_android_configure"
+fi
+$cc $flags $window -c "$here/../../webgpu/window.c" -o "$to/window.o"
+for file in image.c wgpu-shim.c ../../webgpu/surface.c; do
   $cc $flags -c "$here/$file" -o "$to/$(basename "$file" .c).o"
 done
-$cc $flags -DHYLO_SDL "-DUNITS=$units" -c "$here/main.c" -o "$to/$program-main.o"
+$cc $flags "-DUNITS=$units" -c "$here/main.c" -o "$to/$program-main.o"
 $cxx $flags -std=c++20 -fno-rtti -c "$here/vm.cpp" -o "$to/vm.o"
 $cxx $flags -std=c++20 -c "$here/native.cpp" -o "$to/native.o"
 $cxx $flags -std=c++20 -c "$here/system-$system.cpp" -o "$to/system.o"
 [ -f "$to/ada.o" ] || $cxx $flags -std=c++20 -c "$out/vendor/ada.cpp" -o "$to/ada.o"
+if [ -n "$more" ]; then
+  $cxx $flags -std=c++20 -c "$more" -o "$to/more.o"
+  app="$app $to/more.o"
+fi
+objects="$to/$program-main.o $app $to/externs.o $to/image.o $to/wgpu-shim.o $to/window.o
+  $to/surface.o $to/vm.o $to/native.o $to/system.o $to/ada.o"
+if [ "$1" = android ]; then
+  # Phones with 16 KB pages need the alignment. The linker drops what neither
+  # SDL_main nor JNI_OnLoad reaches.
+  printf '{ global: SDL_main; JNI_OnLoad; local: *; };\n' >"$to/exports"
+  $cxx $objects "$library" "$gpu/lib/libwgpu_native.a" -L"$gpu/lib" -lSDL3 -L"$dom" -lhylo_blitz_dom ${HYLO_TEST_LINK:-} \
+    $link -shared -Wl,-soname,libmain.so -Wl,-z,max-page-size=16384 -Wl,-z,defs \
+    "-Wl,--version-script=$to/exports" -landroid -lvulkan -lm -ldl -o "$to/lib$program.so"
+  exit
+fi
 kit=UIKit
 [ "$1" != macos ] || kit=AppKit
-$cxx "$to/$program-main.o" $app "$to/externs.o" "$to/image.o" "$to/wgpu-shim.o" "$to/window.o" \
-  "$to/surface.o" "$to/vm.o" "$to/native.o" "$to/system.o" "$to/ada.o" "$library" \
+$cxx $objects "$library" ${HYLO_TEST_LINK:-} \
   "$dom/libhylo_blitz_dom.dylib" "$gpu/lib/libwgpu_native.a" \
   $link -F"$gpu" -framework SDL3 -framework Metal -framework QuartzCore -framework CoreGraphics \
   -framework $kit -Wl,-rpath,@executable_path/Frameworks "-Wl,-rpath,$gpu" "-Wl,-rpath,$dom" -o "$to/$program"

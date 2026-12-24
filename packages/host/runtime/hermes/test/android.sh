@@ -1,0 +1,65 @@
+#!/bin/sh
+# android.sh <emulator name>: builds the tests as Android apps,
+# and runs them on that emulator, read-only and without a window. run.sh, gpu.sh,
+# dom.sh and game.sh on macOS make what it compares with. HYLO_WGPU_BUN and
+# HYLO_THREE are the packages' folders.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../../../.." && pwd)
+out="$root/.reports/hermes-apis"
+bun=${HYLO_BUN:-$out/bun}
+export TMPDIR="$root/.reports/tmp"
+app() { # name, script, [folder of files]
+  HYLO_BYTECODE=1 "$here/app.sh" android "$1" "$2"
+  "$here/apk.sh" "$1" ${3:+"$3"}
+}
+"$here/dom-library.sh" android
+for name in apis decode state pointers; do
+  "$bun" "$here/../bundle.ts" "$here/$name.ts" "$out/$name-android.js"
+done
+for name in apis decode; do
+  { echo 'globalThis.testFiles = "file:///android_asset";'
+    cat "$out/$name-android.js"; } >"$out/android-$name.js"
+  app "$name-android" "$out/android-$name.js" "$out/files"
+done
+{ echo 'globalThis.testTags = true;'; cat "$out/pointers-android.js"; } >"$out/android-tags.js"
+{ echo 'globalThis.testWindow = true;'; cat "$out/cube.js"; } >"$out/cube-window.js"
+app state-android "$out/state-android.js"
+app ffi "$out/ffi.js"
+app cube-window "$out/cube-window.js"
+app dom "$out/dom.js"
+app game "$out/game.js"
+app game-window "$out/game-window.js"
+export HYLO_TEST_C="$here/tagged.cpp"
+app pointers-android "$out/pointers-android.js"
+HYLO_TAGS=1 app tags-android "$out/android-tags.js"
+unset HYLO_TEST_C
+
+. "$root/packages/bundler/native/hermes/experiments/emulator.sh"
+emulator "$1"
+export ANDROID_SERIAL="emulator-$port"
+run() { "$here/apk-run.sh" "$@"; }
+same() { # what, expected, got
+  if diff "$2" "$3"; then echo "$1: the same as on macOS"; else echo "$1: FAILED"; fi
+}
+run apis-android "^TESTS|Uncaught" >"$out/apis.android.txt"
+same "web APIs" "$out/apis.bun.txt" "$out/apis.android.txt"
+run decode-android "all passed|FAILED$|Uncaught"
+{ run state-android "state done|Uncaught"
+  HYLO_KEEP=1 run state-android "state done|Uncaught"; } >"$out/state.android.txt"
+same localStorage "$out/state.bun.txt" "$out/state.android.txt"
+run pointers-android "pointers done|FAILED$|Uncaught"
+run tags-android "pointers done|FAILED$|Uncaught"
+run ffi "ffi done|FAILED$|Uncaught"
+run dom "dom done|Uncaught" >"$out/dom.android.txt"
+same "DOM cases" "$out/dom.bun.txt" "$out/dom.android.txt"
+run cube-window "cube done|FAILED|Uncaught" "$out/cube.android.png" >"$out/cube.android.txt"
+grep -v PIXELS "$out/cube.android.txt"
+"$bun" "$here/compare.ts" "$out/cube.bun.txt" "$out/cube.android.txt"
+HYLO_WAIT=90 run game-window "game done|FAILED|Uncaught" | grep '"target"\|FAILED\|Uncaught'
+# The Mac's size and pixel ratio. The emulator is read-only and forgets them.
+$adb shell wm size 2560x1600
+$adb shell wm density 320
+HYLO_WAIT=900 run game "game done|FAILED|Uncaught" >"$out/game.android.txt"
+grep "^frame\|^text\|FAILED\|Uncaught" "$out/game.android.txt"
+"$bun" "$here/compare.ts" "$out/game.bun.txt" "$out/game.android.txt"

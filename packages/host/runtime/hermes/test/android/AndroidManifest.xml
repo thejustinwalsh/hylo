@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- allowNativeHeapPointerTagging: JavaScript holds a native address as a number,
+     and one with a tag in its top byte does not fit. native.cpp says more. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.hylo.hermes.test"
+    android:versionCode="1" android:versionName="1">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
+  <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" />
+  <application android:label="Hylo test" android:debuggable="true" android:extractNativeLibs="false"
+      android:allowNativeHeapPointerTagging="false">
+    <activity android:name=".TestActivity" android:exported="true"
+        android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

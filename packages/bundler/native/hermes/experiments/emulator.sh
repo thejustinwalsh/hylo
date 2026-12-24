@@ -1,11 +1,12 @@
 # Sourced. emulator <name of an existing emulator> [files]: starts it read-only
 # and without a window, and pushes the files to $folder. $adb talks to it.
-# It stops when the script ends.
+# It stops when the script ends. HYLO_GPU is its -gpu option; without it, a
+# processor draws, because there is no window.
 emulator() {
   sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
   port=5582
   adb="$sdk/platform-tools/adb -s emulator-$port"
-  "$sdk/emulator/emulator" -avd "$1" -port $port -read-only -no-window -no-audio -no-snapshot \
+  "$sdk/emulator/emulator" -avd "$1" -port $port -read-only -no-window -no-audio -no-snapshot ${HYLO_GPU:+-gpu "$HYLO_GPU"} \
     -no-boot-anim -cores 2 -memory 2048 > "$TMPDIR/emulator.log" 2>&1 &
   emulator=$!
   trap '$adb emu kill >/dev/null 2>&1; kill $emulator 2>/dev/null' EXIT

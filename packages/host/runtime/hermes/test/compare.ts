@@ -14,11 +14,15 @@ for (const [name, a] of left as Map<string, Buffer>) {
   const b: Buffer = right.get(name);
   if (b?.length !== a.length) throw new Error(name + " has another size");
   let different = 0;
+  let visible = 0;
   let largest = 0;
   for (let at = 0; at < a.length; at += 4) {
     const by = Math.max(...[0, 1, 2, 3].map((i) => Math.abs(a[at + i]! - b[at + i]!)));
     if (by) different++;
+    if (by > 8) visible++;
     largest = Math.max(largest, by);
   }
-  console.log(`${name}: ${different} of ${a.length / 4} pixels differ, by at most ${largest}`);
+  console.log(
+    `${name}: ${different} of ${a.length / 4} pixels differ, ${visible} by more than 8, at most ${largest}`,
+  );
 }
