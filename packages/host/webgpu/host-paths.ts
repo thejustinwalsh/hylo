@@ -1,4 +1,5 @@
 import { dlopen } from "bun:ffi";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { platformOf } from "../../bundler/src/platforms.ts";
 import { appFolders } from "./app-folders.ts";
@@ -15,8 +16,11 @@ const bundled = Bun.isStandaloneExecutable
   : process.env.HYLO_NATIVE_LIB;
 export const libraryDirectory = bundled ?? join(import.meta.dir, ".reports");
 
+/** Blitz has a file of its own, or is inside wgpu-native (../one-wgpu). */
 export const domLibrary = bundled
-  ? join(bundled, platform.libraries.dom)
+  ? [platform.libraries.dom, platform.wgpuLibraries.native]
+      .map((file) => join(bundled, file))
+      .find(existsSync)!
   : join(import.meta.dir, "../blitz-dom/target/release", platform.libraries.dom);
 
 export const reportDirectory = Bun.isStandaloneExecutable

@@ -4,6 +4,7 @@ import { CString, dlopen, ptr, toArrayBuffer, type Pointer } from "bun:ffi";
 import { domLibrary } from "../webgpu/host-paths.ts";
 import { asPointer } from "../webgpu/ffi-pointer.ts";
 import { existsSync } from "node:fs";
+import { sharedGpu } from "./shared-gpu.ts";
 import type { MutationObserver, ResizeObserver } from "./observers.ts";
 import type { UbEvent } from "ubrowser/core";
 
@@ -855,10 +856,24 @@ export class DomDocument {
   paint(time: number): number {
     return native.dom_paint(this.pointer, time);
   }
-  /** Write a layer's premultiplied RGBA to `pixels`, if it changed. */
-  layer(index: number, pixels: Uint8Array): { changed: boolean; backdrop?: Backdrop } {
+  /**
+   * Paint on this GPU device from now on, so that `layer` can write to its
+   * textures. Returns false if the library cannot do that.
+   */
+  share(device: { readonly handle: Pointer }): boolean {
+    sharedGpu?.dom_share_device(this.pointer, device.handle);
+    return !!sharedGpu;
+  }
+  /** Write a layer's premultiplied RGBA to `target`, if it changed. */
+  layer(
+    index: number,
+    target: Uint8Array | { readonly handle: Pointer },
+  ): { changed: boolean; backdrop?: Backdrop } {
     const values = new Float32Array(40);
-    const changed = native.dom_layer(this.pointer, index, values, ptr(pixels), pixels.length);
+    const changed =
+      target instanceof Uint8Array
+        ? native.dom_layer(this.pointer, index, values, ptr(target), target.length)
+        : sharedGpu!.dom_layer_texture(this.pointer, index, values, target.handle);
     const [left, top, right, bottom, blur, opacity, ...rest] = values as unknown as number[];
     if (blur! < 0) return { changed };
     const area = { left: left!, top: top!, right: right!, bottom: bottom! };

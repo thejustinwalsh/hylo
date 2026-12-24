@@ -2,6 +2,8 @@
 # Build the native libraries of this system's platform package:
 # SDL3, the window library and the Blitz DOM library.
 # Usage: build.sh [output folder]   (default: ../platforms/<system>-<cpu>/lib)
+# HYLO_ONE_WGPU=1 builds wgpu-native from source with the Blitz DOM library inside it, see
+# ../../host/one-wgpu. That also needs libclang.
 # Needs cmake, a C compiler, cargo and curl. On Linux, run it through build-linux.sh.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -88,27 +90,43 @@ cmake -S "$here" -B "$work/window-build" -DCMAKE_BUILD_TYPE=Release \
   -DHYLO_WINDOW_SOURCE="$repository/packages/host/webgpu" ${cmake_options[@]+"${cmake_options[@]}"}
 cmake --build "$work/window-build" --config Release --parallel "$jobs"
 
-bash "$repository/packages/host/blitz-dom/patch-crates.sh"
-CARGO_TARGET_DIR="$work/blitz-target" cargo build --release --locked --jobs "$jobs" \
-  --manifest-path "$repository/packages/host/blitz-dom/Cargo.toml"
+if [[ -n "${HYLO_ONE_WGPU:-}" ]]; then
+  source="$repository/packages/host/one-wgpu"
+  bash "$source/fetch.sh"
+  built="$work/one-target/release/libhylo_one_wgpu"
+  dom=libwgpu_native
+else
+  source="$repository/packages/host/blitz-dom"
+  bash "$source/patch-crates.sh"
+  built="$work/blitz-target/release/libhylo_blitz_dom"
+  dom=libhylo_blitz_dom
+fi
+CARGO_TARGET_DIR="$(dirname "$(dirname "$built")")" cargo build --release --locked --jobs "$jobs" \
+  --manifest-path "$source/Cargo.toml"
+# The packages and the host tell the two builds apart by these files.
+rm -f "$out"/libhylo_blitz_dom.* "$out"/libwgpu_native.* "$out"/wgpu_native.*
 
 case $system in
   darwin)
-    cp -f "$work/sdl/lib/libSDL3.0.dylib" "$work/window-build/libhylo_webgpu_window.dylib" \
-      "$work/blitz-target/release/libhylo_blitz_dom.dylib" "$out/"
-    install_name_tool -id @rpath/libhylo_blitz_dom.dylib "$out/libhylo_blitz_dom.dylib"
+    cp -f "$work/sdl/lib/libSDL3.0.dylib" "$work/window-build/libhylo_webgpu_window.dylib" "$out/"
+    cp -f "$built.dylib" "$out/$dom.dylib"
+    install_name_tool -id "@rpath/$dom.dylib" "$out/$dom.dylib"
     strip -x "$out"/*.dylib
     for library in "$out"/*.dylib; do codesign --force --sign - "$library"; done
     ;;
   linux)
     # cp follows the links to the one real file, which is loaded by its SONAME.
-    cp -fL "$work/sdl/lib/libSDL3.so.0" "$work/window-build/libhylo_webgpu_window.so" \
-      "$work/blitz-target/release/libhylo_blitz_dom.so" "$out/"
+    cp -fL "$work/sdl/lib/libSDL3.so.0" "$work/window-build/libhylo_webgpu_window.so" "$out/"
+    cp -f "$built.so" "$out/$dom.so"
     strip --strip-unneeded "$out"/*.so*
     ;;
   win32)
     cp -f "$work/sdl/bin/SDL3.dll" "$work/window-build/Release/libhylo_webgpu_window.dll" "$out/"
-    cp -f "$work/blitz-target/release/hylo_blitz_dom.dll" "$out/libhylo_blitz_dom.dll"
+    if [[ $dom == libwgpu_native ]]; then
+      cp -f "$work/one-target/release/hylo_one_wgpu.dll" "$out/wgpu_native.dll"
+    else
+      cp -f "$work/blitz-target/release/hylo_blitz_dom.dll" "$out/libhylo_blitz_dom.dll"
+    fi
     ;;
 esac
 cp -f "$work/sdl-source/LICENSE.txt" "$out/../LICENSE-SDL3.txt"

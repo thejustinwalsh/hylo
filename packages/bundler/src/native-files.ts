@@ -50,14 +50,21 @@ export function findNativeFiles(manifest: string, system: System = currentSystem
   };
   const own = folder(wanted);
   const fromPlatform = createRequire(join(own, "package.json"));
+  // A package built with HYLO_ONE_WGPU has a wgpu-native of its own, with Blitz in it.
+  const one = existsSync(join(own, "lib", platform.wgpuLibraries.native));
   const files: NativeFiles = {
-    platform,
+    platform: one
+      ? {
+          ...platform,
+          libraries: { ...platform.libraries, dom: platform.wgpuLibraries.native },
+        }
+      : platform,
     libraries: join(own, "lib"),
     wgpu: join(folder(platform.wgpu, fromPlatform), "lib"),
     bun: join(folder(platform.bun.package, fromPlatform), platform.bun.executable),
   };
   const expected = [
-    ...Object.values(platform.libraries).map((file) => join(files.libraries, file)),
+    ...Object.values(files.platform.libraries).map((file) => join(files.libraries, file)),
     ...Object.values(platform.wgpuLibraries).map((file) => join(files.wgpu, file)),
     files.bun,
   ];
