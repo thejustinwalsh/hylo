@@ -1,0 +1,35 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { transformNativeCss } from "../dom-composition/native-css.mjs";
+
+/**
+ * Reads a built page, inlines its stylesheets and takes out its module scripts.
+ * Blitz has no network provider here, and the runtime loads the scripts itself.
+ */
+export function inlinePage(path: string) {
+  const scripts: string[] = [];
+  const local = (url: string) => {
+    if (/^[a-z][a-z+.-]*:|^\/\//i.test(url))
+      throw new Error(`${path} loads ${url} from the network`);
+    return resolve(dirname(path), url.replace(/[?#].*/, "").replace(/^\//, "./"));
+  };
+  const attribute = (tag: string, name: string) =>
+    new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`, "i").exec(tag)?.[1];
+  const source = readFileSync(path, "utf8");
+  const html = source
+    .replace(/<script\b[^>]*>\s*<\/script>/gi, (tag) => {
+      const src = attribute(tag, "src");
+      if (src) scripts.push(local(src));
+      return "";
+    })
+    .replace(/<link\b[^>]*>/gi, (tag) => {
+      const href = attribute(tag, "href");
+      if (attribute(tag, "rel")?.toLowerCase() !== "stylesheet" || !href) return "";
+      return `<style>${readFileSync(local(href), "utf8")}</style>`;
+    })
+    .replace(
+      /(<style\b[^>]*>)([^]*?)<\/style>/gi,
+      (_, open, css) => `${open}${transformNativeCss(css).css}</style>`,
+    );
+  return { html, scripts, title: /<title>([^<]*)/i.exec(source)?.[1]?.trim() || "Hylo" };
+}

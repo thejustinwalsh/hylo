@@ -1,0 +1,12 @@
+{
+  "name": "@hylo/bundler",
+  "version": "0.0.0",
+  "private": true,
+  "bin": {
+    "hylo": "src/cli.ts"
+  },
+  "type": "module",
+  "dependencies": {
+    "@hylo/plugin-vite": "workspace:*"
+  }
+}

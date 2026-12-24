@@ -1,0 +1,231 @@
+// Runs a page in the native window: Blitz owns the document, the page's WebGPU
+// canvas renders to the window surface, and the painted document is drawn over it.
+import {
+  install,
+  makeEventTarget,
+  pointerFromState,
+  type UbEvent,
+} from "../../../packages/ubrowser/core.ts";
+import { globals, readTexture } from "../webgpu/binding.ts";
+import { createHost } from "../webgpu/host.ts";
+import { audio } from "../webgpu/audio/provider.ts";
+import { DomDocument, DomElement, type DomEvent } from "./dom.ts";
+import { patchWgpuBun } from "./gpu.ts";
+import { CanvasElement, ImageElement } from "./media.ts";
+import { Overlay } from "./overlay.ts";
+import type { Recorder } from "./record.ts";
+
+export interface PageOptions {
+  title: string;
+  /** HTML with its stylesheets inlined and its scripts removed. */
+  html: string;
+  baseUrl: string;
+  /** The PNG that the build baked for a 2D drawing. */
+  drawing(key: string): Uint8Array | undefined;
+  /**
+   * Compose frames into a texture instead of presenting them. A locked or
+   * covered display gives the window no drawable.
+   */
+  offscreen?: boolean;
+  seconds?: number;
+  /** Drives the input for a test or a recording. */
+  play?: (page: PlayApi) => Promise<unknown>;
+  createRecorder?: (metrics: { pixelWidth: number; pixelHeight: number }) => Recorder;
+}
+
+export interface PlayApi {
+  window: typeof globalThis;
+  document: DomDocument;
+  sleep(ms: number): Promise<unknown>;
+  press(scancode: number): void;
+  point(clientX: number, clientY: number, buttons?: number): void;
+}
+
+/** Install the browser APIs. Load the page's scripts next, then call the result. */
+export function openPage(options: PageOptions) {
+  const { html, offscreen = false, seconds = Infinity, play } = options;
+  const host = createHost({ title: options.title, width: 1280, height: 800 });
+  Object.assign(globalThis, host.globals);
+  patchWgpuBun(options.drawing);
+
+  let rendered = false;
+  const scale = () => host.metrics.pixelWidth / host.metrics.width;
+  const document = new DomDocument(
+    html,
+    { pixelWidth: host.metrics.pixelWidth, pixelHeight: host.metrics.pixelHeight, scale: scale() },
+    (owner, handle, tag) =>
+      tag === "canvas"
+        ? new CanvasElement(owner, handle, windowContext)
+        : tag === "img"
+          ? new ImageElement(owner, handle)
+          : new DomElement(owner, handle),
+  );
+
+  let presenting: CanvasElement | undefined;
+  let spare: GPUTexture | undefined;
+  function windowContext(canvas: CanvasElement) {
+    if (presenting && presenting !== canvas)
+      throw new Error("The window presents one WebGPU canvas");
+    presenting = canvas;
+    document.cutout(canvas);
+    return {
+      canvas,
+      // Nothing is painted behind the window, so its surface is always opaque.
+      configure: (configuration: { usage?: number }) =>
+        offscreen ||
+        host.context.configure({
+          ...(configuration as Parameters<typeof host.context.configure>[0]),
+          usage:
+            (configuration.usage ?? globals.GPUTextureUsage.RENDER_ATTACHMENT) |
+            (options.createRecorder ? globals.GPUTextureUsage.COPY_SRC : 0),
+          alphaMode: "opaque",
+        }),
+      unconfigure: () => host.context.unconfigure(),
+      getCurrentTexture() {
+        rendered = true;
+        if (!offscreen && host.context.prepareFrame()) {
+          return host.context.getCurrentTexture();
+        }
+        // The first frame configures the surface, which can leave it without a
+        // drawable. A page can always render, so give it a texture instead.
+        const { pixelWidth: width, pixelHeight: height } = host.metrics;
+        if (spare?.width !== width || spare.height !== height) {
+          spare?.destroy();
+          spare = (host.device as unknown as GPUDevice).createTexture({
+            size: { width, height },
+            format: host.gpu.getPreferredCanvasFormat() as GPUTextureFormat,
+            usage: globals.GPUTextureUsage.RENDER_ATTACHMENT | globals.GPUTextureUsage.COPY_SRC,
+          });
+        }
+        return spare;
+      },
+    };
+  }
+
+  const events = makeEventTarget();
+  host.platform.document = Object.assign(document, events) as never;
+  let pressed = false;
+  const canvas = host.platform.canvas;
+  canvas.dispatchEvent = (event: UbEvent) => {
+    const { clientX, clientY } = event as UbEvent & { clientX: number; clientY: number };
+    if (event.type === "pointerdown") pressed = true;
+    if (event.type === "pointerup") pressed = false;
+    const target = document.pointerTarget(clientX, clientY, pressed);
+    return target ? target.dispatchEvent(event as DomEvent) : true;
+  };
+
+  const stored = new Map<string, string>();
+  Object.assign(globalThis, {
+    localStorage: {
+      getItem: (key: string) => stored.get(String(key)) ?? null,
+      setItem: (key: string, value: unknown) => void stored.set(String(key), String(value)),
+      removeItem: (key: string) => void stored.delete(String(key)),
+      clear: () => stored.clear(),
+    },
+    // Desktop defaults. No query of the pointer or motion preference matches.
+    matchMedia: (media: string) => ({ media, matches: false, ...makeEventTarget() }),
+    HTMLElement: DomElement,
+    HTMLCanvasElement: CanvasElement,
+    HTMLImageElement: ImageElement,
+  });
+
+  const frames = { count: 0, painted: 0, paint: 0, script: 0 };
+  const errors: string[] = [];
+  // Libraries such as three.js log a failure and carry on without drawing.
+  const logError = console.error;
+  console.error = (...values: unknown[]) => {
+    const message = values.map(String).join(" ");
+    // wgpu-bun announces its adapter on stderr.
+    if (!message.startsWith("wgpu-bun: device on ")) errors.push(message);
+    logError(...values);
+  };
+  let overlay: Overlay | undefined;
+  let recorder: Recorder | undefined;
+  canvas.present = () => {
+    if (!rendered) return;
+    rendered = false;
+    overlay ??= new Overlay(host.device!, host.gpu.getPreferredCanvasFormat());
+    const onscreen = !offscreen && host.context.prepareFrame();
+    const texture = onscreen
+      ? host.context.getCurrentTexture()
+      : (spare as unknown as ReturnType<typeof host.context.getCurrentTexture>);
+    const start = performance.now();
+    if (overlay.draw(document, start, texture)) frames.painted++;
+    frames.paint += performance.now() - start;
+    recorder?.capture(host.device!, texture);
+    if (onscreen) host.context.presentFrame();
+    frames.count++;
+  };
+
+  type Pointer = { clientX: number; clientY: number; buttons: number };
+  const scripted: { pointer?: Pointer } = {};
+  if (play) {
+    host.optional.input!.pointer = pointerFromState(
+      () => scripted.pointer ?? { clientX: 0, clientY: 0, buttons: 0 },
+    );
+  }
+  const session = install(host.platform, {
+    ...host.optional,
+    audio,
+    baseUrl: options.baseUrl,
+  });
+  addEventListener("resize", () =>
+    document.resize(host.metrics.pixelWidth, host.metrics.pixelHeight, scale()),
+  );
+  addEventListener("error", (event) => errors.push(String((event as ErrorEvent).message)));
+
+  return async function run() {
+    host.device!.onuncapturederror = (event) => errors.push(event.error.message);
+    recorder = options.createRecorder?.(host.metrics);
+
+    const started = performance.now();
+    let done = false;
+    const script = play?.({
+      window: globalThis,
+      document,
+      sleep: (ms: number) => new Promise((wake) => setTimeout(wake, ms)),
+      press(scancode: number) {
+        host.pushKey(scancode, true);
+        host.pushKey(scancode, false);
+      },
+      point: (clientX: number, clientY: number, buttons = 0) =>
+        void (scripted.pointer = { clientX, clientY, buttons }),
+    })
+      .then(
+        (result: unknown) => console.log("script:", JSON.stringify(result)),
+        (error: unknown) => errors.push(String((error as Error)?.stack ?? error)),
+      )
+      .finally(() => (done = true));
+
+    while (!done && performance.now() - started < seconds * 1000 && !errors.length) {
+      const before = performance.now();
+      if (host.step(session, before) === "closed") break;
+      frames.script += performance.now() - before;
+      await recorder?.settle();
+      // Presentation waits for the display. Off screen, pace at 60 Hz.
+      const wait = offscreen ? 1000 / 60 - (performance.now() - before) : 0;
+      await new Promise((next) => (wait > 1 ? setTimeout(next, wait) : setImmediate(next)));
+    }
+    void script;
+    const elapsed = (performance.now() - started) / 1000;
+    await recorder?.finish();
+    const report = {
+      target:
+        (offscreen ? "texture " : "window ") +
+        host.metrics.pixelWidth +
+        "x" +
+        host.metrics.pixelHeight,
+      seconds: +elapsed.toFixed(1),
+      presented: frames.count,
+      fps: +(frames.count / elapsed).toFixed(1),
+      documentPaints: frames.painted,
+      paintMs: +(frames.paint / frames.count).toFixed(2),
+      frameMs: +(frames.script / frames.count).toFixed(2),
+      rssMb: Math.round(process.memoryUsage().rss / 1e6),
+      acquisitions: host.context.acquisitions,
+      errors,
+    };
+    document.close();
+    return report;
+  };
+}

@@ -1,0 +1,98 @@
+// Runs in the pinned Bun: compiles a built page and the native host into one
+// executable. build.ts passes the options as JSON.
+import { rmSync } from "node:fs";
+import { relative, dirname } from "node:path";
+import { inlinePage } from "../../../examples/ubrowser/blitz-dom/inline-page.ts";
+
+const { page, entry, outfile, play } = JSON.parse(process.argv[2]!) as {
+  page: string;
+  entry: string;
+  outfile: string;
+  play?: string;
+};
+const { html, scripts, title } = inlinePage(page);
+const specifier = (path: string) => {
+  const from = relative(dirname(entry), path);
+  return JSON.stringify(from.startsWith(".") ? from : "./" + from);
+};
+const source = `
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { openPage } from "./page.ts";
+${play ? `import play from ${specifier(play)};` : ""}
+const resources = join(dirname(process.execPath), "resources");
+const seconds = process.argv.find((arg) => arg.startsWith("--hylo-seconds="));
+const run = openPage({
+  title: ${JSON.stringify(title)},
+  html: ${JSON.stringify(html)},
+  baseUrl: pathToFileURL(join(resources, "index.html")).href,
+  drawing(key) {
+    try {
+      return readFileSync(join(resources, "hylo-canvas", key + ".png"));
+    } catch {
+      return undefined;
+    }
+  },
+  offscreen: process.argv.includes("--hylo-offscreen"),
+  seconds: seconds ? Number(seconds.slice(15)) : Infinity,
+  ${play ? "play," : ""}
+});
+${scripts.map((script) => `await import(${specifier(script)});`).join("\n")}
+const report = await run();
+if (seconds || ${!!play}) console.log(JSON.stringify(report));
+process.exit(report.errors.length ? 1 : 0);
+`;
+await Bun.write(entry, source);
+try {
+  const result = await Bun.build({
+    entrypoints: [entry],
+    target: "bun",
+    minify: true,
+    plugins: [
+      {
+        name: "hylo:audio",
+        setup(build) {
+          // The package names the binary of every platform, and each would be embedded.
+          build.onLoad({ filter: /node-web-audio-api\/load-native\.js$/ }, () => ({
+            loader: "js",
+            contents: `import native from "./node-web-audio-api.${process.platform}-${process.arch}.node";\nexport default native;`,
+          }));
+          // It also calls handlers by a run-time name, which keeps the whole runtime.
+          build.onLoad({ filter: /node-web-audio-api\/js\/lib\/events\.js$/ }, async ({ path }) => {
+            const code = await Bun.file(path).text();
+            const dynamic =
+              /if \(isFunction\(eventTarget\[`on\$\{event\.type\}`\]\)\) \{\s*eventTarget\[`on\$\{event\.type\}`\]\(event\);\s*\}/;
+            if (!dynamic.test(code))
+              throw new Error("node-web-audio-api changed its event dispatch");
+            const names = [
+              "ended",
+              "statechange",
+              "sinkchange",
+              "update",
+              "complete",
+              "processorerror",
+              "audioprocess",
+            ];
+            const cases = names
+              .map((name) => `case "${name}": handler = eventTarget.on${name}; break;`)
+              .join(" ");
+            return {
+              loader: "js",
+              contents: code.replace(
+                dynamic,
+                () =>
+                  `let handler; switch (event.type) { ${cases} } if (isFunction(handler)) handler.call(eventTarget, event);`,
+              ),
+            };
+          });
+        },
+      },
+    ],
+    compile: { outfile, aot: true, trim: true },
+  } as Bun.BuildConfig);
+  for (const log of result.logs) console.error(String(log));
+  if (!result.success) process.exitCode = 1;
+} finally {
+  rmSync(entry, { force: true });
+}
