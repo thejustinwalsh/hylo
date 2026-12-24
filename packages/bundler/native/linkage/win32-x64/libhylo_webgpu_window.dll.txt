@@ -1,0 +1,5 @@
+# linkage v1
+format pe
+import kernel32.dll
+import sdl3.dll
+import wgpu_native.dll

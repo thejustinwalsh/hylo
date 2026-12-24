@@ -1,0 +1,15 @@
+# linkage v1
+format pe
+import api-ms-win-core-synch-l1-2-0.dll
+import api-ms-win-core-winrt-error-l1-1-0.dll
+import bcryptprimitives.dll
+import combase.dll
+import dwrite.dll
+import dxgi.dll
+import gdi32.dll
+import kernel32.dll
+import ntdll.dll
+import oleaut32.dll
+import opengl32.dll
+import setupapi.dll
+import user32.dll
