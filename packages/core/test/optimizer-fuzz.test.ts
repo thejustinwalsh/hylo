@@ -33,7 +33,7 @@ describe("generated programs behave the same after optimization", () => {
 
   // Few programs let the passes that need a vouched-for prototype apply.
   // These seeds do, so the run always compares those rewrites too.
-  const RARE = [53, 54, 69, 70];
+  const RARE = [51, 84, 116, 118];
   const groups = [
     ...starts.map((first) => Array.from({ length: CHUNK }, (_unused, index) => first + index)),
     RARE,

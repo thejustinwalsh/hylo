@@ -55,7 +55,11 @@ function layout() {
   const radius = 2 + objects.length * 0.25;
   objects.forEach((mesh, index) => {
     const angle = (index / objects.length) * Math.PI * 2;
-    mesh.position.set(Math.cos(angle) * radius, Math.sin(angle * 2) * 0.5, Math.sin(angle) * radius);
+    mesh.position.set(
+      Math.cos(angle) * radius,
+      Math.sin(angle * 2) * 0.5,
+      Math.sin(angle) * radius,
+    );
   });
 }
 
@@ -83,7 +87,12 @@ const clip = new THREE.AnimationClip("bounce", 2, [
 const action = mixer.clipAction(clip);
 action.setLoop(THREE.LoopOnce, 1);
 const path = new THREE.CatmullRomCurve3(
-  [new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, -1)],
+  [
+    new THREE.Vector3(-1, 0, 0),
+    new THREE.Vector3(0, 1, 1),
+    new THREE.Vector3(1, 0, 0),
+    new THREE.Vector3(0, -1, -1),
+  ],
   true,
 );
 const target = new THREE.Vector3();
@@ -163,17 +172,38 @@ window.addEventListener("pointerdown", (event) => {
 
 window.addEventListener("keydown", (event) => {
   switch (event.code) {
-    case "ArrowLeft": orbit.azimuth -= 0.2; break;
-    case "ArrowRight": orbit.azimuth += 0.2; break;
-    case "ArrowUp": orbit.polar = THREE.MathUtils.clamp(orbit.polar - 0.15, 0.2, 2.9); break;
-    case "ArrowDown": orbit.polar = THREE.MathUtils.clamp(orbit.polar + 0.15, 0.2, 2.9); break;
-    case "Equal": orbit.distance = THREE.MathUtils.clamp(orbit.distance - 1, 3, 20); break;
-    case "Minus": orbit.distance = THREE.MathUtils.clamp(orbit.distance + 1, 3, 20); break;
-    case "KeyA": if (objects.length < 14) addObject(); break;
-    case "KeyD": removeObject(); break;
-    case "KeyS": state.spin = -state.spin; break;
-    case "Space": action.reset().play(); break;
-    default: break;
+    case "ArrowLeft":
+      orbit.azimuth -= 0.2;
+      break;
+    case "ArrowRight":
+      orbit.azimuth += 0.2;
+      break;
+    case "ArrowUp":
+      orbit.polar = THREE.MathUtils.clamp(orbit.polar - 0.15, 0.2, 2.9);
+      break;
+    case "ArrowDown":
+      orbit.polar = THREE.MathUtils.clamp(orbit.polar + 0.15, 0.2, 2.9);
+      break;
+    case "Equal":
+      orbit.distance = THREE.MathUtils.clamp(orbit.distance - 1, 3, 20);
+      break;
+    case "Minus":
+      orbit.distance = THREE.MathUtils.clamp(orbit.distance + 1, 3, 20);
+      break;
+    case "KeyA":
+      if (objects.length < 14) addObject();
+      break;
+    case "KeyD":
+      removeObject();
+      break;
+    case "KeyS":
+      state.spin = -state.spin;
+      break;
+    case "Space":
+      action.reset().play();
+      break;
+    default:
+      break;
   }
 });
 

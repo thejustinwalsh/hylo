@@ -139,6 +139,32 @@ describe("inline: an argument keeps its place in the order of evaluation", () =>
   });
 });
 
+describe("inline: an argument is one operand, whatever surrounds its parameter", () => {
+  it("keeps a negative argument whole under `**`, which rejects a bare `-1 ** 2`", () => {
+    const { applied, code } = same(
+      "function sq(a) { return a ** 2; }\nfunction probe(H) { return [sq(-3), sq(-H.v(1, 2)), sq(2 + 1)]; }",
+      [inlinePass],
+    );
+    expect(applied).toContain("inline");
+    expect(code.replace(/\s+/g, " ")).toContain("(-3) ** 2");
+  });
+
+  it("keeps the throw of a read on the result of an optional chain", () => {
+    same(
+      "function c(p) { return p.c; }\nfunction probe(H) { const o = H.v(1, undefined); try { return c(o?.b); } catch (e) { return H.caught(e); } }",
+      [inlinePass],
+    );
+  });
+
+  it("keeps a compound argument whole under a tighter operator", () => {
+    const { applied } = same(
+      "function twice(a, b) { return a * b; }\nfunction neg(a) { return -a; }\nfunction probe(H) { const n = H.v(1, 4); return [twice(n + 1, n - 1), neg(n - 7), twice(n ? 2 : 3, 5)]; }",
+      [inlinePass],
+    );
+    expect(applied).toContain("inline");
+  });
+});
+
 describe("inline: a helper with locals needs plain primitive arguments", () => {
   const affine =
     "function affine(x, scale) { const doubled = x * scale; const shifted = doubled + 3; return shifted * shifted; }\n";
@@ -574,5 +600,23 @@ describe("loop-unroll keeps what the loop did", () => {
       "function probe(H) { const fs = []; for (var i = 0; i < 3; i++) { fs.push(() => i); } return fs.map((f) => f()); }",
       [loopUnrollPass],
     );
+  });
+});
+
+describe("names that the module loader declares", () => {
+  it("optimizes a CommonJS file that reads `module` and `exports` on their own", () => {
+    // The checker gives `exports` the file as its declaration. A pass once
+    // crashed asking where that declaration sits.
+    for (const fileName of ["probe.cjs", "probe.js"]) {
+      const out = transform(
+        {
+          code: "const before = [exports, module];\nexports.half = function (a) { return a / 2; };\nmodule.exports.two = 1 + 1;\n",
+          fileName,
+        },
+        { createOracle: createStradaOracle, passes: defaultOptimizationPasses },
+      );
+      expect(out.code).toContain("const before = [exports, module]");
+      expect(out.code).toContain("module.exports.two = 2");
+    }
   });
 });

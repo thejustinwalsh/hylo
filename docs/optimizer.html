@@ -75,7 +75,7 @@ import { hylo } from 'hylo-optimizer/vite';
       <div class="result"><b>64 command records replaced with three field arrays in run(64).</b><span>Node returned 14112 for run(64).</span></div>
     </div>
 
-    <p class="explain">The buffer stays local and its commands are accessed through their fixed fields.</p>
+    <p class="explain">The buffer stays local and its commands are accessed through their fixed fields. The default pipeline skips this: the caller must first state that built-in prototypes are left alone.</p>
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/command-buffer-sroa.ts">command-buffer-sroa</a></p>
   </section><section class="optimization-item" id="tuple-replacement">
     <h2>Scalar replacement of tuples</h2>
@@ -95,7 +95,7 @@ import { hylo } from 'hylo-optimizer/vite';
       <div class="result"><b>Three field initializations combined into one object literal.</b><span>Node returned 65 for run(16, true).</span></div>
     </div>
 
-    <p class="explain">The change must preserve observable property access. The compiler checks that a conditional field is not reflectively observed.</p>
+    <p class="explain">The change must preserve observable property access. The compiler checks that a conditional field is not reflectively observed. The default pipeline skips this: the caller must first state that built-in prototypes are left alone.</p>
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/shape-stabilization.ts">shape-stabilization</a></p>
   </section><section class="optimization-item" id="inlining">
     <h2>Function inlining</h2>
@@ -190,7 +190,7 @@ import { hylo } from 'hylo-optimizer/vite';
       <div class="result"><b>The empty object and subsequent property writes become scalar initialization.</b><span>Node returned 14 for run(6).</span></div>
     </div>
 
-    <p class="explain">Each field is initialized before use.</p>
+    <p class="explain">Each field is initialized before use. The default pipeline skips this: the caller must first state that built-in prototypes are left alone.</p>
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/scratch-elision.ts">scratch-elision</a></p>
   </section><section class="optimization-item" id="split-record">
     <h3>Eliminate records assigned after declaration</h3>
@@ -210,7 +210,7 @@ import { hylo } from 'hylo-optimizer/vite';
       <div class="result"><b>The object construction and property reads/writes become scalar assignments.</b><span>Node returned 14 for run(6).</span></div>
     </div>
 
-    <p class="explain">The object reference never leaves the function.</p>
+    <p class="explain">The object reference never leaves the function. The default pipeline skips this: the caller must first state that built-in prototypes are left alone.</p>
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/scratch-elision.ts">scratch-elision</a></p>
   </section><section class="optimization-item" id="initializer-order">
     <h3>Eliminate a record with effectful field initializers</h3>
@@ -240,7 +240,7 @@ import { hylo } from 'hylo-optimizer/vite';
       <div class="result"><b>Separate branch field assignments replaced by a single initialized record.</b><span>Node returned 12 for run(true).</span></div>
     </div>
 
-    <p class="explain">The two branches create the same fields in compatible order.</p>
+    <p class="explain">The two branches create the same fields in compatible order. The default pipeline skips this: the caller must first state that built-in prototypes are left alone.</p>
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/shape-stabilization.ts">shape-stabilization</a></p>
   </section><section class="optimization-item" id="enumerated-shape">
     <h3>Stabilize records with subsequent enumeration</h3>
@@ -250,7 +250,7 @@ import { hylo } from 'hylo-optimizer/vite';
       <div class="result"><b>Branch-specific writes replaced by a single literal; enumeration remains.</b><span>Node returned &quot;x,y:3&quot; for run(true).</span></div>
     </div>
 
-    <p class="explain">The before and after field names and order match.</p>
+    <p class="explain">The before and after field names and order match. The default pipeline skips this: the caller must first state that built-in prototypes are left alone.</p>
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/shape-stabilization.ts">shape-stabilization</a></p>
   </section><section class="optimization-item" id="borrowed-shape">
     <h3>Stabilize a record read by a helper in a loop</h3>
@@ -260,7 +260,7 @@ import { hylo } from 'hylo-optimizer/vite';
       <div class="result"><b>Two field additions combined into a single construction.</b><span>Node returned 32 for run().</span></div>
     </div>
 
-    <p class="explain">The helper does not mutate or retain the record.</p>
+    <p class="explain">The helper does not mutate or retain the record. The default pipeline skips this: the caller must first state that built-in prototypes are left alone.</p>
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/shape-stabilization.ts">shape-stabilization</a></p>
   </section><section class="optimization-item" id="static-key-shape">
     <h3>Initialize static numeric and string properties together</h3>
@@ -270,7 +270,7 @@ import { hylo } from 'hylo-optimizer/vite';
       <div class="result"><b>Three separate property writes replaced by literal initialization.</b><span>Node returned 6 for run().</span></div>
     </div>
 
-    <p class="explain">All property names are fixed.</p>
+    <p class="explain">All property names are fixed. The default pipeline skips this: the caller must first state that built-in prototypes are left alone.</p>
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/shape-stabilization.ts">shape-stabilization</a></p>
   </section><section class="optimization-item" id="split-shape">
     <h3>Stabilize fields following a separate assignment</h3>
@@ -280,7 +280,7 @@ import { hylo } from 'hylo-optimizer/vite';
       <div class="result"><b>Two separate field additions replaced by literal initialization.</b><span>Node returned 45 for run().</span></div>
     </div>
 
-    <p class="explain">The reference is completed before it reaches the helper.</p>
+    <p class="explain">The reference is completed before it reaches the helper. The default pipeline skips this: the caller must first state that built-in prototypes are left alone.</p>
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/shape-stabilization.ts">shape-stabilization</a></p>
   </section><section class="optimization-item" id="effectful-shape">
     <h3>Sequence effects during shape stabilization</h3>
@@ -290,7 +290,7 @@ import { hylo } from 'hylo-optimizer/vite';
       <div class="result"><b>Three separate property writes combined; the seed updates retain their order.</b><span>Node returned 14341 for run().</span></div>
     </div>
 
-    <p class="explain">Neither interleaved operation observes the partial object.</p>
+    <p class="explain">Neither interleaved operation observes the partial object. The default pipeline skips this: the caller must first state that built-in prototypes are left alone.</p>
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/shape-stabilization.ts">shape-stabilization</a></p>
   </section><section class="optimization-item" id="returned-shape">
     <h3>Initialize a returned record in one step</h3>
@@ -300,7 +300,7 @@ import { hylo } from 'hylo-optimizer/vite';
       <div class="result"><b>Two separate field additions replaced by an initialized literal.</b><span>Node returned {&quot;x&quot;:7,&quot;y&quot;:14} for run(7).</span></div>
     </div>
 
-    <p class="explain">The returned object's property names and ordering are preserved.</p>
+    <p class="explain">The returned object's property names and ordering are preserved. The default pipeline skips this: the caller must first state that built-in prototypes are left alone.</p>
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/shape-stabilization.ts">shape-stabilization</a></p>
   </section></section><section class="pattern-group" id="patterns-inline"><h2>Inlining and evaluation order</h2><section class="optimization-item" id="inline-const-prefix">
     <h3>Inline helpers with local calculations</h3>

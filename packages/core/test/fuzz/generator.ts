@@ -167,6 +167,7 @@ class Builder {
   private readonly voidHelpers: string[] = [];
   /** Helpers that take one object and return a value. */
   private readonly objectHelpers: string[] = [];
+  private inAsync = false;
   /** Helpers that return a new object. */
   private readonly makers: string[] = [];
 
@@ -321,6 +322,17 @@ class Builder {
         leaf("interface V { x: number; y: number; zz?: number; w?: number; seen?: number }"),
       );
     }
+    // Two writes of one argument. A setter on the object can run between them.
+    this.shared.push(
+      leaf(`function set2(o${any}, a${any})${this.type(": void")} { o.x = a; o.y = a; }`),
+    );
+    // `==` converts an object, so it can call the object's own `valueOf`.
+    this.shared.push(leaf(`function eq0(p${any})${any} { return p == 0 ? 1 : 2; }`));
+    // A shared variable, and a function that changes it behind a caller's back.
+    this.shared.push(
+      leaf(`let G0${num} = 1;`),
+      leaf(`function bumpG()${this.type(": number")} { G0 = G0 + 1; return G0; }`),
+    );
     this.shared.push(
       block(`class P {`, [
         ...(this.options.typed ? [leaf("x: number; y: number;")] : []),
@@ -348,6 +360,10 @@ class Builder {
         () => `return ${this.quiet([a], 2)};`,
         () => `return ${a};`,
         () => `return ${b};`,
+        // The parameters in the other order, and one of them twice.
+        () => `return ${b} ${r.pick(ARITHMETIC)} ${a};`,
+        () => `return [${b}, ${a}];`,
+        () => `return ${a} + ${b} + ${a};`,
         () => `return ${this.quiet([a, b], 1)} ? ${a} : ${b};`,
         () => `return ${a}.x + ${b};`,
         () => `return ${a} == ${b};`,
@@ -379,6 +395,8 @@ class Builder {
       const t = this.name("t");
       const body = r.pick([
         () => `${o}.x = ${a}; ${o}.y = ${o}.x + ${a};`,
+        () => `${o}.x = ${a}; ${o}.y = ${a};`,
+        () => `${o}.x = ${a}; ${o}.y = ${a};`,
         () => `${o}.y = ${a}; ${o}.x = ${a};`,
         () => `${o}.x += ${a}; H.log("w", ${a});`,
         () => `const ${t} = ${o}.x; ${o}.x = ${o}.y; ${o}.y = ${t} + ${a};`,
@@ -387,10 +405,17 @@ class Builder {
         () => `H.keep(${o}); ${o}.x = ${a};`,
         () => `${a} = ${a} + 1; ${o}.x = ${a};`,
         () => `H.log("w", ${a}); H.log("w", ${a});`,
+        // The argument is read again after a call that may have changed it.
+        () => `${o}.x = ${a}; bumpG(); ${o}.y = ${a};`,
+        () => `H.log("w", ${a}); bumpG(); H.log("w", ${a});`,
         () => `let ${t} = ${a}; ${t} += ${o}.x; ${o}.y = ${t};`,
       ])();
+      // A strict helper in a sloppy file: its failed writes throw, the caller's do not.
+      const directive = !this.options.strict && !this.options.typed && r.chance(0.3);
       this.shared.push(
-        leaf(`function ${name}(${o}${any}, ${a}${any})${this.type(": void")} { ${body} }`),
+        leaf(
+          `function ${name}(${o}${any}, ${a}${any})${this.type(": void")} { ${directive ? '"use strict"; ' : ""}${body} }`,
+        ),
       );
       this.voidHelpers.push(name);
     }
@@ -443,6 +468,17 @@ class Builder {
   // ---- statements -------------------------------------------------------
 
   /** A few statements that do something visible with what is in scope. */
+  /** A resource that records when it is disposed. In an async function it may be awaited. */
+  private disposable(name: string): string {
+    if (this.inAsync && this.r.chance(0.3)) {
+      // Nothing to dispose, but leaving the block still waits one turn.
+      return `Promise.resolve().then(() => H.log("micro", ${this.tick()})); { await using ${name} = null; } H.log("after", 1);`;
+    }
+    return this.inAsync && this.r.chance(0.6)
+      ? `await using ${name} = { async [Symbol.asyncDispose]() { H.t(${this.tick()}); } };`
+      : `using ${name} = { [Symbol.dispose]() { H.t(${this.tick()}); } };`;
+  }
+
   private filler(scope: Scope, count: number, depth: number): Statement[] {
     const out: Statement[] = [];
     for (let index = 0; index < count; index++) out.push(this.statement(scope, depth));
@@ -537,12 +573,25 @@ class Builder {
     if (choice < 22) {
       const d = this.name("d");
       return block("{", [
-        leaf(`using ${d} = { [Symbol.dispose]() { H.t(${this.tick()}); } };`),
+        // Helper code that stood in for `using` would call this `push`.
+        ...(this.options.hostilePrototypes && r.chance(0.5)
+          ? [
+              leaf(
+                `{ const push = Array.prototype.push; Array.prototype.push = function (...items) { H.log("push", items.length); return push.apply(this, items); }; }`,
+              ),
+            ]
+          : []),
+        leaf(this.disposable(d)),
         ...inner(),
       ]);
     }
     if (choice < 23 && this.options.minified) {
-      return block("(function () {", inner(), "})();");
+      // The inner function is not async, whatever the unit is.
+      const outerAsync = this.inAsync;
+      this.inAsync = false;
+      const functionBody = inner();
+      this.inAsync = outerAsync;
+      return block("(function () {", functionBody, "})();");
     }
     if (choice < 24) {
       const g = this.name("g");
@@ -593,7 +642,8 @@ class Builder {
     const r = this.r;
     this.newFunction();
     const name = `unit${index}`;
-    const isAsync = r.chance(0.08);
+    const isAsync = r.chance(0.15);
+    this.inAsync = isAsync;
     const n = this.name("n");
     const base: Scope = { ...EMPTY, nums: [n], lets: [n] };
     const body: Statement[] = [
@@ -612,10 +662,53 @@ class Builder {
       () => this.commandBuffer(base),
       () => this.madeObject(base),
       () => this.earlyRead(base),
+      () => this.watchedObject(base),
+      () => this.resultAsReference(base),
+      () => this.changingArgument(base),
       () => this.filler(base, r.int(4) + 2, 3),
     ];
     for (let count = r.int(2) + 1; count > 0; count--) body.push(...r.pick(scenarios)());
+    if (r.chance(0.03)) {
+      // Direct eval reads a local by name. Nothing in the code shows the use.
+      const d = this.name("d");
+      body.push(
+        leaf(`const ${d} = ${r.pick(NUMBERS)};`),
+        leaf(`H.log("ev", eval(${JSON.stringify(d)}) + eval(${JSON.stringify(n)}));`),
+      );
+    }
+    if (!this.options.strict && !this.options.typed && r.chance(0.08)) {
+      // Names that mean something else at run time than they do on the page.
+      const [o, s] = [this.name("o"), this.name("s")];
+      const helper = r.pick(this.valueHelpers);
+      body.push(
+        r.chance(0.5)
+          ? leaf(
+              `const ${o} = { x: ${n}, y: 2 }; const ${s} = { ${o}: { x: 9, y: 9 } }; with (${s}) { H.log("with", ${o}.x + ${o}.y); }`,
+            )
+          : leaf(
+              `eval("var ${helper} = function () { return 0; }"); H.log("ev", ${helper}(1, 2));`,
+            ),
+      );
+    }
     if (isAsync) body.push(leaf(`await null; H.t(${this.tick()});`));
+    if (isAsync && r.chance(0.3)) {
+      // An object with no disposer cannot be held by `await using`: the declaration throws.
+      const o = this.name("o");
+      body.push(
+        block("try {", [
+          leaf(`await using ${o} = { x: ${n}, y: 2 };`),
+          leaf(`H.log("f", ${o}.x + ${o}.y);`),
+          leaf("} catch (e) {"),
+          leaf("H.caught(e);"),
+        ]),
+      );
+    }
+    if (isAsync && r.chance(0.5)) {
+      // An unused name, but not a dead one: a number cannot be disposed, so this throws.
+      body.push(
+        leaf(`await using ${this.name("d")} = ${r.pick(["5", "5", "null", "undefined"])};`),
+      );
+    }
     body.push(leaf(`return ${this.num(base, 1)};`));
     return {
       name,
@@ -634,12 +727,14 @@ class Builder {
       `{ ${keys.map((key) => `${key}: ${this.num(scope, 2)}`).join(", ")}` +
       r.pick(["", "", "", ", __proto__: null", `, get w() { H.t(${this.tick()}); return 1; }`]) +
       " }";
+    // `await using` on an object with no disposer throws where it is declared.
+    const awaited = this.inAsync && r.chance(0.6);
     const out: Statement[] = [
       leaf(
-        `${this.keyword(r.pick(["const", "const", "let"]))} ${o}${this.type(": V")} = ${literal};`,
+        `${awaited ? "await using" : this.keyword(r.pick(["const", "const", "let"]))} ${o}${this.type(": V")} = ${literal};`,
       ),
     ];
-    for (let count = r.int(4) + 1; count > 0; count--) {
+    for (let count = awaited ? 0 : r.int(4) + 1; count > 0; count--) {
       out.push(
         r.pick([
           () => leaf(`${o}.x = ${this.num(inner, 2)};`),
@@ -747,6 +842,24 @@ class Builder {
         ])(),
       );
     }
+    if (this.options.hostilePrototypes && r.chance(0.5)) {
+      // Array.prototype answers a read past the end, or the iteration, and cuts the array short.
+      const size = r.int(3) + 3;
+      const plain = Array.from({ length: size }, (_, k) => String(k + 1));
+      const past = r.chance(0.5);
+      const patch = past
+        ? `Object.defineProperty(Array.prototype, "${size}", { get() { H.t(${this.tick()}); if (this.length > 1) this.length = 1; return 7; }, configurable: true });`
+        : `{ const values = Array.prototype.values; Array.prototype[Symbol.iterator] = function () { H.t(${this.tick()}); if (this.length > 1) this.length = this.length - 1; return values.call(this); }; }`;
+      return [
+        leaf(patch),
+        leaf(`const ${a}${this.type(": any[]")} = [${plain.join(", ")}];`),
+        block(`for (let ${i} = 0; ${i} < ${a}.length; ${i}++) {`, [
+          leaf(`H.log("el", ${a}[${i}]);`),
+          leaf(past ? `H.log("el", ${a}[${i} + 2]);` : `H.log("el", [...${a}].length);`),
+        ]),
+        leaf(`H.log("arr", ${a}.length);`),
+      ];
+    }
     return [
       leaf(`${this.keyword("const")} ${a}${this.type(": any[]")} = [${elements.join(", ")}];`),
       block(
@@ -831,7 +944,27 @@ class Builder {
           () => leaf(`${helper}(${arg()}, ${arg()});`),
           () =>
             leaf(`${r.pick(this.voidHelpers)}(${r.pick([o, o, this.obj(inner, 1)])}, ${arg()});`),
+          () => leaf(`${r.pick(this.voidHelpers)}(${o}, G0); H.log("call", ${o});`),
+          // A setter changes the variable that is also the second argument.
+          () => {
+            const s = this.name("s");
+            const v = scope.lets[0]!;
+            return leaf(
+              `const ${s}${this.type(": any")} = { set x(q) { ${v} = ${v} + 1; H.log("set", q); }, get x() { return 5; }, y: 0 }; ` +
+                `${r.pick(this.voidHelpers)}(${s}, ${v}); H.log("call", ${s}.y, ${v});`,
+            );
+          },
           () => leaf(`H.log("call", ${helper}(${arg()}));`),
+          // Two arguments whose order shows, and a variable next to a change of it.
+          () =>
+            leaf(
+              `H.log("call", ${helper}(H.v(${this.tick()}, ${this.num(inner, 0)}), H.v(${this.tick()}, ${this.num(inner, 0)})));`,
+            ),
+          () => leaf(`H.log("call", ${helper}(${scope.lets[0]}, ${scope.lets[0]}++));`),
+          () =>
+            leaf(
+              `H.log("call", ${helper}(${scope.lets[0]}, (${scope.lets[0]} = ${this.num(inner, 0)})));`,
+            ),
           () => leaf(`H.log("call", ${helper}.call(${o}, ${arg()}, ${arg()}));`),
           () =>
             leaf(`H.log("call", ${helper}(${arg()}, ${arg()}) + ${helper}(${arg()}, ${arg()}));`),
@@ -857,10 +990,15 @@ class Builder {
     const withP = scopeWith(inner, { objs: [p] });
     const loopBody: Statement[] = [
       leaf(
-        `const ${p}${this.type(": V")} = { x: ${this.num(inner, 1)}, y: ${this.num(inner, 1)}${r.chance(0.15) ? ", toString: function named() { return 'p'; }" : ""} };`,
+        `const ${p}${this.type(": V")} = { x: ${this.num(inner, 1)}, y: ${this.num(inner, 1)}${r.pick(["", "", "", "", ", toString: function named() { return 'p'; }", ", valueOf: function named() { H.keep(this); return 0; }", ", valueOf: function named() { H.keep(this); return 0; }"])} };`,
       ),
     ];
     const clean = r.chance(0.5);
+    if (loopBody[0]!.head.includes("valueOf")) {
+      // The only use is a call that looks harmless, and hands the object to its own method.
+      loopBody.push(leaf(`H.log("u", eq0(${p}));`));
+      return [block(`for (let ${i} = 0; ${i} < ${r.int(3) + 2}; ${i}++) {`, loopBody)];
+    }
     for (let count = r.int(3) + 1; count > 0; count--) {
       loopBody.push(
         r.pick([
@@ -883,6 +1021,8 @@ class Builder {
           () => leaf(`${r.pick(this.voidHelpers)}(${p}, ${this.num(inner, 1)});`),
           () => leaf(`H.log("u", ${p}.x + ${p}.y);`),
           () => leaf(`${p}.x = ${this.num(inner, 1)};`),
+          // The object outlives its turn of the loop.
+          () => leaf(`H.keep(${p}); ${p}.x = ${i};`),
         ])(),
       );
     }
@@ -925,7 +1065,7 @@ class Builder {
           () => leaf(`(${this.num(inner, 2)});`),
           () => leaf(`H.log("k", ${this.quiet([a, b], 2)});`),
           () => leaf(`H.log("k", ${b} ? ${this.num(inner, 1)} : ${this.num(inner, 1)});`),
-          () => leaf(`using ${this.name("x")} = { [Symbol.dispose]() { H.t(${this.tick()}); } };`),
+          () => leaf(this.disposable(this.name("x"))),
           () => leaf(`H.log("k", typeof ${d} + typeof ${c});`),
           () =>
             block(
@@ -957,20 +1097,52 @@ class Builder {
           ),
         );
       }
+      if (r.chance(0.35)) {
+        // A read that no loop bound covers: past the end it gives undefined, and the field read throws.
+        const d = this.name("c");
+        out.push(
+          block("try {", [
+            leaf(`const ${d} = ${buf}[${r.int(5)}];`),
+            leaf(`H.log("cmd", ${d}.kind + ${d}.a);`),
+            leaf("} catch (e) {"),
+            leaf("H.caught(e);"),
+          ]),
+        );
+      }
       out.push(
-        block(`for (let ${i} = 0; ${i} < ${buf}.length; ${i}++) {`, [
-          leaf(`const ${c} = ${buf}[${i}];`),
-          leaf(
-            r.pick([
-              `H.log("cmd", ${c}.kind + ${c}.a);`,
-              `H.log("cmd", [${c}.kind, ${c}.a, ${c}.b]);`,
-              `if (${c}.kind === 1) { H.log("cmd", ${c}.a); } else { H.log("cmd", ${c}.b); }`,
-            ]),
-          ),
-        ]),
-        leaf(`${buf}.length = 0;`),
+        block(
+          `for (let ${i} = 0; ${i} ${r.pick(["<", "<", "<", "<", "<", "<="])} ${buf}.length; ${i}++) {`,
+          [
+            leaf(`const ${c} = ${buf}[${i}];`),
+            leaf(
+              r.pick([
+                `H.log("cmd", ${c}.kind + ${c}.a);`,
+                `H.log("cmd", [${c}.kind, ${c}.a, ${c}.b]);`,
+                `if (${c}.kind === 1) { H.log("cmd", ${c}.a); } else { H.log("cmd", ${c}.b); }`,
+              ]),
+            ),
+          ],
+        ),
+        // Mostly a reset. Sometimes a cut that keeps commands, which is not one.
+        leaf(`${buf}.length = ${r.pick(["0", "0", "0", "1", "2"])};`),
         leaf(`H.log("buf", ${buf}.length);`),
       );
+      if (r.chance(0.4)) {
+        // Stretch the buffer: the new places hold nothing, and reading a field of nothing throws.
+        const [j, d] = [this.name("j"), this.name("c")];
+        out.push(
+          leaf(`${buf}.push({ kind: 1, a: 2, b: 3 });`),
+          leaf(`${buf}.length = ${r.int(3) + 2};`),
+          block("try {", [
+            block(`for (let ${j} = 0; ${j} < ${buf}.length; ${j}++) {`, [
+              leaf(`const ${d} = ${buf}[${j}];`),
+              leaf(`H.log("cmd", ${d}.kind + ${d}.a);`),
+            ]),
+            leaf("} catch (e) {"),
+            leaf("H.caught(e);"),
+          ]),
+        );
+      }
       return out;
     }
     for (let count = r.int(3) + 1; count > 0; count--) {
@@ -1043,12 +1215,123 @@ class Builder {
     return out;
   }
 
+  /**
+   * An object whose fields are getters that record each read, declared with a
+   * type that says they are plain numbers. Reads of it sit where a pass would
+   * drop, move or copy a pure value.
+   */
+  private watchedObject(scope: Scope): Statement[] {
+    const r = this.r;
+    const g = this.name("g");
+    const helper = this.valueHelpers.length > 0 ? r.pick(this.valueHelpers) : undefined;
+    const out: Statement[] = [
+      leaf(
+        `${this.keyword("const")} ${g}${this.type(": V")} = H.go(${this.tick()}, ${this.num(scope, 1)}, ${this.num(scope, 1)});`,
+      ),
+    ];
+    for (let count = r.int(3) + 1; count > 0; count--) {
+      out.push(
+        leaf(
+          r.pick([
+            `const ${this.name("u")} = ${g}.x;`,
+            `const ${this.name("u")} = [${g}.y, ${g}.x];`,
+            `${g}.x;`,
+            `${g}.x, ${g}.y;`,
+            `H.log("w", H.v(${this.tick()}, 1) + ${g}.x);`,
+            `if (${g}.x) { H.t(${this.tick()}); }`,
+            ...(helper
+              ? [
+                  `H.log("w", ${helper}(${g}.x, H.v(${this.tick()}, 2)));`,
+                  `H.log("w", ${helper}(H.v(${this.tick()}, 2), ${g}.y));`,
+                  `${helper}(${g}.x, ${g}.y);`,
+                ]
+              : []),
+          ]),
+        ),
+      );
+    }
+    return out;
+  }
+
+  /**
+   * A call whose result is called, tagged or deleted. If the helper returns
+   * `p.x` and the call is replaced by `m.x`, then `m.x()` gets `m` as `this`
+   * and `delete m.x` removes the field.
+   */
+  private resultAsReference(scope: Scope): Statement[] {
+    const r = this.r;
+    const m = this.name("m");
+    const helper = r.pick(this.objectHelpers);
+    const use = r.pick([
+      `H.log("ref", ${helper}(${m})());`,
+      `H.log("ref", ${helper}(${m})\`t\`);`,
+      `H.log("ref", delete ${helper}(${m}), "x" in ${m});`,
+      `H.log("ref", typeof ${helper}(${m}), ${helper}(${m})?.());`,
+    ]);
+    return [
+      leaf(
+        `const ${m}${this.type(": any")} = { x: function () { return this === ${m} ? "method" : typeof this; }, y: ${this.num(scope, 0)} };`,
+      ),
+      block("try {", [leaf(use), leaf("} catch (e) {"), leaf("H.caught(e);")]),
+    ];
+  }
+
+  /** A setter changes the variable that is also passed as the value to store. */
+  private changingArgument(scope: Scope): Statement[] {
+    const s = this.name("s");
+    const v = scope.lets[0]!;
+    return [
+      leaf(
+        `const ${s}${this.type(": any")} = { set x(q) { ${v} = ${v} + 1; H.log("set", q); }, get x() { return 5; }, y: 0 };`,
+      ),
+      leaf(`set2(${s}, ${v});`),
+      leaf(`H.log("call", ${s}.y, ${v});`),
+    ];
+  }
+
   /** A name used before its declaration has run. */
   private earlyRead(scope: Scope): Statement[] {
     const r = this.r;
+    if (r.chance(0.4)) {
+      // A hoisted function reads a local object while the object is still being built.
+      const [g, f, o] = [this.name("g"), this.name("f"), this.name("o")];
+      const first = r.pick([`${f}()`, `H.v(${this.tick()}, 1)`, `${f}() + 1`]);
+      return [
+        leaf(
+          // With `y` first, `f` runs after `y` has its value but before the object exists.
+          `const ${g} = function ()${this.type(": any")} { const ${o} = ${r.chance(0.5) ? `{ x: ${first}, y: ${this.num(scope, 0)} }` : `{ y: ${this.num(scope, 0)}, x: ${first} }`}; ` +
+            `H.log("early", ${o}.x + ${o}.y, ${f}()); return ${o}.x; function ${f}()${this.type(": any")} { return ${o}.y; } };`,
+        ),
+        block("try {", [
+          leaf(`H.log("early", ${g}());`),
+          leaf("} catch (e) {"),
+          leaf("H.caught(e);"),
+        ]),
+      ];
+    }
     const late = this.name("late");
     const f = this.name("f");
     const helper = r.pick(this.valueHelpers);
+    if (r.chance(0.3)) {
+      // A loop bound, or a condition, named before its constant has a value.
+      const [j, bound] = [this.name("j"), r.int(3) + 2];
+      const kind = r.pick(["const", "const", "let", "var"]);
+      return [
+        leaf(
+          r.pick([
+            `function ${f}() { for (let ${j} = 0; ${j} < ${late}; ${j}++) { H.log("early", ${j}); } return ${late}; }`,
+            `function ${f}() { if (${late} === ${bound}) { H.t(${this.tick()}); } return ${late} + 1; }`,
+          ]),
+        ),
+        block("try {", [
+          leaf(`H.log("early", ${f}());`),
+          leaf("} catch (e) {"),
+          leaf("H.caught(e);"),
+        ]),
+        leaf(`${kind} ${late} = ${bound};`),
+        leaf(`H.log("late", ${f}());`),
+      ];
+    }
     return [
       block("try {", [
         leaf(
