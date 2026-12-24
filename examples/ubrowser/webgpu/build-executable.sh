@@ -5,7 +5,13 @@ mode="${1:-aot}"
 case "$mode" in
   aot) flags=(--aot) ;;
   jit) flags=(--no-aot) ;;
-  *) echo "Usage: $0 [aot|jit]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [aot|jit] [cube|audio]" >&2; exit 2 ;;
+esac
+variant="${2:-cube}"
+case "$variant" in
+  cube) entry=./cube.ts; suffix="" ;;
+  audio) entry=./audio/scene.ts; suffix="-audio"; test -f audio/node_modules/node-web-audio-api/LICENSE || { echo "Run npm --prefix audio ci --ignore-scripts first." >&2; exit 1; } ;;
+  *) echo "Usage: $0 [aot|jit] [cube|audio]" >&2; exit 2 ;;
 esac
 bun="$PWD/node_modules/@oven/bun-darwin-aarch64/bin/bun"
 wgpu="$PWD/node_modules/@wgpu-bun/darwin-arm64"
@@ -37,9 +43,12 @@ cp "$wgpu/LICENSE-WGPU-NATIVE" "$stage/licenses/wgpu-native-LICENSE"
 sdl_prefix="$(pkg-config --variable=prefix sdl3)"
 cp "$sdl_prefix/LICENSE.txt" "$stage/licenses/SDL-LICENSE"
 cp node_modules/@oven/bun-darwin-aarch64/README.md "$stage/licenses/Bun-README.md"
-"$bun" build ./cube.ts --compile "${flags[@]}" --legal-comments=eof --outfile "$stage/hylo-three"
+if [[ "$variant" == audio ]]; then
+  cp audio/node_modules/node-web-audio-api/LICENSE "$stage/licenses/node-web-audio-api-LICENSE"
+fi
+"$bun" build "$entry" --compile "${flags[@]}" --legal-comments=eof --outfile "$stage/hylo-three"
 # Update the local generated product only after the complete build succeeds.
-output="$PWD/.reports/standalone-$mode"
+output="$PWD/.reports/standalone-$mode$suffix"
 mkdir -p "$output/lib" "$output/licenses"
 cp -f "$stage/lib/"* "$output/lib/"
 cp -f "$stage/licenses/"* "$output/licenses/"

@@ -14,5 +14,12 @@ entry=cube.ts
 if [[ "${1:-}" == --r3f ]]; then
   entry=fiber.tsx
   shift
+elif [[ "${1:-}" == --audio ]]; then
+  test -f audio/node_modules/node-web-audio-api/package.json || {
+    echo "Run npm --prefix audio ci --ignore-scripts first." >&2
+    exit 1
+  }
+  entry=audio/scene.ts
+  shift
 fi
 exec "$isolated_bun" "$entry" "$@"

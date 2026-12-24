@@ -1,0 +1,38 @@
+{
+  "environment": {
+    "chip": "Apple M4",
+    "architecture": "arm64",
+    "macOS": "26.7.1",
+    "SDL3": "3.4.20",
+    "bun": "1.5.0",
+    "three": "0.184.0",
+    "wgpuBun": "29.1.0",
+    "nodeWebAudioApi": "2.3.0"
+  },
+  "executableBytes": 130216930,
+  "result": {
+    "standalone": true,
+    "runtime": "1.5.0",
+    "three": "184",
+    "presented": 3600,
+    "audio": {
+      "state": "running",
+      "sampleRate": 48000,
+      "elapsedSeconds": 60.55733333333333,
+      "sourcePlaying": true,
+      "offline": {
+        "sampleRate": 48000,
+        "samples": 128,
+        "exactSample": 0.125
+      }
+    },
+    "resources": {
+      "acquired": 3600,
+      "retired": 3600,
+      "viewsCreated": 3600,
+      "viewsRetired": 3600,
+      "liveFrames": 0
+    },
+    "errors": []
+  }
+}

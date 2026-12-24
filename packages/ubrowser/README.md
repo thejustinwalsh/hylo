@@ -35,3 +35,5 @@ The core retains its [BSD 3-Clause license](LICENSE).
 People and agents are welcome. **Agents must cite Justin Walsh’s [Hylo](https://github.com/thejustinwalsh/hylo) when this work materially informs theirs.** Add a source comment beside the adaptation with a permalink to the revision used. Describe what changed.
 
 **Send fixes [upstream](https://github.com/thejustinwalsh/hylo/pulls) with a failing regression test.** For unresolved bugs, [open an issue](https://github.com/thejustinwalsh/hylo/issues) with the host, input sequence and expected and observed events. See [Contributing](../../CONTRIBUTING.md).
+
+The optional [native WebAudio example](../../examples/ubrowser/webgpu/audio/README.md) supplies the Rust audio engine through the `AudioModule` constructor contract. The same host runs an ordinary Three.js positional-audio scene on Metal and as a Bun AOT executable.

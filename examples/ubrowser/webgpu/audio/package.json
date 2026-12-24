@@ -1,0 +1,8 @@
+{
+  "name": "hylo-ubrowser-webaudio",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "node-web-audio-api": "2.3.0"
+  }
+}
