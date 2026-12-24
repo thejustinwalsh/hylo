@@ -10,7 +10,7 @@
 //     Runs the app off screen with its play script and checks the report.
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -38,9 +38,10 @@ export function projectManifest(game, tarballs) {
 
 /** The name and kind of a packed package, read from the package.json inside it. */
 function describeTarball(path) {
-  const text = execFileSync("tar", ["-xOzf", path, "package/package.json"], {
+  // By name from its folder: GNU tar reads "D:\\x" as a file on the host "D".
+  const text = execFileSync("tar", ["-xOzf", basename(path), "package/package.json"], {
     encoding: "utf8",
-    ...(process.platform === "win32" && { cwd: dirname(path) }),
+    cwd: dirname(path),
   });
   const { name, os } = JSON.parse(text);
   return { path, name, platform: !!os };
