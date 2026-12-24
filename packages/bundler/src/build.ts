@@ -12,9 +12,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { hylo } from "@hylo/plugin-vite";
+import { transformNativeCss } from "../../../examples/ubrowser/dom-composition/native-css.mjs";
 import {
   describeShaders,
   metalToolchain,
@@ -319,9 +320,15 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       { stdio: ["ignore", "inherit", "inherit"] },
     );
 
-    // The code and styles are in the executable. Everything else stays a file.
+    // The code and the page's own styles are in the executable. The rest stay
+    // files, with the styles that the game links to when it loads a module.
     for (const file of files(dist)) {
       const path = relative(dist, file);
+      if (path.endsWith(".css")) {
+        const target = join(app, "resources", path);
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, transformNativeCss(readFileSync(file, "utf8")).css);
+      }
       if (!/\.(?:js|css|map)$|^index\.html$/.test(path))
         cpSync(file, join(app, "resources", path), { recursive: true });
     }

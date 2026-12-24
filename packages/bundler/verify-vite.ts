@@ -2,8 +2,10 @@
 // and runs the app that it makes.
 import { execFileSync } from "node:child_process";
 import {
+  appendFileSync,
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   rmSync,
@@ -32,6 +34,21 @@ export default {
 };
 `,
   );
+  // Vite links the styles of a module that the game imports later, and waits for them.
+  mkdirSync(join(game, "panel"));
+  writeFileSync(join(game, "panel/panel.css"), ".panel { width: 123px; height: 45px }\n");
+  writeFileSync(
+    join(game, "panel/panel.js"),
+    `import "./panel.css";
+const panel = document.createElement("div");
+panel.className = "panel";
+document.body.appendChild(panel);
+const { width, height } = panel.getBoundingClientRect();
+if (width !== 123 || height !== 45) throw new Error("The panel is " + width + " by " + height);
+console.log("panel styled");
+`,
+  );
+  appendFileSync(join(game, "main.js"), 'await import("./panel/panel.js");\n');
   execFileSync(process.execPath, [join(game, "node_modules/vite/bin/vite.js"), "build"], {
     cwd: game,
     stdio: ["ignore", "ignore", "inherit"],
@@ -51,6 +68,7 @@ export default {
     errors: string[];
   };
   if (report.errors.length) throw new Error(report.errors.join("\n"));
+  if (!output.includes("panel styled")) throw new Error("The game's lazy styles did not load");
   if (!report.presented) throw new Error("The app drew no frame");
   console.log(`vite build made the web page and an app that drew ${report.presented} frames`);
 } finally {

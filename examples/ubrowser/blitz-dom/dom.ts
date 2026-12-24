@@ -3,6 +3,7 @@
 import { CString, dlopen, ptr, toArrayBuffer, type Pointer } from "bun:ffi";
 import { libraryDirectory } from "../webgpu/host-paths.ts";
 import { asPointer } from "../webgpu/ffi-pointer.ts";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { UbEvent } from "../../../packages/ubrowser/core.ts";
 
@@ -396,6 +397,18 @@ export class DomElement extends DomNode {
   hasPointerCapture() {
     return false;
   }
+  /**
+   * Blitz reads a linked stylesheet when the link enters the page, and tells no
+   * one. Vite waits for the event before it runs a module that has styles.
+   */
+  override inserted() {
+    if (this.localName !== "link" || this.rel.toLowerCase() !== "stylesheet" || !this.href) return;
+    const url = new URL(this.href, this.ownerDocument.baseUrl || "file:///");
+    const type = url.protocol !== "file:" || existsSync(url) ? "load" : "error";
+    setImmediate(() =>
+      this.invoke({ type, target: this, preventDefault() {}, stopPropagation() {} }),
+    );
+  }
   /** Vite's preload helper asks a link element for this before polyfilling. */
   get relList() {
     return { supports: (token: string) => token === "modulepreload" };
@@ -426,8 +439,8 @@ export class DomDocument {
     viewport: { pixelWidth: number; pixelHeight: number; scale: number },
     createElement = (document: DomDocument, handle: number, _tag: string) =>
       new DomElement(document, handle),
-    /** The page's file URL. Images and fonts load from its folder. */
-    baseUrl = "",
+    /** The page's file URL. Images, fonts and linked styles load from its folder. */
+    readonly baseUrl = "",
   ) {
     this.#create = createElement;
     const { pixelWidth, pixelHeight, scale } = viewport;
