@@ -49,6 +49,18 @@ runs:
         app+=-smoke
       fi
       ${run[@]+"${run[@]}"} node packages/bundler/native/e2e/run.mjs check --app "$app" --name game
+  - name: Build the game for this system in a container, as from another system
+    if: runner.os == 'Linux'
+    shell: bash
+    env:
+      KEY: ${{ inputs.key }}
+    run: |
+      node packages/bundler/native/e2e/run.mjs prepare --tarballs "$RUNNER_TEMP/tarballs" --work "$RUNNER_TEMP/game-container" --manager none --inside
+      cd "$RUNNER_TEMP/game-container"
+      "$RUNNER_TEMP/game-npm/node_modules/.bin/hylo" build . --target "$KEY" --name game --play play.ts
+      test -s dist-native/game && test -s dist-native/lib/libSDL3.so.0
+      ldd dist-native/game dist-native/lib/*.so* | tee "$RUNNER_TEMP/ldd-container.txt"
+      if grep "not found" "$RUNNER_TEMP/ldd-container.txt"; then exit 1; fi
   - name: Install the test game with bun
     shell: bash
     run: node packages/bundler/native/e2e/run.mjs prepare --tarballs "$RUNNER_TEMP/tarballs" --work "$RUNNER_TEMP/game-bun" --manager bun
