@@ -29,6 +29,9 @@ blitz-dom = { path = "vendor/blitz-dom" }
 blitz-paint = { path = "vendor/blitz-paint" }
 
 [profile.release]
+# A quarter smaller than without, and twice as long to build.
+lto = "fat"
+codegen-units = 1
 debug = 0
 
 [workspace]
