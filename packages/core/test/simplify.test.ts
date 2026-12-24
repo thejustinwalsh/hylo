@@ -4,6 +4,7 @@ import type { DecisionRecord } from "../src/decision.ts";
 import { transform } from "../src/transform.ts";
 import { inlinePass } from "../src/passes/inline.ts";
 import { simplifyPass } from "../src/passes/simplify.ts";
+import { differential } from "./differential.ts";
 
 function run(code: string, passes = [simplifyPass]) {
   return transform({ code, fileName: "simplify.ts" }, { createOracle: createStradaOracle, passes });
@@ -116,5 +117,24 @@ describe("simplify", () => {
     expect(evalResult(out.code)).toBe(3);
     expect(out.decisions.length).toBe(0);
     expect(out.code).toContain("1 + 2");
+  });
+});
+
+describe("dead code that can throw is kept", () => {
+  it("keeps an unused read of a binding that is not initialized yet", () => {
+    differential(
+      'function probe() { try { const a = b; } catch (e) { return "threw"; } const b = 1; return "ok"; }',
+      [simplifyPass],
+      { fileName: "probe.js" },
+    );
+  });
+
+  it("still removes an unused copy of an initialized binding", () => {
+    const { applied, result } = differential(
+      "function probe(p: number) { const b = 1; const a = b; const c = p; return 2; }",
+      [simplifyPass],
+    );
+    expect(applied.filter((name) => name === "dead-code-elimination").length).toBe(2);
+    expect(result.code).not.toMatch(/const [ac] /);
   });
 });
