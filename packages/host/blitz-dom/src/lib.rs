@@ -30,6 +30,8 @@ use peniko::{
 mod backdrop;
 mod filters;
 mod renderer;
+#[cfg(feature = "shared-gpu")]
+mod shared;
 use backdrop::{Backdrop, Layer};
 use filters::Filters;
 use renderer::Renderer;
@@ -124,7 +126,10 @@ impl NetProvider for PageFiles {
 
 pub struct Dom {
     doc: HtmlDocument,
-    renderer: Renderer,
+    /// With a device of its own, for `dom_layer`.
+    renderer: Option<Renderer>,
+    #[cfg(feature = "shared-gpu")]
+    shared: Option<(wgpu::Device, renderer::Painter)>,
     filters: Filters,
     size: (u32, u32),
     scale: f32,
@@ -266,7 +271,10 @@ pub unsafe extern "C" fn dom_new(
     };
     Box::into_raw(Box::new(Dom {
         doc: HtmlDocument::from_html(html, config),
-        renderer: Renderer::new(width, height),
+        // The host can share its device before the first paint.
+        renderer: (!cfg!(feature = "shared-gpu")).then(|| Renderer::new(width, height)),
+        #[cfg(feature = "shared-gpu")]
+        shared: None,
         filters: Filters::default(),
         size: (width, height),
         scale,
@@ -347,7 +355,9 @@ api! {
         dom.scale = scale;
         dom.layers.clear();
         dom.doc.set_viewport(Viewport::new(width, height, scale, ColorScheme::Dark));
-        dom.renderer.resize(width, height);
+        if let Some(renderer) = &mut dom.renderer {
+            renderer.resize(width, height);
+        }
         dom.touch();
     }
 
@@ -666,24 +676,17 @@ api! {
     fn dom_layer(dom, index: u32, backdrop: *mut Backdrop, out: *mut u8, len: usize) -> bool {
         let index = index as usize;
         let Some(layer) = dom.layers.get(index) else { return false };
-        let none = Backdrop {
-            area: [0.; 4],
-            blur: -1.,
-            opacity: 0.,
-            color: [0.; 20],
-            shape: [0.; 4],
-            radii: [0.; 4],
-            inverse: [0.; 6],
-        };
         // SAFETY: the caller supplies space for one `Backdrop`.
-        unsafe { *backdrop = layer.backdrop.unwrap_or(none) };
+        unsafe { *backdrop = layer.backdrop.unwrap_or(Backdrop::NONE) };
         if !dom.changed[index] || len != dom.size.0 as usize * dom.size.1 as usize * 4 {
             return false;
         }
         dom.changed[index] = false;
         // SAFETY: the caller supplies `len` writable bytes.
         let pixels = unsafe { std::slice::from_raw_parts_mut(out, len) };
-        dom.renderer.render(|scene| layer.scene.replay(scene, Affine::IDENTITY), pixels);
+        let (width, height) = dom.size;
+        let renderer = dom.renderer.get_or_insert_with(|| Renderer::new(width, height));
+        renderer.render(|scene| layer.scene.replay(scene, Affine::IDENTITY), pixels);
         true
     }
 }

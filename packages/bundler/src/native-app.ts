@@ -21,10 +21,11 @@ export function nativeFiles(): NativeFiles {
 export function copyLibraries(native: NativeFiles, folder: string): void {
   mkdirSync(folder, { recursive: true });
   const { libraries, wgpuLibraries } = native.platform;
-  for (const file of Object.values(libraries))
-    cpSync(join(native.libraries, file), join(folder, file));
   for (const file of Object.values(wgpuLibraries))
     cpSync(join(native.wgpu, file), join(folder, file));
+  // Last, because the platform package can have a wgpu-native that replaces the one above.
+  for (const file of Object.values(libraries))
+    cpSync(join(native.libraries, file), join(folder, file));
 }
 
 /**

@@ -1,0 +1,252 @@
+--- x/src/api/instance.rs
++++ x/src/api/instance.rs
+@@ -30,7 +30,7 @@
+ /// Corresponds to [WebGPU `GPU`](https://gpuweb.github.io/gpuweb/#gpu-interface).
+ #[derive(Debug, Clone)]
+ pub struct Instance {
+-    inner: dispatch::DispatchInstance,
++    pub(crate) inner: dispatch::DispatchInstance,
+ }
+ #[cfg(send_sync)]
+ static_assertions::assert_impl_all!(Instance: Send, Sync);
+@@ -398,6 +398,7 @@
+         let core = backend::wgpu_core::CoreAdapter {
+             context: core_instance.clone(),
+             id: adapter,
++            owner: None,
+         };
+ 
+         Adapter { inner: core.into() }
+--- x/src/backend/wgpu_core.rs
++++ x/src/backend/wgpu_core.rs
+@@ -126,11 +126,13 @@
+             id: device_id,
+             error_sink: error_sink.clone(),
+             features: desc.required_features,
++            owner: None,
+         };
+         let queue = CoreQueue {
+             context: self.clone(),
+             id: queue_id,
+             error_sink,
++            owner: None,
+         };
+         Ok((device, queue))
+     }
+@@ -164,6 +166,7 @@
+             context: self.clone(),
+             id,
+             error_sink: Arc::clone(&device.error_sink),
++            owner: None,
+         }
+     }
+ 
+@@ -456,10 +459,98 @@
+     error_sink: Mutex<Option<ErrorSink>>,
+ }
+ 
++/// Set for an object whose id belongs to somebody else, who frees it. Holding
++/// this keeps that owner alive.
++type Owner = Option<Arc<dyn core::any::Any + Send + Sync>>;
++
++/// Hylo: use the objects of another wgpu-core user in the same process.
++impl crate::Device {
++    /// Wrap a device that `owner` made in `global`, with its adapter and queue.
++    /// The wrappers have an error handler of their own.
++    ///
++    /// # Safety
++    ///
++    /// The ids must be from `global`, belong together, and stay valid while
++    /// `owner` is alive.
++    pub unsafe fn from_core_shared(
++        global: Arc<wgc::global::Global>,
++        adapter: wgc::id::AdapterId,
++        device: wgc::id::DeviceId,
++        queue: wgc::id::QueueId,
++        owner: Arc<dyn core::any::Any + Send + Sync>,
++    ) -> (crate::Instance, crate::Adapter, crate::Device, crate::Queue) {
++        let features = global.device_features(device);
++        let context = ContextWgpuCore(global);
++        let error_sink = Arc::new(Mutex::new(ErrorSinkRaw::new()));
++        let adapter = CoreAdapter {
++            context: context.clone(),
++            id: adapter,
++            owner: Some(owner.clone()),
++        };
++        let device = CoreDevice {
++            context: context.clone(),
++            id: device,
++            error_sink: error_sink.clone(),
++            features,
++            owner: Some(owner.clone()),
++        };
++        let queue = CoreQueue {
++            context: context.clone(),
++            id: queue,
++            error_sink,
++            owner: Some(owner),
++        };
++        (
++            crate::Instance {
++                inner: context.into(),
++            },
++            crate::Adapter {
++                inner: adapter.into(),
++            },
++            crate::Device {
++                inner: device.into(),
++            },
++            crate::Queue {
++                inner: queue.into(),
++            },
++        )
++    }
++
++    /// Wrap a texture that `owner` made on this device.
++    ///
++    /// # Safety
++    ///
++    /// The id must be a texture of this device that fits `desc`, and stay valid
++    /// while `owner` is alive.
++    pub unsafe fn texture_from_core_shared(
++        &self,
++        id: wgc::id::TextureId,
++        desc: &TextureDescriptor<'_>,
++        owner: Arc<dyn core::any::Any + Send + Sync>,
++    ) -> crate::Texture {
++        let device = self.inner.as_core();
++        let texture = CoreTexture {
++            context: device.context.clone(),
++            id,
++            error_sink: device.error_sink.clone(),
++            owner: Some(owner),
++        };
++        crate::Texture {
++            inner: texture.into(),
++            descriptor: TextureDescriptor {
++                label: None,
++                view_formats: &[],
++                ..desc.clone()
++            },
++        }
++    }
++}
++
+ #[derive(Debug)]
+ pub struct CoreAdapter {
+     pub(crate) context: ContextWgpuCore,
+     pub(crate) id: wgc::id::AdapterId,
++    pub(crate) owner: Owner,
+ }
+ 
+ #[derive(Debug)]
+@@ -468,6 +559,7 @@
+     id: wgc::id::DeviceId,
+     error_sink: ErrorSink,
+     features: Features,
++    owner: Owner,
+ }
+ 
+ #[derive(Debug)]
+@@ -501,6 +593,7 @@
+     pub(crate) context: ContextWgpuCore,
+     id: wgc::id::TextureId,
+     error_sink: ErrorSink,
++    owner: Owner,
+ }
+ 
+ #[derive(Debug)]
+@@ -563,6 +656,7 @@
+     pub(crate) context: ContextWgpuCore,
+     id: wgc::id::QueueId,
+     error_sink: ErrorSink,
++    owner: Owner,
+ }
+ 
+ #[derive(Debug)]
+@@ -875,6 +969,7 @@
+             let core = CoreAdapter {
+                 context: self.clone(),
+                 id,
++                owner: None,
+             };
+             let generic: dispatch::DispatchAdapter = core.into();
+             generic
+@@ -921,6 +1016,7 @@
+                 let core = crate::backend::wgpu_core::CoreAdapter {
+                     context: self.clone(),
+                     id: adapter,
++                    owner: None,
+                 };
+                 core.into()
+             })
+@@ -952,11 +1048,13 @@
+             id: device_id,
+             error_sink: error_sink.clone(),
+             features: desc.required_features,
++            owner: None,
+         };
+         let queue = CoreQueue {
+             context: self.context.clone(),
+             id: queue_id,
+             error_sink,
++            owner: None,
+         };
+         Box::pin(ready(Ok((device.into(), queue.into()))))
+     }
+@@ -1007,6 +1105,9 @@
+ 
+ impl Drop for CoreAdapter {
+     fn drop(&mut self) {
++        if self.owner.is_some() {
++            return;
++        }
+         self.context.0.adapter_drop(self.id)
+     }
+ }
+@@ -1646,6 +1747,7 @@
+             context: self.context.clone(),
+             id,
+             error_sink: Arc::clone(&self.error_sink),
++            owner: None,
+         }
+         .into()
+     }
+@@ -1941,6 +2043,9 @@
+ 
+ impl Drop for CoreDevice {
+     fn drop(&mut self) {
++        if self.owner.is_some() {
++            return;
++        }
+         self.context.0.device_drop(self.id)
+     }
+ }
+@@ -2165,6 +2270,9 @@
+ 
+ impl Drop for CoreQueue {
+     fn drop(&mut self) {
++        if self.owner.is_some() {
++            return;
++        }
+         self.context.0.queue_drop(self.id)
+     }
+ }
+@@ -2336,6 +2444,9 @@
+ 
+ impl Drop for CoreTexture {
+     fn drop(&mut self) {
++        if self.owner.is_some() {
++            return;
++        }
+         self.context.0.texture_drop(self.id)
+     }
+ }
+@@ -4015,6 +4126,7 @@
+                         context: self.context.clone(),
+                         id,
+                         error_sink,
++                        owner: None,
+                     })
+                     .map(Into::into);
+ 

@@ -1,0 +1,46 @@
+# One library with wgpu-native and the Blitz DOM library, so that both use the
+# same wgpu-core and the document can paint on the game's GPU device.
+# The sources are those of ../blitz-dom. fetch.sh makes vendor/.
+[package]
+name = "hylo-one-wgpu"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "../blitz-dom/src/lib.rs"
+
+[features]
+default = ["shared-gpu"]
+shared-gpu = []
+
+[dependencies]
+anyrender = "=0.16.0"
+anyrender_vello_gpu = "=0.13.0"
+blitz-dom = { version = "=0.3.0-beta.8", default-features = false, features = ["custom-widget", "floats", "svg", "system-fonts", "woff"] }
+blitz-html = { version = "=0.3.0-beta.8", default-features = false }
+blitz-paint = { version = "=0.3.0-beta.8", default-features = false, features = ["custom-widget", "svg"] }
+blitz-traits = { version = "=0.3.0-beta.8", default-features = false }
+data-url = "=0.3.2"
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+peniko = "=0.6.1"
+pollster = "0.4"
+style = { package = "stylo", version = "=0.26.0" }
+style_config = { package = "stylo_static_prefs", version = "=0.26.0" }
+vello_gpu = "=0.5.0"
+wgpu = "=30.0.2"
+wgpu-native = { path = "vendor/wgpu-native", default-features = false, features = ["wgsl", "metal", "vulkan", "dx12"] }
+wgpu_context = "=0.11.0"
+
+[patch.crates-io]
+blitz-dom = { path = "../blitz-dom/vendor/blitz-dom" }
+blitz-paint = { path = "../blitz-dom/vendor/blitz-paint" }
+wgpu = { path = "vendor/wgpu" }
+
+[profile.release]
+debug = 0
+lto = "fat"
+codegen-units = 1
+
+[workspace]

@@ -17,8 +17,8 @@ const folder = mkdtempSync(join(tmpdir(), "hylo-smoke-"));
 const copy = (from: string, names: object) => {
   for (const name of Object.values(names) as string[]) cpSync(join(from, name), join(folder, name));
 };
-copy(files.libraries, platform.libraries);
 copy(files.wgpu, platform.wgpuLibraries);
+copy(files.libraries, platform.libraries);
 const report: Record<string, unknown> = { platform: platform.key, bun: Bun.version };
 try {
   // Windows looks for a DLL's imports beside the executable, not beside the

@@ -75,6 +75,17 @@ pub fn multiply(next: &[f32; 20], first: &[f32; 20]) -> [f32; 20] {
 }
 
 impl Backdrop {
+    /// What the host gets for a layer without a backdrop.
+    pub const NONE: Self = Self {
+        area: [0.; 4],
+        blur: -1.,
+        opacity: 0.,
+        color: [0.; 20],
+        shape: [0.; 4],
+        radii: [0.; 4],
+        inverse: [0.; 6],
+    };
+
     fn new(filter: &Filter, area: Rect, opacity: f32, scale: f32, path: &BezPath, at: Affine) -> Self {
         let (mut variance, mut color) = (0., IDENTITY);
         for node in filter.nodes() {

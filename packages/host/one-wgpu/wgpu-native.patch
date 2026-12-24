@@ -1,0 +1,223 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 942009c..c656db2 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -17,38 +17,8 @@ keywords = ["graphics"]
+ categories = ["graphics", "rendering"]
+ license = "MIT OR Apache-2.0"
+ 
+-[workspace]
+-members = ["."]
+-default-members = ["."]
+-resolver = "2"
+-
+-[workspace.dependencies.wgpu]
+-package = "wgpu"
+-git = "https://github.com/gfx-rs/wgpu.git"
+-rev = "1a3a4cc27d8082dfd07beaf76dcf3dfb78dda321"
+-
+-[workspace.dependencies.wgc]
+-package = "wgpu-core"
+-git = "https://github.com/gfx-rs/wgpu.git"
+-rev = "1a3a4cc27d8082dfd07beaf76dcf3dfb78dda321"
+-
+-[workspace.dependencies.wgt]
+-package = "wgpu-types"
+-git = "https://github.com/gfx-rs/wgpu.git"
+-rev = "1a3a4cc27d8082dfd07beaf76dcf3dfb78dda321"
+-
+-[workspace.dependencies.hal]
+-package = "wgpu-hal"
+-git = "https://github.com/gfx-rs/wgpu.git"
+-rev = "1a3a4cc27d8082dfd07beaf76dcf3dfb78dda321"
+-
+-[workspace.dependencies.naga]
+-package = "naga"
+-git = "https://github.com/gfx-rs/wgpu.git"
+-rev = "1a3a4cc27d8082dfd07beaf76dcf3dfb78dda321"
+-
+ [lib]
+-crate-type = ["cdylib", "rlib", "staticlib"]
++crate-type = ["rlib"]
+ 
+ [features]
+ default = ["wgsl", "spirv", "glsl", "dx12", "metal", "vulkan", "gles"]
+@@ -127,22 +97,26 @@ static-dxc = ["wgc/static-dxc"]
+ portable-atomic = ["wgc/portable-atomic"]
+ 
+ [dependencies.wgc]
+-workspace = true
++package = "wgpu-core"
++version = "=30.0.2"
+ 
+ [dependencies.hal]
+-workspace = true
++package = "wgpu-hal"
++version = "=30.0.2"
+ 
+ [target.'cfg(all(unix, not(target_os = "ios"), not(target_os = "macos")))'.dependencies]
+-hal = { workspace = true, features = ["renderdoc"] }
++hal = { package = "wgpu-hal", version = "=30.0.2", features = ["renderdoc"] }
+ 
+ [target.'cfg(windows)'.dependencies]
+-hal = { workspace = true, features = ["dx12", "renderdoc"] }
++hal = { package = "wgpu-hal", version = "=30.0.2", features = ["dx12", "renderdoc"] }
+ 
+ [dependencies.wgt]
+-workspace = true
++package = "wgpu-types"
++version = "=30.0.2"
+ 
+ [dependencies.naga]
+-workspace = true
++package = "naga"
++version = "=30.0.2"
+ optional = true
+ 
+ [dependencies.serde]
+@@ -160,7 +134,3 @@ bitflags = "2"
+ 
+ [build-dependencies]
+ bindgen = "0.72"
+-
+-[profile.release]
+-codegen-units = 1
+-lto = true
+diff --git a/ffi/wgpu.h b/ffi/wgpu.h
+index 851e227..a6084c7 100644
+--- a/ffi/wgpu.h
++++ b/ffi/wgpu.h
+@@ -2706,7 +2706,9 @@ extern "C"
+      * returns @ref WGPUNativePollStatus_Timeout — a normal runtime condition,
+      * not an error.
+      */
+-    WGPUNativePollStatus wgpuDevicePoll(WGPUDevice device, WGPUBool wait, WGPU_NULLABLE WGPUSubmissionIndex const *submissionIndex, uint64_t timeout_ns);
++    // Hylo: the signature of wgpu-native 29. True when the queue is empty.
++    WGPUBool wgpuDevicePoll(WGPUDevice device, WGPUBool wait, WGPU_NULLABLE WGPUSubmissionIndex const *submissionIndex);
++    WGPUNativePollStatus wgpuDevicePollTimeout(WGPUDevice device, WGPUBool wait, WGPU_NULLABLE WGPUSubmissionIndex const *submissionIndex, uint64_t timeout_ns);
+     WGPUShaderModule wgpuDeviceCreateShaderModulePassthrough(WGPUDevice device, WGPUShaderModuleDescriptorPassthrough const *descriptor);
+ 
+     void wgpuSetLogCallback(WGPULogCallback callback, void *userdata);
+diff --git a/src/lib.rs b/src/lib.rs
+index 7248af9..1f720e7 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -184,10 +184,18 @@ impl Drop for QueueId {
+ 
+ pub struct WGPUDeviceImpl {
+     context: Arc<Context>,
++    adapter: Arc<WGPUAdapterImpl>,
+     id: id::DeviceId,
+     queue: Arc<QueueId>,
+     error_sink: ErrorSink,
+ }
++/// Hylo: the wgpu-core objects of a device, for other Rust code in this library.
++/// They stay valid while the device handle is alive.
++impl WGPUDeviceImpl {
++    pub fn core(&self) -> (Arc<Context>, id::AdapterId, id::DeviceId, id::QueueId) {
++        (self.context.clone(), self.adapter.id, self.id, self.queue.id)
++    }
++}
+ impl Drop for WGPUDeviceImpl {
+     fn drop(&mut self) {
+         if !thread::panicking() {
+@@ -430,6 +438,13 @@ pub struct WGPUTextureImpl {
+     // Keep the surface registry entry alive until its last texture is released.
+     surface: Option<Arc<WGPUSurfaceImpl>>,
+ }
++/// Hylo: the wgpu-core id and description of a texture. See `WGPUDeviceImpl::core`.
++impl WGPUTextureImpl {
++    pub fn core(&self) -> (id::TextureId, wgt::Extent3d, Option<wgt::TextureFormat>) {
++        let format = conv::map_texture_format(self.data.format);
++        (self.id, conv::map_extent3d(&self.data.size), format)
++    }
++}
+ impl Drop for WGPUTextureImpl {
+     fn drop(&mut self) {
+         if thread::panicking() {
+@@ -923,10 +938,10 @@ pub unsafe extern "C" fn wgpuAdapterRequestDevice(
+     descriptor: Option<&native::WGPUDeviceDescriptor>,
+     callback_info: native::WGPURequestDeviceCallbackInfo,
+ ) -> native::WGPUFuture {
+-    let (adapter_id, context) = {
+-        let adapter = adapter.as_ref().expect("invalid adapter");
+-        (adapter.id, &adapter.context)
+-    };
++    assert!(!adapter.is_null(), "invalid adapter");
++    Arc::increment_strong_count(adapter);
++    let adapter = Arc::from_raw(adapter);
++    let (adapter_id, context) = (adapter.id, &adapter.context);
+     let callback = callback_info.callback.expect("invalid callback");
+ 
+     let adapter_limits = context.adapter_limits(adapter_id);
+@@ -966,6 +981,7 @@ pub unsafe extern "C" fn wgpuAdapterRequestDevice(
+                 let error_sink = Arc::new(Mutex::new(error_sink));
+                 WGPUDeviceImpl {
+                     context: context.clone(),
++                    adapter: adapter.clone(),
+                     id: device_id,
+                     queue: Arc::new(QueueId {
+                         context: context.clone(),
+@@ -5223,9 +5239,6 @@ pub extern "C" fn wgpuGetWgslLanguageFeatures() -> native::WGPUWgslLanguageFeatu
+                     ImplementedLanguageExtension::PointerCompositeAccess => {
+                         native::WGPUWgslLanguageFeatures_PointerCompositeAccess
+                     }
+-                    ImplementedLanguageExtension::ImmediateAddressSpace => {
+-                        native::WGPUWgslLanguageFeatures_ImmediateAddressSpace
+-                    }
+                 }
+             },
+         )
+@@ -5265,12 +5278,24 @@ pub unsafe extern "C-unwind" fn wgpuQueueSubmitForIndex(
+     }
+ }
+ 
+-/// `timeout_ns`: max nanoseconds to wait when `wait` is true; `0` means no timeout.
++/// Hylo: the signature and result of wgpu-native 29, which wgpu-bun 29.1 calls.
++/// True when the queue is empty.
+ #[no_mangle]
+ pub unsafe extern "C-unwind" fn wgpuDevicePoll(
+     device: native::WGPUDevice,
+     wait: native::WGPUBool,
+     submission_index: Option<&native::WGPUSubmissionIndex>,
++) -> native::WGPUBool {
++    let status = wgpuDevicePollTimeout(device, wait, submission_index, 0);
++    (status == native::WGPUNativePollStatus_QueueEmpty) as native::WGPUBool
++}
++
++/// `timeout_ns`: max nanoseconds to wait when `wait` is true; `0` means no timeout.
++#[no_mangle]
++pub unsafe extern "C-unwind" fn wgpuDevicePollTimeout(
++    device: native::WGPUDevice,
++    wait: native::WGPUBool,
++    submission_index: Option<&native::WGPUSubmissionIndex>,
+     timeout_ns: u64,
+ ) -> native::WGPUNativePollStatus {
+     let (device_id, context) = {
+@@ -6390,7 +6415,7 @@ pub unsafe extern "C" fn wgpuCommandEncoderBuildAccelerationStructures(
+                 panic!("unknown WGPUBlasGeometryKind: {}", entry.geometryKind)
+             };
+             wgc::ray_tracing::BlasBuildEntry {
+-                blas: blas_id,
++                blas_id,
+                 geometries,
+             }
+         });
+@@ -6406,7 +6431,7 @@ pub unsafe extern "C" fn wgpuCommandEncoderBuildAccelerationStructures(
+                     inst.as_ref()
+                         .map(|(blas_id, transform, custom_data, mask)| {
+                             wgc::ray_tracing::TlasInstance {
+-                                blas: *blas_id,
++                                blas_id: *blas_id,
+                                 transform,
+                                 custom_data: *custom_data,
+                                 mask: *mask,
+@@ -6415,7 +6440,7 @@ pub unsafe extern "C" fn wgpuCommandEncoderBuildAccelerationStructures(
+                 })
+                 .collect();
+             wgc::ray_tracing::TlasPackage {
+-                tlas: tlas_id,
++                tlas_id,
+                 instances: Box::new(instances.into_iter()),
+                 lowest_unmodified: pkg.lowestUnmodified,
+             }
