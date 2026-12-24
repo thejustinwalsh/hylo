@@ -1,5 +1,7 @@
 // The game. It uses only names that a browser has, and imports nothing.
-declare const document: any, navigator: any, requestAnimationFrame: (run: (time: number) => void) => void;
+declare const document: any,
+  navigator: any,
+  requestAnimationFrame: (run: (time: number) => void) => void;
 
 export async function game(): Promise<void> {
   const canvas = document.createElement("canvas");

@@ -29,13 +29,15 @@ function frame(time: number): void {
   scene.updateMatrixWorld();
 }
 
-const times: any = JSON.parse('[]');
+const times: any = JSON.parse("[]");
 for (let i: number = 0; i < 120; i++) {
   const start: number = performance.now();
   frame(i / 60);
   times.push(performance.now() - start);
 }
-times.sort(function (a: any, b: any): any { return a - b; });
+times.sort(function (a: any, b: any): any {
+  return a - b;
+});
 
 const floats: any = new Float64Array(16);
 const bits: any = new Uint32Array(floats.buffer);
@@ -46,7 +48,11 @@ for (let o: number = 0; o < objects.length; o++) {
   for (let i: number = 0; i < 32; i++) hash = Math.imul(hash ^ bits[i], 16777619);
 }
 print(
-  String(objects.length) + " objects, update best " + times[0].toFixed(2) + " ms, median " +
-    times[60].toFixed(2) + " ms, hash " +
+  String(objects.length) +
+    " objects, update best " +
+    times[0].toFixed(2) +
+    " ms, median " +
+    times[60].toFixed(2) +
+    " ms, hash " +
     (hash >>> 0).toString(16),
 );

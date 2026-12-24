@@ -16,7 +16,10 @@ step("strlen of a typed array", () => {
 step("callback", () => {
   const c = dlopen("libc.so", { qsort: { args: ["ptr", "u64", "u64", "ptr"], returns: "void" } });
   const values = new Int32Array([3, 1, 2]);
-  const compare = new JSCallback((a, b) => read.i32(a) - read.i32(b), { args: ["ptr", "ptr"], returns: "i32" });
+  const compare = new JSCallback((a, b) => read.i32(a) - read.i32(b), {
+    args: ["ptr", "ptr"],
+    returns: "i32",
+  });
   c.symbols.qsort(ptr(values), 3, 4, compare.ptr);
   return values.join();
 });
@@ -27,7 +30,9 @@ for (const returns of ["ptr", "u64"] as const)
       strcpy: { args: ["ptr", "ptr"], returns: "ptr" },
     });
     const address = c.symbols.malloc(64) as number;
-    console.log(`  ${typeof address} 0x${BigInt(address).toString(16)}, safe integer ${Number.isSafeInteger(Number(address))}`);
+    console.log(
+      `  ${typeof address} 0x${BigInt(address).toString(16)}, safe integer ${Number.isSafeInteger(Number(address))}`,
+    );
     c.symbols.strcpy(address as never, ptr(new Uint8Array([72, 105, 0])));
     return `${new CString(address as never)}`;
   });

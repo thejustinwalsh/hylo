@@ -1,7 +1,10 @@
 // The only declaration of the C functions. The Bun preset gives it to bun:ffi.
 // externs.ts turns it into Static Hermes externs when the app is built.
 type Type = "ptr" | "cstring" | "i32" | "u32" | "u64" | "f32" | "bool" | "void";
-const f = <const A extends readonly Type[], const R extends Type>(args: A, returns: R) => ({ args, returns });
+const f = <const A extends readonly Type[], const R extends Type>(args: A, returns: R) => ({
+  args,
+  returns,
+});
 
 export const symbols = {
   hylo_window_error: f([], "cstring"),

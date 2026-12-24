@@ -11,7 +11,7 @@ mkdir -p "$out"
 "$here/libraries.sh" ios-sim
 target ios-sim
 include="-I$here -I$gpu/include/webgpu -F$gpu"
-unit surface "$here/surface.ts" "$out" -typed -strict
+unit surface "$here/surface.flow" "$out" -typed -strict
 $cc $cflags $include -fno-strict-aliasing -c "$out/surface.c" -o "$out/surface-unit.o"
 $cc $cflags $include -c "$here/main.c" -o "$out/main.o"
 for file in window surface; do $cc $cflags $include -c "$host/$file.c" -o "$out/host-$file.o"; done
