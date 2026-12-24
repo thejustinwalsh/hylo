@@ -71,7 +71,7 @@ export function inlineSplash(html: string, path: string): string {
 export function previewSplash(html: string, title: string, shot?: string): void {
   const libraries = mkdtempSync(join(tmpdir(), "hylo-splash-"));
   const runner = hostCommand("blitz-dom/splash-preview.ts", libraries);
-  const { status } = spawnSync(runner.command, [runner.script], {
+  const { status } = spawnSync(runner.command, [...runner.arguments, runner.script], {
     env: runner.env,
     input: JSON.stringify({
       html,

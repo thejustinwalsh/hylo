@@ -71,6 +71,7 @@ export async function record(options: RecordOptions): Promise<{ ok: boolean; add
       const { status, stdout } = spawnSync(
         runner.command,
         [
+          ...runner.arguments,
           runner.script,
           join(dist, "index.html"),
           "--record-pipelines=" + file,

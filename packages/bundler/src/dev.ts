@@ -53,7 +53,7 @@ export function openDevApp(address: string, cache: string): DevApp {
     const runner = hostCommand("blitz-dom/dev.ts", join(cache, "lib"));
     const app = spawn(
       runner.command,
-      [runner.script, address, cache, ...(offscreen ? ["--offscreen"] : [])],
+      [...runner.arguments, runner.script, address, cache, ...(offscreen ? ["--offscreen"] : [])],
       { stdio: ["ignore", "inherit", "inherit", "ipc"], env: runner.env },
     );
     child = app;
