@@ -7,7 +7,7 @@ Times are the best of many runs. Medians were up to four times higher, so compar
 ## Recommendation
 
 1. **iOS: use Hermes.** Compile the game ahead of time with Static Hermes, without types. The chain works: a program compiled from TypeScript opened the host's own window in the iOS Simulator and cleared it through wgpu-native.
-2. **Android: also use Hermes, for now.** Bun 1.5 runs on Android and is about six times faster there, but it ships only as an executable. An Android app needs a library that its Java process loads. If Bun ships one, switch Android to Bun. The presets below keep that possible: only the Android build's runtime condition changes.
+2. **Android: also use Hermes.** (**decided**, December 24, 2026) Bun 1.5 runs on Android and is about six times faster there, but it ships only as an executable, and an Android app needs a library that its Java process loads. One runtime for both phones also means one set of missing APIs to fill. The presets below still let a build use Bun if it ships a library one day.
 3. **Keep one host, built from μBrowser presets.** A preset fills μBrowser's contract for one runtime or one system. The build target picks the presets. The game, its config and the shared host do not change.
 4. **Use types for closed code only:** the generated C bindings and math kernels. Do not try to type three.js as a whole.
 5. **Generate the Xcode and Gradle projects** from the options that `native()` and `hylo build` already have. Do not add a config file.
@@ -262,7 +262,7 @@ Today, yes. (**measured** with Bun 1.5.0)
 - The output is an executable of 149 MB (76 MB with gzip), or 89 MB (40 MB) with `--trim`.
 - It exports no `main`, and there is no library to load. SDL's window belongs to a [Java activity](https://github.com/libsdl-org/SDL/blob/main/docs/README-android.md) that loads the game as a library. A second process would have no window. (the last point is **inferred**)
 
-Ask Bun for an embeddable Android library. With one, Android gets JIT speed. Hermes also has a JIT for arm64 that its build turns off (`HERMESVM_ALLOW_JIT`). Measure it for Android before you decide.
+So Android uses Hermes. Its build turns off a JIT for arm64 (`HERMESVM_ALLOW_JIT`) that Android would allow. Measure it in phase 6: it could close part of the gap to Bun.
 
 For iOS, [Bun's request](https://github.com/oven-sh/bun/issues/21237) is open, and a [community fork](https://github.com/dannote/bun/tree/ios-port) says it runs without a JIT. By the table above that is slower than Static Hermes.
 
@@ -357,11 +357,9 @@ Changes outside this folder, for their owners: the steps of question 3 in `packa
 
 ## Questions for the user
 
-1. Is Hermes for Android acceptable, or should Android wait for a Bun library?
-2. May we ask the Bun team for that library, and in whose name?
-3. Which Apple team and which devices for phase 4?
-4. Is iOS 16 the oldest version to support, and Android 8 (API 26)?
-5. Is Apple TV a goal for the first release?
+1. Which Apple team and which devices for phase 4?
+2. Is iOS 16 the oldest version to support, and Android 8 (API 26)?
+3. Is Apple TV a goal for the first release?
 
 ## Run the experiments
 
