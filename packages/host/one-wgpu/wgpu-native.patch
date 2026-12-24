@@ -221,3 +221,17 @@ index 7248af9..1f720e7 100644
                  instances: Box::new(instances.into_iter()),
                  lowest_unmodified: pkg.lowestUnmodified,
              }
+diff --git a/src/logging.rs b/src/logging.rs
+index f396750..dc8039a 100644
+--- a/src/logging.rs
++++ b/src/logging.rs
+@@ -10,7 +10,8 @@ pub extern "C" fn wgpuGetVersion() -> std::os::raw::c_uint {
+     //      "5.4.3.2.1" -> 0x05040302
+     let static_str = match option_env!("WGPU_NATIVE_VERSION") {
+         Some(s) => s.trim().trim_start_matches('v'),
+-        None => "",
++        // Hylo: the version of the wgpu crates, since this port has no release.
++        None => "30.0.2",
+     };
+     let mut version: u32 = 0;
+     for (index, part) in (0..).zip(static_str.split('.')) {

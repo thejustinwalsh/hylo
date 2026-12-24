@@ -140,7 +140,7 @@ html,body{margin:0;height:100%}body{color:#fff;font:18px sans-serif}
 
 const finish = (report: object) => {
   if (errors.length) console.error(errors.join("\n"));
-  console.log(JSON.stringify({ sharedGpu: !!sharedGpu, ...report, errors: errors.length }));
+  console.log(JSON.stringify({ sharedGpu: !!sharedGpu(), ...report, errors: errors.length }));
   process.exit(errors.length ? 1 : 0);
 };
 
@@ -160,7 +160,7 @@ if (mode === "pixels") {
   const counted = { copy: 0, direct: 0 };
   for (const [name, html, width, height] of pages) {
     const pictures: Uint8Array[] = [];
-    for (const direct of sharedGpu ? [false, true] : [false]) {
+    for (const direct of sharedGpu() ? [false, true] : [false]) {
       const { document, overlay } = open(html, width, height, direct);
       document.querySelector("[autofocus]")?.focus();
       const target = canvas(width, height);
@@ -182,7 +182,7 @@ if (mode === "pixels") {
   finish({ saved: pages.length, uploads: counted, copyAndDirect: total(rows) });
 } else if (mode === "bench") {
   const direct = rest[0] === "direct";
-  if (direct && !sharedGpu) throw new Error("This library cannot paint on the page's device");
+  if (direct && !sharedGpu()) throw new Error("This library cannot paint on the page's device");
   const [width = 1280, height = 800, count = 300] = rest.slice(1).map(Number);
   const { document, overlay } = open(hud, width, height, direct);
   const [score, fill] = [document.querySelector("#score")!, document.querySelector("#fill")!];

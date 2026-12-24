@@ -19,4 +19,9 @@ function open() {
   }
 }
 
-export const sharedGpu = open();
+let library: ReturnType<typeof open> | null = null;
+/** The functions, or undefined. Call it after `configureNativeLibraries`. */
+export function sharedGpu() {
+  if (library === null) library = open();
+  return library;
+}
