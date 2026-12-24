@@ -66,6 +66,8 @@ try {
   assert.equal(THREE.REVISION, "184");
   const backend = renderer.backend as unknown as { isWebGPUBackend?: boolean; context?: unknown };
   assert.equal(backend.isWebGPUBackend, true, "Three.js must use the WebGPU backend");
+  // three.js turns multisampling off on an adapter without the core features.
+  assert.equal((backend as { compatibilityMode?: boolean }).compatibilityMode, false);
   const device = host.device;
   assert.ok(device, "Three.js requested the surface-compatible native device");
   device.onuncapturederror = (event) => errors.push(event.error.message);
