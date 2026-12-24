@@ -91,7 +91,7 @@ jobs:
           path: |
             .reports/native/${{ matrix.key }}/blitz-target
             .reports/native/cargo-registry
-          key: native-${{ matrix.key }}-${{ hashFiles('packages/host/blitz-dom/Cargo.lock', 'packages/host/blitz-dom/blitz-paint.patch', 'packages/bundler/native/versions.sh', 'packages/bundler/native/linux-builder.Dockerfile') }}
+          key: native-${{ matrix.key }}-${{ hashFiles('packages/host/blitz-dom/Cargo.lock', 'packages/host/blitz-dom/*.patch', 'packages/bundler/native/versions.sh', 'packages/bundler/native/linux-builder.Dockerfile') }}
       - name: Install the pinned Rust
         if: runner.os != 'Linux'
         env:

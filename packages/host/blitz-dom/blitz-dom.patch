@@ -1,0 +1,202 @@
+diff -ru a/src/node/serialize.rs b/src/node/serialize.rs
+--- a/src/node/serialize.rs	2026-12-24 13:37:24
++++ b/src/node/serialize.rs	2026-12-24 13:37:24
+@@ -169,9 +169,122 @@
+             skip_root_background: true,
+         };
+         self.write_outer_html_in_style(&mut output, opts, 0);
++        // `<use>` can show an element of another inline `<svg>`, which is not in
++        // this source yet. Its `currentColor` is the color at the `<use>`.
++        let (mut seen, mut defs) = (Vec::new(), String::new());
++        let mut pending = vec![self.id];
++        while let Some(id) = pending.pop() {
++            let node = &self.tree()[id];
++            pending.extend(&node.children);
++            let Some(data) = node.element_data().filter(|data| &*data.name.local == "use") else {
++                continue;
++            };
++            let Some(href) = data
++                .attrs()
++                .iter()
++                .find(|attr| &*attr.name.local == "href")
++                .and_then(|attr| attr.value.strip_prefix('#'))
++            else {
++                continue;
++            };
++            if seen.iter().any(|name| *name == href) {
++                continue;
++            }
++            seen.push(href);
++            let found = self.tree().iter().find(|(_, node)| {
++                node.flags.is_in_document()
++                    && node.element_data().is_some_and(|data| {
++                        data.name.ns == ns!(svg) && data.attr(local_name!("id")) == Some(href)
++                    })
++            });
++            let Some((target, node)) = found else { continue };
++            let mut at = Some(target);
++            while at.is_some_and(|id| id != self.id) {
++                at = at.and_then(|id| self.tree()[id].parent);
++            }
++            if at.is_none() {
++                let opts = SerializeOpts {
++                    resolve_current_color: false,
++                    ..opts
++                };
++                // Not the root, so that its own transform stays.
++                node.write_outer_html_in_style(&mut defs, opts, 1);
++                pending.push(target);
++            }
++        }
++        if let Some(end) = output.rfind("</svg>").filter(|_| !defs.is_empty()) {
++            output.insert_str(end, &format!("<defs>{defs}</defs>"));
++        }
+         output
+     }
+ 
++    /// The painting properties that style sheets give an SVG element, as
++    /// declarations. A value that the element inherits is left out, because an
++    /// element in a `<symbol>` inherits from the `<use>` instead.
++    fn svg_paint_declarations(&self, is_root: bool, resolve_current_color: bool) -> String {
++        use style::properties::{ComputedValues, LonghandId};
++        const PROPERTIES: [LonghandId; 10] = [
++            LonghandId::Fill,
++            LonghandId::FillOpacity,
++            LonghandId::FillRule,
++            LonghandId::Stroke,
++            LonghandId::StrokeWidth,
++            LonghandId::StrokeOpacity,
++            LonghandId::StrokeLinecap,
++            LonghandId::StrokeLinejoin,
++            LonghandId::StrokeDasharray,
++            LonghandId::StrokeDashoffset,
++        ];
++        let value = |style: &ComputedValues, property: LonghandId| {
++            let mut value = String::new();
++            let _ = style.computed_or_resolved_value(property, None, &mut value);
++            value
++        };
++        let Some(style) = self.primary_styles() else {
++            return String::new();
++        };
++        let parent = self
++            .parent
++            .filter(|_| !is_root)
++            .and_then(|id| self.tree()[id].primary_styles());
++        let mut output = String::new();
++        if is_root {
++            output = format!("color:{};", style.clone_color().to_css_string());
++        } else if style.clone_opacity() != 1.0 {
++            output = format!("opacity:{};", style.clone_opacity());
++        }
++        for property in PROPERTIES {
++            let own = value(&style, property);
++            let written = self.element_data().is_some_and(|data| {
++                data.attrs()
++                    .iter()
++                    .any(|attr| &*attr.name.local == property.name())
++            });
++            let inherited = parent
++                .as_ref()
++                .is_some_and(|parent| value(parent, property) == own);
++            // Paint servers keep the reference that the source has.
++            if own.is_empty()
++                || own.contains("url(")
++                || (inherited && !(written && resolve_current_color))
++            {
++                continue;
++            }
++            output.push_str(property.name());
++            output.push(':');
++            // Without a resolved color, the keyword means the color at the `<use>`.
++            if own == "currentcolor" && resolve_current_color {
++                output.push_str(&style.clone_color().to_css_string());
++            } else if own == "currentcolor" {
++                output.push_str("currentColor");
++            } else {
++                output.push_str(&own);
++            }
++            output.push(';');
++        }
++        output
++    }
++
+     fn write_outer_html_in_style(&self, writer: &mut String, opts: SerializeOpts, nesting: usize) {
+         const INDENT: &str = "  ";
+         let style = opts.style;
+@@ -246,6 +359,37 @@
+                     }
+                 }
+ 
++                let paint = if opts.xml_namespaces && data.name.ns == ns!(svg) {
++                    self.svg_paint_declarations(nesting == 0, opts.resolve_current_color)
++                } else {
++                    String::new()
++                };
++                // Without a `viewBox`, the coordinates depend on the size, which
++                // the style sheet can give.
++                if opts.xml_namespaces
++                    && nesting == 0
++                    && data
++                        .attrs()
++                        .iter()
++                        .all(|attr| !(&*attr.name.local).eq_ignore_ascii_case("viewBox"))
++                {
++                    use style::properties::LonghandId::{Height, Width};
++                    for property in [Width, Height] {
++                        let name = property.name();
++                        if data.attrs().iter().any(|attr| &*attr.name.local == name) {
++                            continue;
++                        }
++                        let mut value = String::new();
++                        if let Some(style) = self.primary_styles() {
++                            let _ = style.computed_or_resolved_value(property, None, &mut value);
++                        }
++                        let number = value.strip_suffix("px").and_then(|v| v.parse::<f32>().ok());
++                        if let Some(size) = number.filter(|size| *size > 0.0) {
++                            writer.push_str(&format!(" {name}=\"{size}\""));
++                        }
++                    }
++                }
++
+                 let mut declared_prefixes = Vec::new();
+                 for attr in data.attrs() {
+                     if opts.skip_root_transform
+@@ -273,22 +417,28 @@
+                     } else {
+                         encode_quoted_attribute_to_string(&attr.value, writer);
+                     }
+-                    if opts.skip_root_background
+-                        && nesting == 0
+-                        && attr.name.expanded() == nsname!("style")
+-                    {
+-                        if !attr.value.trim().is_empty() {
++                    if attr.name.expanded() == nsname!("style") {
++                        let skip_background = opts.skip_root_background && nesting == 0;
++                        if !attr.value.trim().is_empty() && (skip_background || !paint.is_empty()) {
+                             writer.push(';');
+                         }
+-                        writer.push_str("background-color:initial!important");
++                        encode_quoted_attribute_to_string(&paint, writer);
++                        if skip_background {
++                            writer.push_str("background-color:initial!important");
++                        }
+                     }
+                     writer.push('"');
+                 }
+-                if opts.skip_root_background
+-                    && nesting == 0
++                let skip_background = opts.skip_root_background && nesting == 0;
++                if (skip_background || !paint.is_empty())
+                     && data.attr(local_name!("style")).is_none()
+                 {
+-                    writer.push_str(" style=\"background-color:initial!important\"");
++                    writer.push_str(" style=\"");
++                    encode_quoted_attribute_to_string(&paint, writer);
++                    if skip_background {
++                        writer.push_str("background-color:initial!important");
++                    }
++                    writer.push('"');
+                 }
+                 if !has_children {
+                     writer.push_str(" /");

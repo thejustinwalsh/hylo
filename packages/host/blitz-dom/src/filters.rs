@@ -1,0 +1,235 @@
+//! Rewrites the filters that the renderer cannot draw.
+//!
+//! The renderer draws the first effect of a filter, and no color matrix. A color
+//! matrix changes each color on its own, so the colors of everything in the
+//! group can change instead. Every other effect gets a group of its own.
+
+use crate::backdrop::{IDENTITY, multiply};
+use anyrender::{
+    Filter, Paint, Scene,
+    filters::FilterEffect,
+    recording::{
+        LayerCommand,
+        RenderCommand::{self, *},
+    },
+};
+use peniko::{
+    BlendMode, Blob, Color, ImageAlphaType, ImageData, ImageFormat, color::DynamicColor,
+    color::Srgb,
+};
+use std::{collections::HashMap, sync::Arc};
+
+type Matrix = [f32; 20];
+
+fn change(matrix: &Matrix, [r, g, b, a]: [f32; 4]) -> [f32; 4] {
+    let row = |i: usize| {
+        let m = &matrix[i * 5..i * 5 + 5];
+        (m[0] * r + m[1] * g + m[2] * b + m[4]).clamp(0., 1.)
+    };
+    [row(0), row(1), row(2), a]
+}
+
+fn change_color(matrix: &Matrix, color: Color) -> Color {
+    Color::new(change(matrix, color.components))
+}
+
+fn change_image(matrix: &Matrix, image: &ImageData) -> ImageData {
+    let mut pixels = image.data.data().to_vec();
+    let blue_first = image.format == ImageFormat::Bgra8;
+    let premultiplied = image.alpha_type == ImageAlphaType::AlphaPremultiplied;
+    for pixel in pixels.chunks_exact_mut(4) {
+        if pixel[3] == 0 {
+            continue;
+        }
+        if blue_first {
+            pixel.swap(0, 2);
+        }
+        let alpha = f32::from(pixel[3]) / 255.;
+        let scale = if premultiplied { alpha } else { 1. } * 255.;
+        let color = [0, 1, 2].map(|i| f32::from(pixel[i]) / scale);
+        let changed = change(matrix, [color[0], color[1], color[2], alpha]);
+        for i in 0..3 {
+            pixel[i] = (changed[i] * scale).round() as u8;
+        }
+        if blue_first {
+            pixel.swap(0, 2);
+        }
+    }
+    ImageData { data: Blob::from(pixels), ..image.clone() }
+}
+
+/// The changed images, by the image and the matrix. The same image must stay the
+/// same, or the document would count as changed in every frame.
+#[derive(Default)]
+pub struct Filters {
+    images: HashMap<(u64, [u32; 20]), (ImageData, bool)>,
+}
+
+impl Filters {
+    fn paint(&mut self, matrix: &Matrix, paint: &mut Paint) {
+        match paint {
+            Paint::Solid(color) => *color = change_color(matrix, *color),
+            Paint::Gradient(gradient) => {
+                for stop in gradient.stops.iter_mut() {
+                    let color = stop.color.to_alpha_color::<Srgb>();
+                    stop.color = DynamicColor::from_alpha_color(change_color(matrix, color));
+                }
+            }
+            Paint::Image(brush) => {
+                let key = (brush.image.data.id(), matrix.map(f32::to_bits));
+                let (image, used) = self
+                    .images
+                    .entry(key)
+                    .or_insert_with(|| (change_image(matrix, &brush.image), true));
+                *used = true;
+                brush.image = image.clone();
+            }
+            // The page's canvas and patterns keep their colors.
+            Paint::Resource(_) | Paint::Custom(_) | Paint::Pattern(_) => {}
+        }
+    }
+
+    /// The groups for one group with a filter, from the outside in, and the matrix
+    /// for the colors inside.
+    fn groups(mut layer: LayerCommand, outer: &Matrix) -> (Vec<LayerCommand>, Matrix) {
+        let mut matrix = *outer;
+        let Some(filter) = layer.filter.take() else { return (vec![layer], matrix) };
+        let mut inside = LayerCommand { blend: BlendMode::default(), alpha: 1., ..layer.clone() };
+        inside.backdrop_filter = None;
+        let mut groups = vec![layer];
+        for node in filter.nodes().iter().rev() {
+            if let FilterEffect::ColorMatrix(color) = &node.effect {
+                let color = &color.0;
+                // Only `opacity()` changes alpha.
+                if color[18] != 1. {
+                    if groups.last().unwrap().filter.is_some() {
+                        groups.push(inside.clone());
+                    }
+                    groups.last_mut().unwrap().alpha *= color[18];
+                }
+                matrix = multiply(&matrix, color);
+                continue;
+            }
+            let mut effect = node.effect.clone();
+            if let FilterEffect::DropShadow(shadow) = &mut effect {
+                shadow.color = change_color(&matrix, shadow.color);
+            }
+            if groups.last().unwrap().filter.is_some() {
+                groups.push(inside.clone());
+            }
+            let filter = Filter::linear_list([effect], node.subregion);
+            groups.last_mut().unwrap().filter = Some(Arc::new(filter));
+        }
+        (groups, matrix)
+    }
+
+    pub fn lower(&mut self, scene: Scene) -> Scene {
+        let mut result = Scene::with_tolerance(scene.tolerance);
+        // For each open layer, the groups that it became and the matrix outside of it.
+        let mut open: Vec<(usize, Matrix)> = Vec::new();
+        let mut matrix = IDENTITY;
+        for mut command in scene.commands {
+            match &mut command {
+                PushLayer(layer) => {
+                    let (groups, inner) = Self::groups(layer.clone(), &matrix);
+                    open.push((groups.len(), matrix));
+                    matrix = inner;
+                    result.commands.extend(groups.into_iter().map(PushLayer));
+                    continue;
+                }
+                PushClipLayer(_) => open.push((1, matrix)),
+                PushMaskLayer(_) => {
+                    open.push((1, matrix));
+                    matrix = IDENTITY;
+                }
+                PopLayer => {
+                    let (groups, outer) = open.pop().unwrap_or((1, IDENTITY));
+                    matrix = outer;
+                    result.commands.extend(std::iter::repeat_n::<RenderCommand>(PopLayer, groups));
+                    continue;
+                }
+                _ if matrix == IDENTITY => {}
+                Stroke(stroke) => self.paint(&matrix, &mut stroke.brush),
+                Fill(fill) => self.paint(&matrix, &mut fill.brush),
+                GlyphRun(run) => self.paint(&matrix, &mut run.brush),
+                BoxShadow(shadow) => shadow.color = change_color(&matrix, shadow.color),
+            }
+            result.commands.push(command);
+        }
+        self.images.retain(|_, (_, used)| std::mem::take(used));
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyrender::{AntiAliasing, PaintScene};
+    use peniko::{Fill, kurbo::Affine, kurbo::Rect};
+
+    const AREA: Rect = Rect::new(0., 0., 10., 10.);
+
+    fn lowered(effects: Vec<FilterEffect>) -> Vec<RenderCommand> {
+        let mut scene = Scene::new();
+        let filter = Some(Arc::new(Filter::linear_list(effects, AREA)));
+        let red = Color::new([1., 0., 0., 1.]);
+        let blend = BlendMode::default();
+        scene.push_layer(Fill::NonZero, blend, 0.5, Affine::IDENTITY, &AREA, filter, None);
+        scene.fill(Fill::NonZero, Affine::IDENTITY, red, None, &AREA, AntiAliasing::Enabled);
+        scene.pop_layer();
+        scene.fill(Fill::NonZero, Affine::IDENTITY, red, None, &AREA, AntiAliasing::Enabled);
+        Filters::default().lower(scene).commands
+    }
+    fn solid(command: &RenderCommand) -> [f32; 4] {
+        let Fill(fill) = command else { panic!("{command:?}") };
+        let Paint::Solid(color) = &fill.brush else { panic!("{fill:?}") };
+        color.components
+    }
+
+    #[test]
+    fn a_color_filter_changes_the_colors_of_its_group_only() {
+        let commands = lowered(vec![FilterEffect::brightness(0.5)]);
+        assert_eq!(commands.len(), 4);
+        assert!(matches!(&commands[0], PushLayer(layer) if layer.filter.is_none() && layer.alpha == 0.5));
+        assert_eq!(solid(&commands[1]), [0.5, 0., 0., 1.]);
+        assert_eq!(solid(&commands[3]), [1., 0., 0., 1.]);
+    }
+
+    #[test]
+    fn each_other_effect_gets_a_group() {
+        let commands = lowered(vec![
+            FilterEffect::invert(1.),
+            FilterEffect::blur(2.),
+            FilterEffect::opacity(0.5),
+            FilterEffect::drop_shadow(0., 3., 0., Color::new([1., 1., 1., 1.])),
+            FilterEffect::brightness(0.5),
+        ]);
+        // Shadow, then opacity with the blur, then the shape.
+        let [PushLayer(outer), PushLayer(inner), shape, PopLayer, PopLayer, _] = &commands[..]
+        else {
+            panic!("{commands:?}")
+        };
+        assert_eq!((outer.alpha, inner.alpha), (0.5, 0.5));
+        let FilterEffect::DropShadow(shadow) = &outer.filter.as_ref().unwrap().nodes()[0].effect
+        else {
+            panic!()
+        };
+        assert_eq!(shadow.color.components, [0.5, 0.5, 0.5, 1.]);
+        assert_eq!(solid(shape), [0., 0.5, 0.5, 1.]);
+    }
+
+    #[test]
+    fn an_image_keeps_its_alpha() {
+        let image = ImageData {
+            data: Blob::from(vec![0, 0, 100, 128, 7, 7, 7, 0]),
+            format: ImageFormat::Bgra8,
+            alpha_type: ImageAlphaType::AlphaPremultiplied,
+            width: 2,
+            height: 1,
+        };
+        let FilterEffect::ColorMatrix(half) = FilterEffect::<anyrender::filters::FilterImage>::brightness(0.5) else {
+            panic!()
+        };
+        assert_eq!(change_image(&half.0, &image).data.data(), [0, 0, 50, 128, 7, 7, 7, 0]);
+    }
+}
