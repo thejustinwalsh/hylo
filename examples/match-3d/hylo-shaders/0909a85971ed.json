@@ -38,6 +38,9 @@
   "bfebd56c1365f9e4c7d19b73f57ad35219f64f927d5967d7870720251945520f": "// Three.js r184 - Node System\n\n// directives\n\n\n// structs\n\n\n// uniforms\n\nstruct renderStruct {\n\tcameraProjectionMatrix : mat4x4<f32>,\n\tcameraViewMatrix : mat4x4<f32>,\n\tnodeUniform3 : f32\n};\n@binding( 0 ) @group( 0 )\nvar<uniform> render : renderStruct;\n\nstruct objectStruct {\n\tnodeUniform2 : f32,\n\tnodeUniform6 : mat4x4<f32>\n};\n@binding( 4 ) @group( 1 )\nvar<uniform> object : objectStruct;\n\n// varyings\n\nstruct VaryingsStruct {\n\t@location( 0 ) nodeVarying4 : vec2<f32>,\n\t@builtin( position ) builtinClipSpace : vec4<f32>\n};\nvar<private> varyings : VaryingsStruct;\n\n// vars\nvar<private> modelViewMatrix : mat4x4<f32>;\nvar<private> VERTEX_nodeVar6 : vec4<f32>;\nvar<private> v_modelViewProjection : vec4<f32>;\nvar<private> v_positionView : vec3<f32>;\nvar<private> positionLocal : vec3<f32>;\nvar<private> VERTEX_v_modelViewProjection : vec4<f32>;\n\n// codes\n\n\n@vertex\nfn main( @location( 0 ) uv : vec2<f32>,\n\t@location( 1 ) position : vec3<f32> ) -> VaryingsStruct {\n\n\t// flow\n\t// code\n\n\tvaryings.nodeVarying4 = uv;\n\tpositionLocal = position;\n\tmodelViewMatrix = ( render.cameraViewMatrix * object.nodeUniform6 );\n\tv_positionView = ( modelViewMatrix * vec4<f32>( positionLocal, 1.0 ) ).xyz;\n\tVERTEX_nodeVar6 = ( render.cameraProjectionMatrix * vec4<f32>( v_positionView, 1.0 ) );\n\tVERTEX_v_modelViewProjection = VERTEX_nodeVar6;\n\n\t// result\n\n\tvaryings.builtinClipSpace = VERTEX_v_modelViewProjection;\n\n\treturn varyings;\n\n}\n",
   "03f9304cff5681d33a72b6e526f5f97f1967604e9da0142c609394720bd77b42": "// Three.js r184 - Node System\n\n// global\ndiagnostic( off, derivative_uniformity );\n\n\n// structs\n\nstruct OutputStruct {\n\t@location( 0 ) color: vec4<f32>\n};\nvar<private> output : OutputStruct;\n\n// uniforms\n@binding( 0 ) @group( 1 ) var nodeUniform0_sampler : sampler;\n@binding( 1 ) @group( 1 ) var nodeUniform0 : texture_2d<f32>;\n@binding( 2 ) @group( 1 ) var nodeUniform1_sampler : sampler;\n@binding( 3 ) @group( 1 ) var nodeUniform1 : texture_2d<f32>;\n\nstruct objectStruct {\n\tnodeUniform2 : f32,\n\tnodeUniform6 : mat4x4<f32>\n};\n@binding( 4 ) @group( 1 )\nvar<uniform> object : objectStruct;\n\nstruct renderStruct {\n\tcameraProjectionMatrix : mat4x4<f32>,\n\tcameraViewMatrix : mat4x4<f32>,\n\tnodeUniform3 : f32\n};\n@binding( 0 ) @group( 0 )\nvar<uniform> render : renderStruct;\n\n// vars\nvar<private> nodeVar0 : vec4<f32>;\nvar<private> nodeVar1 : vec4<f32>;\nvar<private> nodeVar2 : vec4<f32>;\nvar<private> nodeVar3 : vec4<f32>;\nvar<private> nodeVar4 : vec4<f32>;\nvar<private> nodeVar5 : vec4<f32>;\n\n// codes\nfn acesFilmicToneMapping ( color : vec3<f32>, exposure : f32 ) -> vec3<f32> {\n\n\tvar nodeVar0 : vec3<f32>;\n\n\tnodeVar0 = ( mat3x3<f32>( 0.59719, 0.076, 0.0284, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777 ) * ( ( color * vec3<f32>( exposure ) ) / vec3<f32>( 0.6 ) ) );\n\n\treturn clamp( ( mat3x3<f32>( 1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602 ) * ( ( ( nodeVar0 * ( nodeVar0 + vec3<f32>( 0.0245786 ) ) ) - vec3<f32>( 0.000090537 ) ) / ( ( nodeVar0 * ( ( nodeVar0 + vec3<f32>( 0.432951 ) ) * vec3<f32>( 0.983729 ) ) ) + vec3<f32>( 0.238081 ) ) ) ), vec3<f32>( 0.0 ), vec3<f32>( 1.0 ) );\n\n}\n\nfn sRGBTransferOETF ( color : vec3<f32> ) -> vec3<f32> {\n\n\t\n\n\n\treturn mix( ( ( pow( color, vec3<f32>( 0.41666 ) ) * vec3<f32>( 1.055 ) ) - vec3<f32>( 0.055 ) ), ( color * vec3<f32>( 12.92 ) ), vec3<f32>( ( color <= vec3<f32>( 0.0031308 ) ) ) );\n\n}\n\n\n\n@fragment\nfn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {\n\n\t// flow\n\t// code\n\n\tnodeVar0 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying4 );\n\tnodeVar1 = textureSample( nodeUniform1, nodeUniform1_sampler, nodeVarying4 );\n\tnodeVar2 = nodeVar1;\n\tnodeVar3 = ( nodeVar0 + ( nodeVar2 * vec4<f32>( object.nodeUniform2 ) ) );\n\tnodeVar4 = vec4<f32>( ( nodeVar3.xyz * vec3<f32>( ( 1.0 - ( ( smoothstep( ( 0.62 - 0.4 ), ( 0.62 + 0.4 ), length( ( ( nodeVarying4 - vec2<f32>( 0.5 ) ) * vec2<f32>( 1.0, 1.15 ) ) ) ) * 0.85 ) * 0.62 ) ) ) ), nodeVar3.w );\n\tnodeVar5 = vec4<f32>( acesFilmicToneMapping( nodeVar4.xyz, render.nodeUniform3 ), nodeVar4.w );\n\n\t// result\n\n\toutput.color = vec4<f32>( sRGBTransferOETF( nodeVar5.xyz ), nodeVar5.w );\n\n\treturn output;\n\n}\n",
   "20cac334f2db706a1651540457fb8a2700a8d89c6b1c228b22f059b561091f50": "\n@group(0) @binding(0) var page: texture_2d<f32>;\n@vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n  return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);\n}\n@fragment fn fragment(@builtin(position) at: vec4f) -> @location(0) vec4f {\n  return textureLoad(page, vec2u(at.xy), 0);\n}",
+  "30d98e0c9eb784b2322bda0871a59f3e07554e50c37f6f5b9df411bbcb322303": "\n@group(0) @binding(0) var picture: texture_2d<f32>;\n@group(0) @binding(2) var<uniform> step: vec4u;\n@vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n  return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);\n}\n@fragment fn fragment(@builtin(position) at: vec4f) -> @location(0) vec4f {\n  let last = textureDimensions(picture) - 1u;\n  var sum = vec3f(0.0);\n  for (var y = 0u; y < step.x; y++) {\n    for (var x = 0u; x < step.x; x++) {\n      sum += textureLoad(picture, min(vec2u(at.xy) * step.x + vec2u(x, y), last), 0).rgb;\n    }\n  }\n  return vec4f(sum / f32(step.x * step.x), 1.0);\n}",
+  "14f8988b71a1b7b2d3d8f282da758cb9a1cb14c4c82fc22b7bc7f43f527417ce": "\nstruct Blur { direction: vec2f, deviation: f32, radius: f32 }\n@group(0) @binding(0) var picture: texture_2d<f32>;\n@group(0) @binding(1) var mirrored: sampler;\n@group(0) @binding(2) var<uniform> blur: Blur;\n@vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n  return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);\n}\n@fragment fn fragment(@builtin(position) at: vec4f) -> @location(0) vec4f {\n  let size = vec2f(textureDimensions(picture));\n  var sum = vec4f(0.0);\n  for (var i = -blur.radius; i <= blur.radius; i += 1.0) {\n    let weight = exp(-0.5 * i * i / (blur.deviation * blur.deviation));\n    let texel = (at.xy + i * blur.direction) / size;\n    sum += vec4f(textureSampleLevel(picture, mirrored, texel, 0.0).rgb * weight, weight);\n  }\n  return vec4f(sum.rgb / sum.a, 1.0);\n}",
+  "007920f3d6747be1ea955e43c16bc6a78dca62fcc50a0d3346c418c33c7fd1a3": "\nstruct Restore { origin: vec2f, size: vec2f, color: mat4x4f, constant: vec3f, opacity: f32 }\n@group(0) @binding(0) var picture: texture_2d<f32>;\n@group(0) @binding(1) var mirrored: sampler;\n@group(0) @binding(2) var<uniform> restore: Restore;\n@vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n  return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);\n}\n@fragment fn fragment(@builtin(position) at: vec4f) -> @location(0) vec4f {\n  let source = textureSampleLevel(picture, mirrored, (at.xy - restore.origin) / restore.size, 0.0);\n  let color = (restore.color * vec4f(source.rgb, 1.0)).rgb + restore.constant;\n  return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)) * restore.opacity, restore.opacity);\n}",
   "5676087c93b30efdadc8499435348010854774a6ee03c70a445c56947d0fe2dc": "// Three.js r184 - Node System\n\n// directives\n\n\n// structs\n\n\n// uniforms\n\nstruct renderStruct {\n\tcameraProjectionMatrix : mat4x4<f32>,\n\tcameraViewMatrix : mat4x4<f32>\n};\n@binding( 0 ) @group( 0 )\nvar<uniform> render : renderStruct;\n\nstruct objectStruct {\n\tnodeUniform0 : vec3<f32>,\n\tnodeUniform2 : mat3x3<f32>,\n\tnodeUniform3 : f32,\n\tnodeUniform6 : mat4x4<f32>,\n\tnodeUniform7 : f32,\n\tnodeUniform8 : vec2<f32>\n};\n@binding( 0 ) @group( 1 )\nvar<uniform> object : objectStruct;\n\n// varyings\n\nstruct VaryingsStruct {\n\t@location( 0 ) nodeVarying3 : vec2<f32>,\n\t@builtin( position ) builtinClipSpace : vec4<f32>\n};\nvar<private> varyings : VaryingsStruct;\n\n// vars\nvar<private> modelViewMatrix : mat4x4<f32>;\nvar<private> nodeVar2 : vec4<f32>;\nvar<private> nodeVar3 : f32;\nvar<private> nodeVar4 : f32;\nvar<private> VERTEX_nodeVar5 : vec4<f32>;\nvar<private> v_modelViewProjection : vec4<f32>;\nvar<private> v_positionView : vec4<f32>;\nvar<private> VERTEX_v_modelViewProjection : vec4<f32>;\n\n// codes\n\n\n@vertex\nfn main( @location( 0 ) uv : vec2<f32>,\n\t@location( 1 ) position : vec3<f32> ) -> VaryingsStruct {\n\n\t// flow\n\t// code\n\n\tvaryings.nodeVarying3 = uv;\n\tmodelViewMatrix = ( render.cameraViewMatrix * object.nodeUniform6 );\n\tnodeVar2 = ( modelViewMatrix * vec4<f32>( vec3<f32>( 0.0, 0.0, 0.0 ), 1.0 ) );\n\tnodeVar3 = cos( object.nodeUniform7 );\n\tnodeVar4 = sin( object.nodeUniform7 );\n\tv_positionView = vec4<f32>( ( nodeVar2.xy + ( mat2x2<f32>( nodeVar3, nodeVar4, ( - nodeVar4 ), nodeVar3 ) * ( ( position.xy - ( object.nodeUniform8 - vec2<f32>( 0.5 ) ) ) * vec2<f32>( length( object.nodeUniform6[ 0u ].xyz ), length( object.nodeUniform6[ 1u ].xyz ) ) ) ) ), nodeVar2.zw );\n\tVERTEX_nodeVar5 = ( render.cameraProjectionMatrix * v_positionView );\n\tVERTEX_v_modelViewProjection = VERTEX_nodeVar5;\n\n\t// result\n\n\tvaryings.builtinClipSpace = VERTEX_v_modelViewProjection;\n\n\treturn varyings;\n\n}\n",
   "69ccade10bc825c93f9d95bc55d04869127d6679d93a556102289f5bf7e60040": "// Three.js r184 - Node System\n\n// global\ndiagnostic( off, derivative_uniformity );\n\n\n// structs\n\nstruct OutputStruct {\n\t@location( 0 ) color: vec4<f32>\n};\nvar<private> output : OutputStruct;\n\n// uniforms\n@binding( 1 ) @group( 1 ) var nodeUniform1_sampler : sampler;\n@binding( 2 ) @group( 1 ) var nodeUniform1 : texture_2d<f32>;\n\nstruct objectStruct {\n\tnodeUniform0 : vec3<f32>,\n\tnodeUniform2 : mat3x3<f32>,\n\tnodeUniform3 : f32,\n\tnodeUniform6 : mat4x4<f32>,\n\tnodeUniform7 : f32,\n\tnodeUniform8 : vec2<f32>\n};\n@binding( 0 ) @group( 1 )\nvar<uniform> object : objectStruct;\n\n// vars\nvar<private> DiffuseColor : vec4<f32>;\nvar<private> nodeVar0 : vec4<f32>;\nvar<private> Output : vec4<f32>;\nvar<private> nodeVar1 : vec4<f32>;\n\n// codes\n\n\n@fragment\nfn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {\n\n\t// flow\n\t// code\n\n\tnodeVar0 = textureSample( nodeUniform1, nodeUniform1_sampler, ( object.nodeUniform2 * vec3<f32>( nodeVarying3, 1.0 ) ).xy );\n\tDiffuseColor = ( vec4<f32>( object.nodeUniform0, 1.0 ) * nodeVar0 );\n\tDiffuseColor.w = ( DiffuseColor.w * object.nodeUniform3 );\n\tnodeVar1 = max( vec4<f32>( DiffuseColor.xyz, DiffuseColor.w ), vec4<f32>( 0.0 ) );\n\tOutput = nodeVar1;\n\n\t// result\n\n\toutput.color = nodeVar1;\n\n\treturn output;\n\n}\n",
   "b02b289efd4bb8b79af60dbbe182959d51a2df48cb65e902f64dc8bb8e6b00b3": "// Three.js r184 - Node System\n\n// directives\n\n\n// structs\n\n\n// uniforms\n\nstruct renderStruct {\n\tcameraProjectionMatrix : mat4x4<f32>,\n\tcameraViewMatrix : mat4x4<f32>,\n\tnodeUniform14 : vec3<f32>,\n\tnodeUniform17 : vec3<f32>,\n\tnodeUniform18 : vec3<f32>,\n\tnodeUniform16 : vec3<f32>,\n\tnodeUniform20 : vec3<f32>,\n\tnodeUniform21 : f32,\n\tnodeUniform22 : f32,\n\tnodeUniform23 : vec3<f32>,\n\tnodeUniform26 : f32,\n\tnodeUniform27 : f32,\n\tnodeUniform30 : f32,\n\tnodeUniform31 : f32,\n\tnodeUniform25 : vec3<f32>,\n\tnodeUniform12 : vec3<f32>,\n\tnodeUniform13 : vec3<f32>,\n\tnodeUniform19 : vec3<f32>,\n\tnodeUniform24 : vec3<f32>,\n\tnodeUniform28 : vec3<f32>,\n\tnodeUniform29 : vec3<f32>\n};\n@binding( 0 ) @group( 0 )\nvar<uniform> render : renderStruct;\n\nstruct objectStruct {\n\tnodeUniform0 : vec3<f32>,\n\tnodeUniform1 : f32,\n\tnodeUniform2 : f32,\n\tnodeUniform3 : f32,\n\tnodeUniform5 : mat4x4<f32>,\n\tnodeUniform6 : f32,\n\tnodeUniform7 : vec3<f32>,\n\tnodeUniform8 : f32,\n\tnodeUniform9 : vec3<f32>,\n\tnodeUniform10 : f32,\n\tnodeUniform32 : f32,\n\tnodeUniform33 : mat4x4<f32>,\n\tnodeUniform34 : f32,\n\tnodeUniform35 : f32,\n\tnodeUniform37 : f32\n};\n@binding( 0 ) @group( 1 )\nvar<uniform> object : objectStruct;\n\n// varyings\n\nstruct VaryingsStruct {\n\t@location( 0 ) v_positionView : vec3<f32>,\n\t@location( 1 ) v_positionViewDirection : vec3<f32>,\n\t@builtin( position ) builtinClipSpace : vec4<f32>\n};\nvar<private> varyings : VaryingsStruct;\n\n// vars\nvar<private> modelViewMatrix : mat4x4<f32>;\nvar<private> VERTEX_nodeVar205 : vec4<f32>;\nvar<private> v_modelViewProjection : vec4<f32>;\nvar<private> positionLocal : vec3<f32>;\nvar<private> VERTEX_v_modelViewProjection : vec4<f32>;\n\n// codes\n\n\n@vertex\nfn main( @location( 0 ) position : vec3<f32> ) -> VaryingsStruct {\n\n\t// flow\n\t// code\n\n\tpositionLocal = position;\n\tmodelViewMatrix = ( render.cameraViewMatrix * object.nodeUniform5 );\n\tvaryings.v_positionView = ( modelViewMatrix * vec4<f32>( positionLocal, 1.0 ) ).xyz;\n\tvaryings.v_positionViewDirection = ( - varyings.v_positionView );\n\tVERTEX_nodeVar205 = ( render.cameraProjectionMatrix * vec4<f32>( varyings.v_positionView, 1.0 ) );\n\tVERTEX_v_modelViewProjection = VERTEX_nodeVar205;\n\n\t// result\n\n\tvaryings.builtinClipSpace = VERTEX_v_modelViewProjection;\n\n\treturn varyings;\n\n}\n",
@@ -594,7 +597,7 @@
     }
    }
   },
-  "2718948a4a1d59f471fb0c50177cb320ab1f9307d0be6c5c4fdc3892051ff3fd": {
+  "af3078ff2a1125e5175f59129b6cf7202bda8dd00d70a556121cd4571ed16975": {
    "kind": "render",
    "layout": [
     {
@@ -644,7 +647,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -692,7 +695,7 @@
     }
    }
   },
-  "9731d007e341e37f0a26cd19c6350cfd45f6cf76343781cb3e546d4e5414b533": {
+  "3e9bdffda1ebd513410fc1511a63bfda2e9f5e77f4f0d6c0f1c81ea2129df931": {
    "kind": "render",
    "layout": [
     {
@@ -732,7 +735,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -769,7 +772,7 @@
     }
    }
   },
-  "8dd51305b8fdb34bd31b8d622cbdf36c215db57a7bcabc001ba4549692a056b8": {
+  "eda37d3fbc6026697a3463cf1365ff6e788125dfb248d9a357e8815180f73152": {
    "kind": "render",
    "layout": [
     {
@@ -831,7 +834,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -879,7 +882,7 @@
     }
    }
   },
-  "455a40b7ee56a92ac346ff28c963038e7ae64ce0560bb5f9a34ed723895925fa": {
+  "955ddbc3a9f04c5c51d8f2427c386c7c6d5716c66235ffd035638e47187f373b": {
    "kind": "render",
    "layout": [
     {
@@ -941,7 +944,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -989,7 +992,7 @@
     }
    }
   },
-  "21d4ae116e33a5b448d5471100e91d90896fd92047e1a50e594f688f1e84ea25": {
+  "896257f45650bc3fc2f969013c7d34eadef024cebe206bc152a8916d0886abd5": {
    "kind": "render",
    "layout": [
     {
@@ -1041,7 +1044,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -1078,7 +1081,7 @@
     }
    }
   },
-  "3372b37f9bcd8ff8c37bf8a1ea5036fcd594e53f2195ba086ac4952a34fc97bc": {
+  "800e7b810c33224948082c1d79d01e4878ff2a29056226d96c9a8fe265faaa39": {
    "kind": "render",
    "layout": [
     {
@@ -1140,7 +1143,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -1188,7 +1191,7 @@
     }
    }
   },
-  "596195b6e166fdfa1db10544c621de054b3da437751440304adf0eabe01c6066": {
+  "831f022bac706643a94da36effa476f138554ce904d0c9497ff9e71657a0f953": {
    "kind": "render",
    "layout": [
     {
@@ -1240,7 +1243,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -1314,7 +1317,7 @@
     }
    }
   },
-  "979203af2a7d616fba0ee82b3e0d141f03a145c51070833e14c43f56affc082d": {
+  "3ccb3466afbf3e52a1fe6b5dc3ae7d80b5d4bec1bbab8d74cf2b8c69cd54115d": {
    "kind": "render",
    "layout": [
     {
@@ -1366,7 +1369,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -2051,7 +2054,7 @@
     }
    }
   },
-  "da4e85ee20f458e850a2d3982be06b250ef8968c6768e7ee869ce84cd18e6ba1": {
+  "6d17301d207a3206406dd1d0905754a0f0196f5f863c9f2f59e92feacb506018": {
    "kind": "render",
    "layout": [
     {
@@ -2111,7 +2114,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -2180,7 +2183,83 @@
     }
    }
   },
-  "36577ffbdd09e9ffd97df4d5f51e7bd35f119b96f259eb5a45f6dccfdbc2f109": {
+  "4fe786581a71184bb0f08389365c35ca83fa8da5a9ba4b3f9a8e065fc16081cf": {
+   "kind": "render",
+   "layout": "auto",
+   "descriptor": {
+    "fragment": {
+     "entryPoint": "fragment",
+     "module": "30d98e0c9eb784b2322bda0871a59f3e07554e50c37f6f5b9df411bbcb322303",
+     "targets": [
+      {
+       "format": "bgra8unorm"
+      }
+     ]
+    },
+    "primitive": {
+     "topology": "triangle-list"
+    },
+    "vertex": {
+     "entryPoint": "vertex",
+     "module": "30d98e0c9eb784b2322bda0871a59f3e07554e50c37f6f5b9df411bbcb322303"
+    }
+   }
+  },
+  "a81b19fb41cce574fe8f925b5216dd60b4c1971d0e30d895602ef6afd33b44cf": {
+   "kind": "render",
+   "layout": "auto",
+   "descriptor": {
+    "fragment": {
+     "entryPoint": "fragment",
+     "module": "14f8988b71a1b7b2d3d8f282da758cb9a1cb14c4c82fc22b7bc7f43f527417ce",
+     "targets": [
+      {
+       "format": "bgra8unorm"
+      }
+     ]
+    },
+    "primitive": {
+     "topology": "triangle-list"
+    },
+    "vertex": {
+     "entryPoint": "vertex",
+     "module": "14f8988b71a1b7b2d3d8f282da758cb9a1cb14c4c82fc22b7bc7f43f527417ce"
+    }
+   }
+  },
+  "4b266ac4ea5986a1817139ff97f3106de37a9f8723e95e5494824becd6e4fc56": {
+   "kind": "render",
+   "layout": "auto",
+   "descriptor": {
+    "fragment": {
+     "entryPoint": "fragment",
+     "module": "007920f3d6747be1ea955e43c16bc6a78dca62fcc50a0d3346c418c33c7fd1a3",
+     "targets": [
+      {
+       "blend": {
+        "alpha": {
+         "dstFactor": "one-minus-src-alpha",
+         "srcFactor": "one"
+        },
+        "color": {
+         "dstFactor": "one-minus-src-alpha",
+         "srcFactor": "one"
+        }
+       },
+       "format": "bgra8unorm"
+      }
+     ]
+    },
+    "primitive": {
+     "topology": "triangle-list"
+    },
+    "vertex": {
+     "entryPoint": "vertex",
+     "module": "007920f3d6747be1ea955e43c16bc6a78dca62fcc50a0d3346c418c33c7fd1a3"
+    }
+   }
+  },
+  "d5fa44a15bbbed3898010cedc83e6ab382e998a695f2455b9c982d395ef70b9f": {
    "kind": "render",
    "layout": [
     {
@@ -2232,7 +2311,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -2269,7 +2348,7 @@
     }
    }
   },
-  "7537b5f081f5c7bc5cb3f646165e3352d8848425229f9a9e09b875808e999ad3": {
+  "2720c135ebdd545f81da3ae5abf373c4ee03bac5306e8a7ef26fcda87e357fbd": {
    "kind": "render",
    "layout": [
     {
@@ -2331,7 +2410,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -2361,7 +2440,7 @@
     }
    }
   },
-  "fb2b3badcd36efc0b11d7891226c7fc4d80b28a65d7f2fb3f49fb096004833e1": {
+  "15aeb49fea3af02bdedf13afef46d86e606168b8a3ebd773e682965f30fe22bf": {
    "kind": "render",
    "layout": [
     {
@@ -2421,7 +2500,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -2447,7 +2526,7 @@
     }
    }
   },
-  "0f0b8a8f79854b78af1abcecedc55eb6b2738747eb96c6563d4de46733ea749b": {
+  "556c39cf9d0b59080315eb67cb5d484584f32c413cea0373afad78229f509ca7": {
    "kind": "render",
    "layout": [
     {
@@ -2499,7 +2578,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "none",
@@ -2536,7 +2615,7 @@
     }
    }
   },
-  "08a062821174bec7532526a8c7d7e50d7dec670ec336b42a30bad3d8581d3216": {
+  "b149c197b06273972d2d35aed0f77194495a98f0b554a0ba1d1e7d66e9e0b6b3": {
    "kind": "render",
    "layout": [
     {
@@ -2576,7 +2655,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -2613,7 +2692,7 @@
     }
    }
   },
-  "4a087cbc961ecc0628b10ab250ad727d13c6605e04cb752f31bf66db80ca7f4a": {
+  "e4719881b7b35e2efd62454be0255b189eebb7a1c6cab274d3ed019d5e3a79d7": {
    "kind": "render",
    "layout": [
     {
@@ -2673,7 +2752,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -2699,7 +2778,7 @@
     }
    }
   },
-  "25fd2fbc4f2f1eac7a6e09ef9f224711f08ff8436489351e8bb3e9e4272d600d": {
+  "c58d21e61bb9c2597443866eb26e6909f17ccdb7f93757c5ae2786ee48f9fcb4": {
    "kind": "render",
    "layout": [
     {
@@ -2771,7 +2850,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -2808,7 +2887,7 @@
     }
    }
   },
-  "ac6046644569ca2a155f2d3dc9c49dd1ff9e73bdc48f087a3dffc1c1e98e5188": {
+  "5a5ec9829faf3a1938125ccd3db2e64efc64ee8e4705765efc7b31b14963e168": {
    "kind": "render",
    "layout": [
     {
@@ -2860,7 +2939,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
@@ -2897,7 +2976,7 @@
     }
    }
   },
-  "b028cfe69f18c12ea7e8ff6215ab6c690426df25cc58beddcd72cd14bdf2315f": {
+  "9992ad4061c72532ddcc9ddfa2f632ff6b911d43b3f13325c3094e0124e93581": {
    "kind": "render",
    "layout": [
     {
@@ -2949,7 +3028,7 @@
     },
     "multisample": {
      "alphaToCoverageEnabled": false,
-     "count": 1
+     "count": 4
     },
     "primitive": {
      "cullMode": "back",
