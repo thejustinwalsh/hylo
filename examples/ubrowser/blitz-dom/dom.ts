@@ -431,6 +431,10 @@ export class DomDocument {
   /** Paint page images from the bytes that the page fetched, not from its folder. */
   inlineImages = false;
   readonly visibilityState = "visible";
+  /** Pages resolve their relative URLs against this. */
+  get baseURI() {
+    return this.baseUrl || location.href;
+  }
   #closed = false;
   #create: (document: DomDocument, handle: number, tag: string) => DomElement;
 
