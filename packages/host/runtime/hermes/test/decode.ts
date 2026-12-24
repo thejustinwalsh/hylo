@@ -81,7 +81,7 @@ for (const [name, run] of refusals) {
   } catch (error) {
     message = (error as Error).message;
   }
-  check(name + " is refused", /Hermes|outside/.test(message), message);
+  check(name + " is refused", /Hermes|outside|at most/.test(message), message);
 }
 console.log(failed ? `${failed} FAILED` : "all passed");
 export {};

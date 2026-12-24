@@ -1,0 +1,42 @@
+#!/bin/sh
+# apk.sh <name> [folder]: packs what HYLO_BYTECODE=1 app.sh android <name> made,
+# and the folder's files, into .reports/hermes-apis/android/<name>.apk. It has a
+# test signature of its own, made here. HYLO_TAGS=1 leaves Android's marks on
+# heap addresses until hylo_start turns them off, for pointers.ts.
+# HYLO_TEST_LIBRARY is one more library to pack.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../../../.." && pwd)
+to="$root/.reports/hermes-apis/android"
+gpu="$root/.reports/gpu/android"
+sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+tools="$sdk/build-tools/36.0.0"
+platform="$sdk/platforms/android-36/android.jar"
+export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
+export PATH="$JAVA_HOME/bin:$PATH"
+apk="$to/apk/$1"
+libraries="$apk/lib/arm64-v8a"
+mkdir -p "$apk/assets" "$apk/classes" "$libraries"
+javac -nowarn -source 11 -target 11 -cp "$platform:$gpu/sdl/classes.jar" -d "$apk/classes" \
+  "$here/android/TestActivity.java" 2>&1 | grep -v "^warning\|^[0-9]* warning" || true
+"$tools/d8" --min-api 26 --lib "$platform" --output "$apk" "$gpu/sdl/classes.jar" \
+  "$apk"/classes/dev/hylo/hermes/test/*.class
+strip=$(ls -d "$sdk"/ndk/28.*/toolchains/llvm/prebuilt/*/bin/llvm-strip | head -1)
+"$strip" -o "$libraries/libmain.so" "$to/lib$1.so"
+"$strip" -o "$libraries/libhylo_blitz_dom.so" "$root/.reports/blitz/android/libhylo_blitz_dom.so"
+[ -z "${HYLO_TEST_LIBRARY:-}" ] || "$strip" -o "$libraries/$(basename "$HYLO_TEST_LIBRARY")" "$HYLO_TEST_LIBRARY"
+"$strip" -o "$libraries/libSDL3.so" "$gpu/lib/libSDL3.so"
+[ -z "${2:-}" ] || cp -R "$2/." "$apk/assets/"
+cp "$to/$1.hbc" "$apk/assets/app.hbc"
+manifest="$apk/AndroidManifest.xml"
+tags=false
+[ -z "${HYLO_TAGS:-}" ] || tags=true
+sed "s/PointerTagging=\"false\"/PointerTagging=\"$tags\"/" "$here/android/AndroidManifest.xml" >"$manifest"
+"$tools/aapt2" link --manifest "$manifest" -I "$platform" -A "$apk/assets" -o "$apk/base.apk"
+(cd "$apk" && zip -q base.apk classes.dex && zip -q -0 base.apk lib/arm64-v8a/*)
+"$tools/zipalign" -f -P 16 4 "$apk/base.apk" "$apk/aligned.apk"
+key="$to/test.keystore"
+[ -f "$key" ] || keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias test \
+  -dname CN=Test -keyalg RSA -validity 10000 2>/dev/null
+"$tools/apksigner" sign --ks "$key" --ks-pass pass:android --out "$to/$1.apk" "$apk/aligned.apk" 2>/dev/null
+ls -l "$to/$1.apk" | awk '{ printf "%s.apk: %.1f MB\n", "'"$1"'", $5 / 1e6 }'

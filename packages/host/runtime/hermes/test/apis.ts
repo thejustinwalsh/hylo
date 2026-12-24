@@ -189,6 +189,13 @@ await test("numbers in the default format", () =>
     Infinity,
     -Infinity,
   ].map((value) => value.toLocaleString()));
+await test("text of other languages", () => [
+  "ÉÑΩЖ".toLowerCase(),
+  "straße é".toUpperCase(),
+  "e\u0301".normalize("NFC").length,
+  "é".normalize("NFD").length,
+  ["z", "é", "b", "a"].sort((a, b) => a.localeCompare(b)),
+]);
 await test("numbers with digits", () => [
   (1234.5).toLocaleString(undefined, { minimumFractionDigits: 2 }),
   (0.125).toLocaleString(undefined, { maximumFractionDigits: 2 }),
