@@ -20,9 +20,16 @@ import type {
   ObjectLiteralMember,
   PrefixOperator,
   PropertyAccessExpression,
+  ShorthandPropertyAssignment,
   Span,
 } from "./nodes.ts";
 import type { PropertyFacts } from "./facts.ts";
+import {
+  isInitializedRead,
+  isOwnDataRead,
+  isPlainPrimitive,
+  isReadableThis,
+} from "../analysis/evidence.ts";
 
 const cache = new WeakMap<ts.Node, Expression>();
 
@@ -33,6 +40,8 @@ const cache = new WeakMap<ts.Node, Expression>();
 // the QUESTION, not on who answers it. A side map keeps both true: the node
 // stays clean, and all TypeScript knowledge stays in this file.
 const memberOrigin = new WeakMap<PropertyAccessExpression, ts.PropertyAccessExpression>();
+const expressionOrigin = new WeakMap<Expression, ts.Expression>();
+const shorthandOrigin = new WeakMap<ShorthandPropertyAssignment, ts.Identifier>();
 
 function spanOf(node: ts.Node): Span {
   const file = node.getSourceFile();
@@ -99,7 +108,13 @@ function convertObjectMember(prop: ts.ObjectLiteralElementLike): ObjectLiteralMe
     return { kind: "PropertyAssignment", initializer: fromTypeScript(prop.initializer), span };
   }
   if (ts.isShorthandPropertyAssignment(prop)) {
-    return { kind: "ShorthandPropertyAssignment", name: prop.name.text, span };
+    const shorthand: ShorthandPropertyAssignment = {
+      kind: "ShorthandPropertyAssignment",
+      name: prop.name.text,
+      span,
+    };
+    shorthandOrigin.set(shorthand, prop.name);
+    return shorthand;
   }
   if (ts.isSpreadAssignment(prop)) {
     return { kind: "SpreadElement", expression: fromTypeScript(prop.expression), span };
@@ -120,6 +135,7 @@ export function fromTypeScript(node: ts.Expression): Expression {
   if (memo) return memo;
   const converted = convert(node);
   cache.set(node, converted);
+  expressionOrigin.set(converted, node);
   return converted;
 }
 
@@ -267,29 +283,42 @@ function convert(node: ts.Expression): Expression {
 }
 
 /**
- * The property fact, answered by the TypeScript checker.
+ * The facts, answered from the code of the file.
  *
- * This is the frontend's only type-dependent query -- resolving the member `b`
- * in `a.b` needs the type of `a`. See facts.ts for why it is behind a provider
- * and where it is going.
+ * The checker resolves each name to its declaration. Nothing here reads a
+ * type: see analysis/evidence.ts for the rules and why a type is not proof.
  */
-export function typeScriptPropertyFacts(checker: ts.TypeChecker): PropertyFacts {
+export function typeScriptPropertyFacts(
+  checker: ts.TypeChecker,
+  given?: ReadonlySet<ts.Symbol>,
+): PropertyFacts {
+  const isGiven = (name: ts.Node): boolean => {
+    if (given === undefined || !ts.isIdentifier(name)) return false;
+    const symbol = ts.isShorthandPropertyAssignment(name.parent)
+      ? checker.getShorthandAssignmentValueSymbol(name.parent)
+      : checker.getSymbolAtLocation(name);
+    return symbol !== undefined && given.has(symbol);
+  };
   return {
     isDataPropertyAccess(node) {
       const origin = memberOrigin.get(node);
       // A node this adapter did not build, so nothing can be resolved about it.
       // Unknown means impure, which is the sound direction.
+      return origin !== undefined && isOwnDataRead(origin, checker);
+    },
+    isReadable(node) {
+      if (node.kind === "ShorthandPropertyAssignment") {
+        const name = shorthandOrigin.get(node);
+        return name !== undefined && (isGiven(name) || isInitializedRead(name, checker));
+      }
+      const origin = expressionOrigin.get(node);
       if (!origin) return false;
-      const symbol = checker.getSymbolAtLocation(origin.name);
-      if (!symbol || !symbol.declarations) return false; // any/unknown: opaque access
-      // In JavaScript a member can also be declared by `Object.defineProperty`,
-      // whose descriptor may hold a getter.
-      return !symbol.declarations.some(
-        (d) =>
-          ts.isGetAccessorDeclaration(d) ||
-          ts.isSetAccessorDeclaration(d) ||
-          ts.isCallExpression(d),
-      );
+      if (node.kind === "ThisExpression") return isReadableThis(origin);
+      return ts.isIdentifier(origin) && (isGiven(origin) || isInitializedRead(origin, checker));
+    },
+    isPlainPrimitive(node) {
+      const origin = expressionOrigin.get(node);
+      return origin !== undefined && isPlainPrimitive(origin, checker, given);
     },
   };
 }

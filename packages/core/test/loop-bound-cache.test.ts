@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createStradaOracle } from "@hylo/oracle-strada";
 import type { DecisionRecord } from "../src/decision.ts";
 import { transform } from "../src/transform.ts";
-import { loopBoundCachePass } from "../src/passes/loop-bound-cache.ts";
+import { createLoopBoundCachePass, loopBoundCachePass } from "../src/passes/loop-bound-cache.ts";
 import { differential } from "./differential.ts";
 
 function run(code: string) {
@@ -215,9 +215,20 @@ describe("a cached bound stays the array's length", () => {
 
   it("still caches when the array is only read", () => {
     const { applied } = differential(
-      "function probe() { const a = [1, 2, 3]; let t = 0; for (let i = 0; i < a.length; i++) { t += a[i]! + [...a].length; } return t + a.length; }",
+      "function probe() { const a = [1, 2, 3]; let t = 0; for (let i = 0; i < a.length; i++) { t += a[i]!; } return t + a.length; }",
       [loopBoundCachePass],
     );
     expect(applied).toEqual(["loop-bound-cache"]);
+  });
+
+  // Spreading asks Array.prototype for the iterator, which another module can replace.
+  const spread =
+    "function probe() { const a = [1, 2, 3]; let t = 0; for (let i = 0; i < a.length; i++) { t += a[i]! + [...a].length; } return t + a.length; }";
+  it("leaves the bound alone when a use goes through Array.prototype", () => {
+    expect(differential(spread, [loopBoundCachePass]).applied).toEqual([]);
+  });
+  it("caches through Array.prototype when the caller vouches for it", () => {
+    const pass = createLoopBoundCachePass({ builtinPrototypes: true });
+    expect(differential(spread, [pass]).applied).toEqual(["loop-bound-cache"]);
   });
 });

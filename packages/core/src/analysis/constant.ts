@@ -1,4 +1,5 @@
 import * as ts from "typescript";
+import { isConstList, isInitializedRead } from "./evidence.ts";
 
 /** The TS factory encodes a leading minus as an operator, even for negative zero. */
 export function numberExpression(factory: ts.NodeFactory, value: number): ts.Expression {
@@ -26,9 +27,7 @@ function constInitializerFor(symbol: ts.Symbol): ts.Expression | undefined {
   if (!decl || !ts.isVariableDeclaration(decl) || !decl.initializer) return undefined;
   if (!ts.isIdentifier(decl.name)) return undefined;
   const list = decl.parent;
-  if (!ts.isVariableDeclarationList(list) || (list.flags & ts.NodeFlags.Const) === 0) {
-    return undefined;
-  }
+  if (!isConstList(list)) return undefined;
   return decl.initializer;
 }
 
@@ -66,6 +65,8 @@ export function integerConstantValue(
   if (ts.isIdentifier(expr)) {
     const symbol = checker.getSymbolAtLocation(expr);
     if (!symbol || seen.has(symbol)) return undefined;
+    // Reading the constant before its declaration has run throws.
+    if (!isInitializedRead(expr, checker)) return undefined;
     const init = constInitializerFor(symbol);
     if (!init) return undefined;
     seen.add(symbol);

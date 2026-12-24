@@ -10,6 +10,7 @@ import {
 } from "../analysis/references.ts";
 import { computeSummaries, type FunctionSummary } from "../analysis/summaries.ts";
 import { ProofBuilder } from "../analysis/proof.ts";
+import { isConstList } from "../analysis/evidence.ts";
 import { isInsideNoTransform, isNoTransformRoot } from "../analysis/no-transform.ts";
 import { buildCandidateIndex, type ObjectAllocationCandidate } from "../analysis/candidates.ts";
 import {
@@ -111,8 +112,7 @@ function constStatementFor(
   const declaration = allocation.declaration;
   if (!declaration) return undefined;
   const list = declaration.parent;
-  if (!ts.isVariableDeclarationList(list)) return undefined;
-  if ((list.flags & ts.NodeFlags.Const) === 0) return undefined;
+  if (!isConstList(list)) return undefined;
   if (list.declarations.length !== 1) return undefined;
   const statement = list.parent;
   return ts.isVariableStatement(statement) ? statement : undefined;
@@ -126,10 +126,15 @@ function reusable(
   checker: ts.TypeChecker,
   summaries: Map<ts.Symbol, FunctionSummary>,
   keys: readonly string[],
+  declared: ts.Node,
 ): { ok: boolean; hasCall: boolean; reason?: string } {
   let hasCall = false;
   for (const ref of findReferences(symbol, container, checker)) {
     if (ref === declName) continue;
+    // A read before the declaration has run throws. The scratch would answer it.
+    if (ref.pos < declared.end) {
+      return { ok: false, hasCall, reason: "used before its declaration" };
+    }
     const parent = ref.parent;
     // A closure made in one iteration would see the fields of a later one.
     if (isInNestedFunction(ref, container)) {
@@ -212,7 +217,7 @@ function findCandidates(
       (ts.isBlock(loop.parent) || ts.isSourceFile(loop.parent));
     if (literal && loop && inLoopBlock && unchanged(loop)) {
       const scope = loop;
-      const use = reusable(symbol, decl.name, scope, checker, summaries, literal.keys);
+      const use = reusable(symbol, decl.name, scope, checker, summaries, literal.keys, node);
       if (use.ok && use.hasCall) {
         // A later round reads the names an earlier round wrote.
         let scratchName = `__hylo_h${counter++}`;

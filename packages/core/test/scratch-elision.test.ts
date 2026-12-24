@@ -2,15 +2,19 @@ import { describe, expect, it } from "vitest";
 import { createStradaOracle } from "@hylo/oracle-strada";
 import type { DecisionRecord } from "../src/decision.ts";
 import { transform } from "../src/transform.ts";
-import { scratchElisionPass } from "../src/passes/scratch-elision.ts";
+import { createScratchElisionPass, scratchElisionPass } from "../src/passes/scratch-elision.ts";
 import { differential } from "./differential.ts";
 
-function run(code: string) {
+function run(code: string, pass = scratchElisionPass) {
   return transform(
     { code, fileName: "s.ts" },
-    { createOracle: createStradaOracle, passes: [scratchElisionPass] },
+    { createOracle: createStradaOracle, passes: [pass] },
   );
 }
+
+// A field the literal does not define is looked up on Object.prototype. Tests
+// of such objects state that nothing was added there.
+const trusting = createScratchElisionPass({ builtinPrototypes: true });
 
 function evalResult(code: string): unknown {
   const g = globalThis as Record<string, unknown>;
@@ -133,6 +137,7 @@ describe("scratch elision — tier 2 (incremental construction)", () => {
         "  return o.a + o.b;\n" +
         "}\n" +
         "globalThis.__r = f();",
+      trusting,
     );
     expect(evalResult(out.code)).toBe(4); // a=1, b=3 -> 4
     const a = applied(out);
@@ -166,6 +171,7 @@ describe("scratch elision — tier 2 (incremental construction)", () => {
         "  return o.a + o.b;\n" +
         "}\n" +
         "globalThis.__r = f();",
+      trusting,
     );
     expect(evalResult(out.code)).toBe(4);
     expect(out.code).not.toContain("o.a = 1");

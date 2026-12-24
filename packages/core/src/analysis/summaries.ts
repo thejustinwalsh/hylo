@@ -1,5 +1,5 @@
 import * as ts from "typescript";
-import { findReferences, isDirectEval, isInNestedFunction } from "./references.ts";
+import { findReferences, isDirectEval, isInNestedFunction, writtenSymbols } from "./references.ts";
 
 // Interprocedural escape/effect summaries (the audit's backlog 1, "what to build" 2
 // and 5). For each same-module function declaration we compute, per parameter,
@@ -34,10 +34,8 @@ export interface FunctionSummary {
 
 type SummaryLookup = (fn: ts.Symbol) => FunctionSummary | undefined;
 
-function isEqualityOperator(kind: ts.SyntaxKind): boolean {
+function isIdentityOperator(kind: ts.SyntaxKind): boolean {
   return (
-    kind === ts.SyntaxKind.EqualsEqualsToken ||
-    kind === ts.SyntaxKind.ExclamationEqualsToken ||
     kind === ts.SyntaxKind.EqualsEqualsEqualsToken ||
     kind === ts.SyntaxKind.ExclamationEqualsEqualsToken
   );
@@ -70,7 +68,8 @@ function isValueOnlyUse(node: ts.Node): boolean {
   }
   if (ts.isBinaryExpression(parent)) {
     const op = parent.operatorToken.kind;
-    if (isEqualityOperator(op)) return true;
+    // `==` converts an object by calling its `valueOf`, which receives it as `this`.
+    if (isIdentityOperator(op)) return true;
     if (op === ts.SyntaxKind.AmpersandAmpersandToken && parent.left === node) return true;
     if (
       op === ts.SyntaxKind.AmpersandAmpersandToken ||
@@ -133,6 +132,7 @@ function opaqueFrameReason(decl: ts.FunctionDeclaration): string | undefined {
   const visit = (node: ts.Node): void => {
     if (reason) return;
     if (isDirectEval(node)) reason = "direct eval can read every parameter";
+    else if (ts.isWithStatement(node)) reason = "a with statement can read every parameter";
     else if (
       ts.isIdentifier(node) &&
       node.text === "arguments" &&
@@ -319,6 +319,10 @@ export function computeSummaries(
       if (inProgress.has(resolved)) return undefined; // recursion cycle: pessimistic
       const decl = resolved.valueDeclaration;
       if (!decl || !ts.isFunctionDeclaration(decl) || !decl.body) return undefined;
+      // The name must always mean this one body: JavaScript allows a second
+      // declaration of the same name and an assignment to it.
+      if (resolved.declarations?.length !== 1) return undefined;
+      if (writtenSymbols(decl.getSourceFile(), checker).has(resolved)) return undefined;
 
       const declSf = decl.getSourceFile();
       if (declSf === sf) {

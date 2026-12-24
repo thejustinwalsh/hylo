@@ -14,6 +14,7 @@ import { localEscapes } from "../analysis/escape.ts";
 import { reflectiveObservations } from "../analysis/usage.ts";
 import { computeSummaries, type FunctionSummary } from "../analysis/summaries.ts";
 import { getAssertions } from "../analysis/assert.ts";
+import { type Assumptions, isConstList } from "../analysis/evidence.ts";
 import { ProofBuilder } from "../analysis/proof.ts";
 import {
   analyzeFieldStateAfterAssignment,
@@ -79,8 +80,7 @@ function constStatementFor(
   const declaration = allocation.declaration;
   if (!declaration) return undefined;
   const list = declaration.parent;
-  if (!ts.isVariableDeclarationList(list)) return undefined;
-  if ((list.flags & ts.NodeFlags.Const) === 0) return undefined;
+  if (!isConstList(list)) return undefined;
   if (list.declarations.length !== 1) return undefined;
   const statement = list.parent;
   return ts.isVariableStatement(statement) ? statement : undefined;
@@ -406,7 +406,22 @@ function classify(
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   summaries: ReadonlyMap<ts.Symbol, FunctionSummary>,
+  assumptions: Assumptions,
 ): Verdict {
+  // `o.x = v` asks the prototype chain first: a setter there runs, and a
+  // read-only property there refuses the write. A property in the literal
+  // does neither. No code in this file shows what Object.prototype holds.
+  if (!assumptions.builtinPrototypes) {
+    return {
+      kind: "lint",
+      reason: "a setter or read-only property on Object.prototype would see the assignment",
+      tier: 4,
+    };
+  }
+  // Assigning `__proto__` replaces the prototype the later assignments consult.
+  if (candidate.folds.some((fold) => fold.key === "__proto__")) {
+    return { kind: "lint", reason: "an assignment replaces the prototype", tier: 4 };
+  }
   const scope = enclosingScope(candidate.declaration);
   const early = earlyObserver(candidate, scope, checker);
   if (early) return { kind: "lint", reason: early, tier: 4 };
@@ -442,162 +457,170 @@ function classify(
   };
 }
 
-export const shapeStabilizationPass: Pass = {
-  name: "shape-stabilization",
-  transformer: (artifact: Artifact) => (context) => (sourceFile) => {
-    const checker = artifact.oracle.checker;
-    const { factory } = context;
-    const summaries = computeSummaries(sourceFile, checker, artifact.oracle.program);
-    const candidateIndex = buildCandidateIndex(sourceFile, checker);
-    const candidates = collectCandidatesFromIndex(
-      candidateIndex.objectAllocations,
-      checker,
-      factory,
-      artifact.noTransformNodes,
-    );
-    if (candidates.length === 0) return sourceFile;
+/**
+ * Build the pass. With no assumption it folds nothing: every fold replaces an
+ * assignment, which consults Object.prototype, by a definition, which does not.
+ */
+export function createShapeStabilizationPass(assumptions: Assumptions = {}): Pass {
+  return {
+    name: "shape-stabilization",
+    transformer: (artifact: Artifact) => (context) => (sourceFile) => {
+      const checker = artifact.oracle.checker;
+      const { factory } = context;
+      const summaries = computeSummaries(sourceFile, checker, artifact.oracle.program);
+      const candidateIndex = buildCandidateIndex(sourceFile, checker);
+      const candidates = collectCandidatesFromIndex(
+        candidateIndex.objectAllocations,
+        checker,
+        factory,
+        artifact.noTransformNodes,
+      );
+      if (candidates.length === 0) return sourceFile;
 
-    const dropSet = new Set<ts.Statement>();
-    const replaceMap = new Map<ts.Statement, ShapeCandidate>();
-    let applied = 0;
+      const dropSet = new Set<ts.Statement>();
+      const replaceMap = new Map<ts.Statement, ShapeCandidate>();
+      let applied = 0;
 
-    for (const candidate of candidates) {
-      const verdict = classify(candidate, sourceFile, checker, summaries);
-      if (verdict.kind === "apply") {
-        applied++;
-        replaceMap.set(candidate.anchorStatement, candidate);
-        for (const stmt of candidate.dropStatements) dropSet.add(stmt);
-        recordDecision(artifact, {
-          site: siteOf(candidate.anchorStatement),
-          optimization: "shape-stabilization",
-          status: "applied",
-          reason: "folded incremental construction into one up-front shape",
-          evidence: {
-            keys: candidate.folds.map((f) => f.key),
-            tier: verdict.tier,
-            fieldStates: candidate.folds.map((f) => f.state),
-            stoppedAt: candidate.fieldStateStop,
-            profitability: candidate.profitability,
-          },
-          proof: new ProofBuilder()
-            .pass("enumerate", "ranked object allocation candidate")
-            .pass(
-              "profitability",
-              `score ${candidate.profitability.score}: ${candidate.profitability.reasons.join(", ")}`,
-            )
-            .pass(
-              "field-state",
-              candidate.fieldStateStop
-                ? `bounded field-state closed before kill point: ${candidate.fieldStateStop}`
-                : "bounded field-state covered the construction run",
-            )
-            .pass(
-              "reflection-safe",
-              verdict.tier === 3
-                ? "developer asserted monomorphic"
-                : "not reflectively observed before the field-state lifetime closes",
-            )
-            .applied(),
-        });
-      } else {
-        recordDecision(artifact, {
-          site: siteOf(candidate.anchorStatement),
-          optimization: "shape-stabilization",
-          status: "skipped",
-          reason: verdict.reason,
-          evidence: {
-            tier: verdict.tier,
-            stoppedAt: candidate.fieldStateStop,
-            profitability: candidate.profitability,
-          },
-          proof: new ProofBuilder()
-            .pass("enumerate", "ranked object allocation candidate")
-            .pass(
-              "profitability",
-              `score ${candidate.profitability.score}: ${candidate.profitability.reasons.join(", ")}`,
-            )
-            .pass(
-              "field-state",
-              candidate.fieldStateStop
-                ? `bounded field-state closed before kill point: ${candidate.fieldStateStop}`
-                : "bounded field-state covered the construction run",
-            )
-            .fail("stabilizable", verdict.reason)
-            .blocked(verdict.reason),
-        });
+      for (const candidate of candidates) {
+        const verdict = classify(candidate, sourceFile, checker, summaries, assumptions);
+        if (verdict.kind === "apply") {
+          applied++;
+          replaceMap.set(candidate.anchorStatement, candidate);
+          for (const stmt of candidate.dropStatements) dropSet.add(stmt);
+          recordDecision(artifact, {
+            site: siteOf(candidate.anchorStatement),
+            optimization: "shape-stabilization",
+            status: "applied",
+            reason: "folded incremental construction into one up-front shape",
+            evidence: {
+              keys: candidate.folds.map((f) => f.key),
+              tier: verdict.tier,
+              fieldStates: candidate.folds.map((f) => f.state),
+              stoppedAt: candidate.fieldStateStop,
+              profitability: candidate.profitability,
+            },
+            proof: new ProofBuilder()
+              .pass("enumerate", "ranked object allocation candidate")
+              .pass(
+                "profitability",
+                `score ${candidate.profitability.score}: ${candidate.profitability.reasons.join(", ")}`,
+              )
+              .pass(
+                "field-state",
+                candidate.fieldStateStop
+                  ? `bounded field-state closed before kill point: ${candidate.fieldStateStop}`
+                  : "bounded field-state covered the construction run",
+              )
+              .pass(
+                "reflection-safe",
+                verdict.tier === 3
+                  ? "developer asserted monomorphic"
+                  : "not reflectively observed before the field-state lifetime closes",
+              )
+              .applied(),
+          });
+        } else {
+          recordDecision(artifact, {
+            site: siteOf(candidate.anchorStatement),
+            optimization: "shape-stabilization",
+            status: "skipped",
+            reason: verdict.reason,
+            evidence: {
+              tier: verdict.tier,
+              stoppedAt: candidate.fieldStateStop,
+              profitability: candidate.profitability,
+            },
+            proof: new ProofBuilder()
+              .pass("enumerate", "ranked object allocation candidate")
+              .pass(
+                "profitability",
+                `score ${candidate.profitability.score}: ${candidate.profitability.reasons.join(", ")}`,
+              )
+              .pass(
+                "field-state",
+                candidate.fieldStateStop
+                  ? `bounded field-state closed before kill point: ${candidate.fieldStateStop}`
+                  : "bounded field-state covered the construction run",
+              )
+              .fail("stabilizable", verdict.reason)
+              .blocked(verdict.reason),
+          });
+        }
       }
-    }
 
-    if (applied === 0) return sourceFile;
+      if (applied === 0) return sourceFile;
 
-    const visit: ts.Visitor = (node) => {
-      if (isNoTransformRoot(node, artifact.noTransformNodes)) return node;
-      if (ts.isStatement(node) && dropSet.has(node)) {
-        return undefined; // remove a folded assignment
-      }
-      if (ts.isExpressionStatement(node)) {
-        const candidate = replaceMap.get(node);
-        if (candidate && candidate.replacementKind === "assignment") {
-          const folded = candidate.folds.map((f) =>
-            factory.createPropertyAssignment(
-              propertyNameFor(factory, f.key, f.origName),
-              ts.visitNode(f.value, visit, ts.isExpression)!,
-            ),
-          );
-          const literal = factory.createObjectLiteralExpression(
-            [...candidate.baseLiteral.properties, ...folded],
-            true,
-          );
-          const assignment = node.expression;
-          if (
-            ts.isBinaryExpression(assignment) &&
-            assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken
-          ) {
-            return factory.createExpressionStatement(
-              factory.createAssignment(assignment.left, literal),
+      const visit: ts.Visitor = (node) => {
+        if (isNoTransformRoot(node, artifact.noTransformNodes)) return node;
+        if (ts.isStatement(node) && dropSet.has(node)) {
+          return undefined; // remove a folded assignment
+        }
+        if (ts.isExpressionStatement(node)) {
+          const candidate = replaceMap.get(node);
+          if (candidate && candidate.replacementKind === "assignment") {
+            const folded = candidate.folds.map((f) =>
+              factory.createPropertyAssignment(
+                propertyNameFor(factory, f.key, f.origName),
+                ts.visitNode(f.value, visit, ts.isExpression)!,
+              ),
+            );
+            const literal = factory.createObjectLiteralExpression(
+              [...candidate.baseLiteral.properties, ...folded],
+              true,
+            );
+            const assignment = node.expression;
+            if (
+              ts.isBinaryExpression(assignment) &&
+              assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken
+            ) {
+              return factory.createExpressionStatement(
+                factory.createAssignment(assignment.left, literal),
+              );
+            }
+          }
+        }
+        if (ts.isVariableStatement(node)) {
+          const candidate = replaceMap.get(node);
+          if (candidate && candidate.replacementKind === "declaration") {
+            const folded = candidate.folds.map((f) => {
+              return factory.createPropertyAssignment(
+                propertyNameFor(factory, f.key, f.origName),
+                ts.visitNode(f.value, visit, ts.isExpression)!,
+              );
+            });
+            const literal = factory.createObjectLiteralExpression(
+              [...candidate.baseLiteral.properties, ...folded],
+              true,
+            );
+            const decl = candidate.declaration;
+            const original = decl.initializer!;
+            const newInit = ts.isAsExpression(original)
+              ? factory.createAsExpression(literal, original.type)
+              : ts.isSatisfiesExpression(original)
+                ? factory.createSatisfiesExpression(literal, original.type)
+                : literal;
+            return factory.createVariableStatement(
+              node.modifiers,
+              factory.createVariableDeclarationList(
+                [
+                  factory.createVariableDeclaration(
+                    decl.name,
+                    decl.exclamationToken,
+                    decl.type,
+                    newInit,
+                  ),
+                ],
+                node.declarationList.flags,
+              ),
             );
           }
         }
-      }
-      if (ts.isVariableStatement(node)) {
-        const candidate = replaceMap.get(node);
-        if (candidate && candidate.replacementKind === "declaration") {
-          const folded = candidate.folds.map((f) => {
-            return factory.createPropertyAssignment(
-              propertyNameFor(factory, f.key, f.origName),
-              ts.visitNode(f.value, visit, ts.isExpression)!,
-            );
-          });
-          const literal = factory.createObjectLiteralExpression(
-            [...candidate.baseLiteral.properties, ...folded],
-            true,
-          );
-          const decl = candidate.declaration;
-          const original = decl.initializer!;
-          const newInit = ts.isAsExpression(original)
-            ? factory.createAsExpression(literal, original.type)
-            : ts.isSatisfiesExpression(original)
-              ? factory.createSatisfiesExpression(literal, original.type)
-              : literal;
-          return factory.createVariableStatement(
-            node.modifiers,
-            factory.createVariableDeclarationList(
-              [
-                factory.createVariableDeclaration(
-                  decl.name,
-                  decl.exclamationToken,
-                  decl.type,
-                  newInit,
-                ),
-              ],
-              node.declarationList.flags,
-            ),
-          );
-        }
-      }
-      return ts.visitEachChild(node, visit, context);
-    };
+        return ts.visitEachChild(node, visit, context);
+      };
 
-    return ts.visitEachChild(sourceFile, visit, context);
-  },
-};
+      return ts.visitEachChild(sourceFile, visit, context);
+    },
+  };
+}
+
+export const shapeStabilizationPass: Pass = createShapeStabilizationPass();

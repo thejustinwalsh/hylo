@@ -6,6 +6,8 @@ import { ProofBuilder } from "../analysis/proof.ts";
 import { buildCandidateIndex } from "../analysis/candidates.ts";
 import { isInsideNoTransform, isNoTransformRoot } from "../analysis/no-transform.ts";
 import { loopProfitability, rankByProfitability } from "../analysis/profitability.ts";
+import { integerConstantValue } from "../analysis/constant.ts";
+import { type Assumptions, isConstList, isLetList } from "../analysis/evidence.ts";
 import {
   enclosingScope,
   findReferences,
@@ -26,8 +28,7 @@ interface BoundCachePlan {
 function isLocalArrayLiteral(symbol: ts.Symbol | undefined): boolean {
   const declaration = symbol?.valueDeclaration;
   if (!declaration || !ts.isVariableDeclaration(declaration)) return false;
-  if (!ts.isVariableDeclarationList(declaration.parent)) return false;
-  if ((declaration.parent.flags & ts.NodeFlags.Const) === 0) return false;
+  if (!isConstList(declaration.parent)) return false;
   const initializer = declaration.initializer;
   return initializer !== undefined && ts.isArrayLiteralExpression(initializer);
 }
@@ -348,16 +349,94 @@ function everyUseKeepsLength(
   return true;
 }
 
+/**
+ * Does every use read an own property of the array? A method such as `push`
+ * is found on Array.prototype, where it can be replaced by a function that
+ * keeps the array. An element outside the array is looked up there too, and
+ * can be a getter. Only `length` and an element the loop bound proves to
+ * exist are the array's own. With only such uses the length never changes.
+ */
+function everyUseIsOwn(
+  loop: ts.ForStatement,
+  index: ts.Identifier,
+  receiverSymbol: ts.Symbol,
+  checker: ts.TypeChecker,
+): boolean {
+  const declaration = receiverSymbol.valueDeclaration as ts.VariableDeclaration;
+  const literal = declaration.initializer as ts.ArrayLiteralExpression;
+  if (literal.elements.some((e) => ts.isSpreadElement(e) || ts.isOmittedExpression(e))) {
+    return false;
+  }
+  const indexSymbol = checker.getSymbolAtLocation(index);
+  const { condition, incrementor } = loop;
+  const start = (loop.initializer as ts.VariableDeclarationList).declarations[0]!.initializer;
+  const from = start && ts.isNumericLiteral(start) ? Number(start.text) : -1;
+  const unit =
+    incrementor !== undefined &&
+    (((ts.isPostfixUnaryExpression(incrementor) || ts.isPrefixUnaryExpression(incrementor)) &&
+      incrementor.operator === ts.SyntaxKind.PlusPlusToken &&
+      ts.isIdentifier(incrementor.operand) &&
+      checker.getSymbolAtLocation(incrementor.operand) === indexSymbol) ||
+      (ts.isBinaryExpression(incrementor) &&
+        incrementor.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken &&
+        ts.isIdentifier(incrementor.left) &&
+        checker.getSymbolAtLocation(incrementor.left) === indexSymbol &&
+        integerConstantValue(incrementor.right, checker) === 1));
+  // The index stays inside the array only from a whole start, under `<`, in single steps.
+  const indexInRange =
+    indexSymbol !== undefined &&
+    Number.isSafeInteger(from) &&
+    from >= 0 &&
+    condition !== undefined &&
+    ts.isBinaryExpression(condition) &&
+    condition.operatorToken.kind === ts.SyntaxKind.LessThanToken &&
+    unit &&
+    !findReferences(indexSymbol, loop, checker).some(
+      (ref) =>
+        isAssignmentTarget(ref) &&
+        !(incrementor && ref.pos >= incrementor.pos && ref.end <= incrementor.end),
+    );
+  const scope = enclosingScope(declaration);
+  for (const ref of findReferences(receiverSymbol, scope, checker)) {
+    const parent = ref.parent;
+    if (ts.isVariableDeclaration(parent) && parent.name === ref) continue;
+    if (
+      ts.isPropertyAccessExpression(parent) &&
+      parent.expression === ref &&
+      parent.name.text === "length" &&
+      !requiresReference(parent)
+    ) {
+      continue;
+    }
+    if (
+      indexInRange &&
+      ts.isElementAccessExpression(parent) &&
+      parent.expression === ref &&
+      !requiresReference(parent) &&
+      ts.isIdentifier(parent.argumentExpression) &&
+      checker.getSymbolAtLocation(parent.argumentExpression) === indexSymbol &&
+      ref.pos >= loop.statement.pos &&
+      ref.end <= loop.statement.end &&
+      !isInNestedFunction(ref, enclosingScope(loop))
+    ) {
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
 function planLoopBoundCache(
   loop: ts.ForStatement,
   contexts: readonly StatementListContext[] | undefined,
   checker: ts.TypeChecker,
   factory: ts.NodeFactory,
   unchanged: (node: ts.Node) => boolean,
+  assumptions: Assumptions,
 ): { plan?: BoundCachePlan; blocked?: string } {
   const initializer = loop.initializer;
   if (!initializer || !ts.isVariableDeclarationList(initializer)) return {};
-  if ((initializer.flags & ts.NodeFlags.Let) === 0) return {};
+  if (!isLetList(initializer)) return {};
   if (initializer.declarations.length !== 1) return {};
   const declaration = initializer.declarations[0]!;
   if (!ts.isIdentifier(declaration.name)) return {};
@@ -397,6 +476,14 @@ function planLoopBoundCache(
   if (!everyUseKeepsLength(loop, receiverSymbol!, checker)) {
     return { blocked: "length receiver has a use that could change its length during the loop" };
   }
+  if (
+    !assumptions.builtinPrototypes &&
+    !everyUseIsOwn(loop, declaration.name, receiverSymbol!, checker)
+  ) {
+    return {
+      blocked: "length receiver has a use that Array.prototype answers, where it can be replaced",
+    };
+  }
   if (!unchanged(enclosingScope(receiverSymbol!.valueDeclaration!))) {
     return { blocked: "an earlier pass rewrote the scope of the length receiver" };
   }
@@ -412,101 +499,113 @@ function planLoopBoundCache(
   };
 }
 
-export const loopBoundCachePass: Pass = {
-  name: "loop-bound-cache",
-  transformer: (artifact: Artifact) => (context) => (sourceFile) => {
-    const checker = artifact.oracle.checker;
-    const { factory } = context;
-    const candidateIndex = buildCandidateIndex(sourceFile, checker);
-    const statementContexts = collectLoopStatementContexts(sourceFile);
-    const plans = new Map<ts.ForStatement, BoundCachePlan>();
-    const unchanged = unchangedSince(artifact.sourceFile, sourceFile);
+/**
+ * Build the pass. With no assumption the array may only be read through its
+ * own `length` and the elements the loop bound proves to exist.
+ */
+export function createLoopBoundCachePass(assumptions: Assumptions = {}): Pass {
+  return {
+    name: "loop-bound-cache",
+    transformer: (artifact: Artifact) => (context) => (sourceFile) => {
+      const checker = artifact.oracle.checker;
+      const { factory } = context;
+      const candidateIndex = buildCandidateIndex(sourceFile, checker);
+      const statementContexts = collectLoopStatementContexts(sourceFile);
+      const plans = new Map<ts.ForStatement, BoundCachePlan>();
+      const unchanged = unchangedSince(artifact.sourceFile, sourceFile);
 
-    for (const candidate of rankByProfitability(candidateIndex.loops, loopProfitability)) {
-      const node = candidate.node;
-      if (!ts.isForStatement(node)) continue;
-      if (isInsideNoTransform(node, artifact.noTransformNodes)) continue;
-      const profitability = loopProfitability(candidate);
-      const { plan, blocked } = planLoopBoundCache(
-        node,
-        statementContexts.get(node),
-        checker,
-        factory,
-        unchanged,
-      );
-      if (plan) {
-        plans.set(node, plan);
-        recordDecision(artifact, {
-          site: siteOf(node),
-          optimization: "loop-bound-cache",
-          status: "applied",
-          reason: "cached a stable local array length bound before the loop",
-          evidence: { bound: "local-array-length", profitability },
-          proof: new ProofBuilder()
-            .pass("enumerate", "for loop with a dynamic length bound")
-            .pass(
-              "profitability",
-              `score ${profitability.score}: ${profitability.reasons.join(", ")}`,
-            )
-            .pass("local-array", "length receiver is a local const array literal")
-            .pass("pre-loop-privacy", "receiver does not escape before the loop")
-            .pass("body-stability", "body does not mutate, capture, alias, or escape the receiver")
-            .applied(),
-        });
-      } else if (blocked !== undefined) {
-        recordDecision(artifact, {
-          site: siteOf(node),
-          optimization: "loop-bound-cache",
-          status: "skipped",
-          reason: blocked,
-          evidence: { tier: 4, profitability },
-          proof: new ProofBuilder()
-            .pass("enumerate", "for loop with a dynamic length bound")
-            .pass(
-              "profitability",
-              `score ${profitability.score}: ${profitability.reasons.join(", ")}`,
-            )
-            .fail("stable-length-bound", blocked)
-            .blocked(blocked),
-        });
-      }
-    }
-
-    if (plans.size === 0) return sourceFile;
-
-    const visit: ts.Visitor = (node) => {
-      if (isNoTransformRoot(node, artifact.noTransformNodes)) return node;
-      if (ts.isForStatement(node)) {
-        const plan = plans.get(node);
+      for (const candidate of rankByProfitability(candidateIndex.loops, loopProfitability)) {
+        const node = candidate.node;
+        if (!ts.isForStatement(node)) continue;
+        if (isInsideNoTransform(node, artifact.noTransformNodes)) continue;
+        const profitability = loopProfitability(candidate);
+        const { plan, blocked } = planLoopBoundCache(
+          node,
+          statementContexts.get(node),
+          checker,
+          factory,
+          unchanged,
+          assumptions,
+        );
         if (plan) {
-          const cachedDeclaration = factory.createVariableDeclaration(
-            plan.temp,
-            undefined,
-            undefined,
-            plan.bound,
-          );
-          const initializer = factory.updateVariableDeclarationList(plan.initializer, [
-            ...plan.initializer.declarations,
-            cachedDeclaration,
-          ]);
-          const condition = factory.updateBinaryExpression(
-            plan.condition,
-            plan.condition.left,
-            plan.condition.operatorToken,
-            plan.temp,
-          );
-          return factory.updateForStatement(
-            node,
-            initializer,
-            condition,
-            node.incrementor,
-            ts.visitNode(node.statement, visit, ts.isStatement)!,
-          );
+          plans.set(node, plan);
+          recordDecision(artifact, {
+            site: siteOf(node),
+            optimization: "loop-bound-cache",
+            status: "applied",
+            reason: "cached a stable local array length bound before the loop",
+            evidence: { bound: "local-array-length", profitability },
+            proof: new ProofBuilder()
+              .pass("enumerate", "for loop with a dynamic length bound")
+              .pass(
+                "profitability",
+                `score ${profitability.score}: ${profitability.reasons.join(", ")}`,
+              )
+              .pass("local-array", "length receiver is a local const array literal")
+              .pass("pre-loop-privacy", "receiver does not escape before the loop")
+              .pass(
+                "body-stability",
+                "body does not mutate, capture, alias, or escape the receiver",
+              )
+              .applied(),
+          });
+        } else if (blocked !== undefined) {
+          recordDecision(artifact, {
+            site: siteOf(node),
+            optimization: "loop-bound-cache",
+            status: "skipped",
+            reason: blocked,
+            evidence: { tier: 4, profitability },
+            proof: new ProofBuilder()
+              .pass("enumerate", "for loop with a dynamic length bound")
+              .pass(
+                "profitability",
+                `score ${profitability.score}: ${profitability.reasons.join(", ")}`,
+              )
+              .fail("stable-length-bound", blocked)
+              .blocked(blocked),
+          });
         }
       }
-      return ts.visitEachChild(node, visit, context);
-    };
 
-    return ts.visitEachChild(sourceFile, visit, context);
-  },
-};
+      if (plans.size === 0) return sourceFile;
+
+      const visit: ts.Visitor = (node) => {
+        if (isNoTransformRoot(node, artifact.noTransformNodes)) return node;
+        if (ts.isForStatement(node)) {
+          const plan = plans.get(node);
+          if (plan) {
+            const cachedDeclaration = factory.createVariableDeclaration(
+              plan.temp,
+              undefined,
+              undefined,
+              plan.bound,
+            );
+            const initializer = factory.updateVariableDeclarationList(plan.initializer, [
+              ...plan.initializer.declarations,
+              cachedDeclaration,
+            ]);
+            const condition = factory.updateBinaryExpression(
+              plan.condition,
+              plan.condition.left,
+              plan.condition.operatorToken,
+              plan.temp,
+            );
+            return factory.updateForStatement(
+              node,
+              initializer,
+              condition,
+              node.incrementor,
+              ts.visitNode(node.statement, visit, ts.isStatement)!,
+            );
+          }
+        }
+        return ts.visitEachChild(node, visit, context);
+      };
+
+      return ts.visitEachChild(sourceFile, visit, context);
+    },
+  };
+}
+
+export const loopBoundCachePass: Pass = createLoopBoundCachePass();

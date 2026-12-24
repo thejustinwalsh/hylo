@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { createStradaOracle } from "@hylo/oracle-strada";
 import type { DecisionRecord } from "../src/decision.ts";
 import { transform } from "../src/transform.ts";
-import { commandBufferSroaPass } from "../src/passes/command-buffer-sroa.ts";
+import { createCommandBufferSroaPass } from "../src/passes/command-buffer-sroa.ts";
+
+// The rewrite stands on Array.prototype.push being the built-in. These tests
+// state that, and check the rest of the proof.
+const commandBufferSroaPass = createCommandBufferSroaPass({ builtinPrototypes: true });
 import { differential } from "./differential.ts";
 
 function run(code: string) {
