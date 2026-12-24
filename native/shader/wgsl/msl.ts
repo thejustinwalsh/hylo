@@ -87,7 +87,9 @@ const sameType: Readonly<Record<string, string>> = {
   dpdx: "dfdx", dpdy: "dfdy", fwidth: "fwidth", dpdxFine: "dfdx", dpdyFine: "dfdy",
   dpdxCoarse: "dfdx", dpdyCoarse: "dfdy", cross: "cross", fma: "fma",
 }; // prettier-ignore
-const floatOnly = new Set(Object.keys(sameType).filter((name) => !/^(abs|clamp|max|min|sign)$/.test(name)));
+const floatOnly = new Set(
+  Object.keys(sameType).filter((name) => !/^(abs|clamp|max|min|sign)$/.test(name)),
+);
 
 interface Layout {
   readonly size: number;
@@ -101,11 +103,17 @@ export function emitMsl(
   entryPoint?: string,
 ): string {
   // The other entry points of the module are not part of this library.
-  const isEntry = (fn: Fn) => fn.attributes.some((attribute) => /^(vertex|fragment|compute)$/.test(attribute.name));
+  const isEntry = (fn: Fn) =>
+    fn.attributes.some((attribute) => /^(vertex|fragment|compute)$/.test(attribute.name));
   const chosen = source.functions.filter(
-    (fn) => fn.attributes.some((attribute) => attribute.name === stage) && (entryPoint === undefined || fn.name === entryPoint),
+    (fn) =>
+      fn.attributes.some((attribute) => attribute.name === stage) &&
+      (entryPoint === undefined || fn.name === entryPoint),
   );
-  const module: Module = { ...source, functions: source.functions.filter((fn) => !isEntry(fn) || fn === chosen[0]) };
+  const module: Module = {
+    ...source,
+    functions: source.functions.filter((fn) => !isEntry(fn) || fn === chosen[0]),
+  };
   const structs = new Map<string, Struct>(module.structs.map((struct) => [struct.name, struct]));
   const globals = new Map<string, Global>(module.globals.map((global) => [global.name, global]));
   const functions = new Map<string, Fn>(module.functions.map((fn) => [fn.name, fn]));
@@ -118,13 +126,16 @@ export function emitMsl(
   const resolve = (source: SourceType): Type => {
     const { name, args } = source;
     const short = /^vec([234])([fiu])$/.exec(name);
-    if (short) return vector(+short[1]!, ({ f: "f32", i: "i32", u: "u32" } as const)[short[2] as "f"]);
+    if (short)
+      return vector(+short[1]!, ({ f: "f32", i: "i32", u: "u32" } as const)[short[2] as "f"]);
     const matrixShort = /^mat([234])x([234])f$/.exec(name);
     if (matrixShort) return { kind: "matrix", columns: +matrixShort[1]!, rows: +matrixShort[2]! };
     if (name === "f32" || name === "i32" || name === "u32" || name === "bool") return scalar(name);
     const inner = (index: number): Type => {
       const arg = args[index];
-      return arg === undefined || typeof arg === "string" ? refuse(`type ${name} needs a type argument`) : resolve(arg);
+      return arg === undefined || typeof arg === "string"
+        ? refuse(`type ${name} needs a type argument`)
+        : resolve(arg);
     };
     const vec = /^vec([234])$/.exec(name);
     if (vec) {
@@ -138,11 +149,13 @@ export function emitMsl(
     }
     if (name === "array") {
       const length = args[1];
-      if (typeof length !== "string" || !/^\d+$/.test(length)) return refuse("an array without a fixed length");
+      if (typeof length !== "string" || !/^\d+$/.test(length))
+        return refuse("an array without a fixed length");
       return { kind: "array", of: inner(0), length: +length };
     }
     if (name === "ptr") {
-      if (typeof args[0] === "string" || args[0]?.name !== "function") refuse("a pointer outside a function");
+      if (typeof args[0] === "string" || args[0]?.name !== "function")
+        refuse("a pointer outside a function");
       return { kind: "pointer", to: inner(1) };
     }
     if (name === "sampler") return { kind: "sampler" };
@@ -207,7 +220,11 @@ export function emitMsl(
         let offset = 0;
         let align = 1;
         for (const member of structs.get(type.name)!.members) {
-          if (member.attributes.some((attribute) => attribute.name === "size" || attribute.name === "align"))
+          if (
+            member.attributes.some(
+              (attribute) => attribute.name === "size" || attribute.name === "align",
+            )
+          )
             refuse("a struct member with @size or @align");
           const inner = layout(resolve(member.type));
           offset = Math.ceil(offset / inner.align) * inner.align + inner.size;
@@ -247,7 +264,8 @@ export function emitMsl(
         offset = start + size;
         const following = struct.members[index + 1];
         const next = following
-          ? Math.ceil(offset / layout(resolve(following.type)).align) * layout(resolve(following.type)).align
+          ? Math.ceil(offset / layout(resolve(following.type)).align) *
+            layout(resolve(following.type)).align
           : whole;
         if (type.kind === "vector" && type.size === 3) {
           // Metal's float3 takes 16 bytes and WGSL's takes 12. Use the packed
@@ -338,7 +356,7 @@ export function emitMsl(
           break;
         case "if":
           expr(node.test);
-          body(node.then);
+          body(node.accept);
           body(node.otherwise);
           break;
         case "for":
@@ -388,11 +406,14 @@ export function emitMsl(
     const all = new Set(used);
     for (const call of calls) for (const global of need(call, [...path, name])) all.add(global);
     // Keep the module's order, so every signature lists them the same way.
-    const ordered = new Set(module.globals.map((global) => global.name).filter((global) => all.has(global)));
+    const ordered = new Set(
+      module.globals.map((global) => global.name).filter((global) => all.has(global)),
+    );
     needs.set(name, ordered);
     return ordered;
   };
-  const passed = (name: string) => [...need(name)].filter((global) => globals.get(global)!.storage === "var");
+  const passed = (name: string) =>
+    [...need(name)].filter((global) => globals.get(global)!.storage === "var");
 
   const globalType = (global: Global): Type =>
     global.type ? resolve(global.type) : refuse(`global ${global.name} without a type`);
@@ -406,7 +427,10 @@ export function emitMsl(
   let pending: string[] | undefined;
   const isVariable = (name: string): boolean => {
     for (let index = scopes.length - 1; index >= 0; index--)
-      if (scopes[index]!.has(name)) return !!variables.get(scopes[index]!)?.has(name) || scopes[index]!.get(name)!.kind === "pointer";
+      if (scopes[index]!.has(name))
+        return (
+          !!variables.get(scopes[index]!)?.has(name) || scopes[index]!.get(name)!.kind === "pointer"
+        );
     return globals.get(name)?.storage === "var";
   };
   // An expression that names memory: a variable, or a member, element or
@@ -454,7 +478,12 @@ export function emitMsl(
   };
   const indexed = (text: string, object: Type, index: Expr): string => {
     const base = text + (object.kind === "array" ? ".inner" : "");
-    const length = object.kind === "array" ? object.length : object.kind === "vector" ? object.size : (object as { columns: number }).columns;
+    const length =
+      object.kind === "array"
+        ? object.length
+        : object.kind === "vector"
+          ? object.size
+          : (object as { columns: number }).columns;
     if (index.kind === "int") {
       if (Number(index.text) >= length) refuse("an index past the end");
       return `${base}[${index.text}]`;
@@ -488,16 +517,22 @@ export function emitMsl(
       const found = unify(name, ...args.map((arg) => component(typeOf(arg))));
       return vector(+name[3]!, found);
     }
-    if (bare && /^mat[234]x[234]$/.test(name)) return { kind: "matrix", columns: +name[3]!, rows: +name[5]! };
+    if (bare && /^mat[234]x[234]$/.test(name))
+      return { kind: "matrix", columns: +name[3]!, rows: +name[5]! };
     if (bare && name === "array") {
       // The element type is that of the elements, which must agree.
       const first = typeOf(args[0] ?? refuse("an empty array"));
       const found = component(first);
-      const of = found ? withScalar(first, concrete(unify("array", ...args.map((arg) => component(typeOf(arg)))))) : first;
+      const of = found
+        ? withScalar(first, concrete(unify("array", ...args.map((arg) => component(typeOf(arg))))))
+        : first;
       if (args.some((arg) => typeOf(arg).kind !== first.kind)) refuse("an array of mixed elements");
       return { kind: "array", of, length: args.length };
     }
-    if (/^(f32|i32|u32|bool|vec[234][fiu]?|mat[234]x[234]f?|array)$/.test(name) || structs.has(name))
+    if (
+      /^(f32|i32|u32|bool|vec[234][fiu]?|mat[234]x[234]f?|array)$/.test(name) ||
+      structs.has(name)
+    )
       return resolve(callee);
     return undefined;
   };
@@ -514,7 +549,9 @@ export function emitMsl(
       case "int":
         return scalar(node.suffix === "u" ? "u32" : node.suffix === "i" ? "i32" : "int");
       case "float":
-        return node.suffix === "h" ? refuse("an f16 literal") : scalar(node.suffix === "f" ? "f32" : "float");
+        return node.suffix === "h"
+          ? refuse("an f16 literal")
+          : scalar(node.suffix === "f" ? "f32" : "float");
       case "bool":
         return BOOL;
       case "name":
@@ -530,13 +567,19 @@ export function emitMsl(
       case "member": {
         const object = typeOf(node.object);
         if (object.kind === "struct") {
-          const member = structs.get(object.name)!.members.find((item) => item.name === node.member);
-          return member ? resolve(member.type) : refuse(`no member ${node.member} in ${object.name}`);
+          const member = structs
+            .get(object.name)!
+            .members.find((item) => item.name === node.member);
+          return member
+            ? resolve(member.type)
+            : refuse(`no member ${node.member} in ${object.name}`);
         }
         if (object.kind === "vector" && /^([xyzw]{1,4}|[rgba]{1,4})$/.test(node.member)) {
           if ([...node.member].some((letter) => "xyzwrgba".indexOf(letter) % 4 >= object.size))
             refuse(`swizzle ${node.member} of a vec${object.size}`);
-          return node.member.length === 1 ? scalar(object.scalar) : vector(node.member.length, object.scalar);
+          return node.member.length === 1
+            ? scalar(object.scalar)
+            : vector(node.member.length, object.scalar);
         }
         return refuse(`member ${node.member} of a ${object.kind}`);
       }
@@ -557,28 +600,39 @@ export function emitMsl(
           return BOOL;
         }
         if (op === "<<" || op === ">>") {
-          if (!isInteger(component(left)) || !isInteger(component(right))) refuse("a shift of a non-integer");
+          if (!isInteger(component(left)) || !isInteger(component(right)))
+            refuse("a shift of a non-integer");
           return left;
         }
         if (left.kind === "matrix" || right.kind === "matrix") {
           if (left.kind === "matrix" && right.kind === "matrix") {
-            if (op === "*") return left.columns === right.rows ? { kind: "matrix", columns: right.columns, rows: left.rows } : refuse("matrix sizes");
+            if (op === "*")
+              return left.columns === right.rows
+                ? { kind: "matrix", columns: right.columns, rows: left.rows }
+                : refuse("matrix sizes");
             return (op === "+" || op === "-") && same(left, right) ? left : refuse(`matrix ${op}`);
           }
           if (op !== "*") return refuse(`matrix ${op}`);
           const other = left.kind === "matrix" ? right : left;
-          const matrix = left.kind === "matrix" ? left : (right as Extract<Type, { kind: "matrix" }>);
+          const matrix =
+            left.kind === "matrix" ? left : (right as Extract<Type, { kind: "matrix" }>);
           unify("matrix product", component(other), "f32");
           if (other.kind === "scalar") return matrix;
           if (other.kind !== "vector") return refuse("matrix product");
           if (left.kind === "matrix")
-            return other.size === matrix.columns ? vector(matrix.rows, "f32") : refuse("matrix sizes");
-          return other.size === matrix.rows ? vector(matrix.columns, "f32") : refuse("matrix sizes");
+            return other.size === matrix.columns
+              ? vector(matrix.rows, "f32")
+              : refuse("matrix sizes");
+          return other.size === matrix.rows
+            ? vector(matrix.columns, "f32")
+            : refuse("matrix sizes");
         }
         const found = unify(op, component(left), component(right));
-        if (left.kind === "vector" && right.kind === "vector" && left.size !== right.size) refuse("vector sizes");
+        if (left.kind === "vector" && right.kind === "vector" && left.size !== right.size)
+          refuse("vector sizes");
         const shape = left.kind === "vector" ? left : right;
-        if (shape.kind !== "vector" && shape.kind !== "scalar") return refuse(`${op} on a ${shape.kind}`);
+        if (shape.kind !== "vector" && shape.kind !== "scalar")
+          return refuse(`${op} on a ${shape.kind}`);
         if (/^(==|!=|<|>|<=|>=)$/.test(op)) return withScalar(shape, "bool");
         if (found === "bool" && !/^[&|]$/.test(op)) refuse(`${op} on bool`);
         if (/^[&|^]$/.test(op) && !isInteger(found) && found !== "bool") refuse(`${op} on floats`);
@@ -603,7 +657,7 @@ export function emitMsl(
     const widest = () => args.find((arg) => arg.kind === "vector") ?? first;
     if (name in sameType) {
       const found = numbers();
-      if (floatOnly.has(name) && (isInteger(found) && found !== "int" || found === "bool"))
+      if (floatOnly.has(name) && ((isInteger(found) && found !== "int") || found === "bool"))
         refuse(`${name} of integers`);
       if (found === "u32" || found === "i32") {
         if (name === "sign" || name === "abs") refuse(`${name} of integers`);
@@ -627,9 +681,14 @@ export function emitMsl(
       case "any":
         return BOOL;
       case "select":
-        return withScalar(args[2]!.kind === "vector" ? args[2]! : widest(), unify(name, component(args[0]!), component(args[1]!)));
+        return withScalar(
+          args[2]!.kind === "vector" ? args[2]! : widest(),
+          unify(name, component(args[0]!), component(args[1]!)),
+        );
       case "transpose":
-        return first.kind === "matrix" ? { kind: "matrix", columns: first.rows, rows: first.columns } : refuse("transpose of a non-matrix");
+        return first.kind === "matrix"
+          ? { kind: "matrix", columns: first.rows, rows: first.columns }
+          : refuse("transpose of a non-matrix");
       case "determinant":
         return F32;
       case "textureSample":
@@ -669,7 +728,8 @@ export function emitMsl(
   };
   // Signed overflow is undefined in Metal and wraps in WGSL.
   const wrapping = (type: Type, text: string) => `as_type<${mslType(type)}>(${text})`;
-  const unsigned = (type: Type, text: string) => `as_type<${mslType(withScalar(type, "u32"))}>(${text})`;
+  const unsigned = (type: Type, text: string) =>
+    `as_type<${mslType(withScalar(type, "u32"))}>(${text})`;
   // The limits naga uses, so a replaced library behaves the same.
   const convert = (to: Type, from: Type, text: string): string => {
     const target = component(to)!;
@@ -694,7 +754,8 @@ export function emitMsl(
         return String(node.value);
       case "name": {
         const global = !scopes.some((scope) => scope.has(node.name)) && globals.get(node.name);
-        if (global && global.storage === "const" && isAbstract(component(type))) return emit(global.init!, want);
+        if (global && global.storage === "const" && isAbstract(component(type)))
+          return emit(global.init!, want);
         return id(node.name);
       }
       case "paren":
@@ -712,7 +773,9 @@ export function emitMsl(
         const text = emit(node.object);
         if (object.kind === "struct") {
           const access = `${text}.${id(node.member)}`;
-          return packed.has(`${object.name}.${node.member}`) ? `${mslType(type)}(${access})` : access;
+          return packed.has(`${object.name}.${node.member}`)
+            ? `${mslType(type)}(${access})`
+            : access;
         }
         return `${text}.${node.member}`;
       }
@@ -748,7 +811,8 @@ export function emitMsl(
       );
       return name;
     }
-    if (op === "<<" || op === ">>") return `${emit(node.left, want)} ${op} ${emit(node.right, "u32")}`;
+    if (op === "<<" || op === ">>")
+      return `${emit(node.left, want)} ${op} ${emit(node.right, "u32")}`;
     const found =
       left.kind === "matrix" || right.kind === "matrix"
         ? "f32"
@@ -756,7 +820,10 @@ export function emitMsl(
     const a = emit(node.left, found);
     const b = emit(node.right, found);
     if (left.kind === "matrix" || right.kind === "matrix") return `${a} ${op} ${b}`;
-    const result = withScalar(type, /^(==|!=|<|>|<=|>=)$/.test(op) ? found : concrete(component(type)!, want));
+    const result = withScalar(
+      type,
+      /^(==|!=|<|>|<=|>=)$/.test(op) ? found : concrete(component(type)!, want),
+    );
     if (found === "f32" && op === "%") return `metal::fmod(${a}, ${b})`;
     if ((found === "i32" || found === "u32") && (op === "/" || op === "%")) {
       const operands = withScalar(left.kind === "vector" ? left : right, found);
@@ -798,7 +865,10 @@ export function emitMsl(
       const values = args.map((arg, index) => {
         const parameter = resolve(fn.parameters[index]!.type);
         const given = typeOf(arg);
-        if (!same(withScalar(value(parameter), "f32"), withScalar(value(given), "f32")) && value(parameter).kind !== given.kind)
+        if (
+          !same(withScalar(value(parameter), "f32"), withScalar(value(given), "f32")) &&
+          value(parameter).kind !== given.kind
+        )
           refuse(`${name}: argument ${index} has the wrong type`);
         return emit(arg, component(value(parameter)));
       });
@@ -808,7 +878,10 @@ export function emitMsl(
     }
     const types = args.map(typeOf);
     if (name in sameType) {
-      const found = concrete(unify(name, ...types.map(component)), floatOnly.has(name) ? "f32" : want);
+      const found = concrete(
+        unify(name, ...types.map(component)),
+        floatOnly.has(name) ? "f32" : want,
+      );
       return `metal::${sameType[name]}(${args.map((arg) => emit(arg, found)).join(", ")})`;
     }
     const floats = () => args.map((arg) => emit(arg, "f32"));
@@ -855,21 +928,32 @@ export function emitMsl(
         if (coordinate.kind !== "vector" || coordinate.size !== size) refuse(`${name} coordinates`);
         const extra = args.length - 3;
         const head = `${emit(args[0]!)}.sample(${emit(args[1]!)}, ${emit(args[2]!, "f32")}`;
-        if (name === "textureSample") return extra === 0 ? hoist(type, `${head})`) : refuse("textureSample with an offset");
+        if (name === "textureSample")
+          return extra === 0 ? hoist(type, `${head})`) : refuse("textureSample with an offset");
         if (name === "textureSampleGrad") {
           if (extra !== 2) refuse("textureSampleGrad with an offset");
           const gradient = texture.shape === "cube" ? "gradientcube" : "gradient2d";
-          return hoist(type, `${head}, metal::${gradient}(${emit(args[3]!, "f32")}, ${emit(args[4]!, "f32")}))`);
+          return hoist(
+            type,
+            `${head}, metal::${gradient}(${emit(args[3]!, "f32")}, ${emit(args[4]!, "f32")}))`,
+          );
         }
         if (extra !== 1) refuse(`${name} with an offset`);
-        return hoist(type, `${head}, metal::${name === "textureSampleLevel" ? "level" : "bias"}(${emit(args[3]!, "f32")}))`);
+        return hoist(
+          type,
+          `${head}, metal::${name === "textureSampleLevel" ? "level" : "bias"}(${emit(args[3]!, "f32")}))`,
+        );
       }
       default:
         return refuse(`function ${name}`);
     }
   }
   function construct(type: Type, args: readonly Expr[], want?: Scalar): string {
-    const T = mslType(type.kind === "vector" || type.kind === "scalar" ? withScalar(type, concrete(component(type)!, want)) : type);
+    const T = mslType(
+      type.kind === "vector" || type.kind === "scalar"
+        ? withScalar(type, concrete(component(type)!, want))
+        : type,
+    );
     if (args.length === 0) return `${T} {}`;
     if (type.kind === "struct") {
       const members = structs.get(type.name)!.members;
@@ -895,20 +979,35 @@ export function emitMsl(
     }
     if (type.kind === "matrix") {
       const given = args.map(typeOf);
-      if (given.length === 1 && given[0]!.kind === "matrix") return refuse("a matrix made from a matrix");
-      if (given.every((arg) => arg.kind === "vector" && arg.size === type.rows) && given.length === type.columns)
+      if (given.length === 1 && given[0]!.kind === "matrix")
+        return refuse("a matrix made from a matrix");
+      if (
+        given.every((arg) => arg.kind === "vector" && arg.size === type.rows) &&
+        given.length === type.columns
+      )
         return `${T}(${values.join(", ")})`;
-      if (given.every((arg) => arg.kind === "scalar") && given.length === type.columns * type.rows) {
+      if (
+        given.every((arg) => arg.kind === "scalar") &&
+        given.length === type.columns * type.rows
+      ) {
         const columns: string[] = [];
         for (let column = 0; column < type.columns; column++)
-          columns.push(`metal::float${type.rows}(${values.slice(column * type.rows, (column + 1) * type.rows).join(", ")})`);
+          columns.push(
+            `metal::float${type.rows}(${values.slice(column * type.rows, (column + 1) * type.rows).join(", ")})`,
+          );
         return `${T}(${columns.join(", ")})`;
       }
       return refuse("a matrix constructor");
     }
     if (type.kind !== "vector") return refuse(`a ${type.kind} constructor`);
-    const parts = args.map(typeOf).reduce((sum, arg) => sum + (arg.kind === "vector" ? arg.size : arg.kind === "scalar" ? 1 : NaN), 0);
-    if (!(parts === type.size || (args.length === 1 && parts === 1))) refuse("a vector constructor of the wrong size");
+    const parts = args
+      .map(typeOf)
+      .reduce(
+        (sum, arg) => sum + (arg.kind === "vector" ? arg.size : arg.kind === "scalar" ? 1 : NaN),
+        0,
+      );
+    if (!(parts === type.size || (args.length === 1 && parts === 1)))
+      refuse("a vector constructor of the wrong size");
     return `${T}(${values.join(", ")})`;
   }
 
@@ -922,7 +1021,8 @@ export function emitMsl(
     if (variable) variables.set(scope, (variables.get(scope) ?? new Set()).add(name));
   };
   /** The loads and calls that the expression just emitted needs first. */
-  const flush = (depth: number): string[] => (pending ? pending.splice(0).map((line) => pad(depth) + line) : []);
+  const flush = (depth: number): string[] =>
+    pending ? pending.splice(0).map((line) => pad(depth) + line) : [];
   const block = (list: readonly Statement[], depth: number): string[] => {
     scopes.push(new Map());
     const lines = list.flatMap((item) => statement(item, depth));
@@ -946,7 +1046,12 @@ export function emitMsl(
       `${pad(inner)}if (metal::all(hylo_bound${n} == metal::uint2(0u))) { break; }`,
       `${pad(inner)}hylo_bound${n} -= metal::uint2(hylo_bound${n}.y == 0u, 1u);`,
       ...(again.length
-        ? [`${pad(inner)}if (!hylo_first${n}) {`, ...again, `${pad(inner)}}`, `${pad(inner)}hylo_first${n} = false;`]
+        ? [
+            `${pad(inner)}if (!hylo_first${n}) {`,
+            ...again,
+            `${pad(inner)}}`,
+            `${pad(inner)}hylo_first${n} = false;`,
+          ]
         : []),
       ...head(inner),
       ...block(body, inner),
@@ -965,14 +1070,17 @@ export function emitMsl(
         const declared = node.type && resolve(node.type);
         const given = node.init && typeOf(node.init);
         let type = declared ?? given ?? refuse(`${node.name} has no type`);
-        if (type.kind === "scalar" || type.kind === "vector") type = withScalar(type, concrete(type.scalar));
-        if (declared && given && value(declared).kind !== given.kind) refuse(`${node.name}: initializer of another type`);
+        if (type.kind === "scalar" || type.kind === "vector")
+          type = withScalar(type, concrete(type.scalar));
+        if (declared && given && value(declared).kind !== given.kind)
+          refuse(`${node.name}: initializer of another type`);
         if (type.kind === "pointer") {
           const line = `${p}${mslType(type)} ${id(node.name)} = ${reference(node.init!)};`;
           declareLocal(node.name, type);
           return [...flush(depth), line];
         }
-        if (type.kind === "texture" || type.kind === "sampler" || type.kind === "void") refuse(`a local ${type.kind}`);
+        if (type.kind === "texture" || type.kind === "sampler" || type.kind === "void")
+          refuse(`a local ${type.kind}`);
         const init = node.init ? emit(node.init, component(type)) : "{}";
         declareLocal(node.name, type, node.storage === "var");
         return [...flush(depth), `${p}${mslType(type)} ${id(node.name)} = ${init};`];
@@ -981,13 +1089,19 @@ export function emitMsl(
         const target = typeOf(node.target);
         const given = typeOf(node.value);
         if (node.op === "=") {
-          if (target.kind !== given.kind && !(target.kind === "pointer")) refuse("an assignment of another type");
+          if (target.kind !== given.kind && !(target.kind === "pointer"))
+            refuse("an assignment of another type");
           const text = emit(node.value, component(target));
           const line = `${p}${reference(node.target)} = ${text};`;
           return [...flush(depth), line];
         }
         // a op= b is a = a op b, with the same integer rules.
-        const combined: Expr = { kind: "binary", op: node.op.slice(0, -1), left: node.target, right: { kind: "paren", inner: node.value } };
+        const combined: Expr = {
+          kind: "binary",
+          op: node.op.slice(0, -1),
+          left: node.target,
+          right: { kind: "paren", inner: node.value },
+        };
         const text = emit(combined, component(target));
         const line = `${p}${reference(node.target)} = ${text};`;
         return [...flush(depth), line];
@@ -1010,7 +1124,7 @@ export function emitMsl(
       }
       case "if": {
         const test = emit(node.test);
-        const lines = [...flush(depth), `${p}if (${test}) {`, ...block(node.then, depth + 1)];
+        const lines = [...flush(depth), `${p}if (${test}) {`, ...block(node.accept, depth + 1)];
         if (node.otherwise) lines.push(`${p}} else {`, ...block(node.otherwise, depth + 1));
         return [...lines, `${p}}`];
       }
@@ -1044,13 +1158,19 @@ export function emitMsl(
           () => [],
         );
       case "loop":
-        if (node.continuing?.some((item) => item.kind === "declare")) refuse("a declaration in a continuing block");
-        return loop(depth, () => [], node.body, (inner) => {
-          const lines = (node.continuing ?? []).flatMap((item) => statement(item, inner));
-          if (!node.breakIf) return lines;
-          const test = emit(node.breakIf);
-          return [...lines, ...flush(inner), `${pad(inner)}if (${test}) { break; }`];
-        });
+        if (node.continuing?.some((item) => item.kind === "declare"))
+          refuse("a declaration in a continuing block");
+        return loop(
+          depth,
+          () => [],
+          node.body,
+          (inner) => {
+            const lines = (node.continuing ?? []).flatMap((item) => statement(item, inner));
+            if (!node.breakIf) return lines;
+            const test = emit(node.breakIf);
+            return [...lines, ...flush(inner), `${pad(inner)}if (${test}) { break; }`];
+          },
+        );
       case "switch": {
         const selector = typeOf(node.value);
         const found = concrete(component(selector)!);
@@ -1058,8 +1178,17 @@ export function emitMsl(
         const lines = [...flush(depth), `${p}switch(${value}) {`];
         for (const item of node.cases) {
           for (const choice of item.selectors)
-            lines.push(choice ? `${pad(depth + 1)}case ${emit(choice, found)}:` : `${pad(depth + 1)}default:`);
-          lines.push(`${pad(depth + 1)}{`, ...block(item.body, depth + 2), `${pad(depth + 2)}break;`, `${pad(depth + 1)}}`);
+            lines.push(
+              choice
+                ? `${pad(depth + 1)}case ${emit(choice, found)}:`
+                : `${pad(depth + 1)}default:`,
+            );
+          lines.push(
+            `${pad(depth + 1)}{`,
+            ...block(item.body, depth + 2),
+            `${pad(depth + 2)}break;`,
+            `${pad(depth + 1)}}`,
+          );
         }
         return [...lines, `${p}}`];
       }
@@ -1070,11 +1199,15 @@ export function emitMsl(
       case "continue":
         return [`${p}continue;`];
       case "discard":
-        return stage === "fragment" ? [`${p}metal::discard_fragment();`] : refuse("discard outside a fragment");
+        return stage === "fragment"
+          ? [`${p}metal::discard_fragment();`]
+          : refuse("discard outside a fragment");
       case "return": {
         const text = node.value && emit(node.value, component(returns));
         const before = flush(depth);
-        return finish ? [...before, `${p}{`, finish(text), `${p}}`] : [...before, `${p}return${text ? " " + text : ""};`];
+        return finish
+          ? [...before, `${p}{`, finish(text), `${p}}`]
+          : [...before, `${p}return${text ? " " + text : ""};`];
       }
     }
   }
@@ -1123,8 +1256,11 @@ export function emitMsl(
     .filter((global) => global.storage === "const")
     .map((global) => {
       const type = typeOf(global.init ?? refuse(`const ${global.name} without a value`));
-      const declared = global.type ? resolve(global.type) : withScalar(type, concrete(component(type) ?? "f32"));
-      if (declared.kind !== "scalar" && declared.kind !== "vector") return refuse("a const that is not a number or vector");
+      const declared = global.type
+        ? resolve(global.type)
+        : withScalar(type, concrete(component(type) ?? "f32"));
+      if (declared.kind !== "scalar" && declared.kind !== "vector")
+        return refuse("a const that is not a number or vector");
       scopes = [];
       return `constant ${mslType(declared)} ${id(global.name)} = ${emit(global.init!, component(declared))};`;
     });
@@ -1145,11 +1281,17 @@ export function emitMsl(
     const built = builtin(parameter.attributes);
     declareLocal(parameter.name, type);
     if (at !== undefined) {
-      const interpolate = parameter.attributes.find((attribute) => attribute.name === "interpolate");
+      const interpolate = parameter.attributes.find(
+        (attribute) => attribute.name === "interpolate",
+      );
       const whole = isInteger(component(type));
-      if (interpolate ? interpolate.args[0] !== "flat" || !whole : whole) refuse("an interpolation that is not the default");
-      if (type.kind !== "scalar" && type.kind !== "vector") refuse("a varying that is not a number or vector");
-      inputs.push(`    ${mslType(type)} ${id(parameter.name)} [[user(loc${at}), ${whole ? "flat" : "center_perspective"}]];`);
+      if (interpolate ? interpolate.args[0] !== "flat" || !whole : whole)
+        refuse("an interpolation that is not the default");
+      if (type.kind !== "scalar" && type.kind !== "vector")
+        refuse("a varying that is not a number or vector");
+      inputs.push(
+        `    ${mslType(type)} ${id(parameter.name)} [[user(loc${at}), ${whole ? "flat" : "center_perspective"}]];`,
+      );
       prologue.push(`    const auto ${id(parameter.name)} = varyings.${id(parameter.name)};`);
     } else if (built === "position" && same(type, vector(4, "f32"))) {
       signature.push(`metal::float4 ${id(parameter.name)} [[position]]`);
@@ -1161,55 +1303,103 @@ export function emitMsl(
   // naga adds an underscore to a name that ends in a digit.
   const recorded = (name: string) => (/\d$/.test(name) ? name + "_" : name);
   const slot = (kind: "buffers" | "textures" | "samplers", name: string): number =>
-    slots[kind][recorded(name)] ?? refuse(`the recorded library has no ${kind.slice(0, -1)} slot for ${name}`);
+    slots[kind][recorded(name)] ??
+    refuse(`the recorded library has no ${kind.slice(0, -1)} slot for ${name}`);
   const used = need(entry.name);
   for (const global of module.globals) {
     if (global.storage !== "var" || !used.has(global.name)) continue;
     const type = globalType(global);
-    if (type.kind === "sampler") signature.push(`metal::sampler ${id(global.name)} [[sampler(${slot("samplers", global.name)})]]`);
-    else if (type.kind === "texture") signature.push(`${mslType(type)} ${id(global.name)} [[texture(${slot("textures", global.name)})]]`);
-    else if (global.space === "uniform") signature.push(`constant ${mslType(type)}& ${id(global.name)} [[buffer(${slot("buffers", global.name)})]]`);
+    if (type.kind === "sampler")
+      signature.push(
+        `metal::sampler ${id(global.name)} [[sampler(${slot("samplers", global.name)})]]`,
+      );
+    else if (type.kind === "texture")
+      signature.push(
+        `${mslType(type)} ${id(global.name)} [[texture(${slot("textures", global.name)})]]`,
+      );
+    else if (global.space === "uniform")
+      signature.push(
+        `constant ${mslType(type)}& ${id(global.name)} [[buffer(${slot("buffers", global.name)})]]`,
+      );
     else if (global.space === "private") {
       scopes = [new Map()];
-      prologue.push(`    ${mslType(type)} ${id(global.name)} = ${global.init ? emit(global.init, component(type)) : "{}"};`);
+      prologue.push(
+        `    ${mslType(type)} ${id(global.name)} = ${global.init ? emit(global.init, component(type)) : "{}"};`,
+      );
     } else refuse(`a ${global.space || "plain"} variable`);
   }
   // Every slot of the recorded library must be one of this module's variables.
   const mine = new Set([...used].map(recorded));
   for (const names of [slots.buffers, slots.textures, slots.samplers])
-    for (const name of Object.keys(names)) if (!mine.has(name)) refuse(`the recorded library binds ${name}, which the module does not read`);
+    for (const name of Object.keys(names))
+      if (!mine.has(name))
+        refuse(`the recorded library binds ${name}, which the module does not read`);
 
   // The result: a struct of colours, or one colour.
   const outputs: string[] = [];
-  const result = entry.result ? resolve(entry.result) : refuse("a fragment entry point without a result");
+  const result = entry.result
+    ? resolve(entry.result)
+    : refuse("a fragment entry point without a result");
   let copy: (from: string) => string;
-  const target = (type: Type, attributes: readonly { name: string; args: readonly string[] }[], name: string) => {
+  const target = (
+    type: Type,
+    attributes: readonly { name: string; args: readonly string[] }[],
+    name: string,
+  ) => {
     const at = location(attributes);
-    if (at !== undefined && type.kind === "vector" && type.size === 4 && type.scalar === "f32") return `    metal::float4 ${name} [[color(${at})]];`;
-    if (builtin(attributes) === "frag_depth" && same(type, F32)) return `    float ${name} [[depth(any)]];`;
+    if (at !== undefined && type.kind === "vector" && type.size === 4 && type.scalar === "f32")
+      return `    metal::float4 ${name} [[color(${at})]];`;
+    if (builtin(attributes) === "frag_depth" && same(type, F32))
+      return `    float ${name} [[depth(any)]];`;
     return refuse(`fragment output ${name}`);
   };
   if (result.kind === "struct") {
     const members = structs.get(result.name)!.members;
-    for (const member of members) outputs.push(target(resolve(member.type), member.attributes, id(member.name)));
-    copy = (from) => `hylo_Output { ${members.map((member) => `${from}.${id(member.name)}`).join(", ")} }`;
+    for (const member of members)
+      outputs.push(target(resolve(member.type), member.attributes, id(member.name)));
+    copy = (from) =>
+      `hylo_Output { ${members.map((member) => `${from}.${id(member.name)}`).join(", ")} }`;
   } else {
     outputs.push(target(result, entry.resultAttributes, "hylo_value"));
     copy = (from) => `hylo_Output { ${from} }`;
   }
-  scopes = [new Map(entry.parameters.map((parameter) => [parameter.name, resolve(parameter.type)]))];
+  scopes = [
+    new Map(entry.parameters.map((parameter) => [parameter.name, resolve(parameter.type)])),
+  ];
   returns = result;
-  finish = (text) => `        const auto hylo_result = ${text ?? refuse("an empty return")};\n        return ${copy("hylo_result")};`;
+  finish = (text) =>
+    `        const auto hylo_result = ${text ?? refuse("an empty return")};\n        return ${copy("hylo_result")};`;
   pending = [];
   const body = block(entry.body, 1);
   pending = undefined;
   finish = undefined;
 
-  out.push("// language: metal", "// Compiled from WGSL by the Hylo shader compiler.", "#include <metal_stdlib>", "#include <simd/simd.h>", "", "using metal::uint;", "");
-  out.push(...structText, ...arrayDeclarations, ...constants, ...helperDeclarations, ...helperFunctions, "");
+  out.push(
+    "// language: metal",
+    "// Compiled from WGSL by the Hylo shader compiler.",
+    "#include <metal_stdlib>",
+    "#include <simd/simd.h>",
+    "",
+    "using metal::uint;",
+    "",
+  );
+  out.push(
+    ...structText,
+    ...arrayDeclarations,
+    ...constants,
+    ...helperDeclarations,
+    ...helperFunctions,
+    "",
+  );
   if (inputs.length) out.push(`struct hylo_Input {\n${inputs.join("\n")}\n};`);
   out.push(`struct hylo_Output {\n${outputs.join("\n")}\n};`);
-  out.push(`${stage} hylo_Output ${slots.entry}(\n  ${signature.join("\n, ")}\n) {`, ...prologue, ...body, "}", "");
+  out.push(
+    `${stage} hylo_Output ${slots.entry}(\n  ${signature.join("\n, ")}\n) {`,
+    ...prologue,
+    ...body,
+    "}",
+    "",
+  );
   return out.join("\n");
 }
 
@@ -1223,7 +1413,8 @@ export function readSlots(msl: string, stage: "fragment" | "vertex"): Slots {
   for (const line of signature[2]!.split("\n")) {
     const found = /(\w+) \[\[(buffer|texture|sampler)\((\d+)\)\]\]\s*$/.exec(line);
     if (!found) continue;
-    (found[2] === "buffer" ? buffers : found[2] === "texture" ? textures : samplers)[found[1]!] = +found[3]!;
+    (found[2] === "buffer" ? buffers : found[2] === "texture" ? textures : samplers)[found[1]!] =
+      +found[3]!;
   }
   return { entry: signature[1]!, buffers, textures, samplers };
 }

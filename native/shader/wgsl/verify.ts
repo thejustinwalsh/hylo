@@ -53,7 +53,19 @@ function tool(): string {
   const binary = join(here, "..", "build", "metal-diff");
   if (!existsSync(binary) || statSync(binary).mtimeMs < statSync(source).mtimeMs) {
     mkdirSync(dirname(binary), { recursive: true });
-    execFileSync("clang", ["-fobjc-arc", "-O1", "-Wall", "-Werror", source, "-framework", "Metal", "-framework", "Foundation", "-o", binary]);
+    execFileSync("clang", [
+      "-fobjc-arc",
+      "-O1",
+      "-Wall",
+      "-Werror",
+      source,
+      "-framework",
+      "Metal",
+      "-framework",
+      "Foundation",
+      "-o",
+      binary,
+    ]);
   }
   return binary;
 }
@@ -61,17 +73,27 @@ function tool(): string {
 const widths: Readonly<Record<string, number>> = { f32: 1, i32: 1, u32: 1 };
 function shape(type: Type): { metal: string; size: number; whole: boolean } {
   const short = /^vec([234])([fiu])$/.exec(type.name);
-  const inner = typeof type.args[0] === "object" ? type.args[0].name : short ? { f: "f32", i: "i32", u: "u32" }[short[2]!]! : type.name;
-  const size = /^vec/.test(type.name) ? Number(type.name[3]) : widths[type.name] ?? NaN;
+  const inner =
+    typeof type.args[0] === "object"
+      ? type.args[0].name
+      : short
+        ? { f: "f32", i: "i32", u: "u32" }[short[2]!]!
+        : type.name;
+  const size = type.name.startsWith("vec") ? Number(type.name[3]) : (widths[type.name] ?? NaN);
   const base = { f32: "float", i32: "int", u32: "uint" }[inner];
   if (!base || Number.isNaN(size)) throw new Error(`varying of type ${type.name}`);
   return { metal: size === 1 ? base : `metal::${base}${size}`, size, whole: inner !== "f32" };
 }
 
 /** A vertex function that covers the target and feeds the fragment function's varyings. */
-function vertexFor(module: Module, entryPoint?: string): { source: string; floats: number; targets: number } {
+function vertexFor(
+  module: Module,
+  entryPoint?: string,
+): { source: string; floats: number; targets: number } {
   const entry = module.functions.find(
-    (fn) => fn.attributes.some((attribute) => attribute.name === "fragment") && (entryPoint === undefined || fn.name === entryPoint),
+    (fn) =>
+      fn.attributes.some((attribute) => attribute.name === "fragment") &&
+      (entryPoint === undefined || fn.name === entryPoint),
   )!;
   const members: string[] = [];
   const lines: string[] = [];
@@ -90,7 +112,11 @@ function vertexFor(module: Module, entryPoint?: string): { source: string; float
   }
   const result = entry.result!;
   const struct = module.structs.find((item) => item.name === result.name);
-  const targets = struct ? struct.members.filter((member) => member.attributes.some((attribute) => attribute.name === "location")).length : 1;
+  const targets = struct
+    ? struct.members.filter((member) =>
+        member.attributes.some((attribute) => attribute.name === "location"),
+      ).length
+    : 1;
   const source = `#include <metal_stdlib>
 struct hylo_V {
     metal::float4 position [[position]];
@@ -141,25 +167,43 @@ export function verifyCapture(capture: string, timingRounds = 0): Verdict[] {
       if (!library.hylo) continue;
       const module = parse(readFileSync(join(capture, "wgsl", `${library.module}.wgsl`), "utf8"));
       const { source, floats, targets } = vertexFor(module, library.entryPoint);
-      const files = { naga: join(work, `${library.key}.naga.metal`), hylo: join(work, `${library.key}.hylo.metal`), vertex: join(work, `${library.key}.vertex.metal`) };
+      const files = {
+        naga: join(work, `${library.key}.naga.metal`),
+        hylo: join(work, `${library.key}.hylo.metal`),
+        vertex: join(work, `${library.key}.vertex.metal`),
+      };
       writeFileSync(files.naga, library.naga);
-      writeFileSync(files.hylo, process.env.HYLO_DIFF_SELF ? library.naga : library.hylo);
+      writeFileSync(files.hylo, library.hylo);
       writeFileSync(files.vertex, source);
       const entry = entryOf(library);
       // The size of the random buffer values of each input set. A negative size
       // gives values from zero up, as colours and strengths are.
-      jobs.push({ name: library.key, ...files, options: library.options, entry, targets, varyingFloats: floats, ranges: [1, -1, -1, 0.5, -2, 2, 8, -1, -4, 1, -1, -0.5], seed: library.module + 1, timingRounds });
+      jobs.push({
+        name: library.key,
+        ...files,
+        options: library.options,
+        entry,
+        targets,
+        varyingFloats: floats,
+        ranges: [1, -1, -1, 0.5, -2, 2, 8, -1, -4, 1, -1, -0.5],
+        seed: library.module + 1,
+        timingRounds,
+      });
       ready.set(library.key, library);
     }
     const file = join(work, "jobs.json");
     writeFileSync(file, JSON.stringify(jobs));
-    const output = jobs.length ? execFileSync(tool(), [file], { encoding: "utf8", maxBuffer: 1 << 26, timeout: 600_000 }) : "";
+    const output = jobs.length
+      ? execFileSync(tool(), [file], { encoding: "utf8", maxBuffer: 1 << 26, timeout: 600_000 })
+      : "";
     const results = new Map<string, Record<string, unknown>>();
-    for (const line of output.split("\n")) if (line) results.set((JSON.parse(line) as { name: string }).name, JSON.parse(line));
+    for (const line of output.split("\n"))
+      if (line) results.set((JSON.parse(line) as { name: string }).name, JSON.parse(line));
     return libraries.map((library): Verdict => {
       const result = results.get(library.key) as Partial<Verdict> | undefined;
       const { name: _name, ...measured } = (result ?? {}) as Record<string, unknown>;
-      const passed = !!result && !result.error && result.sets === result.identicalSets && (result.sets ?? 0) > 0;
+      const passed =
+        !!result && !result.error && result.sets === result.identicalSets && (result.sets ?? 0) > 0;
       return {
         module: library.module,
         key: library.key,
@@ -174,8 +218,7 @@ export function verifyCapture(capture: string, timingRounds = 0): Verdict[] {
       };
     });
   } finally {
-    if (process.env.HYLO_DIFF_KEEP) console.error(work);
-    else rmSync(work, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true });
   }
 }
 
@@ -183,12 +226,21 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   const flag = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
   const verdicts = verifyCapture(args[0]!, Number(flag("--timing") ?? 0));
-  if (args.includes("--json")) console.log(JSON.stringify(verdicts.map(({ hylo: _hylo, ...rest }) => rest), null, 1));
+  if (args.includes("--json"))
+    console.log(
+      JSON.stringify(
+        verdicts.map(({ hylo: _hylo, ...rest }) => rest),
+        null,
+        1,
+      ),
+    );
   else
     for (const verdict of verdicts) {
       const state = verdict.passed
         ? `same pixels in ${verdict.sets} input sets, ${Math.round((verdict.finiteShare ?? 0) * 100)}% finite`
-        : (verdict.refused ?? verdict.error ?? `differs in ${(verdict.sets ?? 0) - (verdict.identicalSets ?? 0)} of ${verdict.sets} sets, ${verdict.differingValues} values, worst ${verdict.worstDifference}`);
+        : (verdict.refused ??
+          verdict.error ??
+          `differs in ${(verdict.sets ?? 0) - (verdict.identicalSets ?? 0)} of ${verdict.sets} sets, ${verdict.differingValues} values, worst ${verdict.worstDifference}`);
       console.log(`module ${verdict.module}: ${verdict.passed ? "PASS" : "keep naga"}: ${state}`);
     }
   const passed = verdicts.filter((verdict) => verdict.passed);

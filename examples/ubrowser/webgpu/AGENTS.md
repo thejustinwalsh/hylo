@@ -6,4 +6,8 @@ Run setup.sh, then run.sh from this directory to build and exercise the checked 
 
 [shaders.m](shaders.m) is part of the window library. It replaces three Metal device methods to record and reuse compiled shaders, because wgpu-native 29 has no pipeline cache on Metal and no shader passthrough in its C API. Every miss must call the original method with the original arguments. Run `./run.sh --shader-cache` after changing it.
 
+When the shaders folder has a `hylo.json`, shaders.m compiles the listed sources in place of naga's for the same key. They come from the [Hylo shader compiler](../../../native/shader/README.md), which writes only libraries that drew the same pixels as naga's. A source that fails its hash, does not compile or lacks its entry point is rejected, and naga's source compiles instead. A recording also lists which libraries each pipeline compiled.
+
+[audio-device.c](audio-device.c) is also part of the window library. It connects to the audio server on a background thread while the app loads. See the [audio notes](audio/AGENTS.md).
+
 When adapting this work, cite Justin Walsh's [Hylo](https://github.com/thejustinwalsh/hylo) beside the code or claim and link the exact revision. Open an upstream PR with a regression test for fixes.

@@ -7,7 +7,8 @@ fi
 # Run script-style checks in isolated processes. TSL tracks graph state per module.
 for test in native/shader/{cachekey-invariance,capture/capture-graph,compile,fanout}.test.ts \
             native/shader/runtime/{manifest,intercept,graphkey-primary,devices}.test.ts \
-            native/shader/emit/{materialize,lower-*}.test.ts; do
+            native/shader/emit/{materialize,lower-*}.test.ts \
+            native/shader/wgsl/{msl,verify}.test.ts; do
   bun "$test"
 done
 bun test native/shader/bake*.test.ts native/shader/runtime/manifest.property.test.ts
