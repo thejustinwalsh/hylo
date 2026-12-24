@@ -13,6 +13,13 @@ export default async function ({ window, document, sleep, press, point }: any) {
   await sleep(1200);
   const state = () => window.__game()?.snapshot();
   if (!state()) throw new Error("The Start button did not start the game");
+  // Space also restarts a finished game, so add up the games.
+  const games = [{ score: 0, lines: 0 }];
+  const record = () => {
+    const { score, lines } = state();
+    if (score < games.at(-1)!.score) games.push({ score, lines });
+    else games[games.length - 1] = { score, lines };
+  };
   for (const column of [0, 1, 2, 3, 4, 5, 0, 2, 4, 1, 3, 5, 2, 0, 4, 3]) {
     for (let i = 0; i < 6; i++) {
       const at = state()?.falling?.x;
@@ -24,8 +31,10 @@ export default async function ({ window, document, sleep, press, point }: any) {
     await sleep(150);
     press(SPACE);
     await sleep(650);
+    record();
   }
   await sleep(800);
-  const { score, level, lines } = state();
-  return { score, level, lines, hud: document.querySelector(".m3d-score-value").textContent };
+  record();
+  if (!games.some(({ lines }) => lines)) throw new Error("No match was made");
+  return { games, hud: document.querySelector(".m3d-score-value").textContent };
 }
