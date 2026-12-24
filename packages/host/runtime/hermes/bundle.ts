@@ -2,12 +2,15 @@
 // no modules. It has the web APIs, and the Hermes files where the host names
 // Bun's. `name=folder` says where a package is, as in wgpu-bun=node_modules/wgpu-bun,
 // and `/name.ts=file` gives another file for every import that ends with /name.ts.
+// HYLO_FOR=phone also takes the page's modules in phone/: touches, the safe area
+// and the app's way to the background and back.
 // With HYLO_FOR=bun it only finds the packages, for the same program in Bun.
 import { existsSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 const [entry, output, ...folders] = process.argv.slice(2) as [string, string, ...string[]];
 const forBun = process.env.HYLO_FOR === "bun";
+const forPhone = process.env.HYLO_FOR === "phone";
 const here = import.meta.dir;
 const root = join(here, "../../../..");
 const shim = join(root, ".reports/hermes-apis/vendor/event-target-shim.mjs");
@@ -21,6 +24,8 @@ const hermes: [RegExp, string][] = [
   [/\/quit\.ts$/, join(here, "node.ts")],
   [/^event-target-shim$/, shim],
 ];
+/** Modules that phone/ has under the same name. It imports the shared ones itself. */
+const phoneFolder = join(here, "phone");
 const replaced = [...packages].filter(([name]) => name.startsWith("/"));
 const packageFile = (specifier: string): string | undefined => {
   const name = [...packages.keys()].find((n) => specifier === n || specifier.startsWith(n + "/"));
@@ -50,6 +55,12 @@ const { outputs } = await Bun.build({
       setup(build) {
         if (!forBun) {
           for (const [filter, path] of hermes) build.onResolve({ filter }, () => ({ path }));
+          if (forPhone)
+            build.onResolve({ filter: /\/(page|host|browser-state)\.ts$/ }, ({ path, importer }) =>
+              dirname(importer) === phoneFolder
+                ? undefined
+                : { path: join(phoneFolder, basename(path)) },
+            );
           // The APIs come before every module of the program.
           build.onLoad({ filter: /.*/ }, async ({ path }) => {
             if (path !== resolve(entry)) return undefined;

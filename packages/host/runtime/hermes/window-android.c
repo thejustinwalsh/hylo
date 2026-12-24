@@ -1,0 +1,70 @@
+// window-phone-system.h for Android. HyloActivity.java places SDL's view, so the
+// window is the page. SDL's sizes are in pixels here.
+#include "window-phone-system.h"
+#include <jni.h>
+
+/** The activity's method, or NULL when it is not a HyloActivity. */
+static jmethodID method(JNIEnv *env, jobject activity, const char *name, const char *type) {
+  jmethodID found = (*env)->GetMethodID(env, (*env)->GetObjectClass(env, activity), name, type);
+  if (!found) (*env)->ExceptionClear(env);
+  return found;
+}
+
+void hylo_phone_fit(bool cover, uint32_t color) {
+  JNIEnv *env = SDL_GetAndroidJNIEnv();
+  (*env)->PushLocalFrame(env, 8);
+  jobject activity = SDL_GetAndroidActivity();
+  jmethodID fit = method(env, activity, "fit", "(ZI)V");
+  if (fit) (*env)->CallVoidMethod(env, activity, fit, (jboolean)cover, (jint)color);
+  (*env)->PopLocalFrame(env, NULL);
+}
+
+void hylo_phone_place(SDL_Window *window, void *view) { (void)window, (void)view; }
+
+void hylo_phone_draws(bool draws) {
+  JNIEnv *env = SDL_GetAndroidJNIEnv();
+  (*env)->PushLocalFrame(env, 8);
+  jobject activity = SDL_GetAndroidActivity();
+  jmethodID set = method(env, activity, "setDraws", "(Z)V");
+  if (set) (*env)->CallVoidMethod(env, activity, set, (jboolean)draws);
+  (*env)->PopLocalFrame(env, NULL);
+}
+
+static float scale_of(SDL_Window *window) {
+  float scale = window ? SDL_GetWindowDisplayScale(window) : 0;
+  return scale > 0 ? scale : 1;
+}
+
+bool hylo_phone_size(SDL_Window *window, void *view, int *width, int *height, bool pixels) {
+  (void)view;
+  if (!SDL_GetWindowSizeInPixels(window, width, height)) return false;
+  if (pixels) return true;
+  float scale = scale_of(window);
+  *width = (int)SDL_lroundf((float)*width / scale);
+  *height = (int)SDL_lroundf((float)*height / scale);
+  return true;
+}
+
+void hylo_phone_touch_point(SDL_Window *window, void *view, float *x, float *y) {
+  int width = 1, height = 1;
+  (void)view;
+  SDL_GetWindowSizeInPixels(window, &width, &height);
+  float scale = scale_of(window);
+  // SDLSurface.java divides by the size less one.
+  *x = *x * (float)(width - 1) / scale;
+  *y = *y * (float)(height - 1) / scale;
+}
+
+void hylo_phone_insets(SDL_Window *window, float *out) {
+  JNIEnv *env = SDL_GetAndroidJNIEnv();
+  static jmethodID safe_area;
+  jint pixels[4] = {0};
+  (*env)->PushLocalFrame(env, 8);
+  jobject activity = SDL_GetAndroidActivity();
+  if (!safe_area) safe_area = method(env, activity, "safeArea", "()[I");
+  jintArray values = safe_area ? (*env)->CallObjectMethod(env, activity, safe_area) : NULL;
+  if (values) (*env)->GetIntArrayRegion(env, values, 0, 4, pixels);
+  (*env)->PopLocalFrame(env, NULL);
+  float scale = scale_of(window);
+  for (int i = 0; i < 4; i++) out[i] = (float)pixels[i] / scale;
+}

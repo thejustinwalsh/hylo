@@ -1,0 +1,88 @@
+// matchMedia on a phone: a finger, no hover, and the page's size.
+import { makeEventTarget } from "ubrowser/core";
+
+interface Page {
+  innerWidth: number;
+  innerHeight: number;
+  devicePixelRatio: number;
+}
+const yes = new Set([
+  "all",
+  "screen",
+  "(pointer:coarse)",
+  "(any-pointer:coarse)",
+  "(pointer)",
+  "(any-pointer)",
+  "(hover:none)",
+  "(any-hover:none)",
+  "(prefers-reduced-motion:no-preference)",
+  "(prefers-color-scheme:light)",
+  "(display-mode:fullscreen)",
+]);
+
+function feature(text: string, page: Page): boolean {
+  const query = text.replace(/\s+/g, "");
+  if (yes.has(query)) return true;
+  if (query === "(orientation:portrait)") return page.innerHeight >= page.innerWidth;
+  if (query === "(orientation:landscape)") return page.innerHeight < page.innerWidth;
+  const [, edge, name, number, unit] =
+    /^\((min|max)-(width|height|device-width|device-height|resolution):([\d.]+)(px|em|rem|dppx)?\)$/.exec(
+      query,
+    ) ?? [];
+  if (!edge) return false;
+  const limit = Number(number) * (unit === "em" || unit === "rem" ? 16 : 1);
+  const size =
+    name === "resolution"
+      ? page.devicePixelRatio
+      : name!.endsWith("width")
+        ? page.innerWidth
+        : page.innerHeight;
+  return edge === "min" ? size >= limit : size <= limit;
+}
+/** Whether a list of media queries matches. An unknown feature does not. */
+export function matches(media: string, page: Page): boolean {
+  return media
+    .toLowerCase()
+    .split(",")
+    .some((query) => {
+      const text = query.trim().replace(/^only\s+/, "");
+      const not = /^not\s+/.test(text);
+      const all = text.replace(/^not\s+/, "").split(/\s+and\s+/);
+      return all.every((part) => feature(part, page)) !== not;
+    });
+}
+
+/** `matchMedia`, whose lists follow the page's size. */
+export function createMatchMedia(page: Page) {
+  type List = { media: string; matches: boolean; onchange: ((event: unknown) => void) | null };
+  const lists = new Set<WeakRef<List & ReturnType<typeof makeEventTarget>>>();
+  const matchMedia = (media: string) => {
+    const target = makeEventTarget();
+    const list = {
+      media,
+      matches: matches(media, page),
+      onchange: null as List["onchange"],
+      ...target,
+      addListener: (listener: () => void) => target.addEventListener("change", listener),
+      removeListener: (listener: () => void) => target.removeEventListener("change", listener),
+    };
+    lists.add(new WeakRef(list));
+    return list;
+  };
+  const resized = () => {
+    for (const reference of lists) {
+      const list = reference.deref();
+      if (!list) lists.delete(reference);
+      else if (matches(list.media, page) !== list.matches) {
+        list.matches = !list.matches;
+        const event = Object.assign(new Event("change"), {
+          media: list.media,
+          matches: list.matches,
+        });
+        list.onchange?.(event);
+        list.dispatchEvent(event as never);
+      }
+    }
+  };
+  return { matchMedia, resized };
+}

@@ -2,7 +2,8 @@
 # android.sh <emulator name>: builds the tests as Android apps, and runs them on
 # that emulator, read-only and without a window. HYLO_GPU=host draws on the Mac's GPU. run.sh, gpu.sh,
 # dom.sh and game.sh on macOS make what it compares with. HYLO_WGPU_BUN and
-# HYLO_THREE are the packages' folders.
+# HYLO_THREE are the packages' folders, and HYLO_PLAYWRIGHT the node_modules that
+# has playwright-core.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../../.." && pwd)
@@ -30,6 +31,10 @@ app cube-window "$out/cube-window.js"
 app dom "$out/dom.js"
 app game "$out/game.js"
 app game-window "$out/game-window.js"
+app play "$out/play.js"
+HYLO_FOR=phone "$bun" "$here/../bundle.ts" "$here/touch.ts" "$out/touch.js" \
+  "wgpu-bun=$HYLO_WGPU_BUN" "/audio/provider.ts=$here/no-audio.ts"
+app touch "$out/touch.js"
 export HYLO_TEST_C="$here/tagged.cpp"
 app pointers-android "$out/pointers-android.js"
 (export HYLO_TAGS=1; app tags-android "$out/android-tags.js")
@@ -58,6 +63,15 @@ grep -v PIXELS "$out/cube.android.txt"
 "$bun" "$here/compare.ts" "$out/cube.bun.txt" "$out/cube.android.txt"
 export HYLO_WAIT=90
 run game-window "game done|FAILED|Uncaught" | grep '"target"\|FAILED\|Uncaught'
+# The game as an app that a person plays, and the page of touch-page.ts.
+shown="STATE .*left\":\[|FAILED|Uncaught"
+HYLO_STAY=1 HYLO_SHOT=$shown run play - "$out/play.android.png"
+"$here/record.sh" "$out/play.android.mp4" 28
+"$here/background.sh" 10
+$adb root >/dev/null
+$adb wait-for-device
+HYLO_STAY=1 run touch "touch ready|FAILED" "$out/touch.android.png"
+"$bun" "$here/touch-run.ts"
 # The Mac's size and pixel ratio. The emulator is read-only and forgets them.
 $adb shell wm size 2560x1600
 $adb shell wm density 320

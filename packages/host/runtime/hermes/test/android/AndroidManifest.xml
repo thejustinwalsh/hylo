@@ -7,8 +7,8 @@
   <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" />
   <application android:label="Hylo test" android:debuggable="true" android:extractNativeLibs="false"
       android:allowNativeHeapPointerTagging="false">
-    <activity android:name=".TestActivity" android:exported="true"
-        android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+    <activity android:name=".TestActivity" android:exported="true" android:launchMode="singleTask"
+        android:theme="@android:style/Theme.NoTitleBar"
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />

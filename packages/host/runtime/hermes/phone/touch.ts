@@ -1,0 +1,430 @@
+// Fingers as a browser gives them to a page: pointer events and touch events, a
+// finger that stays with its element, scrolling, and mouse events and a click
+// after a tap.
+import {
+  DomElement,
+  type DomDocument,
+  type DomNode,
+  getComputedStyle,
+} from "../../../blitz-dom/dom.ts";
+import { phone } from "./app.ts";
+
+interface Contact {
+  id: number;
+  finger: number;
+  /** `Touch.identifier`, the lowest number that no other finger has. */
+  identifier: number;
+  /** The first of the fingers that are down together. */
+  primary: boolean;
+  x: number;
+  y: number;
+  pressure: number;
+  startX: number;
+  startY: number;
+  /** The element under the finger at the start. Touch events stay with it. */
+  target: DomElement;
+  /** The element that gets the pointer events wherever the finger is. */
+  captured: DomElement | null;
+  /** What `captured` becomes before the next pointer event. */
+  capturing: DomElement | null;
+  /** The elements that had `pointerenter`, from the target up. */
+  over: DomElement[];
+  moved: boolean;
+  /** No mouse events: the page prevented `pointerdown`. */
+  quiet: boolean;
+  /** No mouse events and no click: the page prevented a touch event, or it was no tap. */
+  claimed: boolean;
+  scrolling: DomElement | null;
+  /** The browser took the finger, so its pointer events are over. */
+  cancelled: boolean;
+}
+type Target = { dispatchEvent(event: never): unknown };
+type Fields = Record<string, unknown>;
+type EventClass = new (type: string, fields?: never) => object;
+
+/** How far a finger moves, in points, before it is a drag and not a tap. */
+const slop = 10;
+const contacts = new Map<number, Contact>();
+// A mouse has 1.
+let nextId = 2;
+let page: { document: DomDocument & Target; window: Target } | undefined;
+let lastTap = { time: -Infinity, x: 0, y: 0, count: 0 };
+
+const parents = (node: DomNode | null): DomElement[] => {
+  const all: DomElement[] = [];
+  for (let at = node; at; at = at.parentNode) if (at instanceof DomElement) all.push(at);
+  return all;
+};
+
+/** Dispatch to an element, and up to the window. Returns whether the page let it be. */
+function fire(
+  type: string,
+  target: DomElement,
+  name: "PointerEvent" | "MouseEvent" | "TouchEvent",
+  fields: Fields,
+  { bubbles = true, cancelable = true } = {},
+): boolean {
+  const { document, window } = page!;
+  const Class = (globalThis as unknown as Record<string, EventClass>)[name]!;
+  const event = new Class(type, { bubbles, cancelable, composed: true, ...fields } as never);
+  let prevented = false;
+  let stopped = false;
+  const path: unknown[] = [];
+  for (let node: DomNode | null = target; node; node = node.parentNode) path.push(node);
+  const own = (key: string, value: unknown) =>
+    Object.defineProperty(event, key, { value, writable: true, configurable: true });
+  own("target", target);
+  own("currentTarget", null);
+  own("stopPropagation", () => void (stopped = true));
+  own("stopImmediatePropagation", () => void (stopped = true));
+  own("preventDefault", () => void (prevented ||= cancelable));
+  Object.defineProperty(event, "defaultPrevented", { get: () => prevented, configurable: true });
+  own("composedPath", () => [...path, document, window]);
+  for (const node of bubbles ? path : [target]) {
+    (node as DomNode).invoke(event as never);
+    if (stopped) return !prevented;
+  }
+  if (!bubbles) return !prevented;
+  for (const last of [document, window]) {
+    own("currentTarget", last);
+    last.dispatchEvent(event as never);
+    if (stopped) break;
+  }
+  return !prevented;
+}
+
+const place = ({ x, y }: { x: number; y: number }, target: DomElement): Fields => {
+  const box = target.getBoundingClientRect();
+  return {
+    clientX: x,
+    clientY: y,
+    x,
+    y,
+    pageX: x,
+    pageY: y,
+    screenX: x,
+    screenY: y,
+    offsetX: x - box.left,
+    offsetY: y - box.top,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    metaKey: false,
+  };
+};
+function firePointer(
+  type: string,
+  contact: Contact,
+  target: DomElement,
+  {
+    button = 0,
+    buttons = 0,
+    coalesced = [] as Fields[],
+    ...options
+  }: {
+    button?: number;
+    buttons?: number;
+    coalesced?: Fields[];
+    bubbles?: boolean;
+    cancelable?: boolean;
+  } = {},
+): boolean {
+  const fields: Fields = {
+    ...place(contact, target),
+    pointerId: contact.id,
+    pointerType: "touch",
+    isPrimary: contact.primary,
+    width: 1,
+    height: 1,
+    pressure: buttons ? contact.pressure || 0.5 : 0,
+    tangentialPressure: 0,
+    tiltX: 0,
+    tiltY: 0,
+    twist: 0,
+    button,
+    buttons,
+    detail: 0,
+  };
+  return fire(
+    type,
+    target,
+    "PointerEvent",
+    {
+      ...fields,
+      getCoalescedEvents: () => coalesced.map((at) => ({ ...fields, ...at })),
+      getPredictedEvents: () => [],
+    },
+    options,
+  );
+}
+/** One event for the fingers in `changed`, which are all on the same target. */
+function fireTouch(type: string, changed: Contact[], down: boolean): boolean {
+  const { target } = changed[0]!;
+  const touch = (contact: Contact) => ({
+    ...place(contact, contact.target),
+    identifier: contact.identifier,
+    target: contact.target,
+    radiusX: 1,
+    radiusY: 1,
+    rotationAngle: 0,
+    force: contact.pressure,
+  });
+  const list = (all: Contact[]) => {
+    const items = all.map(touch);
+    return Object.assign(items, { item: (index: number) => items[index] ?? null });
+  };
+  const touches = [...contacts.values()].filter((contact) => down || !changed.includes(contact));
+  return fire(
+    type,
+    target,
+    "TouchEvent",
+    {
+      touches: list(touches),
+      targetTouches: list(touches.filter((contact) => contact.target === target)),
+      changedTouches: list(changed),
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      metaKey: false,
+    },
+    { cancelable: type !== "touchcancel" && !changed.some((contact) => contact.scrolling) },
+  );
+}
+
+/** Tell the elements that the finger is over other ones. */
+function moveOver(contact: Contact, next: DomElement | null, buttons: number): void {
+  const before = contact.over;
+  const after = parents(next);
+  if (before[0] === after[0]) return;
+  contact.over = after;
+  const options = { button: buttons && before.length ? -1 : 0, buttons };
+  const quiet = { ...options, bubbles: false, cancelable: false };
+  if (before[0]) firePointer("pointerout", contact, before[0], options);
+  for (const node of before)
+    if (!after.includes(node)) firePointer("pointerleave", contact, node, quiet);
+  if (after[0]) firePointer("pointerover", contact, after[0], options);
+  for (const node of [...after].reverse())
+    if (!before.includes(node)) firePointer("pointerenter", contact, node, quiet);
+}
+/** Do what the page and the system asked for since the last pointer event. */
+function capture(contact: Contact, buttons: number, button = 0): void {
+  const { captured: before, capturing: element } = contact;
+  if (before === element) return;
+  contact.captured = element;
+  const options = { button, buttons, cancelable: false };
+  if (before) firePointer("lostpointercapture", contact, before, options);
+  if (element) firePointer("gotpointercapture", contact, element, options);
+}
+const elementAt = ({ x, y }: { x: number; y: number }): DomElement =>
+  page!.document.elementFromPoint(x, y) ?? page!.document.documentElement;
+
+function down(finger: number, x: number, y: number, pressure: number): void {
+  const { document } = page!;
+  const primary = contacts.size === 0;
+  // The first finger also sets :hover and :active.
+  const target =
+    (primary ? document.pointerTarget(x, y, true) : document.elementFromPoint(x, y)) ??
+    document.documentElement;
+  const contact: Contact = {
+    id: nextId++,
+    finger,
+    identifier: 0,
+    primary,
+    x,
+    y,
+    pressure,
+    startX: x,
+    startY: y,
+    target,
+    captured: null,
+    capturing: target,
+    over: [],
+    moved: false,
+    quiet: false,
+    claimed: !primary,
+    scrolling: null,
+    cancelled: false,
+  };
+  // Two fingers are a gesture, and no tap.
+  if (!primary) for (const other of contacts.values()) other.claimed = true;
+  const used = new Set([...contacts.values()].map((other) => other.identifier));
+  while (used.has(contact.identifier)) contact.identifier++;
+  contacts.set(finger, contact);
+  moveOver(contact, target, 1);
+  contact.quiet = !firePointer("pointerdown", contact, target, { buttons: 1 });
+  if (!fireTouch("touchstart", [contact], true)) contact.claimed = true;
+}
+
+/** The element that a drag scrolls, if touch-action lets the browser do it. */
+function scroller(from: DomElement, sideways: boolean): DomElement | null {
+  for (const node of parents(from)) {
+    const action = String(getComputedStyle(node).touchAction || node.style.touchAction || "auto");
+    if (!/auto|manipulation/.test(action) && !action.includes(sideways ? "pan-x" : "pan-y"))
+      return null;
+    if (node.scrolls()) return node;
+  }
+  return null;
+}
+type Points = { x: number; y: number; pressure: number }[];
+/** Each finger's moves since the last frame, as one event for each. */
+function move(moves: Map<Contact, Points>): void {
+  const before = new Map([...moves.keys()].map((contact) => [contact, { ...contact }]));
+  const targets = new Map<DomElement, Contact[]>();
+  for (const [contact, points] of moves) {
+    Object.assign(contact, points.at(-1));
+    const { target } = contact;
+    if (targets.has(target)) targets.get(target)!.push(contact);
+    else targets.set(target, [contact]);
+    if (contact.cancelled) continue;
+    capture(contact, 1, -1);
+    const over = contact.captured ?? elementAt(contact);
+    moveOver(contact, over, 1);
+    const coalesced = points.map((at) => ({ clientX: at.x, clientY: at.y, pressure: at.pressure }));
+    firePointer("pointermove", contact, over, { button: -1, buttons: 1, coalesced });
+  }
+  for (const changed of targets.values()) {
+    const free = fireTouch("touchmove", changed, true);
+    for (const contact of changed) drag(contact, before.get(contact)!, free);
+  }
+}
+function drag(contact: Contact, { x, y }: Contact, free: boolean): void {
+  const [dx, dy] = [contact.x - contact.startX, contact.y - contact.startY];
+  if (!contact.moved && Math.hypot(dx, dy) > slop) {
+    contact.moved = true;
+    if (free && !contact.claimed) {
+      contact.scrolling = scroller(contact.target, Math.abs(dx) > Math.abs(dy));
+      if (contact.scrolling) cancelPointer(contact);
+    }
+    contact.claimed = true;
+  }
+  contact.scrolling?.scrollBy(x - contact.x, y - contact.y);
+}
+function endPointer(contact: Contact): void {
+  contact.capturing = null;
+  capture(contact, 0);
+  moveOver(contact, null, 0);
+}
+function cancelPointer(contact: Contact): void {
+  if (contact.cancelled) return;
+  capture(contact, 0);
+  contact.cancelled = true;
+  firePointer("pointercancel", contact, contact.captured ?? contact.target, { cancelable: false });
+  endPointer(contact);
+}
+function up(contact: Contact): void {
+  if (!contact.cancelled) {
+    capture(contact, 0);
+    firePointer("pointerup", contact, contact.captured ?? elementAt(contact));
+    endPointer(contact);
+  }
+  const free = fireTouch("touchend", [contact], false);
+  contacts.delete(contact.finger);
+  if (contact.primary) page!.document.pointerTarget(contact.x, contact.y, false);
+  if (free && !contact.claimed) tap(contact);
+}
+function tap(contact: Contact): void {
+  const target = elementAt(contact);
+  const now = performance.now();
+  const near = Math.hypot(contact.x - lastTap.x, contact.y - lastTap.y) < 40;
+  const count = now - lastTap.time < 300 && near ? lastTap.count + 1 : 1;
+  lastTap = { time: now, x: contact.x, y: contact.y, count };
+  const mouse = (type: string, buttons: number, detail: number) =>
+    fire(type, target, "MouseEvent", {
+      ...place(contact, target),
+      button: 0,
+      buttons,
+      detail,
+      movementX: 0,
+      movementY: 0,
+    });
+  if (!contact.quiet) {
+    mouse("mousemove", 0, 0);
+    mouse("mousedown", 1, count);
+    mouse("mouseup", 0, count);
+  }
+  // The start's element can be gone, or can have moved away from the finger.
+  const around = parents(contact.target);
+  const clicked = parents(target).find((node) => around.includes(node));
+  if (!clicked) return;
+  const fields = {
+    ...place(contact, clicked),
+    button: 0,
+    buttons: 0,
+    detail: count,
+    pointerId: contact.id,
+    pointerType: "touch",
+    isPrimary: true,
+  };
+  fire("click", clicked, "PointerEvent", fields);
+  if (count === 2) mouse("dblclick", 0, 2);
+}
+function cancel(contact: Contact): void {
+  cancelPointer(contact);
+  fireTouch("touchcancel", [contact], false);
+  contacts.delete(contact.finger);
+  if (contact.primary) page!.document.pointerTarget(contact.x, contact.y, false);
+}
+
+const event = new Float64Array(5);
+/** Give the page the touches since the last frame. */
+export function drainTouches(): void {
+  // Like a browser, one event for all moves of a finger in a frame.
+  const moves = new Map<Contact, Points>();
+  const flush = () => {
+    if (moves.size) move(moves);
+    moves.clear();
+  };
+  while (phone.hylo_phone_next_touch(event)) {
+    if (!page) continue;
+    const [kind, finger, x, y, pressure] = event as unknown as [
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+    const contact = contacts.get(finger);
+    if (kind === 1) {
+      if (!contact) continue;
+      const points = moves.get(contact);
+      const last = points?.at(-1) ?? contact;
+      // Android repeats the fingers that did not move.
+      if (last.x === x && last.y === y) continue;
+      if (points) points.push({ x, y, pressure });
+      else moves.set(contact, [{ x, y, pressure }]);
+      continue;
+    }
+    flush();
+    if (contact && kind !== 2) cancel(contact);
+    if (kind === 0) down(finger, x, y, pressure);
+    else if (contact && kind === 2) {
+      Object.assign(contact, { x, y });
+      up(contact);
+    }
+  }
+  flush();
+}
+export function cancelTouches(): void {
+  for (const contact of [...contacts.values()]) cancel(contact);
+}
+
+/** Give touches to this page, and pointer capture to its elements. */
+export function openTouches(document: DomDocument, window: Target): void {
+  page = { document: document as DomDocument & Target, window };
+  const find = (id: number) => [...contacts.values()].find((contact) => contact.id === id);
+  Object.assign(DomElement.prototype, {
+    setPointerCapture(this: DomElement, id: number) {
+      const contact = find(id);
+      if (contact && !contact.cancelled) contact.capturing = this;
+      // The mouse's pointer has no capture in the host.
+      else if (id !== 1) throw new DOMException(`No pointer has the id ${id}`, "NotFoundError");
+    },
+    releasePointerCapture(this: DomElement, id: number) {
+      const contact = find(id);
+      if (contact?.capturing === this) contact.capturing = null;
+    },
+    hasPointerCapture(this: DomElement, id: number) {
+      return find(id)?.capturing === this;
+    },
+  });
+}
