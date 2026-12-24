@@ -3,8 +3,20 @@ import { relative } from "node:path";
 import type { Artifact } from "../artifact.ts";
 import type { Pass } from "../pass.ts";
 import { recordDecision, siteOf } from "../artifact.ts";
-import { isDuplicable, isProvablyPure } from "../analysis/purity.ts";
-import { unchangedSince, valueSymbol, writtenSymbols } from "../analysis/references.ts";
+import { hasOnlyImplicitEffects, isDuplicable, isProvablyPure } from "../analysis/purity.ts";
+import {
+  isAssignmentTarget,
+  unchangedSince,
+  valueSymbol,
+  writtenSymbols,
+} from "../analysis/references.ts";
+import {
+  isConstList,
+  isInitializedRead,
+  isLexicalList,
+  isPlainPrimitive,
+  isReadableThis,
+} from "../analysis/evidence.ts";
 import { ProofBuilder } from "../analysis/proof.ts";
 import { isInsideNoTransform, isNoTransformRoot } from "../analysis/no-transform.ts";
 import { buildCandidateIndex } from "../analysis/candidates.ts";
@@ -13,12 +25,20 @@ import { callProfitability, rankByProfitability } from "../analysis/profitabilit
 // Inlining (spec 11.4), the supporting pass that removes call overhead and exposes
 // the headline analyses to straight-line code. Kept deliberately small and sound:
 // we inline a call to a function whose body is a single `return <expr>`, where
-// `expr` is provably pure and references only the parameters, and whose arguments
-// are all provably pure. Those constraints rule out, by construction, every hard
-// case at once: no `this`/`arguments`, no recursion (expr cannot name the
-// function), no free variables that might not be in scope at the call site, and no
-// double-evaluation hazard (pure arguments are safe to substitute more than once).
-// This covers the small hot math helper, which is the point.
+// `expr` references only the parameters and writes out no call or assignment.
+// Those constraints rule out, by construction: `this`/`arguments`, recursion
+// (expr cannot name the function), and free variables that might not be in scope
+// at the call site. This covers the small hot math helper, which is the point.
+//
+// The body may still read a getter, convert an operand through `valueOf`, or
+// throw: a declared type does not rule that out. So the body is evaluated where
+// the call stood, once, as written. What must then hold is the order a call
+// gives: every argument is evaluated once, left to right, before the body. An
+// argument is written into the body only when that keeps this order:
+//   - a literal or a binding nothing assigns reads the same anywhere;
+//   - any other argument must be used exactly once, never conditionally, in
+//     parameter order, with nothing but effect-free code before it;
+//   - otherwise it is evaluated into a temporary before the statement.
 //
 // Subject to the 9.1 carve-outs: inlining changes `Function.prototype.toString` and
 // stack-trace frames, which are declared out of contract.
@@ -120,10 +140,12 @@ function localObjectFieldRead(
   return fields?.get(node.name.text);
 }
 
+/** Does the body write out no call or assignment, once its local object reads are folded? */
 function isInlinePureExpression(
   node: ts.Expression,
   checker: ts.TypeChecker,
   localObjects: ReadonlyMap<ts.Symbol, ReadonlyMap<string, ts.Expression>>,
+  given?: ReadonlySet<ts.Symbol>,
 ): boolean {
   const visit: ts.Visitor = (current) => {
     if (ts.isPropertyAccessExpression(current)) {
@@ -135,7 +157,11 @@ function isInlinePureExpression(
     return ts.visitEachChild(current, visit, undefined);
   };
   const next = ts.visitNode(node, visit, ts.isExpression);
-  return isProvablyPure(next ?? node, checker);
+  // With locals in front, the body is rebuilt from their initializers in a new
+  // order, so nothing in it may have even an implicit effect.
+  return given === undefined
+    ? hasOnlyImplicitEffects(next ?? node)
+    : isProvablyPure(next ?? node, checker, given);
 }
 
 /**
@@ -210,6 +236,7 @@ function bindsLater(node: ts.Node): boolean {
   return (
     node.kind === ts.SyntaxKind.ThisKeyword ||
     node.kind === ts.SyntaxKind.SuperKeyword ||
+    ts.isMetaProperty(node) ||
     ts.isFunctionLike(node) ||
     ts.isClassLike(node) ||
     (ts.forEachChild(node, bindsLater) ?? false)
@@ -268,13 +295,44 @@ function argumentNamesCollide(
   return args.some(reads);
 }
 
+function hasUseStrict(statements: readonly ts.Statement[]): boolean {
+  for (const statement of statements) {
+    if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) break;
+    if (statement.expression.text === "use strict") return true;
+  }
+  return false;
+}
+
+/**
+ * Does `node` run as strict code? A module and a class body always do. Strict
+ * and sloppy code differ in what a failed assignment and a plain call do, so a
+ * body may only move between two places of the same kind.
+ */
+function isStrictCode(node: ts.Node): boolean {
+  for (let current: ts.Node | undefined = node; current; current = current.parent) {
+    if (ts.isClassLike(current)) return true;
+    if (ts.isSourceFile(current)) {
+      return ts.isExternalModule(current) || hasUseStrict(current.statements);
+    }
+    if (ts.isFunctionLike(current)) {
+      const body = (current as ts.FunctionLikeDeclaration).body;
+      if (body && ts.isBlock(body) && hasUseStrict(body.statements)) return true;
+    }
+  }
+  return false;
+}
+
 function enclosingStatement(node: ts.Node): ts.Statement | undefined {
   let current: ts.Node | undefined = node.parent;
   while (current && !ts.isStatement(current)) current = current.parent;
   return current;
 }
 
-/** A value that reads the same wherever it is written: a literal, or a binding nothing assigns. */
+/**
+ * A value that reads the same wherever it is written: a literal, or a binding
+ * of this file that nothing assigns and that is initialized before the call.
+ * An import can change under its exporter, and a later `let` throws when read.
+ */
 function isStableArgument(
   node: ts.Expression,
   checker: ts.TypeChecker,
@@ -288,11 +346,11 @@ function isStableArgument(
     ts.isNoSubstitutionTemplateLiteral(value) ||
     value.kind === ts.SyntaxKind.TrueKeyword ||
     value.kind === ts.SyntaxKind.FalseKeyword ||
-    value.kind === ts.SyntaxKind.NullKeyword ||
-    value.kind === ts.SyntaxKind.ThisKeyword
+    value.kind === ts.SyntaxKind.NullKeyword
   ) {
     return true;
   }
+  if (value.kind === ts.SyntaxKind.ThisKeyword) return isReadableThis(value);
   if (ts.isPrefixUnaryExpression(value) && ts.isNumericLiteral(value.operand)) {
     return (
       value.operator === ts.SyntaxKind.MinusToken || value.operator === ts.SyntaxKind.PlusToken
@@ -300,7 +358,109 @@ function isStableArgument(
   }
   if (!ts.isIdentifier(value)) return false;
   const symbol = checker.getSymbolAtLocation(value);
-  return symbol !== undefined && !written.has(symbol);
+  return symbol !== undefined && !written.has(symbol) && isInitializedRead(value, checker);
+}
+
+/**
+ * May each argument that `ordered` marks be written into the body in place of
+ * its parameter? Walk the body in evaluation order. Each marked parameter must
+ * be met exactly once, in parameter order, on a path that always runs, and
+ * before anything that could run user code or throw.
+ */
+function keepsArgumentOrder(
+  body: ts.Expression,
+  params: readonly ts.Symbol[],
+  ordered: readonly boolean[],
+  checker: ts.TypeChecker,
+): boolean {
+  let ok = true;
+  let last = -1;
+  let effect = false;
+  const seen = params.map(() => 0);
+  const use = (symbol: ts.Symbol | undefined, conditional: boolean): void => {
+    const index = symbol ? params.indexOf(symbol) : -1;
+    if (index < 0 || !ordered[index]) return;
+    seen[index] = seen[index]! + 1;
+    if (conditional || effect || index < last || seen[index]! > 1) ok = false;
+    last = index;
+  };
+  const visit = (expression: ts.Expression, conditional: boolean): void => {
+    if (!ok) return;
+    const node = unwrapped(expression);
+    if (ts.isIdentifier(node)) {
+      use(checker.getSymbolAtLocation(node), conditional);
+      return;
+    }
+    if (
+      ts.isNumericLiteral(node) ||
+      ts.isStringLiteral(node) ||
+      ts.isBigIntLiteral(node) ||
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isRegularExpressionLiteral(node) ||
+      node.kind === ts.SyntaxKind.TrueKeyword ||
+      node.kind === ts.SyntaxKind.FalseKeyword ||
+      node.kind === ts.SyntaxKind.NullKeyword
+    ) {
+      return;
+    }
+    if (ts.isPropertyAccessExpression(node)) {
+      visit(node.expression, conditional);
+      // The read can run a getter or throw on null.
+      effect = true;
+      return;
+    }
+    if (ts.isPrefixUnaryExpression(node)) {
+      visit(node.operand, conditional);
+      if (
+        node.operator !== ts.SyntaxKind.ExclamationToken &&
+        !isPlainPrimitive(node.operand, checker)
+      )
+        effect = true;
+      return;
+    }
+    if (ts.isConditionalExpression(node)) {
+      visit(node.condition, conditional);
+      visit(node.whenTrue, true);
+      visit(node.whenFalse, true);
+      return;
+    }
+    if (ts.isBinaryExpression(node)) {
+      const operator = node.operatorToken.kind;
+      const shortCircuit =
+        operator === ts.SyntaxKind.AmpersandAmpersandToken ||
+        operator === ts.SyntaxKind.BarBarToken ||
+        operator === ts.SyntaxKind.QuestionQuestionToken;
+      visit(node.left, conditional);
+      visit(node.right, conditional || shortCircuit);
+      const quiet =
+        shortCircuit ||
+        operator === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+        operator === ts.SyntaxKind.ExclamationEqualsEqualsToken;
+      if (
+        !quiet &&
+        !(isPlainPrimitive(node.left, checker) && isPlainPrimitive(node.right, checker))
+      ) {
+        effect = true;
+      }
+      return;
+    }
+    if (ts.isArrayLiteralExpression(node)) {
+      for (const element of node.elements) visit(element, conditional);
+      return;
+    }
+    if (ts.isObjectLiteralExpression(node)) {
+      for (const property of node.properties) {
+        if (ts.isPropertyAssignment(property)) visit(property.initializer, conditional);
+        else if (ts.isShorthandPropertyAssignment(property)) {
+          use(valueSymbol(property.name, checker), conditional);
+        } else ok = false;
+      }
+      return;
+    }
+    ok = false;
+  };
+  visit(body, false);
+  return ok && ordered.every((marked, index) => !marked || seen[index] === 1);
 }
 
 /** Count how the inlined expression would use each argument of this call. */
@@ -311,6 +471,8 @@ function argumentUses(
 ): ArgumentUses {
   const params = target.paramSymbols;
   const locals = target.localInits;
+  // The locals were proved pure for parameters that hold plain primitives.
+  const given = new Set(params);
   const whole = new Map<ts.Symbol, number>();
   const fields = new Map<ts.Symbol, Map<string, number>>();
   const conditional = params.map(() => false);
@@ -373,13 +535,13 @@ function argumentUses(
   for (let index = locals.length - 1; index >= 0; index--) {
     const local = locals[index]!;
     const uses = whole.get(local.symbol) ?? 0;
-    if (uses > 1 && !isDuplicable(local.initializer, checker)) repeatedLocal = true;
+    if (uses > 1 && !isDuplicable(local.initializer, checker, given)) repeatedLocal = true;
     if (uses > 0) count(local.initializer, uses, true);
     const literal = objectLiteralFields(local.initializer);
     for (const [name, times] of fields.get(local.symbol) ?? []) {
       const init = literal?.get(name);
       if (!init) continue;
-      if (times > 1 && !isDuplicable(init, checker)) repeatedLocal = true;
+      if (times > 1 && !isDuplicable(init, checker, given)) repeatedLocal = true;
       count(init, times, true);
     }
   }
@@ -402,17 +564,25 @@ function callIsWholeIfCondition(node: ts.CallExpression): boolean {
   return ts.isIfStatement(node.parent) && node.parent.expression === node;
 }
 
+/** The temporaries go in front of the statement, so it must stand in a statement list. */
+function inStatementList(statement: ts.Statement): boolean {
+  return ts.isBlock(statement.parent) || ts.isSourceFile(statement.parent);
+}
+
 function callSupportsStatementPrefixTemps(node: ts.CallExpression): boolean {
   const parent = node.parent;
-  if (ts.isReturnStatement(parent) && parent.expression === node) return true;
-  if (ts.isExpressionStatement(parent) && parent.expression === node) return true;
+  if (ts.isReturnStatement(parent) && parent.expression === node) return inStatementList(parent);
+  if (ts.isExpressionStatement(parent) && parent.expression === node) {
+    return inStatementList(parent);
+  }
   if (ts.isVariableDeclaration(parent) && parent.initializer === node) {
     const list = parent.parent;
     const statement = list.parent;
     return (
-      ts.isVariableDeclarationList(list) &&
+      isLexicalList(list) &&
       list.declarations.length === 1 &&
       ts.isVariableStatement(statement) &&
+      inStatementList(statement) &&
       !statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
     );
   }
@@ -436,10 +606,7 @@ function analyzeVoidBodyFunction(
       return;
     }
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
-      if (
-        ts.isVariableDeclarationList(node.parent) &&
-        (node.parent.flags & ts.NodeFlags.BlockScoped) === 0
-      ) {
+      if (!isLexicalList(node.parent)) {
         safe = false;
         return;
       }
@@ -465,7 +632,11 @@ function analyzeVoidBodyFunction(
       safe = false;
       return;
     }
-    if (node.kind === ts.SyntaxKind.ThisKeyword || node.kind === ts.SyntaxKind.SuperKeyword) {
+    if (
+      node.kind === ts.SyntaxKind.ThisKeyword ||
+      node.kind === ts.SyntaxKind.SuperKeyword ||
+      ts.isMetaProperty(node)
+    ) {
       safe = false;
       return;
     }
@@ -477,7 +648,7 @@ function analyzeVoidBodyFunction(
         return;
       }
       if (paramSet.has(symbol)) {
-        if (parameterWrite(node.parent, node)) safe = false;
+        if (parameterWrite(node.parent, node) || isAssignmentTarget(node)) safe = false;
         return;
       }
       if (localSymbols.has(symbol)) return;
@@ -537,12 +708,13 @@ function analyzeFunction(
     }
     if (!ts.isVariableStatement(stmt)) return undefined;
     const list = stmt.declarationList;
-    if ((list.flags & ts.NodeFlags.Const) === 0 || list.declarations.length !== 1) {
+    if (!isConstList(list) || list.declarations.length !== 1) {
       return undefined;
     }
     const decl = list.declarations[0]!;
     if (!ts.isIdentifier(decl.name) || !decl.initializer) return undefined;
-    if (!isProvablyPure(decl.initializer, checker)) return undefined;
+    // Pure when every parameter holds a plain primitive. Each call is checked for that.
+    if (!isProvablyPure(decl.initializer, checker, paramSet)) return undefined;
     const symbol = checker.getSymbolAtLocation(decl.name);
     if (!symbol) return undefined;
     localSymbols.add(symbol);
@@ -551,7 +723,15 @@ function analyzeFunction(
     if (fields) localObjects.set(symbol, fields);
   }
 
-  if (!returnExpression || !isInlinePureExpression(returnExpression, checker, localObjects)) {
+  if (
+    !returnExpression ||
+    !isInlinePureExpression(
+      returnExpression,
+      checker,
+      localObjects,
+      localInits.length > 0 ? paramSet : undefined,
+    )
+  ) {
     return undefined;
   }
   // `this` means something else at the call site, and a closure would read the
@@ -650,59 +830,88 @@ export const inlinePass: Pass = {
             blocking = "void body call result is used";
           } else if (node.arguments.length !== target.paramSymbols.length) {
             blocking = "argument count differs from the parameter count";
+          } else if (isStrictCode(node) !== isStrictCode(callTarget.declaration.body!)) {
+            blocking = "callee and call site differ in strict mode";
           } else if (target.shape === "void-body") {
-            if (!node.arguments.every((a) => isProvablyPure(a, checker))) {
-              blocking = "an argument is not provably pure (inlining could double-evaluate it)";
-            } else if (argumentNamesCollide(node.arguments, target.bodyStatements!)) {
+            if (argumentNamesCollide(node.arguments, target.bodyStatements!)) {
               blocking = "an argument uses a name that the callee body declares";
             } else {
               // The body has effects between its uses of a parameter, so only a
-              // value that cannot change may be written out at each use.
+              // value that cannot change may be written out at each use. Every
+              // other argument is evaluated once, in order, before the body.
               hoisted = node.arguments.map((a) => !isStableArgument(a, checker, written));
             }
           } else if (resultIsUsedAsReference(node)) {
             blocking = "call result is called, tagged or deleted";
+          } else if (target.shape === "pure-const-prefix") {
+            // The locals are written out where they are used, in a new order,
+            // so the body must be free of every effect. It is when each
+            // argument is a plain primitive that is free of effects itself.
+            const plain = node.arguments.every(
+              (a) => isProvablyPure(a, checker) && isPlainPrimitive(a, checker),
+            );
+            if (!plain) {
+              blocking = "an argument is not provably a plain number, string or boolean";
+            } else if (argumentUses(target, node.arguments, checker).repeatedLocal) {
+              blocking = "inlining would copy a value that the callee creates once";
+            } else {
+              hoisted = node.arguments.map(() => false);
+            }
           } else {
             const args = node.arguments;
-            const impure = args.map((a) => !isProvablyPure(a, checker));
             const uses = argumentUses(target, args, checker);
-            const lastImpure = impure.lastIndexOf(true);
-            // An argument is evaluated once and before the later ones. Writing
-            // it out in the callee's expression keeps that only if it has no
-            // effect, cannot be changed by a later argument, and is not copied
-            // when a copy would be a second value.
-            const needsTemp = args.map(
+            const pure = args.map((a) => isProvablyPure(a, checker));
+            // An argument of fixed value may be written anywhere, any number
+            // of times. An object literal of such values is read field by field.
+            const free = args.map((a, index) => {
+              if (isStableArgument(a, checker, written)) return true;
+              const fields = objectLiteralFields(unwrapped(a));
+              return (
+                fields !== undefined &&
+                !fields.has("__proto__") &&
+                uses.whole[index]! <= 1 &&
+                [...fields.values()].every((field) => isStableArgument(field, checker, written))
+              );
+            });
+            // Every other argument must keep its place in the order a call
+            // gives: evaluated once, after the arguments before it, and
+            // before anything the body does.
+            const dropped = args.map(
               (a, index) =>
-                impure[index]! ||
-                (index < lastImpure && !isStableArgument(a, checker, written)) ||
-                (uses.whole[index]! > 1 && !isDuplicable(a, checker)) ||
-                uses.repeatedField[index]!,
+                !free[index] &&
+                uses.whole[index] === 0 &&
+                pure[index]! &&
+                objectLiteralFields(unwrapped(a)) === undefined,
             );
-            const singleUse =
+            const ordered = args.map((_a, index) => !free[index] && !dropped[index]);
+            const inPlace =
               target.shape === "single-return" &&
-              args.length === 1 &&
-              impure[0]! &&
-              uses.whole[0] === 1 &&
-              !uses.conditional[0] &&
-              !ts.isObjectLiteralExpression(unwrapped(args[0]!));
+              ordered.every(
+                (marked, index) =>
+                  !marked ||
+                  (uses.whole[index] === 1 &&
+                    !uses.conditional[index] &&
+                    objectLiteralFields(unwrapped(args[index]!)) === undefined),
+              ) &&
+              keepsArgumentOrder(target.returnExpression!, target.paramSymbols, ordered, checker);
             if (uses.repeatedLocal) {
               blocking = "inlining would copy a value that the callee creates once";
-            } else if (!needsTemp.some(Boolean)) {
+            } else if (!ordered.some(Boolean)) {
               argumentMode = "pure";
-              hoisted = needsTemp;
-            } else if (singleUse) {
+              hoisted = ordered;
+            } else if (inPlace) {
               argumentMode = "single-use";
-              hoisted = [false];
+              hoisted = args.map(() => false);
             } else if (callIsWholeIfCondition(node)) {
               argumentMode = "if-condition-temps";
-              hoisted = needsTemp;
+              hoisted = ordered;
             } else if (callSupportsStatementPrefixTemps(node)) {
               argumentMode = "statement-prefix";
-              hoisted = needsTemp;
+              hoisted = ordered;
             } else {
-              blocking = impure.some(Boolean)
-                ? "an argument is not provably pure (inlining could double-evaluate it)"
-                : "inlining would copy an argument that creates a value";
+              blocking = pure.every(Boolean)
+                ? "inlining would move an argument past code that can change it"
+                : "an argument is not provably pure (inlining could double-evaluate it)";
             }
           }
 
@@ -734,20 +943,24 @@ export const inlinePass: Pass = {
                 )
                 .pass("inlinable", target.shape)
                 .pass(
-                  argumentMode === "pure"
-                    ? "pure-arguments"
-                    : argumentMode === "single-use"
-                      ? "single-use-argument"
-                      : argumentMode === "if-condition-temps"
-                        ? "if-condition-temporaries"
-                        : "statement-prefix-temporaries",
-                  argumentMode === "pure"
-                    ? "every argument is provably pure"
-                    : argumentMode === "single-use"
-                      ? "one impure argument is evaluated exactly once at the substitution site"
-                      : argumentMode === "if-condition-temps"
-                        ? "impure arguments are evaluated once before the if condition"
-                        : "impure arguments are evaluated once before the containing statement",
+                  target.shape === "void-body"
+                    ? "argument-temporaries"
+                    : argumentMode === "pure"
+                      ? "pure-arguments"
+                      : argumentMode === "single-use"
+                        ? "single-use-argument"
+                        : argumentMode === "if-condition-temps"
+                          ? "if-condition-temporaries"
+                          : "statement-prefix-temporaries",
+                  target.shape === "void-body"
+                    ? "arguments that can change are evaluated once before the body"
+                    : argumentMode === "pure"
+                      ? "every argument reads the same wherever it is written"
+                      : argumentMode === "single-use"
+                        ? "each argument is evaluated exactly once, in order, where its parameter stood"
+                        : argumentMode === "if-condition-temps"
+                          ? "impure arguments are evaluated once before the if condition"
+                          : "impure arguments are evaluated once before the containing statement",
                 )
                 .applied(),
             });

@@ -118,7 +118,9 @@ describe("numeric substitution", () => {
       "const trace=[]; for(let i=0;i<2;i++) trace.push((eval)('i')); return trace;",
       loopUnrollPass,
     );
-    expect(decisions[0]?.proof?.blockingPredicate).toContain("direct eval");
+    // The file is not handed to any pass: see the gate in emit.ts.
+    expect(decisions.map((decision) => decision.optimization)).toEqual(["safety-gate"]);
+    expect(decisions[0]?.reason).toContain("direct eval");
   });
 
   it("keeps counters whose unit increments can round", () => {

@@ -46,11 +46,19 @@ describe("isProvablyPure", () => {
 
   it("accepts an object literal of data-property reads", () => {
     const { sf, checker } = analyze(
+      "function f() { const bi = { x: 1 }, bj = { x: 2 }; const d = { dx: bj.x - bi.x }; return d.dx + bi.x; }",
+    );
+    const d = findVariable(sf, "d");
+    expect(isProvablyPure(d.initializer!, checker)).toBe(true);
+  });
+
+  it("does not take a declared type as proof that a read is a data property", () => {
+    const { sf, checker } = analyze(
       "interface B { x: number }\n" +
         "function f(bi: B, bj: B) { const d = { dx: bj.x - bi.x }; return d.dx; }",
     );
     const d = findVariable(sf, "d");
-    expect(isProvablyPure(d.initializer!, checker)).toBe(true);
+    expect(isProvablyPure(d.initializer!, checker)).toBe(false);
   });
 
   it("rejects a call (presumed effectful)", () => {

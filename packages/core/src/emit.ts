@@ -1,6 +1,7 @@
 import type * as ts from "typescript";
-import type { Artifact } from "./artifact.ts";
-import type { Pass } from "./pass.ts";
+import { type Artifact, recordDecision, siteOf } from "./artifact.ts";
+import { hasDynamicScope } from "./analysis/evidence.ts";
+import { identityPass, type Pass } from "./pass.ts";
 import type { DecisionRecord } from "./decision.ts";
 
 export interface EmitResult {
@@ -29,7 +30,21 @@ export function emit(artifact: Artifact, passes: readonly Pass[]): EmitResult {
     }
   };
 
-  const before = passes.map((pass) => pass.transformer(artifact));
+  // The one rule no pass may skip. Direct `eval` and `with` read and write
+  // variables by names that no analysis can see, so a file that has either is
+  // emitted as written.
+  const opaque =
+    passes.some((pass) => pass !== identityPass) &&
+    hasDynamicScope(artifact.sourceFile, artifact.oracle.checker);
+  if (opaque) {
+    recordDecision(artifact, {
+      site: siteOf(artifact.sourceFile),
+      optimization: "safety-gate",
+      status: "skipped",
+      reason: "the file uses direct eval or with, which can reach any variable by name",
+    });
+  }
+  const before = opaque ? [] : passes.map((pass) => pass.transformer(artifact));
 
   artifact.program.emit(
     artifact.sourceFile,

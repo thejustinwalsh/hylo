@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Original and optimized build, side by side</title>
+    <style>
+      body { margin: 12px; font: 13px/1.4 system-ui, sans-serif; background: #f6f6f4; color: #222; }
+      h1 { font-size: 15px; margin: 0 0 8px; }
+      #controls { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+      #controls button { padding: 6px 10px; font: inherit; }
+      #frames { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      iframe { width: 100%; height: 420px; border: 1px solid #999; background: #000; }
+      /* Nothing reaches a copy except through the buttons, so both always get the same actions. */
+      .copy { position: relative; }
+      .copy::after { content: ""; position: absolute; inset: 0; }
+      figure { margin: 0; }
+      #verdict { display: block; margin: 8px 0; padding: 6px 8px; border: 1px solid #999; background: #fff; }
+      #verdict[data-equal="false"], #verdict[data-errors]:not([data-errors=""]),
+      #verdict[data-invariants]:not([data-invariants=""]) { background: #ffd9d9; }
+      pre { white-space: pre-wrap; word-break: break-all; font-size: 10px; max-height: 120px; overflow: auto; margin: 0; }
+    </style>
+  </head>
+  <body>
+    <h1 id="title">Loading</h1>
+    <output id="verdict" data-ready="false" data-equal="true" data-errors="" data-invariants="" data-actions="0">Loading both builds.</output>
+    <div id="controls"></div>
+    <div id="frames">
+      <figure><figcaption>As written</figcaption><div class="copy"><iframe id="original" title="original build" tabindex="-1"></iframe></div><pre id="original-state"></pre></figure>
+      <figure><figcaption>Optimized</figcaption><div class="copy"><iframe id="optimized" title="optimized build" tabindex="-1"></iframe></div><pre id="optimized-state"></pre></figure>
+    </div>
+    <script type="module" src="./side-by-side.js"></script>
+  </body>
+</html>

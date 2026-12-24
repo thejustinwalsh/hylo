@@ -16,6 +16,10 @@ const COMPILER_OPTIONS: ts.CompilerOptions = {
   // decision-record site to its source text without a second file read.
   inlineSources: true,
   strict: true,
+  // A file is a module when it imports or exports, whatever its extension.
+  // The default also takes every `.cjs` and `.mjs` file for one, and then
+  // writes an `__esModule` marker or an `export {}` the source never had.
+  moduleDetection: ts.ModuleDetectionKind.Legacy,
   skipLibCheck: true,
   noEmitOnError: false,
   // A virtual outDir so the emitted path never collides with the input path.
@@ -46,7 +50,7 @@ const documentRegistry = ts.createDocumentRegistry(
 const serviceCache = new Map<string, ServiceEntry>();
 
 function scriptKind(fileName: string): ts.ScriptKind {
-  return fileName.endsWith(".js") || fileName.endsWith(".mjs")
+  return fileName.endsWith(".js") || fileName.endsWith(".mjs") || fileName.endsWith(".cjs")
     ? ts.ScriptKind.JS
     : ts.ScriptKind.TS;
 }
@@ -86,8 +90,25 @@ function serviceEntryFor(input: { code: string; fileName: string }): ServiceEntr
     fileName: input.fileName,
     service: undefined,
   };
+  // JavaScript must come out meaning what it meant going in.
+  // `strict` makes the compiler write "use strict" at the top of every script.
+  // That is right for TypeScript and wrong for JavaScript: a sloppy file would
+  // start to run as strict code, where `this` in a plain call is undefined and
+  // an assignment to an undeclared name throws. JavaScript keeps its own mode.
+  const settings: ts.CompilerOptions =
+    scriptKind(input.fileName) === ts.ScriptKind.JS
+      ? {
+          ...COMPILER_OPTIONS,
+          alwaysStrict: false,
+          // JavaScript is emitted with the syntax it came with. Lowering a
+          // newer form, such as `using`, swaps it for helper code that calls
+          // `Array.prototype.push` and `pop`, which a program can replace.
+          target: ts.ScriptTarget.ESNext,
+          lib: ["lib.es2022.full.d.ts"],
+        }
+      : COMPILER_OPTIONS;
   const host: ts.LanguageServiceHost = {
-    getCompilationSettings: () => COMPILER_OPTIONS,
+    getCompilationSettings: () => settings,
     getCurrentDirectory: () => ts.sys.getCurrentDirectory(),
     getDefaultLibFileName: (options) => ts.getDefaultLibFilePath(options),
     getScriptFileNames: () => [entry.fileName],
