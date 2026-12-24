@@ -8,6 +8,7 @@ import {
   isExportedBinding,
   isInNestedFunction,
   isMemberAccessObject,
+  unchangedSince,
 } from "../analysis/references.ts";
 import { isProvablyPure } from "../analysis/purity.ts";
 import { localEscapes } from "../analysis/escape.ts";
@@ -407,6 +408,7 @@ function classify(
   checker: ts.TypeChecker,
   summaries: ReadonlyMap<ts.Symbol, FunctionSummary>,
   assumptions: Assumptions,
+  unchanged: (node: ts.Node) => boolean,
 ): Verdict {
   // `o.x = v` asks the prototype chain first: a setter there runs, and a
   // read-only property there refuses the write. A property in the literal
@@ -423,6 +425,15 @@ function classify(
     return { kind: "lint", reason: "an assignment replaces the prototype", tier: 4 };
   }
   const scope = enclosingScope(candidate.declaration);
+  // The statements to fold were read from the file as parsed. If an earlier
+  // pass rewrote one, folding it would leave the rewritten copy behind too.
+  if (!unchanged(scope)) {
+    return {
+      kind: "lint",
+      reason: "an earlier pass rewrote the scope that builds the object",
+      tier: 4,
+    };
+  }
   const early = earlyObserver(candidate, scope, checker);
   if (early) return { kind: "lint", reason: early, tier: 4 };
   const reflection = reflectiveBlocker(candidate, scope, checker, summaries);
@@ -477,12 +488,13 @@ export function createShapeStabilizationPass(assumptions: Assumptions = {}): Pas
       );
       if (candidates.length === 0) return sourceFile;
 
+      const unchanged = unchangedSince(artifact.sourceFile, sourceFile);
       const dropSet = new Set<ts.Statement>();
       const replaceMap = new Map<ts.Statement, ShapeCandidate>();
       let applied = 0;
 
       for (const candidate of candidates) {
-        const verdict = classify(candidate, sourceFile, checker, summaries, assumptions);
+        const verdict = classify(candidate, sourceFile, checker, summaries, assumptions, unchanged);
         if (verdict.kind === "apply") {
           applied++;
           replaceMap.set(candidate.anchorStatement, candidate);
