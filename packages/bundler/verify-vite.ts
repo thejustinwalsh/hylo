@@ -91,6 +91,8 @@ if (!navigator.userAgent.includes("Chrome")) {
   console.log("missing APIs checked");
 }
 console.log("panel styled");
+localStorage.setItem("runs", Number(localStorage.getItem("runs")) + 1);
+console.log("run " + localStorage.getItem("runs"));
 `,
     );
     appendFileSync(
@@ -116,11 +118,15 @@ await import("./panel/panel.js");
     const left = readdirSync(game).filter((name) => name.startsWith("dist-native."));
     if (left.length) throw new Error("The build left " + left.join(", "));
 
-    const output = execFileSync(
-      join(game, "dist-native/game.app/Contents/MacOS/game"),
-      ["--hylo-offscreen", "--hylo-seconds=2"],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 },
-    );
+    const play = () =>
+      execFileSync(
+        join(game, "dist-native/game.app/Contents/MacOS/game"),
+        ["--hylo-offscreen", "--hylo-seconds=2", "--hylo-data=" + join(game, "data")],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 },
+      );
+    const output = play();
+    if (!output.includes("run 1") || !play().includes("run 2"))
+      throw new Error("The app did not keep localStorage for its next run");
     const report = JSON.parse(output.trim().split("\n").at(-1)!) as {
       presented: number;
       errors: string[];

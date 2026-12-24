@@ -39,7 +39,8 @@ it("finds elements, and the styles and scripts of a page", () => {
     [
       '2:18 <input type="range">',
       "2:1 <select>",
-      "2:38 placeholder",
+      "2:38 text fields",
+      "2:64 text fields",
       "3:1 text-overflow: ellipsis",
       "5:3 ::first-line",
       "6:35 FileReader",
@@ -50,7 +51,7 @@ it("finds elements, and the styles and scripts of a page", () => {
 it("finds browser APIs in a script", () => {
   const code = `import { WebGLRenderer } from "three";
 const key: IDBFactory = window.indexedDB;
-element.insertAdjacentHTML("beforeend", "<b>x</b>");
+element.requestFullscreen();
 canvas.getContext("webgl2");
 row.innerHTML = \`<div>
   <progress value="\${n}"></progress></div>\`;
@@ -58,7 +59,7 @@ navigator.clipboard.writeText("a");`;
   expect(found(scriptGaps(code, "a.ts")).sort()).toEqual([
     "1:10 WebGLRenderer",
     "2:25 indexedDB",
-    "3:9 insertAdjacentHTML()",
+    "3:9 requestFullscreen()",
     "4:19 a webgl2 context",
     "6:3 <progress>",
     "7:1 navigator.clipboard",
@@ -69,8 +70,8 @@ navigator.clipboard.writeText("a");`;
 });
 
 it("leaves names that the script declares or tests for", () => {
-  const code = `import { history } from "./undo.ts";
-history.push(1);
+  const code = `import { Notification } from "./toasts.ts";
+new Notification(1);
 if (navigator.vibrate) navigator.vibrate(10);
 navigator.share?.({});
 const seen = typeof FileReader === "undefined" ? 0 : new FileReader();

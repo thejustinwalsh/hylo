@@ -21,6 +21,7 @@ const {
   windows,
   splash,
   title: named,
+  id,
 } = JSON.parse(process.argv[2]!) as {
   page: string;
   entry: string;
@@ -34,6 +35,8 @@ const {
   /** The splash page, or null for none. */
   splash: string | null;
   title: string | null;
+  /** Names the folder of the player's data. */
+  id: string;
 };
 const { html, scripts, title } = inlinePage(page);
 const specifier = (path: string) => {
@@ -47,6 +50,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { openPage } from ${specifier(hostFile("blitz-dom/page.ts"))};
+import { dataFolder } from ${specifier(hostFile("blitz-dom/browser-state.ts"))};
 import { quit } from ${specifier(hostFile("blitz-dom/quit.ts"))};
 import { appFolders } from ${specifier(hostFile("webgpu/app-folders.ts"))};
 import { provideWgpuInternals } from ${specifier(hostFile("webgpu/wgpu-internals.ts"))};
@@ -63,6 +67,7 @@ const record = process.argv.find((arg) => arg.startsWith("--hylo-record-shaders=
 const pipelines = process.argv.find((arg) => arg.startsWith("--hylo-record-pipelines="));
 const replay = process.argv.find((arg) => arg.startsWith("--hylo-replay-pipelines="));
 const recording = record || pipelines;
+const data = process.argv.find((arg) => arg.startsWith("--hylo-data="));
 const packed =
   !recording && !process.argv.includes("--hylo-no-shaders") && existsSync(join(shaders, "pipelines.json"));
 const page = openPage({
@@ -77,6 +82,12 @@ const page = openPage({
     }
   },
   offscreen: process.argv.includes("--hylo-offscreen"),
+  // A test or a recording must not read or change the player's data.
+  storage: data
+    ? join(data.slice(12), "local-storage.json")
+    : recording || process.argv.includes("--hylo-offscreen")
+      ? undefined
+      : join(dataFolder(${JSON.stringify(id)}), "local-storage.json"),
   trace: process.argv.includes("--hylo-trace"),
   shaders: record
     ? { directory: record.slice(22), record: true }
