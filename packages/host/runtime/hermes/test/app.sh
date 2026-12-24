@@ -5,6 +5,7 @@
 # On Android the program is lib<name>.so, for apk.sh.
 # HYLO_TEST_C is a C++ file that is linked too, and <file>.ts has its functions.
 # HYLO_TEST_LINK is what the linker gets for a library, and HYLO_TEST_TABLES the file with its functions.
+# HYLO_TEST_FLAGS are more flags for the C++ files, as -DHYLO_GC_LOG.
 # With HYLO_BYTECODE=1 the program is bytecode in <name>.hbc, which builds fast.
 set -eu
 root=$(cd "$(dirname "$0")/../../../../.." && pwd)
@@ -59,7 +60,7 @@ for file in image.c wgpu-shim.c ../../webgpu/surface.c; do
 done
 $cc $flags "-DUNITS=$units" -c "$here/main.c" -o "$to/$program-main.o"
 $cxx $flags -std=c++20 -fno-rtti -c "$here/vm.cpp" -o "$to/vm.o"
-$cxx $flags -std=c++20 -c "$here/native.cpp" -o "$to/native.o"
+$cxx $flags ${HYLO_TEST_FLAGS:-} -std=c++20 -c "$here/native.cpp" -o "$to/native.o"
 $cxx $flags -std=c++20 -c "$here/system-$system.cpp" -o "$to/system.o"
 [ -f "$to/ada.o" ] || $cxx $flags -std=c++20 -c "$out/vendor/ada.cpp" -o "$to/ada.o"
 if [ -n "$more" ]; then

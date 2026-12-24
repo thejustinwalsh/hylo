@@ -1,11 +1,15 @@
 # Sourced. emulator <name of an existing emulator> [files]: starts it read-only
 # and without a window, and pushes the files to $folder. $adb talks to it.
 # It stops when the script ends. HYLO_GPU is its -gpu option; without it, a
-# processor draws, because there is no window.
+# processor draws, because there is no window. With "host", Vulkan goes through
+# MoltenVK: the default, KosmicKrisp, draws wrong pixels between triangles (seams.ts).
 emulator() {
   sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
   port=5582
   adb="$sdk/platform-tools/adb -s emulator-$port"
+  if [ "${HYLO_GPU:-}" = host ]; then
+    export ANDROID_EMU_VK_SELECT_ICD="${ANDROID_EMU_VK_SELECT_ICD:-moltenvk}"
+  fi
   "$sdk/emulator/emulator" -avd "$1" -port $port -read-only -no-window -no-audio -no-snapshot ${HYLO_GPU:+-gpu "$HYLO_GPU"} \
     -no-boot-anim -cores 2 -memory 2048 > "$TMPDIR/emulator.log" 2>&1 &
   emulator=$!
