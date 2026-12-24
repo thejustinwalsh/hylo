@@ -2,17 +2,17 @@
 
 `vendor.sh` and `packages/bundler/native/hermes/toolchain.sh` fetch these sources at pinned versions. None is in this repository.
 
-| Code                                                                 | Version                                  | Copyright                            | License                  |
-| -------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------ | ------------------------ |
-| [Hermes](https://github.com/facebook/hermes)                         | 4947871513667919bf2fe225134af3e3a1a3772c | Meta Platforms, Inc. and affiliates  | MIT                      |
-| [Ada](https://github.com/ada-url/ada)                                | 4.1.1                                    | 2023 Yagiz Nizipli and Daniel Lemire | MIT (also Apache-2.0)    |
-| [stb_image](https://github.com/nothings/stb)                         | 1da9ade1e66195252114f5da497f244704a6c58d | 2017 Sean Barrett                    | MIT (also public domain) |
-| [event-target-shim](https://github.com/mysticatea/event-target-shim) | 6.0.2                                    | 2015 Toru Nagashima                  | MIT                      |
-| [node-web-audio-api](https://github.com/ircam-ismm/node-web-audio-api), its JavaScript | 2.3.0 | 2021-present IRCAM – Centre Pompidou (France, Paris) | BSD-3-Clause |
-| [webidl-conversions](https://github.com/jsdom/webidl-conversions) | 8.0.1 | 2014 Domenic Denicola | BSD-2-Clause |
-| [web-audio-api](https://github.com/orottier/web-audio-api-rs) | 1.8.0 | 2021 Otto Rottier | MIT |
-| [cpal](https://github.com/RustAudio/cpal) | 0.18.2 | The CPAL contributors | Apache-2.0 |
-| [Symphonia](https://github.com/pdeljanov/Symphonia), unchanged | 0.6.1 | The Project Symphonia Developers | MPL-2.0 |
+| Code                                                                                   | Version                                  | Copyright                                            | License                  |
+| -------------------------------------------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------- | ------------------------ |
+| [Hermes](https://github.com/facebook/hermes)                                           | 4947871513667919bf2fe225134af3e3a1a3772c | Meta Platforms, Inc. and affiliates                  | MIT                      |
+| [Ada](https://github.com/ada-url/ada)                                                  | 4.1.1                                    | 2023 Yagiz Nizipli and Daniel Lemire                 | MIT (also Apache-2.0)    |
+| [stb_image](https://github.com/nothings/stb)                                           | 1da9ade1e66195252114f5da497f244704a6c58d | 2017 Sean Barrett                                    | MIT (also public domain) |
+| [event-target-shim](https://github.com/mysticatea/event-target-shim)                   | 6.0.2                                    | 2015 Toru Nagashima                                  | MIT                      |
+| [node-web-audio-api](https://github.com/ircam-ismm/node-web-audio-api), its JavaScript | 2.3.0                                    | 2021-present IRCAM – Centre Pompidou (France, Paris) | BSD-3-Clause             |
+| [webidl-conversions](https://github.com/jsdom/webidl-conversions)                      | 8.0.1                                    | 2014 Domenic Denicola                                | BSD-2-Clause             |
+| [web-audio-api](https://github.com/orottier/web-audio-api-rs)                          | 1.8.0                                    | 2021 Otto Rottier                                    | MIT                      |
+| [cpal](https://github.com/RustAudio/cpal)                                              | 0.18.2                                   | The CPAL contributors                                | Apache-2.0               |
+| [Symphonia](https://github.com/pdeljanov/Symphonia), unchanged                         | 0.6.1                                    | The Project Symphonia Developers                     | MPL-2.0                  |
 
 The tests also fetch the [Web Platform Tests](https://github.com/web-platform-tests/wpt) (3-Clause BSD, Copyright web-platform-tests contributors). An app does not have them.
 

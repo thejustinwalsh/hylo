@@ -29,6 +29,12 @@ done
 app state-android "$out/state-android.js"
 app ffi "$out/ffi.js"
 app cube-window "$out/cube-window.js"
+for target in bun phone; do
+  HYLO_FOR=$target "$bun" "$here/../bundle.ts" "$here/seams.ts" "$out/seams.$target.js" \
+    "wgpu-bun=$HYLO_WGPU_BUN" "three=$HYLO_THREE"
+done
+"$bun" "$out/seams.bun.js" >"$out/seams.bun.txt"
+app seams "$out/seams.phone.js"
 app dom "$out/dom.js"
 app game "$out/game.js"
 app game-window "$out/game-window.js"
@@ -63,6 +69,8 @@ same "DOM cases" "$out/dom.bun.txt" "$out/dom.android.txt"
 run cube-window "cube done|FAILED|Uncaught" "$out/cube.android.png" >"$out/cube.android.txt"
 grep -v PIXELS "$out/cube.android.txt"
 "$bun" "$here/compare.ts" "$out/cube.bun.txt" "$out/cube.android.txt"
+run seams "seams done|FAILED|Uncaught" >"$out/seams.android.txt"
+"$bun" "$here/compare.ts" "$out/seams.bun.txt" "$out/seams.android.txt"
 export HYLO_WAIT=90
 run game-window "game done|FAILED|Uncaught" | grep '"target"\|FAILED\|Uncaught'
 run audio "audio done|FAILED|Uncaught" >"$out/audio.android.txt"

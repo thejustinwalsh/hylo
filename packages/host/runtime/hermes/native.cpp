@@ -344,6 +344,40 @@ void loop(Runtime &rt) {
   }
 }
 
+#ifdef HYLO_GC_LOG
+// For measurements: HYLO_GC_LOG as a define prints each garbage collection at the
+// end. The variables HYLO_GC_INIT and HYLO_GC_MAX are heap sizes in MB, and
+// HYLO_GC_OCCUPANCY is OccupancyTarget.
+struct Collection {
+  double end, pause;
+  std::string kind, cause;
+  uint64_t before, after, size, external;
+};
+std::vector<Collection> collections;
+double collectionStart;
+::hermes::vm::GCConfig gcConfig() {
+  collections.reserve(100000);
+  auto config = ::hermes::vm::GCConfig::Builder();
+  if (auto text = getenv("HYLO_GC_INIT")) config.withInitHeapSize(static_cast<size_t>(atof(text) * 1048576));
+  if (auto text = getenv("HYLO_GC_MAX")) config.withMaxHeapSize(static_cast<size_t>(atof(text) * 1048576));
+  if (auto text = getenv("HYLO_GC_OCCUPANCY")) config.withOccupancyTarget(atof(text));
+  config.withCallback([](::hermes::vm::GCEventKind kind, const char *) {
+    if (kind == ::hermes::vm::GCEventKind::CollectionStart) collectionStart = now();
+  });
+  config.withAnalyticsCallback([](const ::hermes::vm::GCAnalyticsEvent &event) {
+    double end = now();
+    collections.push_back({end, end - collectionStart, event.collectionType, event.cause,
+                           event.allocated.before, event.allocated.after, event.size.after, event.external.after});
+  });
+  return config.build();
+}
+void printCollections() {
+  for (auto &c : collections)
+    printf("GC %.1f %.2f ms %s (%s) %.1f to %.1f MB of %.1f, %.1f MB outside\n", c.end, c.pause, c.kind.c_str(),
+           c.cause.c_str(), c.before / 1e6, c.after / 1e6, c.size / 1e6, c.external / 1e6);
+}
+#endif
+
 }  // namespace
 
 extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, const char *folder) {
@@ -354,6 +388,9 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
   files = folder ? folder : "";
   auto runtime = facebook::hermes::makeHermesRuntime(
       ::hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true)
+#ifdef HYLO_GC_LOG
+          .withGCConfig(gcConfig())
+#endif
           // Without it, a closure in a loop sees the last value of a let or a const.
           .withES6BlockScoping(true).build());
   Runtime &rt = *runtime;
@@ -383,6 +420,9 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
     print(true, std::string("Uncaught ") + error.what());
     code = 1;
   }
+#ifdef HYLO_GC_LOG
+  printCollections();
+#endif
   // They hold values of the runtime, which ends now.
   for (auto &callback : callbacks) callback.function.reset();
   return code;

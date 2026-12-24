@@ -23,6 +23,7 @@ const { html, drawings, live } = page.gameSetup;
 
 provideWgpuInternals({ Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor });
 let clock = 1000;
+let startMs = 0;
 if (!live) {
   performance.now = () => clock;
   let seed = 1;
@@ -67,6 +68,8 @@ const { run } = openPage({
       capture(device: NativeDevice, texture: NativeTexture) {
         clock += 1000 / 60;
         frame++;
+        // Milliseconds from the program's start to the first drawn frame.
+        if (frame === 1) startMs = Math.round(performance.now());
         play[frame]?.();
         if (frame === 300) hud = page.document.querySelector(".m3d-hud")?.textContent;
         if (!live && kept.has(frame)) {
@@ -105,5 +108,5 @@ const snapshot = page.__game()?.snapshot();
 console.log("game:", JSON.stringify(snapshot));
 console.log("text:", hud);
 const { target, presented, fps, frameMs, gameMs, errors } = report;
-if (live) console.log(JSON.stringify({ target, presented, fps, frameMs, gameMs }));
+if (live) console.log(JSON.stringify({ target, presented, fps, frameMs, gameMs, startMs }));
 console.log(errors.length ? "FAILED " + errors.join("\n") : "game done");

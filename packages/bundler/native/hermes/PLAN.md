@@ -29,20 +29,36 @@ The largest open item is the cost of the renderer: with Static Hermes, three.js 
 | match-3d on the Hermes preset, Android       | Pass in an APK: the game state and texts are Bun's. 0.3% of the pixels in the game (frames 100 and 300) differ by more than 8 of 255, all of them text in the system's own font or edges |
 | The DOM comparison cases                     | 20 of 20 are the same as in Chrome, in Bun, in Hermes on macOS and on Android                                                                                                            |
 | A three.js cube on the preset                | 0 of 76,800 pixels differ from Bun, on macOS and on Android with the same GPU. The simulator build links, but was not run                                                                |
-| Web Audio without Node-API                   | Pass: the sounds of match-3d and scenes for every kind of node equal node-web-audio-api\'s, in every sample on macOS and to -123 dB on Android                                           |
+| Web Audio without Node-API                   | Pass: the sounds of match-3d and scenes for every kind of node equal node-web-audio-api's, in every sample on macOS and to -123 dB on Android                                            |
 | D. SDL3 and wgpu-native in the iOS Simulator | Pass: 60 frames in 1.19 s and a screenshot in the clear color. 7.8 MB program, 11.9 MB app                                                                                               |
 | Bun on Android                               | Runs, with working `bun:ffi`. `--aot` is refused                                                                                                                                         |
 
 No experiment ran on a phone, an iPad or an Apple TV.
-The Android emulator has no window here, and then its default Vulkan device is Mesa's llvmpipe: a processor draws. With `HYLO_GPU=host` it is the Mac's Apple M4 through MoltenVK. (**measured**)
+The Android emulator has no window here, and then its default Vulkan device is Mesa's llvmpipe: a processor draws. With `HYLO_GPU=host` it is the Mac's Apple M4. Two drivers translate Vulkan to Metal for it, and the emulator 37.3.10 takes Mesa's KosmicKrisp by default. The scripts now ask for MoltenVK with `ANDROID_EMU_VK_SELECT_ICD`. (**measured**)
 
-|                                                     | llvmpipe                                                | Apple M4 through MoltenVK                                                             |
-| --------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| The cube against Bun on macOS                       | 641 of 76,800 pixels differ, one of them by more than 8 | Equal                                                                                 |
-| match-3d in a phone's window, 1080 x 2400, bytecode | 5 to 8 frames a second                                  | 41 frames a second, median 20 ms of the main thread                                   |
-| match-3d off screen, frame 300, by more than 8      | 0.3%: text and edges                                    | 1.8%: also thin cracks along the wall's triangles, probably from MoltenVK's fast math |
+|                                                     | llvmpipe                                                | M4, KosmicKrisp                                       | M4, MoltenVK                                        |
+| --------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------- | --------------------------------------------------- |
+| The cube against Bun on macOS                       | 641 of 76,800 pixels differ, one of them by more than 8 | Equal                                                 | Not repeated                                        |
+| match-3d in a phone's window, 1080 x 2400, bytecode | 5 to 8 frames a second                                  | 42 frames a second, median 20 ms of the main thread   | 47 frames a second, median 17 ms of the main thread |
+| match-3d off screen, frame 300, by more than 8      | 0.3%: text and edges                                    | 1.8%: also thin cracks along the wall's triangles     | 0.2%: text and edges                                |
+| Textured spheres (`seams.ts`), 4 samples            | Not repeated                                            | 6,789 of 256,000 pixels wrong with the plain material | Equal in all pictures                               |
+
+**The cracks are a fault of KosmicKrisp**, not of the game, three.js, wgpu or Hylo. A pixel that a triangle's edge crosses takes the texture's smallest level, so the wall shows its mean color there. It appears with 4 samples and three.js's plain material, whose shader multiplies the coordinate by a matrix. Node materials that sample the same texture without the matrix are right, as are 1 sample, a fixed level, and the same shaders on Metal and MoltenVK. I did not reduce the shader further. No phone uses KosmicKrisp. MoltenVK's switch for precise math changed nothing, because MoltenVK did not run in that test.
 
 These times include the emulator's transport of each Vulkan call, so they do not predict a phone.
+
+**Machine code against bytecode, Android.** match-3d in arm64 APKs that hold the same script, on MoltenVK, 12 seconds a run, three runs of each in turn (**measured**):
+
+|                                         | Machine code           | Bytecode                        |
+| --------------------------------------- | ---------------------- | ------------------------------- |
+| APK, nothing in it is compressed        | 52.5 MB                | 44.1 MB                         |
+| The program, stripped                   | 29.1 MB                | 16.0 MB, and 4.7 MB of bytecode |
+| In the window: median, p95, p99, in ms  | 16.4, 21.4, 42.9       | 16.8, 22.0, 38.8                |
+| Off screen: median, p95, p99, in ms     | 12.7, 16.8, 38.1       | 12.7, 17.9, 32.9                |
+| Start to the first frame, in the window | 1.74 s                 | 1.67 s                          |
+| To compile and link                     | 66 s, 2.1 GB of memory | A few seconds                   |
+
+On the emulator the difference is within the noise (single runs overlap). The likely reason is that the main thread mostly waits for Vulkan calls that cross to the Mac. On macOS, where the calls are direct, it gains 21% (4.9 against 6.2 ms). A phone's calls are direct as well, so measure there before you choose.
 
 ### Speed
 
