@@ -58,6 +58,13 @@ export function clearTimeout(id?: unknown): void {
   if (index >= 0) queue.splice(index, 1);
 }
 export const clearInterval = clearTimeout;
+/** Bun's. It is not in a browser, but the page runtime paces its frames with it. */
+export function setImmediate(call: () => void): number {
+  const timer: Timer = { id: nextId++, call, args: [], every: -1, due: native.now(), live: true };
+  timers.set(timer.id, timer);
+  insert(timer);
+  return timer.id;
+}
 
 let frame: (() => number) | undefined;
 let frameDue = 0;
@@ -71,7 +78,8 @@ export function drive(next: () => number): void {
 }
 
 // One call for each turn, and promises settle after it. A timer that is due
-// goes first, but a program that sets a new one in each still gets its frames.
+// goes first, but a program that sets a new one in each still gets its frames. A
+// turn that ran something returns 0, because the promises can set more timers.
 let frameWaited = false;
 setTurn(() => {
   const now = native.now();
@@ -82,6 +90,7 @@ setTurn(() => {
     const wait = frame();
     if (wait < 0) frame = undefined;
     else frameDue = native.now() + wait;
+    return 0;
   } else if (timerIsDue) {
     frameWaited = true;
     queue.shift();
@@ -95,6 +104,7 @@ setTurn(() => {
       timer.due = native.now() + timer.every;
       insert(timer);
     }
+    return 0;
   }
   const next = Math.min(queue[0]?.due ?? Infinity, frame ? frameDue : Infinity);
   return next === Infinity ? -1 : Math.max(0, next - native.now());

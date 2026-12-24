@@ -6,10 +6,8 @@ root=$(cd "$(dirname "$0")/../../../../.." && pwd)
 here="$root/packages/host/runtime/hermes"
 out="$root/.reports/hermes-apis"
 bun=${HYLO_BUN:-$out/bun}
-# target.sh finds the root from $0.
-set -- "$1"
 name=$1
-eval "$(sed 's#^root=.*#root='"$root"'#' "$root/packages/bundler/native/hermes/experiments/target.sh")"
+. "$here/test/target.sh"
 target "$name"
 "$here/vendor.sh"
 to="$out/$name"

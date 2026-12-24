@@ -1,5 +1,6 @@
 // What native.cpp, vm.cpp and the unit of externs.ts give to JavaScript.
 export interface Native {
+  readonly system: "ios" | "macos" | "android";
   /** Milliseconds since the program started. */
   now(): number;
   print(error: boolean, text: string): void;

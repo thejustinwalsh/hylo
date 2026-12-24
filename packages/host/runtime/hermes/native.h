@@ -11,9 +11,10 @@ extern "C" {
 // that iOS and Android give a process fits, once hylo_start turns Android's
 // heap tags off. externs.ts checks the number before it gets here. 2^64 stands
 // for a u64 with every bit set, which WebGPU uses for "the whole size".
-static inline void *hylo_word(double value) {
-  return (void *)(uintptr_t)(value >= 0x1p64 ? UINT64_MAX : (uint64_t)value);
+static inline uint64_t hylo_u64(double value) {
+  return value >= 0x1p64 ? UINT64_MAX : (uint64_t)value;
 }
+static inline void *hylo_word(double value) { return (void *)(uintptr_t)value; }
 static inline double hylo_number(void *word) { return (double)(uintptr_t)word; }
 
 /** A program, or a part of one, that Static Hermes compiled. */

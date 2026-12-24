@@ -1,0 +1,104 @@
+// Runs a built Vite page through blitz-dom/page.ts, unchanged, without the HTML
+// layer and audio. The clock moves 1/60 s for each drawn frame and the random
+// numbers are seeded, so Bun and Hermes must draw the same pixels.
+import { readTexture } from "../../../webgpu/binding.ts";
+import type { NativeDevice, NativeTexture } from "../../../webgpu/types/wgpu-bun";
+import { openPage } from "../../../blitz-dom/page.ts";
+import { provideWgpuInternals } from "../../../webgpu/wgpu-internals.ts";
+import { Arena } from "wgpu-bun/src/desc/build.ts";
+import {
+  packComputePipelineDescriptor,
+  packRenderPipelineDescriptor,
+} from "wgpu-bun/src/desc/pipeline.ts";
+
+interface Setup {
+  html: string;
+  /** The folder's files, by name. */
+  drawings: Record<string, string>;
+  /** Use the real clock and report the frame times, in the window or off screen. */
+  live?: "window" | "offscreen";
+}
+const page = globalThis as unknown as Record<string, any> & { gameSetup: Setup };
+const { html, drawings, live } = page.gameSetup;
+
+provideWgpuInternals({ Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor });
+let clock = 1000;
+if (!live) {
+  performance.now = () => clock;
+  let seed = 1;
+  Math.random = () => {
+    seed = (Math.imul(seed, 48271) >>> 0) % 0x7fffffff;
+    return seed / 0x7fffffff;
+  };
+}
+
+const press = (code: string) => {
+  for (const type of ["keydown", "keyup"])
+    page.dispatchEvent(Object.assign(new Event(type), { code, key: code, repeat: false }));
+};
+/** What the player does, by the frame. */
+const play: Record<number, () => void> = {
+  30: () => page.document.querySelector(".m3d-btn").click(),
+  60: () => press("ArrowLeft"),
+  75: () => press("ArrowUp"),
+  90: () => press("Space"),
+  150: () => press("ArrowRight"),
+  165: () => press("Space"),
+  225: () => press("Space"),
+};
+const kept = new Set([10, 100, 300]);
+let frame = 0;
+let reading: Promise<void> | undefined;
+
+const { run } = openPage({
+  title: "Match-3D",
+  html,
+  baseUrl: "file:///app/index.html",
+  drawing(name) {
+    const text = drawings[name];
+    return text === undefined ? undefined : Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  },
+  offscreen: live !== "window",
+  seconds: live ? 12 : 310 / 60,
+  createRecorder: () =>
+    ({
+      capture(device: NativeDevice, texture: NativeTexture) {
+        clock += 1000 / 60;
+        frame++;
+        play[frame]?.();
+        if (!live && kept.has(frame)) {
+          const at = frame;
+          reading = readTexture(device, texture).then(({ pixels, width, height }) => {
+            let hash = 0x811c9dc5;
+            for (const byte of pixels) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+            console.log(`frame ${at}: ${width}x${height} ${hash.toString(16)}`);
+            // A quarter of the pixels in each direction, for a comparison.
+            const small = new Uint8Array((width >> 2) * (height >> 2) * 4);
+            for (let y = 0, to = 0; y < height >> 2; y++)
+              for (let x = 0; x < width >> 2; x++, to += 4)
+                for (let i = 0; i < 4; i++)
+                  small[to + i] = pixels[(y * 4 * width + x * 4) * 4 + i]!;
+            for (let from = 0; from < small.length; from += 3072)
+              console.log(
+                `PIXELS${at} ` + btoa(String.fromCharCode(...small.subarray(from, from + 3072))),
+              );
+          });
+        }
+      },
+      settle: async () => void (await reading),
+      finish: async () => {},
+    }) as never,
+});
+Object.assign(globalThis, { window: globalThis, self: globalThis });
+delete page.AudioContext;
+delete page.webkitAudioContext;
+// @ts-expect-error bundle.ts gets the page's script by this name.
+await import("game");
+console.log("the game's script ran");
+const report = await run();
+const snapshot = page.__game()?.snapshot();
+console.log("game:", JSON.stringify(snapshot));
+console.log("text:", page.document.querySelector(".m3d-hud")?.textContent);
+const { target, presented, fps, frameMs, gameMs, errors } = report;
+if (live) console.log(JSON.stringify({ target, presented, fps, frameMs, gameMs }));
+console.log(errors.length ? "FAILED " + errors.join("\n") : "game done");
