@@ -15,7 +15,7 @@ node "$here/annotate.mjs" "$packages" "$out"
 unit typed "$out/typed.js" "$out" -typed
 unit libm "$out/typed-libm.js" "$out" -typed
 unit plain "$out/plain.js" "$out"
-"$h/host/hermesc" -w -O -emit-binary -out "$out/plain.hbc" "$out/plain.js"
+"$h/host/hermesc" -w -O -Xes6-block-scoping -emit-binary -out "$out/plain.hbc" "$out/plain.js"
 { echo 'globalThis.print=console.log;'; cat "$out/plain.js"; } > "$out/node.cjs"
 for name in typed libm plain; do
   # clang would join sin and cos into one call whose last bits differ.
