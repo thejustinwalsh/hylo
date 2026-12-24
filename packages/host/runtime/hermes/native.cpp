@@ -18,6 +18,8 @@
 #ifdef __ANDROID__
 #include <android/log.h>
 #include <malloc.h>
+#else
+#include <TargetConditionals.h>
 #endif
 
 namespace jsi = facebook::jsi;
@@ -255,6 +257,13 @@ void install(Runtime &rt) {
         rt, Value(width), Value(height), Value(rt, jsi::ArrayBuffer(rt, std::move(result)))));
   });
 
+#if defined(__ANDROID__)
+  native.setProperty(rt, "system", "android");
+#elif TARGET_OS_IPHONE
+  native.setProperty(rt, "system", "ios");
+#else
+  native.setProperty(rt, "system", "macos");
+#endif
   native.setProperty(rt, "address", rt.global().getProperty(rt, "hyloAddress"));
   native.setProperty(rt, "detach", rt.global().getProperty(rt, "hyloDetach"));
   rt.global().setProperty(rt, "hyloHermes", native);
@@ -272,12 +281,7 @@ void loop(Runtime &rt) {
   for (;;) {
     double wait = run.call(rt).asNumber();
     rt.drainMicrotasks();
-    if (wait < 0) {
-      // A promise that settled just now may have added a timer.
-      wait = run.call(rt).asNumber();
-      rt.drainMicrotasks();
-      if (wait < 0) return;
-    }
+    if (wait < 0) return;
     if (wait > 0)
       std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(std::min(wait, 1000.0)));
   }
