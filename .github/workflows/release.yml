@@ -21,7 +21,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   plan:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # Off until the owner sets the repository variable RELEASES to "on". Until
+    # then only a dry run started by hand does anything.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && (inputs.dry-run || vars.RELEASES == 'on')) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && vars.RELEASES == 'on')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
