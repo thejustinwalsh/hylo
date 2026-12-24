@@ -6,7 +6,16 @@ const code = (source: string) => resolveWindowAccess(source).code;
 describe("window access", () => {
   it.each([
     ["window.innerWidth;", "globalThis.innerWidth;"],
-    ["self.fetch(url);", "globalThis.fetch(url);"],
+    ["self.fetch(url);", "fetch(url);"],
+    ["window.addEventListener('resize', f);", "addEventListener('resize', f);"],
+    ["window.matchMedia && window.matchMedia(q);", "globalThis.matchMedia && matchMedia(q);"],
+    ["(fetch) => window.fetch(fetch);", "(fetch) => globalThis.fetch(fetch);"],
+    ["window.fetch = f;", "globalThis.fetch = f;"],
+    [
+      "window.a = 1; window.a(); window.fetch = f; window.fetch(u);",
+      "globalThis.a = 1; globalThis.a(); globalThis.fetch = f; fetch(u);",
+    ],
+    ["window.startGame();", "globalThis.startGame();"],
     ["window['fetch'](url);", "globalThis['fetch'](url);"],
     ["window?.fetch;", "globalThis?.fetch;"],
     ["(window).name = 1;", "(globalThis).name = 1;"],
@@ -14,6 +23,12 @@ describe("window access", () => {
     ["const { fetch, name: n = 1 } = window;", "const { fetch, name: n = 1 } = globalThis;"],
     ["f(`${window.name}`);", "f(`${globalThis.name}`);"],
     ["const o = { w: window.name };", "const o = { w: globalThis.name };"],
+    [
+      "this.context = typeof self < 'u' ? self : null;",
+      "this.context = typeof globalThis.window < 'u' ? globalThis.window : null;",
+    ],
+    ["f({ self });", "f({ self: globalThis.window });"],
+    ["self.window.x;", "globalThis.window.window.x;"],
   ])("resolves %s", (input, output) => expect(code(input)).toBe(output));
 
   it.each([
@@ -23,6 +38,10 @@ describe("window access", () => {
     "{ let window = {}; window.x; }",
     "try {} catch (self) { self.x; }",
     "a.window.x;",
+    "window = {}; var window; window.x;",
+    "function f(self) { return { self }; }",
+    "const { self } = a; f(self);",
+    "export { a as self };",
     "const o = { window: 1 }; o.window;",
     "class A { self() {} window = 1; }",
     "'window.x'; /* window.x */ `window.x`; /window.x/;",

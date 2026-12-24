@@ -50,6 +50,10 @@ Justin Walsh’s portable [μBrowser library](packages/ubrowser/README.md) retai
 The [ten synthetic kernels](benchmarks/README.md) are TypeScript ports of the [Perry suite](https://github.com/PerryTS/perry/tree/1d46ef63d309158576d7b16e6a0bec3da0e54bff/benchmarks/suite). Their [MIT license](benchmarks/synthetic/LICENSE) accompanies them.
 
 
+## Match-3D example
+
+The [Match-3D example](examples/match-3d/README.md) is a modified copy of [Match-3D.js](https://github.com/fecolinhares/match-3djs/tree/ff65710eaf82dd91a4f8e12928fa6fd7cf336d2b) by Feco Linhares. Its [MIT license](examples/match-3d/LICENSE) and [list of changes](examples/match-3d/ATTRIBUTION.md) accompany it.
+
 ## Optional SDL3 WebGPU host experiments
 
 The [Metal host experiments](examples/ubrowser/webgpu/README.md) use an isolated Bun 1.5.0 executable, three.js r184, a system SDL3 library (zlib license), React 19.3.1 and [React Three Fiber 9.8.2](https://github.com/pmndrs/react-three-fiber) (MIT), and the pinned [wgpu-bun 29.1.0](https://github.com/argon-chat/wgpu) package (MIT). The wgpu-bun platform package includes unmodified wgpu-native v29.0.1.1 (MIT or Apache-2.0) with its license notice and ABI shim. The separate direct Rust Metal bridge uses [wgpu 30.0.2](https://crates.io/crates/wgpu/30.0.2) (MIT or Apache-2.0), pinned by its own Cargo lockfile. Optional setup downloads the dependencies into ignored local installation directories. No SDL or GPU binary is vendored in the source tree. The [WebIDL generator](native/gpu/webidl/AGENTS.md) uses the public [W3C Webref](https://github.com/w3c/webref) IDL package 3.88.1 (MIT) and [WebIDL2](https://github.com/w3c/webidl2.js) 24.5.0 (W3C license). The generated file identifies the exact source digest. Retain each upstream notice when distributing the dependencies.

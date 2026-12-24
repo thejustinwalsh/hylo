@@ -25,10 +25,14 @@ export interface BuildOptions {
   readonly name?: string;
   /** Test input compiled into the executable. */
   readonly play?: string;
+  /** Print which parts of the runtime are kept or removed, and why. */
+  readonly explain?: boolean;
 }
 
 export interface BuildResult {
   readonly executable: string;
+  readonly executableBytes: number;
+  /** The whole folder, with the native libraries and assets. */
   readonly bytes: number;
   readonly dynamic: readonly (DynamicAccess & { readonly file: string })[];
 }
@@ -136,6 +140,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
           entry: join(host, "." + basename(stage) + ".ts"),
           outfile: join(app, name),
           ...(options.play && { play: resolve(options.play) }),
+          explain: options.explain ?? false,
         }),
       ],
       { stdio: ["ignore", "inherit", "inherit"] },
@@ -151,14 +156,18 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     renameSync(app, out);
     let bytes = 0;
     for (const file of files(out)) bytes += statSync(file).size;
-    return { executable: join(out, name), bytes, dynamic };
+    const executable = join(out, name);
+    return { executable, executableBytes: statSync(executable).size, bytes, dynamic };
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
 }
 
 export function describe(result: BuildResult): string {
-  const lines = [`${result.executable} (${(result.bytes / 1e6).toFixed(1)} MB with its files)`];
+  const size = (bytes: number) => (bytes / 1e6).toFixed(1) + " MB";
+  const lines = [
+    `${result.executable} (${size(result.executableBytes)}, ${size(result.bytes)} with its files)`,
+  ];
   for (const { file, line, text } of result.dynamic)
     lines.push(`warning: ${file}:${line} reads the window by a run-time name: ${text}`);
   return lines.join("\n");
