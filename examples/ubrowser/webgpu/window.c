@@ -10,6 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Keys received between two frames. Later keys are dropped when it is full.
+#define KEY_QUEUE 64
+
 typedef struct {
     SDL_Window *window;
     SDL_MetalView view;
@@ -23,6 +26,9 @@ typedef struct {
     bool outstanding;
     bool closing;
     int32_t metrics[4];
+    SDL_KeyboardEvent keys[KEY_QUEUE];
+    uint32_t key_head;
+    uint32_t key_count;
 } HyloWindow;
 
 static char error_text[512];
@@ -104,6 +110,9 @@ int32_t hylo_window_pump(HyloWindow *host) {
         if (event.type == SDL_EVENT_QUIT ||
             (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == id)) {
             host->closing = true;
+        } else if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) &&
+                   event.key.windowID == id && host->key_count < KEY_QUEUE) {
+            host->keys[(host->key_head + host->key_count++) % KEY_QUEUE] = event.key;
         }
     }
     if (!read_metrics(host)) {
@@ -149,6 +158,32 @@ uint32_t hylo_window_pointer(HyloWindow *host, float *xy) {
            ((buttons & SDL_BUTTON_MMASK) ? 4u : 0u) |
            ((buttons & SDL_BUTTON_X1MASK) ? 8u : 0u) |
            ((buttons & SDL_BUTTON_X2MASK) ? 16u : 0u);
+}
+
+// Take the oldest key: scancode, layout-dependent keycode, modifiers, down, repeat.
+int32_t hylo_window_next_key(HyloWindow *host, uint32_t *out) {
+    if (!host || !out || !host->key_count) return 0;
+    const SDL_KeyboardEvent *key = &host->keys[host->key_head];
+    out[0] = (uint32_t)key->scancode;
+    out[1] = SDL_GetKeyFromScancode(key->scancode, key->mod, false);
+    out[2] = key->mod;
+    out[3] = key->down;
+    out[4] = key->repeat;
+    host->key_head = (host->key_head + 1) % KEY_QUEUE;
+    --host->key_count;
+    return 1;
+}
+
+// Queue a key as SDL would, for scripted runs.
+int32_t hylo_window_push_key(HyloWindow *host, uint32_t scancode, bool down) {
+    if (!host) return fail("push key", "closed window");
+    SDL_Event event = {0};
+    event.key.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    event.key.windowID = SDL_GetWindowID(host->window);
+    event.key.scancode = (SDL_Scancode)scancode;
+    event.key.down = down;
+    if (!SDL_PushEvent(&event)) return fail("push key", SDL_GetError());
+    return 1;
 }
 
 typedef struct {

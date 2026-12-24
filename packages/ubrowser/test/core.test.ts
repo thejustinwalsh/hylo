@@ -316,6 +316,48 @@ describe("install", () => {
     expect(globals.devicePixelRatio).toBe(3);
   });
 
+  test("window holds the installed APIs and never the global object", () => {
+    const platform = fakePlatform(() => {});
+    const g: Record<string, unknown> = { privateRuntimeApi: 1 };
+    install(platform, {}, g);
+    const window = g.window as Record<string, unknown>;
+    expect(window).not.toBe(g);
+    expect([window.window, window.self, g.self]).toEqual([window, window, window]);
+    for (const name of ["fetch", "Image", "location", "document", "navigator", "reportError"])
+      expect(window[name]).toBe(g[name]);
+    expect("privateRuntimeApi" in window).toBe(false);
+  });
+
+  test("a base URL fills location and resolves relative fetches", async () => {
+    const platform = fakePlatform(() => {});
+    const requested: unknown[] = [];
+    platform.net.fetch = async (input) => requested.push(input);
+    const g: Record<string, unknown> = {};
+    install(platform, { baseUrl: "file:///game/index.html?level=2" }, g);
+    const { fetch, location } = g as unknown as {
+      fetch: (input: unknown) => Promise<unknown>;
+      location: { pathname: string; search: string };
+    };
+    expect([location.pathname, location.search]).toEqual(["/game/index.html", "?level=2"]);
+    const absolute = new URL("https://example.com/a.json");
+    await fetch("./assets/x.json");
+    await fetch(absolute);
+    expect(requested).toEqual(["file:///game/assets/x.json", absolute]);
+  });
+
+  test("reportError dispatches an error event on window", () => {
+    const platform = fakePlatform(() => {});
+    const g: Record<string, unknown> = {};
+    install(platform, {}, g);
+    const seen: unknown[] = [];
+    platform.window.addEventListener("error", (event) => seen.push(event));
+    const error = new Error("late");
+    (g.reportError as (error: unknown) => void)(error);
+    expect(seen).toMatchObject([
+      { type: "error", error, message: "late", target: platform.window },
+    ]);
+  });
+
   test("a native audio provider exposes identical WebAudio constructors on global and window", () => {
     const AudioContext = class {};
     const AudioBuffer = class {};

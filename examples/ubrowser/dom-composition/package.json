@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test native-check.test.mjs native-lint.test.mjs",
+    "test": "node --test native-check.test.mjs native-css.test.mjs native-lint.test.mjs",
     "test:browser": "node browser-proof.mjs",
     "build": "vite build",
     "check": "node native-check.mjs index.html",

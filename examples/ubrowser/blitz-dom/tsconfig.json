@@ -1,0 +1,7 @@
+{
+  "extends": "../webgpu/tsconfig.check.json",
+  "compilerOptions": {
+    "types": ["../webgpu/node_modules/@types/bun", "../webgpu/node_modules/@webgpu/types"]
+  },
+  "include": ["*.ts"]
+}

@@ -139,7 +139,7 @@ export function createHost(options = { title: "Hylo WebGPU", width: 320, height:
         createImageBitmap: async () => unsupported("Image decoding"),
       },
       net: {
-        fetch: globalThis.fetch.bind(globalThis) as Platform["net"]["fetch"],
+        fetch: fetch as Platform["net"]["fetch"],
         TextDecoder,
         XMLHttpRequest: UnsupportedXhr,
         ProgressEvent: class {},
@@ -148,6 +148,14 @@ export function createHost(options = { title: "Hylo WebGPU", width: 320, height:
     const optional: Optional = {
       input: {
         pointer: pointerFromState(() => nativeWindow.pointer()),
+        keyboard: {
+          drain(emit) {
+            for (const { down, ...key } of nativeWindow.keys()) {
+              if (down) emit.down(key);
+              else emit.up(key);
+            }
+          },
+        },
         resize: {
           drain(emit) {
             if (resized) {
@@ -174,6 +182,9 @@ export function createHost(options = { title: "Hylo WebGPU", width: 320, height:
       },
       resize(width: number, height: number) {
         nativeWindow.resize(width, height);
+      },
+      pushKey(scancode: number, down: boolean) {
+        nativeWindow.pushKey(scancode, down);
       },
       setVisible(visible: boolean) {
         nativeWindow.setVisible(visible);
