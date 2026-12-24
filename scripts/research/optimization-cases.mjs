@@ -7,16 +7,22 @@ import {
   simplifyPass,
 } from "../../packages/core/src/index.ts";
 
-// Two passes are sound only when no code adds setters, getters or indexed
+// Some rewrites are sound only when no code adds setters, getters or indexed
 // properties to the built-in prototypes. The default list assumes nothing, so
-// there they apply nowhere. The examples show them with that assumption made.
+// there they do not apply. The examples show them with that assumption made.
 const assuming = optimizationPassesAssuming({ builtinPrototypes: true });
 const named = (name) => assuming.find((pass) => pass.name === name);
 export const shapeStabilizationPass = named("shape-stabilization");
 export const commandBufferSroaPass = named("command-buffer-sroa");
-export const needsIntactPrototypes = new Set([shapeStabilizationPass, commandBufferSroaPass]);
+// An object built field by field starts empty, so each field could come from the prototype.
+const scratchElisionAssumingPass = named("scratch-elision");
+export const needsIntactPrototypes = new Set([
+  shapeStabilizationPass,
+  commandBufferSroaPass,
+  scratchElisionAssumingPass,
+]);
 export const intactPrototypesNote =
-  "Not in the default pipeline: the caller must state that built-in prototypes are left alone.";
+  "The default pipeline skips this: the caller must first state that built-in prototypes are left alone.";
 
 // Additional checked patterns within the passes. These are distinct supported
 // program shapes, not additional compiler passes or timing comparisons.
@@ -79,7 +85,7 @@ export const additionalCases = [
   feature(
     "incremental-record",
     "Eliminate incrementally constructed records",
-    scratchElisionPass,
+    scratchElisionAssumingPass,
     "The compiler follows field assignments that build a local object over several statements.",
     "The empty object and subsequent property writes become scalar initialization.",
     `function run(x: number) {
@@ -109,7 +115,7 @@ export const additionalCases = [
   feature(
     "split-incremental",
     "Eliminate split field-by-field construction",
-    scratchElisionPass,
+    scratchElisionAssumingPass,
     "Scratch analysis follows the separate assignment of an empty record and its subsequent field initialization.",
     "The object construction and property reads/writes become scalar assignments.",
     `function run(x: number) {

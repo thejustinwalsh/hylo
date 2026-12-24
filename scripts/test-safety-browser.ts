@@ -142,7 +142,8 @@ function furthest(a: Progress["far"], b: Progress["far"]): Progress["far"] {
   const out = { ...a };
   for (const [key, value] of Object.entries(b)) {
     const known = out[key];
-    if (typeof value === "number") out[key] = Math.max(value, typeof known === "number" ? known : 0);
+    if (typeof value === "number")
+      out[key] = Math.max(value, typeof known === "number" ? known : 0);
     else if (Array.isArray(value)) {
       out[key] = [...new Set([...(Array.isArray(known) ? known : []), ...value])].sort();
     } else out[key] = value || known === true;
@@ -224,7 +225,9 @@ try {
     if (status !== 0) failed = true;
     // A run that compared almost nothing proves nothing.
     if (!seen || (seen.total ?? 0) < 20 || !seen.agreed || seen.errors > 0 || seen.invariants > 0) {
-      console.error(`${app.name}: the run did not compare enough states, or the page saw a problem.`);
+      console.error(
+        `${app.name}: the run did not compare enough states, or the page saw a problem.`,
+      );
       failed = true;
     }
   }

@@ -126,7 +126,10 @@ async function runWorkload(target: Target, directory: string): Promise<Result> {
       steps.push([name, show(await body())]);
     } catch (error) {
       threw++;
-      steps.push([name, `threw ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`]);
+      steps.push([
+        name,
+        `threw ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`,
+      ]);
     }
   };
   // Some packages draw random numbers, for ids and for shuffles.
@@ -138,8 +141,11 @@ async function runWorkload(target: Target, directory: string): Promise<Result> {
   const keep =
     (level: string) =>
     (...items: unknown[]) =>
-      void logged.push(`${level}: ${items.map((item) => (typeof item === "string" ? item : show(item, 6))).join(" ")}`);
-  if (!args.includes("--loud")) Object.assign(console, { log: keep("log"), warn: keep("warn"), error: keep("error") });
+      void logged.push(
+        `${level}: ${items.map((item) => (typeof item === "string" ? item : show(item, 6))).join(" ")}`,
+      );
+  if (!args.includes("--loud"))
+    Object.assign(console, { log: keep("log"), warn: keep("warn"), error: keep("error") });
   try {
     const loaded = (await import(pathToFileURL(entry).href)) as Record<string, unknown>;
     await target.workload(loaded, step, seeded(0xdecade));
@@ -168,7 +174,9 @@ await session.post("Profiler.startPreciseCoverage", { callCount: true, detailed:
 
 /** The coverage of every file under `directory` since the last call. */
 async function coverageUnder(directory: string): Promise<Map<string, CoverageRange[]>> {
-  const taken = (await session.post("Profiler.takePreciseCoverage")) as { result: ScriptCoverage[] };
+  const taken = (await session.post("Profiler.takePreciseCoverage")) as {
+    result: ScriptCoverage[];
+  };
   const prefix = pathToFileURL(directory).href;
   const files = new Map<string, CoverageRange[]>();
   for (const script of taken.result) {
@@ -358,10 +366,22 @@ for (const target of targets) {
         if (decision.status !== "applied") continue;
         const name = decision.optimization;
         row.applied[name] = (row.applied[name] ?? 0) + 1;
+        // A rewrite of code that an earlier pass made has no place in the source.
+        // It ran if that earlier rewrite ran, and is not counted on its own.
+        if (decision.site.pos < 0) {
+          row.unmapped++;
+          continue;
+        }
         const offsets = outputOffsets(file, decision.site.pos, decision.site.end);
-        if (offsets.length === 0) row.unmapped++;
         if (offsets.some((offset) => countAt(ranges, offset) > 0)) {
           row.ran[name] = (row.ran[name] ?? 0) + 1;
+        } else if (args.includes("--sites")) {
+          // Where the workload should go next.
+          const { line, column, scopePath } = decision.site;
+          const where = relative(join(directory, "node_modules", target.package), path);
+          console.log(
+            `       did not run: ${name} at ${where}:${line}:${column} in ${scopePath.join(".")}`,
+          );
         }
       }
     }
@@ -373,8 +393,8 @@ for (const target of targets) {
   console.log(
     `${row.same && row.fixpointSame !== false ? "same  " : "DIFFER"} ${row.target}: ` +
       `${row.steps} steps (${row.threw} threw, the same both ways), ${row.files} files, ` +
-      `${total(row.applied)} rewrites, ${total(row.ran)} of them ran` +
-      `${row.unmapped ? `, ${row.unmapped} with no mapping` : ""}` +
+      `${total(row.applied) - row.unmapped} rewrites of source code, ${total(row.ran)} of them ran` +
+      `${row.unmapped ? `, ${row.unmapped} more inside code an earlier pass made` : ""}` +
       `${withFixpoint ? `, fixpoint ${row.fixpointSame ? "same" : "DIFFERS"}` : ""} (${row.seconds}s)`,
   );
   console.log(`       applied ${JSON.stringify(row.applied)} ran ${JSON.stringify(row.ran)}`);
@@ -393,7 +413,8 @@ const sum = (pick: (row: Row) => Record<string, number>) =>
   rows.reduce((all, row) => all + Object.values(pick(row)).reduce((a, b) => a + b, 0), 0);
 console.log(
   `\n${rows.length} targets, ${rows.reduce((all, row) => all + row.steps, 0)} steps, ` +
-    `${sum((row) => row.applied)} rewrites, ${sum((row) => row.ran)} ran under the workloads.`,
+    `${sum((row) => row.applied) - rows.reduce((all, row) => all + row.unmapped, 0)} rewrites of source code, ` +
+    `${sum((row) => row.ran)} ran under the workloads.`,
 );
 if (rows.length > 3 && sum((row) => row.ran) === 0) {
   console.error("No rewritten code ran, so the comparison showed nothing.");
