@@ -3,6 +3,7 @@ import { createStradaOracle } from "@hylo/oracle-strada";
 import type { DecisionRecord } from "../src/decision.ts";
 import { transform } from "../src/transform.ts";
 import { scratchElisionPass } from "../src/passes/scratch-elision.ts";
+import { differential } from "./differential.ts";
 
 function run(code: string) {
   return transform(
@@ -346,5 +347,47 @@ describe("scratch elision — tiers 3 and 4 (assert and lint)", () => {
     expect(s.length).toBe(1);
     expect(s[0]?.reason).toContain("developer asserted reuse");
     expect(s[0]?.evidence).toMatchObject({ tier: 3 });
+  });
+});
+
+describe("scalars stand only for fields the object really has", () => {
+  const cases: readonly [name: string, code: string, fileName?: string][] = [
+    [
+      "an object assigned inside a nested block",
+      "function probe() { let v: any; let c = 1; if (c) { v = { x: 1 }; } return v.x; }",
+    ],
+    [
+      "an object assigned inside a loop",
+      "function probe() { let v: any; for (let i = 0; i < 3; i++) { v = { x: i }; } return v.x; }",
+    ],
+    [
+      "a method inherited from Object.prototype",
+      "function probe() { const v = { x: 1 }; return typeof v.toString + v.x; }",
+      "probe.js",
+    ],
+    [
+      "a field inherited through __proto__",
+      "function probe() { const p = { y: 5 }; const v = { __proto__: p, x: 1 }; return v.y + v.x; }",
+      "probe.js",
+    ],
+    [
+      "a function field is named after its key",
+      "function probe() { const v = { f: () => 1 }; return v.f.name; }",
+      "probe.js",
+    ],
+    [
+      "a function assigned to a field has no name",
+      "function probe() { const v = { x: 1 }; v.g = function () {}; return v.g.name + v.x; }",
+      "probe.js",
+    ],
+    [
+      "a function in an array has no name",
+      "function probe() { const t = [() => 1, 2]; return t[0].name + t[1]; }",
+      "probe.js",
+    ],
+  ];
+  it.each(cases)("%s", (_name, code, fileName) => {
+    const { applied } = differential(code, [scratchElisionPass], fileName ? { fileName } : {});
+    expect(applied).toEqual([]);
   });
 });

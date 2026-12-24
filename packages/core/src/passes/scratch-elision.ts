@@ -2,7 +2,14 @@ import * as ts from "typescript";
 import type { Artifact } from "../artifact.ts";
 import type { Pass } from "../pass.ts";
 import { recordDecision, siteOf } from "../artifact.ts";
-import { enclosingScope, findReferences, isExportedBinding } from "../analysis/references.ts";
+import {
+  enclosingScope,
+  findReferences,
+  isAnonymousFunctionDefinition,
+  isExportedBinding,
+  OBJECT_PROTOTYPE_KEYS,
+  unchangedSince,
+} from "../analysis/references.ts";
 import { getAssertions } from "../analysis/assert.ts";
 import { ProofBuilder } from "../analysis/proof.ts";
 import { asPlainObjectLiteral } from "../analysis/field-state.ts";
@@ -138,6 +145,9 @@ function classifyUses(
       if (ts.isTaggedTemplateExpression(grand) && grand.tag === parent) {
         return { replaceable: false, accessedKeys, badReason: "used as a template tag" };
       }
+      if (namesAssignedFunction(parent)) {
+        return { replaceable: false, accessedKeys, badReason: FUNCTION_NAME_REASON };
+      }
       if (!seen.has(key)) {
         seen.add(key);
         accessedKeys.push(key);
@@ -162,6 +172,9 @@ function classifyUses(
     if (ts.isTaggedTemplateExpression(grand) && grand.tag === parent) {
       return { replaceable: false, accessedKeys, badReason: "used as a template tag" };
     }
+    if (namesAssignedFunction(parent)) {
+      return { replaceable: false, accessedKeys, badReason: FUNCTION_NAME_REASON };
+    }
     const key = parent.name.text;
     if (!seen.has(key)) {
       seen.add(key);
@@ -169,6 +182,23 @@ function classifyUses(
     }
   }
   return { replaceable: true, accessedKeys };
+}
+
+const FUNCTION_NAME_REASON =
+  "a field holds an anonymous function that would take the scalar's name";
+
+/** `o.f = () => 1` leaves the function unnamed. `f = () => 1` names it `f`. */
+function namesAssignedFunction(target: ts.Expression): boolean {
+  const assignment = target.parent;
+  return (
+    ts.isBinaryExpression(assignment) &&
+    assignment.left === target &&
+    (assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken ||
+      assignment.operatorToken.kind === ts.SyntaxKind.BarBarEqualsToken ||
+      assignment.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandEqualsToken ||
+      assignment.operatorToken.kind === ts.SyntaxKind.QuestionQuestionEqualsToken) &&
+    isAnonymousFunctionDefinition(assignment.right)
+  );
 }
 
 /** A human reason for why a non-member-access use makes the object escape. */
@@ -253,6 +283,9 @@ function splitAssignmentFor(allocation: ObjectAllocationCandidate): ScratchAlloc
   if (declaration.initializer) return undefined;
   if (declaration.getStart() > assignment.parent.getStart()) return undefined;
   if (enclosingScope(declaration) !== enclosingScope(assignment.parent)) return undefined;
+  // The scalars are declared where the assignment stands. Only in the block
+  // of the original declaration are they in scope for every use.
+  if (list.parent.parent !== assignment.parent.parent) return undefined;
   return {
     statement: assignment.parent,
     declaration,
@@ -312,6 +345,8 @@ function tupleElements(node: ts.Expression): readonly ts.Expression[] | undefine
   const elements: ts.Expression[] = [];
   for (const element of array.elements) {
     if (ts.isSpreadElement(element) || ts.isOmittedExpression(element)) return undefined;
+    // An array element is unnamed, but a variable initializer takes the variable's name.
+    if (isAnonymousFunctionDefinition(element)) return undefined;
     elements.push(element);
   }
   return elements;
@@ -425,6 +460,14 @@ function classifyTupleUses(
           badReason: "tuple element called as a method (this-binding)",
         };
       }
+      if (namesAssignedFunction(parent)) {
+        return {
+          replaceable: false,
+          accessedIndices: accessed,
+          readsLength,
+          badReason: FUNCTION_NAME_REASON,
+        };
+      }
       if (!seen.has(index)) {
         seen.add(index);
         accessed.push(index);
@@ -481,6 +524,7 @@ function analyze(
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   noTransformNodes: ReadonlySet<ts.Node>,
+  unchanged: (node: ts.Node) => boolean,
 ): Analysis {
   const candidateIndex = buildCandidateIndex(sourceFile, checker);
   const replacements: Replacement[] = [];
@@ -515,7 +559,30 @@ function analyze(
       scratchAllocation.statement.getStart(),
       checker,
     );
-    if (uses.replaceable) {
+    const inherited = uses.accessedKeys.find(
+      (key) => !literal.inits.has(key) && OBJECT_PROTOTYPE_KEYS.has(key),
+    );
+    // A scalar is a plain variable. It cannot stand for a field that the
+    // object would answer from a prototype, and it names an anonymous function
+    // after itself where the property definition named it after the key.
+    const unfit = !unchanged(scope)
+      ? "an earlier pass rewrote the scope that uses the object"
+      : literal.inits.has("__proto__")
+        ? "the literal sets its prototype"
+        : inherited !== undefined
+          ? `field ${inherited} is inherited from Object.prototype`
+          : [...literal.inits.values()].some(isAnonymousFunctionDefinition)
+            ? FUNCTION_NAME_REASON
+            : undefined;
+    if (uses.replaceable && unfit !== undefined) {
+      residue.push({
+        statement: scratchAllocation.statement,
+        blockingPredicate: unfit,
+        inLoop: allocation.loopDepth > 0,
+        asserted: false,
+        profitability,
+      });
+    } else if (uses.replaceable) {
       // Union: literal keys (in order), then keys only seen in uses.
       const keys: string[] = [...literal.keys];
       for (const key of uses.accessedKeys) {
@@ -578,6 +645,7 @@ function analyze(
           ],
         };
         const scope = enclosingScope(allocation.declaration);
+        if (!unchanged(scope)) return;
         const uses = classifyTupleUses(
           allocation.symbol,
           scope,
@@ -638,6 +706,7 @@ export const scratchElisionPass: Pass = {
       sourceFile,
       checker,
       artifact.noTransformNodes,
+      unchangedSince(artifact.sourceFile, sourceFile),
     );
 
     // Every considered-but-not-applied candidate is recorded with its proof trace
