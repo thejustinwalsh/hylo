@@ -261,6 +261,7 @@ export interface Optional {
   audio?: AudioModule; // positional audio
   wasm?: WasmModule; // Draco / Basis / Meshopt decoders
   input?: InputModule; // interactive tier: pointer / keyboard / gamepad / resize feeds
+  baseUrl?: string; // document URL: fills location and resolves relative fetches
 }
 
 // --- Compose + override ------------------------------------------------------------------------
@@ -572,90 +573,117 @@ export interface Session {
   update(now?: number): void;
 }
 
+// Core compiles without DOM types. Every WinterTC runtime provides URL.
+type Location = Record<
+  "href" | "protocol" | "host" | "hostname" | "port" | "pathname" | "search" | "hash" | "origin",
+  string
+>;
+declare const URL: new (url: string, base?: Location) => Location;
+
+/** What install reads from the runtime, by name so that a bundler can see it. */
+interface Runtime {
+  readonly navigator?: Record<
+    "userAgent" | "language" | "languages" | "hardwareConcurrency" | "onLine" | "gpu",
+    unknown
+  >;
+  readonly performance?: { now(): number };
+  readonly AudioContext?: unknown;
+}
+
 export function install(
   platform: Platform,
   optional: Optional = {},
   g: Globals = globalThis as Globals,
 ): Session {
-  g.requestAnimationFrame = platform.raf.requestAnimationFrame;
-  g.cancelAnimationFrame = platform.raf.cancelAnimationFrame;
-  Object.defineProperty(g, "devicePixelRatio", {
+  // `window` is the host's object with every installed API on it. The global
+  // object is never stored or passed as a value: a bundler can then see which
+  // runtime APIs the program uses and remove the rest. Globals forward to the
+  // host's object so viewport changes stay visible.
+  const hostWindow = platform.window as unknown as Globals;
+  const runtime = g as Runtime;
+  // Runtimes keep these fields on the prototype, so copy them by name.
+  const { userAgent, language, languages, hardwareConcurrency, onLine, gpu } =
+    runtime.navigator ?? {};
+  const navigator: Globals = {
+    ...Object.fromEntries(
+      Object.entries({ userAgent, language, languages, hardwareConcurrency, onLine, gpu }).filter(
+        ([, value]) => value !== undefined,
+      ),
+    ),
+    ...platform.navigator,
+  };
+  const { window } = platform;
+  Object.assign(g, {
+    addEventListener: window.addEventListener,
+    removeEventListener: window.removeEventListener,
+    dispatchEvent: window.dispatchEvent,
+  });
+  const metric = (name: "innerWidth" | "innerHeight" | "devicePixelRatio") => ({
     configurable: true,
     enumerable: true,
-    get: () => platform.window.devicePixelRatio,
-  });
-  // The location stub accepts assignments without navigating.
-  const location = {
-    href: "about:blank",
-    protocol: "about:",
-    host: "",
-    hostname: "",
-    port: "",
-    pathname: "blank",
-    search: "",
-    hash: "",
-    origin: "null",
-    assign: (): void => {},
-    replace: (): void => {},
-    reload: (): void => {},
-    toString(): string {
-      return this.href;
+    get: () => window[name],
+    set: (value: number) => {
+      window[name] = value;
     },
-  };
-  g.window = {
-    ...platform.window,
-    location,
+  });
+  Object.defineProperty(g, "innerWidth", metric("innerWidth"));
+  Object.defineProperty(g, "innerHeight", metric("innerHeight"));
+  Object.defineProperty(g, "devicePixelRatio", metric("devicePixelRatio"));
+  // Older audio code reads the prefixed constructor.
+  const AudioContext = optional.audio?.AudioContext ?? runtime.AudioContext;
+  const { fetch } = platform.net;
+  // The location stub accepts assignments without navigating.
+  const base = optional.baseUrl === undefined ? undefined : new URL(optional.baseUrl);
+  const apis: Globals = {
+    window: hostWindow,
+    self: hostWindow,
+    document: platform.document,
+    location: {
+      href: base?.href ?? "about:blank",
+      protocol: base?.protocol ?? "about:",
+      host: base?.host ?? "",
+      hostname: base?.hostname ?? "",
+      port: base?.port ?? "",
+      pathname: base?.pathname ?? "blank",
+      search: base?.search ?? "",
+      hash: base?.hash ?? "",
+      origin: base?.origin ?? "null",
+      assign: (): void => {},
+      replace: (): void => {},
+      reload: (): void => {},
+      toString: (): string => base?.href ?? "about:blank",
+    },
     requestAnimationFrame: platform.raf.requestAnimationFrame,
     cancelAnimationFrame: platform.raf.cancelAnimationFrame,
+    reportError: (error: unknown): void => {
+      const message = error instanceof Error ? error.message : String(error);
+      platform.window.dispatchEvent(makeEvent("error", { error, message }, platform.window));
+    },
+    Image: platform.images.Image,
+    createImageBitmap: platform.images.createImageBitmap,
+    fetch: base
+      ? (input: unknown, init?: unknown) =>
+          fetch((typeof input === "string" ? new URL(input, base).href : input) as string, init)
+      : fetch,
+    TextDecoder: platform.net.TextDecoder,
+    XMLHttpRequest: platform.net.XMLHttpRequest,
+    ProgressEvent: platform.net.ProgressEvent,
+    ...(optional.xml && { DOMParser: optional.xml.DOMParser }),
+    ...optional.video,
+    ...optional.audio?.constructors,
+    ...(AudioContext ? { AudioContext, webkitAudioContext: AudioContext } : {}),
+    ...(optional.wasm && { WebAssembly: optional.wasm.WebAssembly }),
   };
-  // Preserve live viewport dimensions when a host resizes the window.
-  for (const k of ["innerWidth", "innerHeight", "devicePixelRatio"] as const) {
-    Object.defineProperty(g.window, k, {
-      get: () => platform.window[k],
-      configurable: true,
-      enumerable: true,
-    });
-  }
-  g.location = location;
-  g.document = platform.document;
-  // Some hosts expose navigator as a configurable getter without a setter.
+  Object.assign(g, apis);
+  // Some runtimes define navigator without a setter.
   Object.defineProperty(g, "navigator", {
     configurable: true,
     enumerable: true,
     writable: true,
-    value: { ...(g.navigator as object | undefined), ...platform.navigator },
+    value: navigator,
   });
-
-  g.Image = platform.images.Image;
-  g.createImageBitmap = platform.images.createImageBitmap;
-
-  g.fetch = platform.net.fetch;
-  g.TextDecoder = platform.net.TextDecoder;
-  g.XMLHttpRequest = platform.net.XMLHttpRequest;
-  g.ProgressEvent = platform.net.ProgressEvent;
-
-  // optional modules
-  if (optional.xml) {
-    g.DOMParser = optional.xml.DOMParser;
-  }
-  if (optional.video) {
-    Object.assign(g, optional.video);
-  }
-  if (optional.audio) {
-    Object.assign(g, optional.audio.constructors);
-    Object.assign(g.window as Globals, optional.audio.constructors);
-    g.AudioContext = optional.audio.AudioContext;
-  }
-  // Audio users may read either constructor name on the window.
-  const audioCtor = (g as { AudioContext?: unknown }).AudioContext;
-  if (audioCtor) {
-    (g.window as Record<string, unknown>).AudioContext = audioCtor;
-    (g.window as Record<string, unknown>).webkitAudioContext = audioCtor;
-    (g as Record<string, unknown>).webkitAudioContext = audioCtor;
-  }
-  if (optional.wasm) {
-    g.WebAssembly = optional.wasm.WebAssembly;
-  }
+  Object.assign(hostWindow, apis, { navigator });
+  if (runtime.performance) hostWindow.performance = runtime.performance;
 
   // input (optional): ubrowser owns the dispatch. Build the sinks that map each feed's typed emit to
   // (DOM event, target), route pointer capture to the OS, and wire navigator.getGamepads. pumpInput()
@@ -722,8 +750,7 @@ export function install(
   }
   if (input?.gamepad) {
     const gp = input.gamepad;
-    (g.navigator as { getGamepads?: () => (GamepadLike | null)[] }).getGamepads = () =>
-      gp.snapshot();
+    navigator.getGamepads = () => gp.snapshot();
   }
   const pumpInput = (): void => {
     input?.pump?.(); // fill all queues once before any feed drains (prevents per-drain re-poll lag)
@@ -736,10 +763,7 @@ export function install(
   // The clock for rAF timestamps. performance is WinterCG (the runtime ships it, or a preset wires
   // it); core stays environment-agnostic and never reaches for a runtime-specific clock. If a
   // bespoke runtime lacks performance, the host passes an explicit timestamp to update().
-  const clockNow = (): number => {
-    const perf = g.performance as { now?: () => number } | undefined;
-    return perf?.now?.() ?? 0;
-  };
+  const clockNow = (): number => runtime.performance?.now() ?? 0;
 
   return {
     canvas: platform.canvas,

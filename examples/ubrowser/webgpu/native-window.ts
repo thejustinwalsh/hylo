@@ -2,6 +2,7 @@ import { dlopen, ptr, type Pointer } from "bun:ffi";
 import { join } from "node:path";
 import { libraryDirectory } from "./host-paths.ts";
 import { asPointer } from "./ffi-pointer.ts";
+import { keyFromSdl, type NativeKey } from "./keys.ts";
 
 const ffi = dlopen(join(libraryDirectory, "libhylo_webgpu_window.dylib"), {
   hylo_window_error: { args: [], returns: "cstring" },
@@ -13,6 +14,8 @@ const ffi = dlopen(join(libraryDirectory, "libhylo_webgpu_window.dylib"), {
   hylo_window_set_visible: { args: ["ptr", "bool"], returns: "i32" },
   hylo_window_hidden: { args: ["ptr"], returns: "i32" },
   hylo_window_pointer: { args: ["ptr", "ptr"], returns: "u32" },
+  hylo_window_next_key: { args: ["ptr", "ptr"], returns: "i32" },
+  hylo_window_push_key: { args: ["ptr", "u32", "bool"], returns: "i32" },
   hylo_window_request_adapter: { args: ["ptr"], returns: "ptr" },
   hylo_window_preferred_format: { args: ["ptr"], returns: "u32" },
   hylo_window_configure: { args: ["ptr", "ptr", "u32", "u64", "u32"], returns: "i32" },
@@ -50,6 +53,7 @@ export class NativeWindow {
   #sizes = new Int32Array(4);
   #xy = new Float32Array(2);
   #texture = new BigUint64Array(1);
+  #key = new Uint32Array(5);
 
   constructor(instance: Pointer, options: { title: string; width: number; height: number }) {
     const title = Buffer.from(options.title + "\0");
@@ -95,6 +99,19 @@ export class NativeWindow {
   pointer() {
     const buttons = native.hylo_window_pointer(this.handle, ptr(this.#xy));
     return { clientX: this.#xy[0]!, clientY: this.#xy[1]!, buttons };
+  }
+
+  /** Take the keys received by the last pump, oldest first. */
+  *keys(): Generator<NativeKey> {
+    while (native.hylo_window_next_key(this.handle, ptr(this.#key))) {
+      const [scancode, keycode, modifiers, down, repeat] = this.#key;
+      yield keyFromSdl(scancode!, keycode!, modifiers!, down !== 0, repeat !== 0);
+    }
+  }
+
+  /** Queue a key press or release through SDL, for scripted runs. */
+  pushKey(scancode: number, down: boolean): void {
+    check(native.hylo_window_push_key(this.handle, scancode, down));
   }
 
   requestAdapter(): Pointer {

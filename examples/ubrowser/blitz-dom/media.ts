@@ -1,0 +1,74 @@
+import { createCanvasTracer } from "./canvas-trace.mjs";
+import { decodeImage, DomElement, type DomDocument } from "./dom.ts";
+
+const tracer = createCanvasTracer();
+
+/**
+ * The window's WebGPU canvas, or a 2D canvas baked by bake.mjs. A 2D context
+ * here only records what the game draws, to find the image the build saved.
+ */
+export class CanvasElement extends DomElement {
+  width = 300;
+  height = 150;
+  #context?: object;
+  #traced?: object;
+
+  constructor(
+    document: DomDocument,
+    handle: number,
+    private readonly createContext: (canvas: CanvasElement) => object,
+  ) {
+    super(document, handle);
+  }
+  getContext(type: string): object | null {
+    if (type === "webgpu" && !this.#traced)
+      return (this.#context ??= this.createContext(this));
+    if (type === "2d" && !this.#context) return (this.#traced ??= tracer.trace(this));
+    return null;
+  }
+  /** Identifies the current 2D drawing, or undefined for a WebGPU canvas. */
+  get drawing(): string | undefined {
+    return tracer.key(this);
+  }
+}
+
+/** Decodes for texture uploads. Blitz does not paint these images. */
+export class ImageElement extends DomElement {
+  width = 0;
+  height = 0;
+  complete = true;
+  crossOrigin: string | null = null;
+  /** Straight-alpha RGBA, present after the load event. */
+  data?: Uint8Array;
+  #src = "";
+
+  get naturalWidth() {
+    return this.width;
+  }
+  get naturalHeight() {
+    return this.height;
+  }
+  get src() {
+    return this.#src;
+  }
+  set src(url: string) {
+    this.#src = url;
+    this.complete = false;
+    void this.#load(url);
+  }
+  async #load(url: string) {
+    let type = "load";
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`${response.status} ${url}`);
+      const image = decodeImage(new Uint8Array(await response.arrayBuffer()));
+      if (this.#src === url) Object.assign(this, image);
+    } catch (error) {
+      console.warn("Image failed to load:", error);
+      type = "error";
+    }
+    if (this.#src !== url) return;
+    this.complete = true;
+    this.invoke({ type, target: this, preventDefault() {}, stopPropagation() {} });
+  }
+}
