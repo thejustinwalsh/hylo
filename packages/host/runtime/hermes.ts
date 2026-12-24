@@ -3,12 +3,12 @@
 // A Hermes app links its C functions, so there is no library to open: the build
 // makes one checked call for each function of the tables (hermes/externs.ts).
 import type { Pointer } from "bun:ffi";
-import { dlopen, ptr } from "./hermes/bun-ffi.ts";
+import { CString, dlopen, ptr, toArrayBuffer } from "./hermes/bun-ffi.ts";
 import { native } from "./hermes/native.ts";
 import type { NativeType, Symbols } from "./symbols.ts";
 
 export type { Pointer };
-export { ptr };
+export { CString, ptr, toArrayBuffer };
 export const availableParallelism = native.parallelism;
 
 interface Results {
@@ -18,6 +18,7 @@ interface Results {
   u32: number;
   u64: bigint;
   f32: number;
+  f64: number;
   bool: boolean;
   void: undefined;
 }
@@ -27,6 +28,7 @@ interface Arguments {
   u32: number;
   u64: number | bigint;
   f32: number;
+  f64: number;
   bool: boolean;
 }
 type ArgumentsOf<Types extends readonly NativeType[]> = {
