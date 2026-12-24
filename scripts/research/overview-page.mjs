@@ -3,6 +3,7 @@ import { performance, gcPerformance, gcEvidencePath, evidencePath } from "./vect
 import { reusePerformance, reuseEvidencePath } from "./reuse-evidence.mjs";
 import { vectorExample } from "./optimizations.mjs";
 import { pluginResearch } from "./plugin-research.mjs";
+import { bundlerImpact } from "./bundler-research.mjs";
 import { ubrowserResearch } from "./ubrowser-research.mjs";
 import { test262Research } from "./test262-research.mjs";
 import { nativeResearch, shaderResearch } from "./compiler-research.mjs";
@@ -45,6 +46,12 @@ const tools = [
     "Shader compiler",
     "Compile eligible three.js TSL material graphs to GPU shader binaries before rendering.",
     `${sharedShader.impact}. Reuse precompiled shader artifacts through the runtime adapter.`,
+  ],
+  [
+    "bundler",
+    "App bundler",
+    "Build a WebGPU game made with Vite into a macOS app without changing the game's source.",
+    `${bundlerImpact} in the Match-3D example.`,
   ],
   [
     "ubrowser",
@@ -94,7 +101,7 @@ export const overviewPage = {
   nav: "Overview",
   title: "TypeScript compiler and runtime toolkit",
   intro:
-    "Hylo is an experimental toolchain for TypeScript and JavaScript graphics applications on the web and in native hosts. It optimizes JavaScript during builds, compiles TypeScript to native executables and bakes three.js materials into GPU shaders. The runtime library helps host browser-oriented applications, and the research tools measure correctness and performance.",
+    "Hylo is an experimental toolchain for TypeScript and JavaScript graphics applications on the web and in native hosts. It optimizes JavaScript during builds, compiles TypeScript to native executables, bakes three.js materials into GPU shaders and builds web games into macOS apps. The runtime library helps host browser-oriented applications, and the research tools measure correctness and performance.",
   demo: "Optimize vector arithmetic",
   inLabel: "TypeScript (loop body)",
   outLabel: "Hylo-emitted JavaScript",

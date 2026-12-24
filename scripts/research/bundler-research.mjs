@@ -1,0 +1,115 @@
+import { readFileSync } from "node:fs";
+import { resolveWindowAccess } from "../../packages/bundler/src/window-access.ts";
+
+const scenes = readFileSync("examples/match-3d/hylo-shaders/scenes.ts", "utf8");
+const splash = readFileSync("packages/bundler/src/splash.html", "utf8");
+const repo = "https://github.com/thejustinwalsh/hylo";
+
+function excerpt(source, start, end) {
+  const from = source.indexOf(start);
+  const to = source.indexOf(end, from);
+  if (from < 0 || to < from) throw new Error("Bundler example excerpt not found: " + start);
+  return source.slice(from, to).replace(/^ {2}/gm, "").trim();
+}
+
+const page = `const size = window.innerWidth;
+window.__game = () => game;
+if (typeof window !== "undefined") {
+  start(window.devicePixelRatio);
+}`;
+const rewritten = resolveWindowAccess(page);
+if (rewritten.dynamic.length) throw new Error("The window example is not static");
+
+export const bundlerImpact = "No shader compiles while Match-3D plays from its prepared set";
+
+export const bundlerResearch = [
+  {
+    id: "shader-stalls",
+    title: "Prepare shaders before the game starts",
+    description:
+      "The first use of a shader stops a frame while Metal compiles it. Play the game once, or script its scenes, and Hylo records every pipeline it creates. The app then makes those pipelines behind a loading screen.",
+    impact: bundlerImpact,
+    detail:
+      "The verifier plays the built game and fails if the app compiles a shader library or a pipeline. A second check hides three objects from the first frame. They needed three pipelines when they appeared, and none after the bundled three.js prepared them, with the same pixels.",
+    inLabel: "Recording script (excerpt)",
+    input: excerpt(scenes, '  await step("menu"', '  await step("every gem"'),
+    outLabel: "Verifier result",
+    output: `Match-3D, prepared shaders
+  libraries compiled during play   0
+  pipelines compiled during play   0
+
+Hidden objects, when first shown
+  pipelines without preparation    3
+  pipelines with preparation       0`,
+    source: "examples/match-3d/hylo-shaders/scenes.ts",
+    reference: "packages/bundler/verify.ts",
+  },
+  {
+    id: "native-build",
+    title: "Build an app from a web project",
+    description:
+      "Give Hylo the folder that has your game's index.html. It runs the project's own Vite config, then compiles the page's code and the native host into one executable.",
+    impact: "One folder that runs without a browser or Node",
+    detail:
+      "Match-3D's source has no Hylo code. The bundler draws canvas textures into image files during the build, copies the Google Fonts that the page names, and compiles the code with Bun. The verifier moves the finished app to another folder and plays it there.",
+    inLabel: "Command",
+    input: "hylo build examples/match-3d",
+    outLabel: "App folder",
+    output: `match-3d      The game, its styles and the host
+lib/          WebGPU, window and document libraries
+shaders/      Recorded shaders and pipelines
+resources/    Images, fonts and other assets`,
+    source: "packages/bundler/src/build.ts",
+    reference: "packages/bundler/verify.ts",
+  },
+  {
+    id: "loading-screen",
+    title: "Use your own loading screen",
+    description:
+      "Put hylo-splash.html beside index.html to replace the built-in loading screen. It is an HTML and CSS page, and the app sets its progress as a CSS variable.",
+    impact: "The loading screen stays until the game draws its first smooth frames",
+    detail:
+      "The window opens when the loading screen is drawn. The game's first frames run out of sight, and the screen closes after one of them takes less than 40 ms. Run hylo splash to see the page with made-up progress.",
+    inLabel: "The built-in page (excerpt)",
+    input:
+      excerpt(splash, "    .bar {", "  </style>") +
+      "\n\n" +
+      excerpt(splash, "    <h1", "  </body>"),
+    outLabel: "Set by the app",
+    output: `--progress        0 to 1
+data-state        loading, then ready
+[data-title]      The game's title
+[data-progress]   The progress as a percentage`,
+    source: "packages/bundler/src/splash.html",
+    reference: "packages/bundler/test/splash.test.ts",
+  },
+  {
+    id: "window-access",
+    title: "Keep unused runtime code out of the app",
+    description:
+      "Bun can leave out the runtime features that a program never names. Web code often reads them through window, which hides the names, so the bundler points each use at the global object.",
+    impact: "Static window access becomes direct global access",
+    detail:
+      "The build warns about each place that reads the window by a name known only at run time. Those places can keep features in the app that it does not use. This output comes from the bundler's own rewrite.",
+    inLabel: "Page code",
+    input: page,
+    outLabel: "Code that Bun compiles",
+    output: rewritten.code,
+    source: "packages/bundler/src/window-access.ts",
+    reference: "packages/bundler/test/window-access.test.ts",
+  },
+];
+
+export function bundlerHero() {
+  return `<figure class="recording"><video controls playsinline muted loop preload="none" poster="match-3d.jpg" width="1600" height="582" aria-label="The same Match-3D game in Chrome on the left and in the Hylo app on the right"><source src="match-3d.mp4" type="video/mp4"></video>
+    <figcaption>Match-3D in Chrome (left) and as a Hylo app (right). Both windows were recorded together on one Mac, with the same pieces and the same scripted moves. No sound.</figcaption></figure>`;
+}
+
+export function bundlerRun() {
+  const command = (label, code) =>
+    `<p>${label}</p><div class="step"><pre><code>${code}</code></pre><button type="button" aria-label="Copy command">Copy</button></div>`;
+  return `<section class="optimizer-setup"><h2>Run it on your game</h2>
+  <p>Point Hylo at the folder that has your game's <code>index.html</code>. The game must draw with WebGPU. <a href="#try">Set up a checkout first</a>, because the bundler is not on npm yet.</p>
+  ${command("Build the app. It goes in the game's dist-native folder.", "bun run hylo build path/to/your-game")}
+  ${command("Play the game once to record its shaders. The next build prepares them.", "bun run hylo record path/to/your-game")}</section>`;
+}

@@ -13,7 +13,7 @@
  <a class="brand" href="index.html"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true" fill="none"><path d="M4 3v26M28 3v26" stroke="#58dfcc" stroke-width="4"/><path d="M4 8l12 8 12-8M4 24l12-8 12 8" stroke="#bb89ff" stroke-width="3.5"/></svg> Hylo<span>Compiler research</span></a>
  <div class="utility"><a href="#try">Quickstart</a><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute</a><a class="source" href="https://github.com/thejustinwalsh/hylo">GitHub ↗</a></div>
 </div>
-<nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html" aria-current="page">Shaders</a><a href="native.html">Native compiler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
+<nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html" aria-current="page">Shaders</a><a href="native.html">Native compiler</a><a href="bundler.html">App bundler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
 <main class="wrap"><article id="shaders">
 <div class="lead">
  <div><h1>Shader compiler</h1><p>Hylo compiles three.js TSL material graphs into GPU shader binaries ahead of time. It reuses shared computations within a shader and resolves precompiled artifacts by graph key, moving eligible shader compilation out of program creation.</p>
@@ -25,6 +25,7 @@
     <p class="chart-note">three.js r184 · both binaries validated with spirv-val. Emitted code size and operation counts.</p>
     <a class="chart-link" href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/shader-research/reference.json">Source, both emitted shaders and validation measurements ↗</a></figure></div>
 </div>
+
 
 
 
