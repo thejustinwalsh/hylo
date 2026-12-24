@@ -4,6 +4,7 @@ import { CString, dlopen, ptr, toArrayBuffer, type Pointer } from "bun:ffi";
 import { domLibrary } from "../webgpu/host-paths.ts";
 import { asPointer } from "../webgpu/ffi-pointer.ts";
 import { existsSync } from "node:fs";
+import type { MutationObserver, ResizeObserver } from "./observers.ts";
 import type { UbEvent } from "../../../packages/ubrowser/core.ts";
 
 const { symbols: native } = dlopen(
@@ -27,6 +28,8 @@ const { symbols: native } = dlopen(
     dom_parent: { args: ["ptr", "u32"], returns: "u32" },
     dom_children: { args: ["ptr", "u32", "ptr", "usize"], returns: "usize" },
     dom_query: { args: ["ptr", "u32", "ptr", "usize", "ptr", "usize"], returns: "usize" },
+    dom_computed: { args: ["ptr", "u32", "ptr", "usize", "ptr"], returns: "ptr" },
+    dom_visible: { args: ["ptr", "u32", "u32"], returns: "bool" },
     dom_rect: { args: ["ptr", "u32", "ptr"], returns: "void" },
     dom_pointer: { args: ["ptr", "f32", "f32", "bool"], returns: "u32" },
     dom_focus: { args: ["ptr", "u32"], returns: "void" },
@@ -54,6 +57,12 @@ export interface Backdrop {
   opacity: number;
   /** Four rows of five, for straight-alpha RGBA and a constant. */
   color: number[];
+  /** The border box in the element's coordinates: left, top, right and bottom. */
+  shape: number[];
+  /** Corner radii, from the top left clockwise. */
+  radii: number[];
+  /** An affine matrix from device pixels to the element's coordinates. */
+  inverse: number[];
 }
 
 /** Decode PNG, JPEG or WebP to straight-alpha RGBA. */
@@ -110,13 +119,33 @@ export class DomNode {
     )!;
   }
   set textContent(value: unknown) {
-    native.dom_set_text(this.ownerDocument.pointer, this.handle, ...text(value ?? ""));
+    this.replaced(() =>
+      native.dom_set_text(this.ownerDocument.pointer, this.handle, ...text(value ?? "")),
+    );
+  }
+  /** Replace this node's content, and tell the observers. */
+  protected replaced(change: () => void): void {
+    const { observers } = this.ownerDocument;
+    if (!observers.size) return change();
+    const isText = this instanceof DomText;
+    const removedNodes = isText ? [] : this.childNodes;
+    const oldValue = isText ? this.textContent : null;
+    change();
+    const addedNodes = isText ? [] : this.childNodes;
+    if (!isText && !removedNodes.length && !addedNodes.length) return;
+    const type = isText ? "characterData" : "childList";
+    for (const observer of [...observers])
+      observer.notice({ type, target: this, oldValue, addedNodes, removedNodes });
   }
   appendChild<T extends DomNode>(child: T): T {
     return this.insertBefore(child, null);
   }
   insertBefore<T extends DomNode>(child: T, anchor: DomNode | null): T {
+    const { observers } = this.ownerDocument;
+    if (observers.size) child.detached();
     native.dom_insert(this.ownerDocument.pointer, this.handle, child.handle, anchor?.handle ?? 0);
+    for (const observer of [...observers])
+      observer.notice({ type: "childList", target: this, addedNodes: [child] });
     child.inserted();
     return child;
   }
@@ -147,7 +176,15 @@ export class DomNode {
     child.remove();
     return child;
   }
+  /** Tell the observers that this node leaves its parent. */
+  detached(): void {
+    const parent = this.parentNode;
+    if (!parent) return;
+    for (const observer of [...this.ownerDocument.observers])
+      observer.notice({ type: "childList", target: parent, removedNodes: [this] });
+  }
   remove(): void {
+    if (this.ownerDocument.observers.size) this.detached();
     native.dom_remove(this.ownerDocument.pointer, this.handle);
   }
   contains(node: DomNode | null): boolean {
@@ -228,13 +265,22 @@ export class DomElement extends DomNode {
     return this.getAttribute(name) !== null;
   }
   setAttribute(name: string, value: unknown): void {
-    if (this.getAttribute(name) === String(value)) return;
+    const oldValue = this.getAttribute(name);
     const { pointer } = this.ownerDocument;
-    native.dom_set_attribute(pointer, this.handle, ...text(name), ...text(value));
+    if (oldValue !== String(value))
+      native.dom_set_attribute(pointer, this.handle, ...text(name), ...text(value));
+    // A browser reports this even when the value stays the same.
+    this.#noticed(name, oldValue);
   }
   removeAttribute(name: string): void {
-    if (this.hasAttribute(name))
-      native.dom_remove_attribute(this.ownerDocument.pointer, this.handle, ...text(name));
+    const oldValue = this.getAttribute(name);
+    if (oldValue === null) return;
+    native.dom_remove_attribute(this.ownerDocument.pointer, this.handle, ...text(name));
+    this.#noticed(name, oldValue);
+  }
+  #noticed(attributeName: string, oldValue: string | null) {
+    for (const observer of [...this.ownerDocument.observers])
+      observer.notice({ type: "attributes", target: this, attributeName, oldValue });
   }
   toggleAttribute(name: string, on = !this.hasAttribute(name)): boolean {
     if (on) this.setAttribute(name, "");
@@ -346,7 +392,9 @@ export class DomElement extends DomNode {
     }));
   }
   set innerHTML(html: string) {
-    native.dom_set_inner_html(this.ownerDocument.pointer, this.handle, ...text(html));
+    this.replaced(() =>
+      native.dom_set_inner_html(this.ownerDocument.pointer, this.handle, ...text(html)),
+    );
   }
 
   querySelector(selector: string) {
@@ -361,6 +409,19 @@ export class DomElement extends DomNode {
     native.dom_rect(this.ownerDocument.pointer, this.handle, out);
     const [x, y, width, height] = out as unknown as [number, number, number, number];
     return { x, y, width, height, left: x, top: y, right: x + width, bottom: y + height };
+  }
+  /** Whether the element has a box, and optionally whether CSS lets it show. */
+  checkVisibility(
+    options: {
+      visibilityProperty?: boolean;
+      checkVisibilityCSS?: boolean;
+      opacityProperty?: boolean;
+      checkOpacity?: boolean;
+    } = {},
+  ): boolean {
+    const visibility = options.visibilityProperty || options.checkVisibilityCSS ? 1 : 0;
+    const opacity = options.opacityProperty || options.checkOpacity ? 2 : 0;
+    return native.dom_visible(this.ownerDocument.pointer, this.handle, visibility | opacity);
   }
   // Border widths are not subtracted from the client size.
   get clientWidth() {
@@ -411,9 +472,28 @@ export class DomElement extends DomNode {
   }
 }
 
+/** The styles that apply to an element. They stay current, as in a browser. */
+export function getComputedStyle(element: DomElement): Record<string, unknown> {
+  const { ownerDocument, handle } = element;
+  const value = (name: string) =>
+    ownerDocument.read((len) =>
+      native.dom_computed(ownerDocument.pointer, handle, ...text(name), len),
+    ) ?? "";
+  return new Proxy({} as Record<string, unknown>, {
+    get: (_, key) =>
+      typeof key !== "string"
+        ? undefined
+        : key === "getPropertyValue"
+          ? value
+          : value(key === "cssFloat" ? "float" : kebab(key)),
+  });
+}
+
 export class DomDocument {
   readonly pointer: Pointer;
   readonly pinned = new Set<DomNode>();
+  readonly observers = new Set<MutationObserver>();
+  readonly resizeObservers = new Set<ResizeObserver>();
   readonly root: DomNode;
   activeElement: DomElement | null = null;
   #wrappers = new Map<number, WeakRef<DomNode>>();
@@ -535,12 +615,19 @@ export class DomDocument {
   }
   /** Write a layer's premultiplied RGBA to `pixels`, if it changed. */
   layer(index: number, pixels: Uint8Array): { changed: boolean; backdrop?: Backdrop } {
-    const values = new Float32Array(26);
+    const values = new Float32Array(40);
     const changed = native.dom_layer(this.pointer, index, values, ptr(pixels), pixels.length);
-    const [left, top, right, bottom, blur, opacity, ...color] = values as unknown as number[];
+    const [left, top, right, bottom, blur, opacity, ...rest] = values as unknown as number[];
     if (blur! < 0) return { changed };
     const area = { left: left!, top: top!, right: right!, bottom: bottom! };
-    return { changed, backdrop: { area, blur: blur!, opacity: opacity!, color } };
+    const [color, shape, radii, inverse] = [
+      rest.slice(0, 20),
+      rest.slice(20, 24),
+      rest.slice(24, 28),
+      rest.slice(28),
+    ] as const;
+    const backdrop = { area, blur: blur!, opacity: opacity!, color, shape, radii, inverse };
+    return { changed, backdrop };
   }
   close() {
     if (this.#closed) return;

@@ -11,9 +11,10 @@ import { createHost } from "../webgpu/host.ts";
 import { openShaders } from "../webgpu/shader-cache.ts";
 import { audio } from "../webgpu/audio/provider.ts";
 import { quit } from "./quit.ts";
-import { DomDocument, DomElement, type DomEvent } from "./dom.ts";
+import { DomDocument, DomElement, type DomEvent, getComputedStyle } from "./dom.ts";
 import { patchWgpuBun } from "./gpu.ts";
 import { CanvasElement, ImageElement, setMeasurements } from "./media.ts";
+import { checkSizes, MutationObserver, ResizeObserver } from "./observers.ts";
 import { Overlay } from "./overlay.ts";
 import { recordShaders } from "./record-shaders.ts";
 import type { Recorder } from "./record.ts";
@@ -236,6 +237,9 @@ export function openPage(options: PageOptions) {
     HTMLElement: DomElement,
     HTMLCanvasElement: CanvasElement,
     HTMLImageElement: ImageElement,
+    MutationObserver,
+    ResizeObserver,
+    getComputedStyle,
   });
 
   const frames = { count: 0, painted: 0, paint: 0, script: 0 };
@@ -258,6 +262,7 @@ export function openPage(options: PageOptions) {
   let overlay: Overlay | undefined;
   let recorder: Recorder | undefined;
   canvas.present = () => {
+    checkSizes(document, scale());
     if (!rendered) return;
     rendered = false;
     overlay ??= new Overlay(host.device!, host.gpu.getPreferredCanvasFormat());
@@ -344,6 +349,24 @@ export function openPage(options: PageOptions) {
     await splash.work;
   }
 
+  /**
+   * Run one frame as a task of its own. A browser never starts a frame between two promise
+   * callbacks, and three.js relies on that while it compiles materials.
+   */
+  function frame<T>(wait: number, work: () => T): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const start = () => {
+        try {
+          resolve(work());
+        } catch (error) {
+          reject(error);
+        }
+      };
+      if (wait > 1) setTimeout(start, wait);
+      else setImmediate(start);
+    });
+  }
+
   /** Run the page out of sight until it draws smoothly. Then put it in the window. */
   async function firstFrames() {
     loading = false;
@@ -351,13 +374,17 @@ export function openPage(options: PageOptions) {
     const limit = performance.now() + 30_000;
     let drawn = 0;
     while (!errors.length && performance.now() < limit) {
-      const before = performance.now();
       const count = frames.count;
-      if (host.step(session, before, true) === "closed") quit(0);
+      const { step, time } = await frame(0, () => {
+        const before = performance.now();
+        const step = host.step(session, before, true);
+        return { step, time: performance.now() - before };
+      });
+      if (step === "closed") quit(0);
       if (frames.count > count) drawn++;
       // The first frames also upload textures and geometry. Give up on a page that stays slow.
-      if (drawn > 1 && (performance.now() - before < 40 || drawn > 20)) break;
-      await (splash ? splash.tick() : new Promise((next) => setImmediate(next)));
+      if (drawn > 1 && (time < 40 || drawn > 20)) break;
+      await splash?.tick();
     }
     if (splash) {
       splash.ready();
@@ -396,16 +423,19 @@ export function openPage(options: PageOptions) {
 
     trace?.start();
     let saved = started;
+    let wait = 0;
     while (!done && performance.now() - started < seconds * 1000) {
       // While someone edits the game, an error is not the end of the session.
       if (errors.length && !options.dev) break;
-      const before = performance.now();
-      const paintBefore = frames.paint;
-      const step = host.step(session, before);
+      const { before, step, time, paint } = await frame(wait, () => {
+        const before = performance.now();
+        const paintBefore = frames.paint;
+        const step = host.step(session, before);
+        return { before, step, time: performance.now() - before, paint: frames.paint - paintBefore };
+      });
       if (step === "closed") break;
-      const time = performance.now() - before;
       frames.script += time;
-      gameTimes.push(time - (frames.paint - paintBefore));
+      gameTimes.push(time - paint);
       trace?.endFrame(time);
       if (pipelines && before - saved > 2000) {
         saved = before;
@@ -413,8 +443,7 @@ export function openPage(options: PageOptions) {
       }
       await recorder?.settle();
       // Presentation waits for the display. Off screen or behind another window, pace at 60 Hz.
-      const wait = offscreen || step === "skipped" ? 1000 / 60 - (performance.now() - before) : 0;
-      await new Promise((next) => (wait > 1 ? setTimeout(next, wait) : setImmediate(next)));
+      wait = offscreen || step === "skipped" ? 1000 / 60 - (performance.now() - before) : 0;
     }
     void script;
     const elapsed = (performance.now() - started) / 1000;

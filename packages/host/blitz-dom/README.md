@@ -6,6 +6,7 @@ Blitz owns the HTML and CSS, the game's WebGPU canvas renders through wgpu, and 
 bash ../webgpu/setup.sh
 npm --prefix ../webgpu/audio ci --ignore-scripts
 npm --prefix ../dom-composition ci --ignore-scripts
+bash patch-crates.sh
 cargo build --release --locked
 node bake.mjs path/to/dist/index.html
 ./run.sh path/to/dist/index.html

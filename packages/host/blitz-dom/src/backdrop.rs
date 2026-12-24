@@ -8,10 +8,10 @@ use anyrender::{
     filters::FilterEffect,
     recording::RenderCommand::{self, PopLayer, PushClipLayer, PushLayer, PushMaskLayer},
 };
-use peniko::kurbo::{Rect, Shape};
+use peniko::kurbo::{Affine, BezPath, PathEl, Rect, Shape};
 
 /// What the host does to its picture before it draws a layer. The C ABI copies
-/// this as 26 floats.
+/// this as 40 floats.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Backdrop {
@@ -22,6 +22,40 @@ pub struct Backdrop {
     pub opacity: f32,
     /// Four rows of five, for straight-alpha RGBA and a constant.
     pub color: [f32; 20],
+    /// The element's border box in its own coordinates, and the radius of each
+    /// corner from the top left clockwise.
+    pub shape: [f32; 4],
+    pub radii: [f32; 4],
+    /// From device pixels to those coordinates.
+    pub inverse: [f32; 6],
+}
+
+/// The corner radii of a border box path. An elliptical corner gives its smaller radius.
+fn corner_radii(path: &BezPath) -> [f32; 4] {
+    let bounds = path.bounding_box();
+    let mut near = [(f64::MAX, f64::MAX); 4];
+    for element in path.elements() {
+        let point = match *element {
+            PathEl::MoveTo(p) | PathEl::LineTo(p) | PathEl::QuadTo(_, p) => p,
+            PathEl::CurveTo(_, _, p) => p,
+            PathEl::ClosePath => continue,
+        };
+        let sides = [
+            (bounds.x0, bounds.y0),
+            (bounds.x1, bounds.y0),
+            (bounds.x1, bounds.y1),
+            (bounds.x0, bounds.y1),
+        ];
+        for ((x, y), near) in sides.into_iter().zip(&mut near) {
+            if (point.y - y).abs() < 0.01 {
+                near.0 = near.0.min((point.x - x).abs());
+            }
+            if (point.x - x).abs() < 0.01 {
+                near.1 = near.1.min((point.y - y).abs());
+            }
+        }
+    }
+    near.map(|(x, y)| x.min(y) as f32)
 }
 
 const IDENTITY: [f32; 20] = [
@@ -41,7 +75,7 @@ fn multiply(next: &[f32; 20], first: &[f32; 20]) -> [f32; 20] {
 }
 
 impl Backdrop {
-    fn new(filter: &Filter, area: Rect, opacity: f32, scale: f32) -> Self {
+    fn new(filter: &Filter, area: Rect, opacity: f32, scale: f32, path: &BezPath, at: Affine) -> Self {
         let (mut variance, mut color) = (0., IDENTITY);
         for node in filter.nodes() {
             match &node.effect {
@@ -52,8 +86,16 @@ impl Backdrop {
                 _ => {}
             }
         }
-        let area = [area.x0, area.y0, area.x1, area.y1].map(|edge| edge as f32);
-        Self { area, blur: variance.sqrt() * scale, opacity, color }
+        let edges = |rect: Rect| [rect.x0, rect.y0, rect.x1, rect.y1].map(|edge| edge as f32);
+        Self {
+            area: edges(area),
+            blur: variance.sqrt() * scale,
+            opacity,
+            color,
+            shape: edges(path.bounding_box()),
+            radii: corner_radii(path),
+            inverse: at.inverse().as_coeffs().map(|value| value as f32),
+        }
     }
 }
 
@@ -87,7 +129,14 @@ pub fn split(scene: Scene, page: Rect, scale: f32) -> Vec<Layer> {
                         }
                     }
                     if area.width() >= 1. && area.height() >= 1. && layer.alpha > 0. {
-                        let backdrop = Backdrop::new(&filter, area, layer.alpha, scale);
+                        let backdrop = Backdrop::new(
+                            &filter,
+                            area,
+                            layer.alpha,
+                            scale,
+                            &layer.clip,
+                            layer.transform,
+                        );
                         current.scene.commands.extend(open.iter().map(|_| PopLayer));
                         let mut next = Scene::with_tolerance(current.scene.tolerance);
                         next.commands.extend(open.iter().cloned());
@@ -113,7 +162,7 @@ pub fn split(scene: Scene, page: Rect, scale: f32) -> Vec<Layer> {
 mod tests {
     use super::*;
     use anyrender::{AntiAliasing, PaintScene};
-    use peniko::{BlendMode, Fill, color::palette::css::BLACK, kurbo::Affine};
+    use peniko::{BlendMode, Fill, color::palette::css::BLACK, kurbo::RoundedRect};
     use std::sync::Arc;
 
     const PAGE: Rect = Rect::new(0., 0., 100., 100.);
@@ -190,6 +239,17 @@ mod tests {
         scene.pop_layer();
         scene.pop_layer();
         assert_eq!(split(scene, PAGE, 1.).len(), 1);
+    }
+
+    #[test]
+    fn a_rounded_box_keeps_its_corners() {
+        let square = Rect::new(5., 5., 45., 25.);
+        assert_eq!(corner_radii(&square.to_path(0.1)), [0.; 4]);
+        let rounded = RoundedRect::from_rect(square, (4., 6., 8., 10.));
+        let radii = corner_radii(&rounded.to_path(0.1));
+        for (radius, expected) in radii.into_iter().zip([4., 6., 8., 10.]) {
+            assert!((radius - expected).abs() < 0.01, "{radii:?}");
+        }
     }
 
     #[test]

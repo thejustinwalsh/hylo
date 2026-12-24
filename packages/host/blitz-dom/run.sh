@@ -5,7 +5,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 webgpu="$here/../webgpu"
 native="$webgpu/node_modules/@wgpu-bun/darwin-arm64/lib"
 test -f "$here/target/release/libhylo_blitz_dom.dylib" || {
-  echo "Run cargo build --release --locked in $here first." >&2
+  echo "Run patch-crates.sh and cargo build --release --locked in $here first." >&2
   exit 1
 }
 export WGPU_BUN_IMPL=wgpu-native

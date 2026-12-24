@@ -31,6 +31,7 @@ mod backdrop;
 mod renderer;
 use backdrop::{Backdrop, Layer};
 use renderer::Renderer;
+use style::computed_values::visibility::T as Visibility;
 
 /// A canvas whose pixels are presented underneath the document. It erases what
 /// was painted before it, so the host sees the game exactly where the canvas is
@@ -477,6 +478,39 @@ api! {
         found.len()
     }
 
+    /// A property as `getComputedStyle` gives it, after flushing style and layout.
+    fn dom_computed(dom, handle: u32, name: *const u8, name_len: usize, len: *mut usize) -> *const u8 {
+        dom.layout();
+        let name = unsafe { str_arg(name, name_len) };
+        let value = dom.node(handle).map(|node| dom.doc.resolved_style_value(node, name));
+        dom.return_text(value.unwrap_or_default(), len)
+    }
+
+    /// Whether the element has a box. With flag 1 it must also have `visibility:
+    /// visible`, and with flag 2 no `opacity: 0` on it or around it.
+    fn dom_visible(dom, handle: u32, flags: u32) -> bool {
+        dom.layout();
+        let Some(id) = dom.node(handle) else { return false };
+        let mut at = Some(id);
+        while let Some(node) = at.and_then(|id| dom.doc.get_node(id)) {
+            if node.is_element() {
+                let Some(styles) = node.primary_styles() else { return false };
+                let hidden = flags & 1 != 0
+                    && node.id == id
+                    && styles.get_inherited_box().visibility != Visibility::Visible;
+                let clear = flags & 2 != 0 && styles.get_effects().opacity == 0.;
+                if styles.get_box().display.is_none() || hidden || clear {
+                    return false;
+                }
+            }
+            if node.parent.is_none() {
+                return node.id != id && !node.is_element();
+            }
+            at = node.parent;
+        }
+        false
+    }
+
     /// Border box in CSS pixels, after flushing style and layout.
     fn dom_rect(dom, handle: u32, out: *mut f64) {
         dom.layout();
@@ -552,7 +586,15 @@ api! {
     fn dom_layer(dom, index: u32, backdrop: *mut Backdrop, out: *mut u8, len: usize) -> bool {
         let index = index as usize;
         let Some(layer) = dom.layers.get(index) else { return false };
-        let none = Backdrop { area: [0.; 4], blur: -1., opacity: 0., color: [0.; 20] };
+        let none = Backdrop {
+            area: [0.; 4],
+            blur: -1.,
+            opacity: 0.,
+            color: [0.; 20],
+            shape: [0.; 4],
+            radii: [0.; 4],
+            inverse: [0.; 6],
+        };
         // SAFETY: the caller supplies space for one `Backdrop`.
         unsafe { *backdrop = layer.backdrop.unwrap_or(none) };
         if !dom.changed[index] || len != dom.size.0 as usize * dom.size.1 as usize * 4 {
