@@ -171,5 +171,46 @@ await test("console.log", () => {
   console.info("CONSOLE", 1, true, null, undefined, "text");
 });
 
+await test("numbers in the default format", () =>
+  [
+    0,
+    -0,
+    7,
+    999,
+    1000,
+    1234.5,
+    -1234567.891,
+    0.0005,
+    0.0015,
+    2.0005,
+    1e21,
+    123456789012,
+    NaN,
+    Infinity,
+    -Infinity,
+  ].map((value) => value.toLocaleString()));
+await test("numbers with digits", () => [
+  (1234.5).toLocaleString(undefined, { minimumFractionDigits: 2 }),
+  (0.125).toLocaleString(undefined, { maximumFractionDigits: 2 }),
+  (1234.5).toLocaleString(undefined, { maximumFractionDigits: 0 }),
+  (9876.5).toLocaleString(undefined, { useGrouping: false }),
+  (5).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+]);
+await test("numbers with wrong digits", () =>
+  (1).toLocaleString(undefined, { minimumFractionDigits: 3, maximumFractionDigits: 1 }));
+await test("random bytes", () => {
+  const all = new Uint8Array(4096);
+  const part = new Uint32Array(all.buffer, 16, 4);
+  const same = crypto.getRandomValues(part) === part;
+  const outside = all.subarray(0, 16).every((byte) => !byte) && all.subarray(32).every((b) => !b);
+  crypto.getRandomValues(all);
+  return [same, outside, new Set(all).size > 200];
+});
+await test("random fractions", () => crypto.getRandomValues(new Float32Array(1) as never));
+await test("a random UUID", () => {
+  const ids = Array.from({ length: 100 }, () => crypto.randomUUID());
+  const form = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
+  return [ids.every((id) => form.test(id)), new Set(ids).size];
+});
 console.log("TESTS\n" + lines.join("\n"));
 export {};

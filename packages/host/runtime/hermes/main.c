@@ -17,8 +17,12 @@ int main(int argc, char **argv) {
 #undef U
   const char *files = getenv("HYLO_FILES");
 #ifdef HYLO_SDL
+#ifdef SDL_PLATFORM_ANDROID
+  if (!files) files = "/android_asset";
+#else
   // On Apple's systems this is the folder of the app's resources.
   if (!files) files = SDL_GetBasePath();
+#endif
 #endif
   return hylo_start(units, sizeof units / sizeof *units, argc > 1 ? argv[1] : NULL, files);
 }

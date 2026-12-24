@@ -11,6 +11,7 @@ bun=${HYLO_BUN:-$out/bun}
 wgpu=${HYLO_WGPU_BUN:?the folder of wgpu-bun 29.1.0}
 . "$here/test/target.sh"
 target "$1"
+target_system "$1"
 "$root/packages/bundler/native/hermes/experiments/surface/libraries.sh" "$1"
 to="$out/$1"
 gpu="$root/.reports/gpu/$1"
@@ -44,11 +45,12 @@ done
 $cc $flags -DHYLO_SDL "-DUNITS=$units" -c "$here/main.c" -o "$to/$program-main.o"
 $cxx $flags -std=c++20 -fno-rtti -c "$here/vm.cpp" -o "$to/vm.o"
 $cxx $flags -std=c++20 -c "$here/native.cpp" -o "$to/native.o"
+$cxx $flags -std=c++20 -c "$here/system-$system.cpp" -o "$to/system.o"
 [ -f "$to/ada.o" ] || $cxx $flags -std=c++20 -c "$out/vendor/ada.cpp" -o "$to/ada.o"
 kit=UIKit
 [ "$1" != macos ] || kit=AppKit
 $cxx "$to/$program-main.o" $app "$to/externs.o" "$to/image.o" "$to/wgpu-shim.o" "$to/window.o" \
-  "$to/surface.o" "$to/vm.o" "$to/native.o" "$to/ada.o" "$library" \
+  "$to/surface.o" "$to/vm.o" "$to/native.o" "$to/system.o" "$to/ada.o" "$library" \
   "$dom/libhylo_blitz_dom.dylib" "$gpu/lib/libwgpu_native.a" \
   $link -F"$gpu" -framework SDL3 -framework Metal -framework QuartzCore -framework CoreGraphics \
   -framework $kit -Wl,-rpath,@executable_path/Frameworks "-Wl,-rpath,$gpu" "-Wl,-rpath,$dom" -o "$to/$program"

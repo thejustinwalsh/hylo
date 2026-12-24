@@ -9,6 +9,16 @@ export interface Native {
   /** The folder of the app's own files, or "". */
   files(): string;
   readFile(path: string): ArrayBuffer | undefined;
+  exists(path: string): boolean;
+  /** These return the reason of a failure. */
+  writeFile(path: string, bytes: ArrayBuffer): string | undefined;
+  makeFolder(path: string): string | undefined;
+  rename(from: string, to: string): string | undefined;
+  /** Where Android lets the app write, or "" where HOME says it. */
+  dataFolder(): string;
+  random(bytes: ArrayBuffer): void;
+  locale(): string;
+  formatNumber(value: number, leastDigits: number, mostDigits: number, grouping: boolean): string;
   address(bytes: ArrayBufferView | ArrayBuffer, offset?: number): number;
   detach(buffer: ArrayBuffer): void;
   read(kind: number, address: number): number | bigint;

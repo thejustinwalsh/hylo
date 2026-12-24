@@ -8,12 +8,14 @@ export const linkedLibraries = { wgpu: "/linked/wgpu-native", shim: "/linked/wgp
 
 Object.assign(globalThis, {
   process: {
+    // browser-state.ts picks the folder of localStorage by it.
     platform: system === "android" ? "android" : "darwin",
     arch: "arm64",
     env: {
       WGPU_BUN_IMPL: "wgpu-native",
       WGPU_NATIVE_LIB: linkedLibraries.wgpu,
       WGPU_BUN_SHIM_LIB: linkedLibraries.shim,
+      XDG_DATA_HOME: native.dataFolder() || undefined,
     } as Record<string, string | undefined>,
     memoryUsage: () => ({ rss: 0 }),
   },
@@ -27,26 +29,37 @@ const none = (name: string) => () => {
   throw new Error(`Hylo on Hermes has no ${name}`);
 };
 // node:fs
-export const existsSync = (path: string) =>
-  path === linkedLibraries.wgpu || path === linkedLibraries.shim;
-export const readFileSync = none("fs.readFileSync");
+export const existsSync = (path: string | URL) => {
+  const file = path instanceof URL ? fileURLToPath(path) : path;
+  return file === linkedLibraries.wgpu || file === linkedLibraries.shim || native.exists(file);
+};
+export function readFileSync(path: string, encoding?: "utf8"): string | Uint8Array {
+  const bytes = native.readFile(path);
+  if (!bytes) throw new Error("No file " + path);
+  return encoding ? new TextDecoder().decode(bytes) : new Uint8Array(bytes);
+}
+const done = (what: string, path: string, reason: string | undefined) => {
+  if (reason) throw new Error(`${what} ${path}: ${reason}`);
+};
+export const writeFileSync = (path: string, text: string) =>
+  done("write", path, native.writeFile(path, new TextEncoder().encode(text).slice().buffer));
+export const mkdirSync = (path: string) => done("make the folder", path, native.makeFolder(path));
+export const renameSync = (from: string, to: string) =>
+  done("rename", from, native.rename(from, to));
 export const readdirSync = none("fs.readdirSync");
-export const writeFileSync = none("fs.writeFileSync");
-export const mkdirSync = none("fs.mkdirSync");
-export const renameSync = none("fs.renameSync");
 // node:zlib
 export const deflateSync = none("zlib.deflateSync");
 // node:crypto
 export const createHash = none("crypto.createHash");
 // node:os
-export const homedir = none("os.homedir");
+export const homedir = () => native.env("HOME") ?? "/";
 /** blitz-dom/quit.ts. An app on a phone ends when the system ends it. */
 export function quit(code: number): never {
   setExitCode(code);
   throw new Error("The app has quit");
 }
 // node:url and node:path
-export const fileURLToPath = (url: string) => decodeURIComponent(new URL(url).pathname);
+export const fileURLToPath = (url: string | URL) => decodeURIComponent(new URL(url).pathname);
 export const dirname = (path: string) => path.replace(/\/[^/]*$/, "") || "/";
 export const resolve = (...paths: string[]) => {
   const parts: string[] = [];

@@ -2,6 +2,7 @@
 // the JavaScript half cannot do. It gives one object, `hyloHermes`.
 #include "native.h"
 #include "ada.h"
+#include "system.h"
 #include <hermes/hermes.h>
 #include <jsi/jsi.h>
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -63,6 +65,10 @@ std::pair<uint8_t *, size_t> bytesOf(Runtime &rt, const Value &value) {
   return {buffer.data(rt), buffer.size(rt)};
 }
 Value number(uint64_t value) { return Value(static_cast<double>(value)); }
+Value pointer(Runtime &rt, uint64_t value) {
+  if (value >> 53) throw jsi::JSError(rt, "A native address does not fit a number. It has a heap tag");
+  return number(value);
+}
 
 // ---- Callbacks: C function pointers that call a JavaScript function ---------
 
@@ -75,7 +81,7 @@ constexpr int slots = 32;
 Callback callbacks[slots];
 
 Value toValue(Runtime &, uint32_t value) { return Value(static_cast<double>(value)); }
-Value toValue(Runtime &, void *value) { return number(reinterpret_cast<uintptr_t>(value)); }
+Value toValue(Runtime &rt, void *value) { return pointer(rt, reinterpret_cast<uintptr_t>(value)); }
 Value toValue(Runtime &rt, uint64_t value) { return Value(rt, jsi::BigInt::fromUint64(rt, value)); }
 
 template <class... A> struct Signature {
@@ -130,6 +136,22 @@ Value parts(Runtime &rt, const ada::url_aggregator &url) {
 
 std::string files;
 
+/** The folder that stands for the files inside an APK, as in an Android web view. */
+const std::string packed = "/android_asset/";
+
+std::optional<std::vector<uint8_t>> readFile(const std::string &path) {
+  if (path.compare(0, packed.size(), packed) == 0) return hyloPackedFile(path.substr(packed.size()));
+  std::ifstream stream(path, std::ios::binary);
+  if (!stream) return std::nullopt;
+  std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(stream), {}};
+  // A folder opens, but reading it fails.
+  if (stream.bad()) return std::nullopt;
+  return bytes;
+}
+Value reason(Runtime &rt, const std::error_code &error) {
+  return error ? Value(rt, text(rt, error.message())) : Value();
+}
+
 using Host = Value (*)(Runtime &, const Value *, size_t);
 void add(Runtime &rt, jsi::Object &object, const char *name, unsigned count, Host host) {
   object.setProperty(rt, name, jsi::Function::createFromHostFunction(
@@ -158,12 +180,47 @@ void install(Runtime &rt) {
       [](Runtime &rt, const Value *, size_t) { return Value(rt, text(rt, files)); });
   // The bytes of a file, or undefined. The JavaScript half checks the folder.
   add(rt, native, "readFile", 1, [](Runtime &rt, const Value *args, size_t) {
-    std::ifstream stream(args[0].asString(rt).utf8(rt), std::ios::binary);
-    if (!stream) return Value();
+    auto bytes = readFile(args[0].asString(rt).utf8(rt));
+    if (!bytes) return Value();
     auto result = std::make_shared<Bytes>();
-    result->bytes.assign(std::istreambuf_iterator<char>(stream), {});
-    // A folder opens, but reading it fails.
-    return stream.bad() ? Value() : Value(rt, jsi::ArrayBuffer(rt, std::move(result)));
+    result->bytes = std::move(*bytes);
+    return Value(rt, jsi::ArrayBuffer(rt, std::move(result)));
+  });
+  add(rt, native, "exists", 1, [](Runtime &rt, const Value *args, size_t) {
+    std::error_code error;
+    return Value(std::filesystem::exists(args[0].asString(rt).utf8(rt), error));
+  });
+  // These three return the reason of a failure, or undefined.
+  add(rt, native, "writeFile", 2, [](Runtime &rt, const Value *args, size_t) {
+    auto [data, size] = bytesOf(rt, args[1]);
+    std::ofstream stream(args[0].asString(rt).utf8(rt), std::ios::binary | std::ios::trunc);
+    stream.write(reinterpret_cast<const char *>(data), size);
+    stream.close();
+    return reason(rt, stream ? std::error_code() : std::error_code(errno, std::generic_category()));
+  });
+  add(rt, native, "makeFolder", 1, [](Runtime &rt, const Value *args, size_t) {
+    std::error_code error;
+    std::filesystem::create_directories(args[0].asString(rt).utf8(rt), error);
+    return reason(rt, error);
+  });
+  add(rt, native, "rename", 2, [](Runtime &rt, const Value *args, size_t) {
+    std::error_code error;
+    std::filesystem::rename(args[0].asString(rt).utf8(rt), args[1].asString(rt).utf8(rt), error);
+    return reason(rt, error);
+  });
+  add(rt, native, "dataFolder", 0,
+      [](Runtime &rt, const Value *, size_t) { return Value(rt, text(rt, hyloDataFolder())); });
+  // The system's generator. It has no failure to report on these systems.
+  add(rt, native, "random", 1, [](Runtime &rt, const Value *args, size_t) {
+    auto [data, size] = bytesOf(rt, args[0]);
+    arc4random_buf(data, size);
+    return Value();
+  });
+  add(rt, native, "locale", 0,
+      [](Runtime &rt, const Value *, size_t) { return Value(rt, text(rt, hyloLocale())); });
+  add(rt, native, "formatNumber", 4, [](Runtime &rt, const Value *args, size_t) {
+    return Value(rt, text(rt, hyloFormatNumber(args[0].asNumber(), static_cast<int>(args[1].asNumber()),
+                                               static_cast<int>(args[2].asNumber()), args[3].getBool())));
   });
 
   add(rt, native, "read", 2, [](Runtime &rt, const Value *args, size_t) {
@@ -174,7 +231,7 @@ void install(Runtime &rt) {
       return value;
     };
     switch (static_cast<int>(args[0].asNumber())) {
-      case 0: return number(load(uint64_t()));  // ptr
+      case 0: return pointer(rt, load(uint64_t()));
       case 1: return Value(rt, jsi::BigInt::fromUint64(rt, load(uint64_t())));
       case 2: return Value(rt, jsi::BigInt::fromInt64(rt, load(int64_t())));
       case 3: return Value(static_cast<double>(load(uint32_t())));
@@ -310,10 +367,10 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
       rt.drainMicrotasks();
     }
     if (script) {
-      std::ifstream stream(script, std::ios::binary);
-      if (!stream) throw std::runtime_error(std::string("cannot read ") + script);
-      std::string bytes((std::istreambuf_iterator<char>(stream)), {});
-      rt.evaluateJavaScript(std::make_shared<jsi::StringBuffer>(std::move(bytes)), script);
+      auto bytes = readFile(script);
+      if (!bytes) throw std::runtime_error(std::string("cannot read ") + script);
+      rt.evaluateJavaScript(
+          std::make_shared<jsi::StringBuffer>(std::string(bytes->begin(), bytes->end())), script);
       rt.drainMicrotasks();
     }
     loop(rt);
