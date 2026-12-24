@@ -12,25 +12,37 @@ Times are the best of many runs. Medians were up to four times higher, so compar
 4. **Compile all code to machine code, and make it faster with checked shortcuts, not with types.** The goal is **decided**: static code wherever possible, and the dynamic runtime for the rest. The method is my proposal. Two steps do it for unmodified three.js: a header with fast paths for every property, element and call, and a generator that turns numeric methods into C. The world matrices take half the time, and a whole frame about a fifth less. Types stay for the C bindings.
 5. **Generate the Xcode and Gradle projects** from the options that `native()` and `hylo build` already have. Do not add a config file.
 
-The Hermes preset and most of the browser APIs exist now, in [packages/host/runtime/hermes](../../../host/runtime/hermes) (question 5). With them match-3d plays in Hermes on macOS, without its HTML and audio.
+The Hermes preset and most of the browser APIs exist now, in [packages/host/runtime/hermes](../../../host/runtime/hermes) (question 5). With them match-3d plays in Hermes with its real HTML layer, on macOS and in an app on an Android emulator. Audio has a working proof, and nothing has run on iOS since the preset exists.
 The largest open item is the cost of the renderer: with Static Hermes, three.js spends about 10 microseconds of JavaScript on each draw call on this Mac, and 85% of a frame is not math. Fewer draw calls gain more than any compiler work (question 2).
 
 ## What the experiments show
 
-|                                              | Result                                                                                                                         |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| A. C calls from Static Hermes, macOS         | Pass: numbers, strings, typed arrays, and a callback from another thread. 3.5 MB program                                       |
-| B. The same in an iOS Simulator app          | Pass on iOS 27.2. 3.5 MB                                                                                                       |
-| B. The same on Android                       | Pass in a Java process on an Android 16 emulator, arm64. 10.2 MB library. No APK was made                                      |
-| C. All of match-3d through the compiler      | Compiles after one change. A 12.3 MB program. Without the browser APIs it stops at `document`                                  |
-| C. A three.js scene without a window         | Pass, with the same result in every engine                                                                                     |
-| One host with two presets                    | Pass: Bun on macOS off screen, and Hermes in the iOS Simulator                                                                 |
-| match-3d on the Hermes preset, macOS         | Pass: the host's `page.ts`, wgpu-bun and the built game, all unchanged, draw the pixels that Bun draws. No HTML layer or audio |
-| A three.js cube on the preset, macOS         | Pass: 0 of 76,800 pixels differ from Bun. The simulator build links, but was not run                                           |
-| D. SDL3 and wgpu-native in the iOS Simulator | Pass: 60 frames in 1.19 s and a screenshot in the clear color. 7.8 MB program, 11.9 MB app                                     |
-| Bun on Android                               | Runs, with working `bun:ffi`. `--aot` is refused                                                                               |
+|                                              | Result                                                                                                                                                                                   |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A. C calls from Static Hermes, macOS         | Pass: numbers, strings, typed arrays, and a callback from another thread. 3.5 MB program                                                                                                 |
+| B. The same in an iOS Simulator app          | Pass on iOS 27.2. 3.5 MB                                                                                                                                                                 |
+| B. The same on Android                       | Pass in a Java process on an Android 16 emulator, arm64. 10.2 MB library                                                                                                                 |
+| C. All of match-3d through the compiler      | Compiles after one change. A 12.3 MB program. Without the browser APIs it stops at `document`                                                                                            |
+| C. A three.js scene without a window         | Pass, with the same result in every engine                                                                                                                                               |
+| One host with two presets                    | Pass: Bun on macOS off screen, and Hermes in the iOS Simulator                                                                                                                           |
+| match-3d on the Hermes preset, macOS         | Pass: the host's `page.ts`, wgpu-bun, the HTML layer and the built game, all unchanged. Frames 10, 100 and 300 have every pixel of Bun's. No audio                                       |
+| match-3d on the Hermes preset, Android       | Pass in an APK: the game state and texts are Bun's. 0.3% of the pixels in the game (frames 100 and 300) differ by more than 8 of 255, all of them text in the system's own font or edges |
+| The DOM comparison cases                     | 20 of 20 are the same as in Chrome, in Bun, in Hermes on macOS and on Android                                                                                                            |
+| A three.js cube on the preset                | 0 of 76,800 pixels differ from Bun, on macOS and on Android with the same GPU. The simulator build links, but was not run                                                                |
+| Web Audio without Node-API                   | The nine sounds of match-3d, rendered off line, equal node-web-audio-api's to the last bits, on macOS and Android                                                                        |
+| D. SDL3 and wgpu-native in the iOS Simulator | Pass: 60 frames in 1.19 s and a screenshot in the clear color. 7.8 MB program, 11.9 MB app                                                                                               |
+| Bun on Android                               | Runs, with working `bun:ffi`. `--aot` is refused                                                                                                                                         |
 
 No experiment ran on a phone, an iPad or an Apple TV.
+The Android emulator has no window here, and then its default Vulkan device is Mesa's llvmpipe: a processor draws. With `HYLO_GPU=host` it is the Mac's Apple M4 through MoltenVK. (**measured**)
+
+|                                                     | llvmpipe                                                | Apple M4 through MoltenVK                                                             |
+| --------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| The cube against Bun on macOS                       | 641 of 76,800 pixels differ, one of them by more than 8 | Equal                                                                                 |
+| match-3d in a phone's window, 1080 x 2400, bytecode | 5 to 8 frames a second                                  | 41 frames a second, median 20 ms of the main thread                                   |
+| match-3d off screen, frame 300, by more than 8      | 0.3%: text and edges                                    | 1.8%: also thin cracks along the wall's triangles, probably from MoltenVK's fast math |
+
+These times include the emulator's transport of each Vulkan call, so they do not predict a phone.
 
 ### Speed
 
@@ -61,7 +73,7 @@ A frame of match-3d on the preset, off screen at 2560 x 1600 on macOS, in ms of 
 | Static Hermes, no types | 3.1, 6.4 | 4.2, 10.1       |
 | Hermes bytecode         | 5.3, 7.8 | 7.0, 11.9       |
 
-These times have no HTML layer. The fast paths of question 2 are not in this build.
+These times are from before the HTML layer. The fast paths of question 2 are not in this build.
 
 Hermes compiles closures in loops wrongly by default: each sees the last value of a `let` or a `const`. `-Xes6-block-scoping`, and `withES6BlockScoping` in the runtime's settings, correct it. Every build needs both. The other times in this section and in question 2 are from before this flag. (**measured** that it is needed, not what it costs)
 
@@ -317,7 +329,17 @@ The window, Blitz and audio get one table each. wgpu-bun is a package with its o
 | Callback            | `JSCallback`                                       | One C function for each signature. A call from another thread waits in a queue for the next frame |
 | Struct by value     | Not possible. A C shim                             | The same                                                                                          |
 
-The first version kept the address in the bits of a double. The host and wgpu-bun do arithmetic with addresses and write them into structs, so the preset uses ordinary numbers, as Bun does. Every address of iOS fits. Android's heap addresses have a tag in the top byte, such as `0xb4000077e2475740`, and do not fit, so the preset turns the tags off with `mallopt` when it starts. This was not run on Android yet, and [Google plans to remove the manifest's way to do it](https://source.android.com/docs/security/test/tagged-pointers). If `mallopt` goes too, an address needs a `bigint` there, as in Bun.
+The first version kept the address in the bits of a double. The host and wgpu-bun do arithmetic with addresses and write them into structs, so the preset uses ordinary numbers, as Bun does. Every address of iOS fits. Android's heap addresses have a tag in the top byte, such as `0xb4000077e2475740`, and do not fit, so the preset turns the tags off with `mallopt` when it starts. [Google plans to remove the manifest's way to do it](https://source.android.com/docs/security/test/tagged-pointers). If `mallopt` goes too, an address needs a `bigint` there, as in Bun.
+
+[pointers.ts](../../../host/runtime/hermes/test/pointers.ts) shows it in an app on the emulator (**measured**):
+
+| Memory                               | With tags on in the manifest                                                                  | With `allowNativeHeapPointerTagging="false"` |
+| ------------------------------------ | --------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Allocated before the preset starts   | Has the tag `0xb4`. A C call that returns it and `read.ptr` throw an error. Neither rounds it | No tag. The address is exact                 |
+| Allocated later, 2,000 times         | Exact                                                                                         | Exact                                        |
+| The bytes of typed arrays up to 2 MB | Exact                                                                                         | Exact                                        |
+
+The app's manifest needs the setting: SDL and Java allocate before the preset starts.
 
 A u64 crosses as a double in a generated C function. As a `c_ptr`, the value with every bit set, which WebGPU uses for "the whole size", throws in Hermes.
 
@@ -364,7 +386,30 @@ Each step is one pull request, and the macOS, Windows and Linux apps work after 
 
 iOS takes a library as a `.framework` in `Frameworks/` or linked in. Link everything except SDL statically. (**measured** in D for Hermes and wgpu-native)
 
-**Audio.** node-web-audio-api ships no iOS or Android build. It is a Node-API addon over the Rust crate [web-audio-api](https://github.com/orottier/web-audio-api-rs), whose output library, [cpal](https://github.com/RustAudio/cpal), lists iOS, tvOS and Android. Hermes has [Node-API version 10](https://github.com/facebook/hermes/blob/4947871513667919bf2fe225134af3e3a1a3772c/API/napi/COMPATIBILITY.md), but deherm's archives leave it out. Build Hermes with it and link the addon in. If that fails, put a C interface on the crate. Neither was tried. iOS also needs an audio session, so that the mute switch and phone calls behave.
+**Audio.** The desktop uses node-web-audio-api 2.3.0, a Node-API addon over the Rust crate [web-audio-api](https://github.com/orottier/web-audio-api-rs) 1.8. It ships no iOS or Android build.
+
+| Option                                                                                       | What it needs                                                                                                                                                                                             | For and against                                                                                                                                                         |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. The crate behind our own C functions** (recommended)                                    | A Rust library with a C function for each kind of call, one more table of symbols, and Web Audio's classes in JavaScript                                                                                  | The same sound as on the desktop. 2.1 MB for the simulator, 2.3 MB for Android. The classes are our work: the crate has about 20 kinds of nodes, and the proof covers 6 |
+| 2. node-web-audio-api with Hermes' Node-API                                                  | A build of Hermes with [Node-API](https://github.com/facebook/hermes/blob/4947871513667919bf2fe225134af3e3a1a3772c/API/napi/COMPATIBILITY.md), which deherm's archives leave out, and the addon linked in | Its JavaScript classes stay. It adds a second way to call C, and its napi crate and event loop must work without Node. Not tried                                        |
+| 3. [react-native-audio-api](https://github.com/software-mansion/react-native-audio-api), MIT | Its C++ core, taken out of React Native                                                                                                                                                                   | It has iOS and Android output, and it uses JSI as Hermes does. Another engine than the desktop's, so other sound. Not tried                                             |
+| 4. SDL's audio, or [miniaudio](https://github.com/mackron/miniaudio)                         | Our own graph of nodes on top                                                                                                                                                                             | Playback only. All of Web Audio would be our work                                                                                                                       |
+
+[experiments/audio](experiments/audio/run.sh) is option 1 with the nodes of match-3d (**measured**). The game's own `sfx.js`, unchanged, renders its nine sounds in Hermes and in Bun with node-web-audio-api, without a device:
+
+- On macOS seven sounds are equal in every sample. The other two differ by at most -141 dB, the last bit of a 32-bit sample.
+- In an app on the Android emulator all differ by at most -137 dB.
+- A second of sound takes 0.5 to 5 ms on macOS.
+- A live context on the silent sink keeps time on both.
+- The library compiles for the iOS Simulator. It was not run there.
+
+Open for option 1:
+
+- **Output.** The crate plays through [cpal](https://github.com/RustAudio/cpal), which supports iOS and Android 8 and later (**read**). On Android the app must give it the Java VM and the activity with `ndk_context::initialize_android_context`. No test played to a device, and none listened.
+- **iOS audio session.** cpal does not choose a category. We must, so that the mute switch, calls and other apps' music behave.
+- **App life.** Suspend the context in the background.
+- `decodeAudioData` on another thread, `onended`, and freeing nodes with `FinalizationRegistry` or on `close()`.
+- Licenses: the crate is MIT, and its decoder Symphonia is MPL-2.0, which needs a notice and the source of changed files.
 
 **Android page size.** Google Play needs 16 KB alignment, and [refuses updates without it from 1 February 2027](https://developer.android.com/guide/practices/page-sizes). NDK 28 does it by default. Check the prebuilt libraries in the build.
 
@@ -387,52 +432,57 @@ Hermes has promises, async functions, typed arrays, `Proxy`, `BigInt`, `Map`, `W
 
 [packages/host/runtime/hermes](../../../host/runtime/hermes) adds the rest:
 
-| Added                                                               | With                                                                                   |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Timers, `performance`, `console`, `structuredClone`, `Blob`, `File` | Our own JavaScript                                                                     |
-| `requestAnimationFrame`                                             | μBrowser's `makeRaf`                                                                   |
-| `EventTarget`, `Event`, `AbortController`                           | [event-target-shim](https://github.com/mysticatea/event-target-shim), MIT, and our own |
-| `URL`, `URLSearchParams`                                            | [Ada](https://github.com/ada-url/ada), MIT or Apache                                   |
-| `Headers`, `Request`, `Response`, `fetch` of the app's own files    | Our own JavaScript and C++                                                             |
-| `Image`, `createImageBitmap` for PNG, JPEG, GIF and BMP             | [stb_image](https://github.com/nothings/stb), public domain or MIT                     |
+| Added                                                               | With                                                                                                                     |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Timers, `performance`, `console`, `structuredClone`, `Blob`, `File` | Our own JavaScript                                                                                                       |
+| `requestAnimationFrame`                                             | μBrowser's `makeRaf`                                                                                                     |
+| `EventTarget`, `Event`, `AbortController`                           | [event-target-shim](https://github.com/mysticatea/event-target-shim), MIT, and our own                                   |
+| `URL`, `URLSearchParams`                                            | [Ada](https://github.com/ada-url/ada), MIT or Apache                                                                     |
+| `Headers`, `Request`, `Response`, `fetch` of the app's own files    | Our own JavaScript and C++                                                                                               |
+| `localStorage`                                                      | The host's `browser-state.ts`, unchanged, over file functions in C++. It passes two runs of the app on macOS and Android |
+| `crypto.getRandomValues`, `crypto.randomUUID`                       | The system's generator, `arc4random_buf`                                                                                 |
+| `toLocaleString` of a number                                        | The user's own format, from Core Foundation or Java's `NumberFormat`. It has the digits and grouping options             |
+| Files inside an APK                                                 | `file:///android_asset/...`, through Android's asset manager                                                             |
+| `Image`, `createImageBitmap` for PNG, JPEG, GIF and BMP             | [stb_image](https://github.com/nothings/stb), public domain or MIT                                                       |
 
 [NOTICES.md](../../../host/runtime/hermes/NOTICES.md) has the licenses.
 
-One test file prints the same 27 lines in Bun and Hermes. Of 3,487 cases of the Web Platform Tests, Bun passes 3,324 and Hermes 3,244. The cases that only Hermes fails need `SharedArrayBuffer`, `FormData`, streams, `MessageChannel`, resizable buffers or the Big5 encoding, or check details of `Event` and `Headers`. (**measured** on macOS, not on iOS or Android)
+One test file prints the same 34 lines in Bun, in Hermes on macOS and in Hermes on Android. Of 3,487 cases of the Web Platform Tests, Bun passes 3,324 and Hermes 3,244. The cases that only Hermes fails need `SharedArrayBuffer`, `FormData`, streams, `MessageChannel`, resizable buffers or the Big5 encoding, or check details of `Event` and `Headers`. (**measured**. The Web Platform Tests ran on macOS only, and nothing ran on iOS)
 
 ### What `hylo check` needs to know
 
 `missing-apis.ts` has one list for the desktop, and it recommends `Worker` and `WebSocket`. On Hermes that advice is wrong. A list for a Hermes target needs the desktop's entries with other advice, and these:
 
-| API                                                        | On Hermes                                                                                                                                            |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Worker`, `SharedWorker`                                   | Throws. Do the work in the page                                                                                                                      |
-| `WebSocket`, `EventSource`, `XMLHttpRequest`               | Throws. No network yet. Load the app's files with `fetch`                                                                                            |
-| `fetch` of an `http:` or `https:` address                  | Rejects with the address. The check can see it only when the address is in the code                                                                  |
-| `WebAssembly`                                              | Throws. This includes the Draco, Basis and Rapier decoders of many three.js games                                                                    |
-| `Intl`                                                     | Throws. `toLocaleString` still works, but without a message it ignores the locale and options: 1234.5 stays `1234.5`. Format the text in the program |
-| `FormData`                                                 | Throws                                                                                                                                               |
-| `MessageChannel`, `ReadableStream`, `SharedArrayBuffer`    | `undefined`, because React and three.js test for them and have another way                                                                           |
-| `response.body`, `blob.stream()`                           | Use `arrayBuffer()` or `text()`                                                                                                                      |
-| `crypto`                                                   | `undefined`. Not started                                                                                                                             |
-| Resizable array buffers, `TextDecoder` for East Asian text | Not in Hermes                                                                                                                                        |
-| WebP and AVIF images                                       | Rejects with the format. The build can convert them                                                                                                  |
-| Async generators                                           | The compiler refuses them. The build can translate them                                                                                              |
+| API                                                        | On Hermes                                                                                                                                                                                                                  |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Worker`, `SharedWorker`                                   | Throws. Do the work in the page                                                                                                                                                                                            |
+| `WebSocket`, `EventSource`, `XMLHttpRequest`               | Throws. No network yet. Load the app's files with `fetch`                                                                                                                                                                  |
+| `fetch` of an `http:` or `https:` address                  | Rejects with the address. The check can see it only when the address is in the code                                                                                                                                        |
+| `WebAssembly`                                              | Throws. This includes the Draco, Basis and Rapier decoders of many three.js games                                                                                                                                          |
+| `Intl`                                                     | Throws. `number.toLocaleString()` uses the user's format. Another locale gives a warning, and `style`, `currency` and other options throw. `toLocaleString` of a `Date` still ignores both. Format the text in the program |
+| `FormData`                                                 | Throws                                                                                                                                                                                                                     |
+| `MessageChannel`, `ReadableStream`, `SharedArrayBuffer`    | `undefined`, because React and three.js test for them and have another way                                                                                                                                                 |
+| `response.body`, `blob.stream()`                           | Use `arrayBuffer()` or `text()`                                                                                                                                                                                            |
+| `crypto.subtle`                                            | `undefined`                                                                                                                                                                                                                |
+| Resizable array buffers, `TextDecoder` for East Asian text | Not in Hermes                                                                                                                                                                                                              |
+| WebP and AVIF images                                       | Rejects with the format. The build can convert them                                                                                                                                                                        |
+| Async generators                                           | The compiler refuses them. The build can translate them                                                                                                                                                                    |
 
 A script that Bun's or Vite's build fills with copies of Node's modules also fails to compile, so [bundle.ts](../../../host/runtime/hermes/bundle.ts) refuses a `node:` import that the preset does not cover.
 
 ### What is left
 
-- `localStorage` keeps nothing between runs, because the preset cannot write files.
-- Files on Android are inside the APK and need `SDL_LoadFile`.
-- The network, workers, `crypto` and audio.
-- `dom.ts` still has its table inside and calls `bun:ffi`. With a table of its own, the externs cover it, and Blitz can link into the app.
+- The network, workers and audio in the preset.
+- Touch, and the app's life in the background: SDL's window goes away and comes back, and `window.c` makes its surface once.
+- The safe area. On the emulator the top of match-3d's score is behind the status bar.
+- A run in the iOS Simulator.
 
 ### Changes that other files need
 
 - `bundle.ts` replaces the host's files by path: `runtime/bun.ts`, `host-paths.ts`, `quit.ts`. The conditions of question 3 should do that.
 - [recordings.ts](../../src/recordings.ts) imports `node:crypto`, and `page.ts` imports it. An app never records on a phone, so the page could take the recorder as an option.
 - `page.ts` calls `Bun.inspect`, `process.memoryUsage` and `setImmediate`. The preset imitates them.
+- `window.c` asks for things that phones do not have. [window-phone.c](../../../host/runtime/hermes/window-phone.c) replaces them when the preset compiles it. They belong in `window.c`: accept the alpha mode "inherit" when a surface offers nothing else, do nothing for the opacity, and divide the pixel size by `SDL_GetWindowDisplayScale` on Android, where SDL's window size is in pixels. With a scale such as 2.625 the size in points times `devicePixelRatio` can miss the surface by a pixel. `page.ts` handles that, and a program that draws straight to the surface must use the size in pixels.
 - `stage.mjs` must pack the C files, and the list of third-party licenses must include NOTICES.md.
 
 ## 6. Building the app
@@ -487,7 +537,7 @@ Do it after iOS ships.
 | 1. Static code            | The fast paths in every compiled build, with the soundness test in CI. Then the kernels    | The frame test keeps its bits, and is a fifth faster                                                                            |
 | 2. Hermes and iOS presets | Generated externs for each table, the `bun:ffi` adapter, wgpu-bun's shim for the simulator | wgpu-bun, unchanged, draws a cube in the simulator with the same pixels as the Mac. **Done on macOS, not run in the simulator** |
 | 3. Host APIs              | Timers, files, text, images, `fetch` for app files                                         | μBrowser starts and three.js draws match-3d's board without DOM or audio. **Done on macOS**                                     |
-| 4. Full game              | Blitz, audio, touch, background and return                                                 | match-3d plays in the simulator. Its files did not change                                                                       |
+| 4. Full game              | Blitz, audio, touch, background and return                                                 | match-3d plays in the simulator. Its files did not change. **The HTML layer is done on macOS and Android**                      |
 | 5. iOS app                | Generated Xcode project, signing, icons, `hylo run`                                        | It runs on a real iPhone and iPad, and passes Apple's upload check                                                              |
 | 6. Android app            | Gradle project, SDL's activity, Vulkan surface, tagged pointers                            | It runs on a real phone and passes Play's 16 KB check                                                                           |
 | 7. Speed on phones        | Fewer draw calls with Hylo's optimizer, more kernels, Hermes' JIT on Android               | A frame budget on a real phone, before and after                                                                                |
@@ -527,6 +577,7 @@ typed/run.sh                    # types
 lower/run.sh <match-3d> frame   # static code: also sound, boundary, kinds and coverage
 lower/android.sh <match-3d> <emulator name>
 surface/ios-sim.sh              # D
+audio/run.sh <match-3d>         # Web Audio without a device; HYLO_WGPU_BUN as below
 presets/run.sh <bun 1.5>        # one host, Bun on macOS and Hermes on iOS
 bun-android/run.sh <bun 1.5> <emulator name>
 ```
@@ -537,5 +588,8 @@ The tests of the Hermes preset use Bun 1.5 as the reference. `HYLO_BUN` names it
 cd packages/host/runtime/hermes/test
 ./run.sh macos                  # the web APIs, with the Web Platform Tests
 ./gpu.sh macos                  # calls to C, and a cube with wgpu-bun; ios-sim for the simulator
+./dom-library.sh macos          # the library of the HTML layer; also ios-sim and android
+./dom.sh macos                  # the DOM cases in Chrome, Bun and Hermes
 ./game.sh <dist of match-3d>    # makes the scripts of the game, for app.sh and Bun
+./android.sh <emulator name>    # all of it as Android apps, compared with macOS
 ```
