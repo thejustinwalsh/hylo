@@ -3,6 +3,7 @@ import { createStradaOracle } from "@hylo/oracle-strada";
 import type { DecisionRecord } from "../src/decision.ts";
 import { transform } from "../src/transform.ts";
 import { shapeStabilizationPass } from "../src/passes/shape-stabilization.ts";
+import { differential } from "./differential.ts";
 
 function run(code: string) {
   return transform(
@@ -452,5 +453,56 @@ describe("shape stabilization — tier 4 (lint)", () => {
     );
     expect(evalResult(out.code)).toBe("x");
     expect(applied(out).length).toBe(1);
+  });
+});
+
+describe("folding fields into the literal is not observable", () => {
+  const cases: readonly [name: string, code: string, fileName?: string][] = [
+    [
+      "a hoisted function reads the object while a field is computed",
+      "function probe() { const o: any = {}; o.x = helper(); function helper() { return o.y === undefined ? 1 : 2; } return o; }",
+    ],
+    [
+      "a hoisted function reads the object between two statements",
+      "function probe() { const log: any[] = []; const o: any = {}; log.push(peek()); o.x = 1; function peek() { return o.x; } return [o, log]; }",
+    ],
+    [
+      "a field that aliases another field stays the same array",
+      "function probe() { const o: any = { pos: [0, 0] }; o.alias = o.pos; return o.alias === o.pos; }",
+    ],
+    [
+      "a field read keeps the value the field had, not the variable's later value",
+      "function probe() { let n = 1; const bump = () => { n = 5; }; const o: any = { x: n }; bump(); o.y = o.x; return o; }",
+    ],
+    [
+      "hasOwnProperty tells an absent field from an undefined one",
+      'function probe(c: boolean = false) { const o: any = {}; o.x = 1; if (c) o.z = 2; return o.hasOwnProperty("z"); }',
+    ],
+    [
+      "a field value that flips the branch condition",
+      "function probe() { let c = true; const flip = () => { c = false; return 1; }; const o: any = {}; if (c) { o.a = flip(); o.b = 2; } else { o.a = 3; o.b = 4; } return [o.a, o.b]; }",
+    ],
+    [
+      "a handler sees the object that was assigned before the throw",
+      'function thrower(): number { throw new Error("x"); }\n' +
+        "function probe() { let o: any; try { o = {}; o.x = thrower(); } catch (e) { return o.x === undefined; } return 0; }",
+    ],
+    [
+      "a closure reads the newly assigned object while a field is computed",
+      "function probe() { let o: any = { y: 7 }; const peek = () => o.y; o = {}; o.x = peek(); return o.x; }",
+    ],
+    [
+      "a function assigned to a field has no name",
+      "function probe() { const o = {}; o.f = function () {}; return o.f.name; }",
+      "probe.js",
+    ],
+    [
+      "an assignment reaches a setter on the literal's prototype",
+      "function probe() { const log = []; const P = { set x(v) { log.push(v); } }; const o = { __proto__: P }; o.x = 5; return [log, Object.keys(o)]; }",
+      "probe.js",
+    ],
+  ];
+  it.each(cases)("%s", (_name, code, fileName) => {
+    differential(code, [shapeStabilizationPass], fileName ? { fileName } : {});
   });
 });
