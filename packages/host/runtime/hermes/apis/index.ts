@@ -1,0 +1,108 @@
+// Import this first: it puts the web APIs that Hermes lacks on the global
+// object. Hermes itself has queueMicrotask, TextEncoder, TextDecoder, atob and
+// btoa. requestAnimationFrame comes from μBrowser's makeRaf.
+import { native, setExitCode } from "../native.ts";
+import { Blob, File } from "./blob.ts";
+import { structuredClone } from "./clone.ts";
+import { console } from "./console.ts";
+import * as events from "./events.ts";
+import { fetch, Headers, Request, Response } from "./fetch.ts";
+import { createImageBitmap, Image, ImageBitmap } from "./images.ts";
+import { missing } from "./missing.ts";
+import { reportUncaught } from "./report.ts";
+import * as timers from "./timers.ts";
+import { URL, URLSearchParams } from "./url.ts";
+
+const started = Date.now();
+const { globalTarget } = events;
+const own = globalThis as Record<string, unknown>;
+const microtask = globalThis.queueMicrotask;
+const decodeBase64 = globalThis.atob;
+const encodeBase64 = globalThis.btoa;
+/** Hermes throws a plain Error for a string that is not base64 or not Latin-1. */
+const base64 = (convert: (text: string) => string) =>
+  function (text: unknown): string {
+    if (arguments.length === 0) throw new TypeError("Not enough arguments");
+    try {
+      return convert(String(text));
+    } catch (error) {
+      throw new events.DOMException((error as Error).message, "InvalidCharacterError");
+    }
+  };
+
+const apis: Record<string, unknown> = {
+  console,
+  setTimeout: timers.setTimeout,
+  setInterval: timers.setInterval,
+  clearTimeout: timers.clearTimeout,
+  clearInterval: timers.clearInterval,
+  queueMicrotask(call: () => void) {
+    if (typeof call !== "function") throw new TypeError("queueMicrotask needs a function");
+    microtask(() => {
+      try {
+        call();
+      } catch (error) {
+        reportUncaught(error);
+      }
+    });
+  },
+  performance: Object.assign(new events.EventTarget(), {
+    now: native.now,
+    timeOrigin: started - native.now(),
+    toJSON: () => ({ timeOrigin: started }),
+  }),
+  atob: base64(decodeBase64),
+  btoa: base64(encodeBase64),
+  structuredClone,
+  URL,
+  URLSearchParams,
+  Event: events.Event,
+  EventTarget: events.EventTarget,
+  CustomEvent: events.CustomEvent,
+  ErrorEvent: events.ErrorEvent,
+  MessageEvent: events.MessageEvent,
+  ProgressEvent: events.ProgressEvent,
+  DOMException: events.DOMException,
+  AbortController: events.AbortController,
+  AbortSignal: events.AbortSignal,
+  addEventListener: globalTarget.addEventListener.bind(globalTarget),
+  removeEventListener: globalTarget.removeEventListener.bind(globalTarget),
+  dispatchEvent: globalTarget.dispatchEvent.bind(globalTarget),
+  reportError: reportUncaught,
+  Blob,
+  File,
+  Headers,
+  Request,
+  Response,
+  fetch,
+  createImageBitmap,
+  Image,
+  ImageBitmap,
+  navigator: {
+    userAgent: "Hylo Hermes",
+    language: "en-US",
+    languages: ["en-US"],
+    hardwareConcurrency: native.parallelism(),
+    onLine: false,
+  },
+  self: globalThis,
+  ...missing,
+};
+for (const name of Object.keys(apis))
+  Object.defineProperty(own, name, { value: apis[name], configurable: true, writable: true });
+
+interface RejectionTracker {
+  enablePromiseRejectionTracker(options: {
+    allRejections: boolean;
+    onUnhandled(id: number, reason: unknown): void;
+    onHandled(id: number): void;
+  }): void;
+}
+(own.HermesInternal as RejectionTracker).enablePromiseRejectionTracker({
+  allRejections: true,
+  onUnhandled(_, reason) {
+    console.error("Uncaught (in promise)", reason);
+    setExitCode(1);
+  },
+  onHandled() {},
+});

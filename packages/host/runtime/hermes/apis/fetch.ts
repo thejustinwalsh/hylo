@@ -1,0 +1,400 @@
+// Headers, Request, Response, and a fetch that reads the app's own files,
+// blob: and data: addresses. A body is in memory; there are no streams.
+import { native } from "../native.ts";
+import { Blob, blobAt, bytesOf } from "./blob.ts";
+import { AbortSignal, DOMException, onAbort } from "./events.ts";
+import { URL, URLSearchParams } from "./url.ts";
+
+const token = /^[!#$%&'*+\-.^_`|~\dA-Za-z]+$/;
+/** A ByteString: each character is one byte. */
+function byteString(value: unknown): string {
+  const text = String(value);
+  if (/[^\0-\xff]/.test(text)) throw new TypeError("A header has a character above U+00FF");
+  return text;
+}
+function nameOf(value: unknown): string {
+  const name = byteString(value);
+  if (!token.test(name)) throw new TypeError(`"${name}" is not the name of a header`);
+  return name.toLowerCase();
+}
+function valueOf(value: unknown): string {
+  const text = byteString(value).replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
+  if (/[\0\n\r]/.test(text)) throw new TypeError("A header's value has a line break or a null");
+  return text;
+}
+let lock: (headers: Headers) => Headers;
+export class Headers {
+  #list: [string, string][] = [];
+  #locked = false;
+  static {
+    lock = (headers) => {
+      headers.#locked = true;
+      return headers;
+    };
+  }
+  constructor(init?: unknown) {
+    if (init === undefined) return;
+    if ((typeof init !== "object" && typeof init !== "function") || init === null)
+      throw new TypeError("Headers needs an object or a list of pairs");
+    const iterate = (init as Iterable<unknown>)[Symbol.iterator];
+    if (iterate !== undefined && iterate !== null) {
+      if (typeof iterate !== "function") throw new TypeError("Headers needs a list of pairs");
+      for (const pair of init as Iterable<Iterable<unknown>>) {
+        const entry = typeof pair === "object" && pair !== null ? [...pair] : [];
+        if (entry.length !== 2) throw new TypeError("Headers needs pairs of a name and a value");
+        this.append(entry[0], entry[1]);
+      }
+      return;
+    }
+    const record = new Map<string, string>();
+    for (const key of Reflect.ownKeys(init)) {
+      if (!Reflect.getOwnPropertyDescriptor(init, key)?.enumerable) continue;
+      if (typeof key === "symbol") throw new TypeError("A header's name cannot be a symbol");
+      record.set(byteString(key), byteString((init as Record<string, unknown>)[key]));
+    }
+    for (const [name, value] of record) this.append(name, value);
+  }
+  #change(): void {
+    if (this.#locked) throw new TypeError("These headers cannot be changed");
+  }
+  append(name: unknown, value: unknown): void {
+    if (arguments.length < 2) throw new TypeError("append needs a name and a value");
+    const entry: [string, string] = [nameOf(name), valueOf(value)];
+    this.#change();
+    this.#list.push(entry);
+  }
+  set(name: unknown, value: unknown): void {
+    if (arguments.length < 2) throw new TypeError("set needs a name and a value");
+    const entry: [string, string] = [nameOf(name), valueOf(value)];
+    this.#change();
+    const first = this.#list.findIndex(([other]) => other === entry[0]);
+    if (first < 0) this.#list.push(entry);
+    else {
+      this.#list[first] = entry;
+      this.#list = this.#list.filter(([other], index) => other !== entry[0] || index === first);
+    }
+  }
+  delete(name: unknown): void {
+    if (arguments.length < 1) throw new TypeError("delete needs a name");
+    const key = nameOf(name);
+    this.#change();
+    this.#list = this.#list.filter(([other]) => other !== key);
+  }
+  get(name: unknown): string | null {
+    if (arguments.length < 1) throw new TypeError("get needs a name");
+    const key = nameOf(name);
+    const values = this.#list.filter(([other]) => other === key).map(([, value]) => value);
+    return values.length ? values.join(", ") : null;
+  }
+  has(name: unknown): boolean {
+    if (arguments.length < 1) throw new TypeError("has needs a name");
+    const key = nameOf(name);
+    return this.#list.some(([other]) => other === key);
+  }
+  getSetCookie(): string[] {
+    return this.#list.filter(([name]) => name === "set-cookie").map(([, value]) => value);
+  }
+  #sorted(): [string, string][] {
+    return [...new Set(this.#list.map(([name]) => name))]
+      .sort((a, b) => (a < b ? -1 : 1))
+      .flatMap((name): [string, string][] =>
+        name === "set-cookie"
+          ? this.getSetCookie().map((value) => [name, value])
+          : [[name, this.get(name)!]],
+      );
+  }
+  *entries(): IterableIterator<[string, string]> {
+    for (let index = 0, list; (list = this.#sorted()), index < list.length; index++)
+      yield list[index]!;
+  }
+  *keys(): IterableIterator<string> {
+    for (const [name] of this) yield name;
+  }
+  *values(): IterableIterator<string> {
+    for (const [, value] of this) yield value;
+  }
+  [Symbol.iterator](): IterableIterator<[string, string]> {
+    return this.entries();
+  }
+  forEach(call: (value: string, name: string, headers: Headers) => void, self?: unknown): void {
+    if (typeof call !== "function") throw new TypeError("forEach needs a function");
+    for (const [name, value] of this) call.call(self, value, name, this);
+  }
+  get [Symbol.toStringTag]() {
+    return "Headers";
+  }
+}
+
+/** The bytes of a body, and the content type that they imply. */
+function pack(body: unknown): [bytes: Uint8Array<ArrayBuffer>, type: string | null] {
+  if (body instanceof Blob) return [bytesOf(body), body.type || null];
+  if (body instanceof URLSearchParams)
+    return [bytesOf(String(body)), "application/x-www-form-urlencoded;charset=UTF-8"];
+  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) return [bytesOf(body), null];
+  return [bytesOf(String(body)), "text/plain;charset=UTF-8"];
+}
+let bodyOf: (from: Body) => Uint8Array<ArrayBuffer> | null;
+class Body {
+  readonly headers: Headers;
+  #bytes: Uint8Array<ArrayBuffer> | null = null;
+  #used = false;
+  static {
+    bodyOf = (from) => from.#bytes;
+  }
+  constructor(headers: Headers, body: unknown) {
+    this.headers = headers;
+    if (body === null || body === undefined) return;
+    const [bytes, type] = pack(body);
+    this.#bytes = bytes;
+    if (type && !headers.has("content-type")) headers.append("content-type", type);
+  }
+  /** null, or undefined because there is no stream of it. Loaders test for this. */
+  get body(): null | undefined {
+    return this.#bytes ? undefined : null;
+  }
+  get bodyUsed(): boolean {
+    return this.#used;
+  }
+  async #take(): Promise<Uint8Array<ArrayBuffer>> {
+    if (this.#used) throw new TypeError("The body was already read");
+    this.#used = this.#bytes !== null;
+    return this.#bytes ?? new Uint8Array(0);
+  }
+  async arrayBuffer(): Promise<ArrayBuffer> {
+    return (await this.#take()).slice().buffer;
+  }
+  async bytes(): Promise<Uint8Array<ArrayBuffer>> {
+    return (await this.#take()).slice();
+  }
+  async blob(): Promise<Blob> {
+    return new Blob([await this.#take()], { type: this.headers.get("content-type") ?? "" });
+  }
+  async text(): Promise<string> {
+    return new TextDecoder("utf-8").decode(await this.#take());
+  }
+  async json(): Promise<unknown> {
+    return JSON.parse(await this.text());
+  }
+  async formData(): Promise<never> {
+    throw new TypeError("formData: Hylo has no FormData on Hermes");
+  }
+}
+
+interface ResponseInit {
+  status?: number;
+  statusText?: string;
+  headers?: unknown;
+}
+const extra = new WeakMap<Response, { type: string; url: string }>();
+const redirects = [301, 302, 303, 307, 308];
+export class Response extends Body {
+  readonly status: number;
+  readonly statusText: string;
+  constructor(body?: unknown, init?: ResponseInit | null) {
+    const status = init?.status === undefined ? 200 : Number(init.status) & 0xffff;
+    if (status < 200 || status > 599)
+      throw new RangeError(`${status} is not a status from 200 to 599`);
+    const statusText = init?.statusText === undefined ? "" : byteString(init.statusText);
+    if (/[^\t -~\x80-\xff]/.test(statusText))
+      throw new TypeError("The status text has a control character");
+    if (body !== null && body !== undefined && [204, 205, 304].includes(status))
+      throw new TypeError(`A response with the status ${status} has no body`);
+    super(new Headers(init?.headers), body);
+    this.status = status;
+    this.statusText = statusText;
+  }
+  get ok(): boolean {
+    return this.status >= 200 && this.status < 300;
+  }
+  get type(): string {
+    return extra.get(this)?.type ?? "default";
+  }
+  get url(): string {
+    return extra.get(this)?.url ?? "";
+  }
+  get redirected(): boolean {
+    return false;
+  }
+  clone(): Response {
+    if (this.bodyUsed) throw new TypeError("The body was already read");
+    const copy = new Response(null, {
+      status: this.status || 200,
+      statusText: this.statusText,
+      headers: this.headers,
+    });
+    const bytes = bodyOf(this);
+    return make(bytes ? new Response(bytes, copy) : copy, this.type, this.url, this.status);
+  }
+  static error(): Response {
+    const response = make(new Response(), "error", "", 0);
+    lock(response.headers);
+    return response;
+  }
+  static json(data: unknown, init?: ResponseInit): Response {
+    const text = JSON.stringify(data);
+    if (text === undefined) throw new TypeError("Response.json: the value has no JSON");
+    const headers = new Headers(init?.headers);
+    if (!headers.has("content-type")) headers.set("content-type", "application/json");
+    return new Response(text, { ...pick(init), headers });
+  }
+  static redirect(url: unknown, status = 302): Response {
+    const { href } = new URL(url);
+    if (!redirects.includes(status))
+      throw new RangeError(`${status} is not the status of a redirect`);
+    const response = new Response(null, { status, headers: { location: href } });
+    lock(response.headers);
+    return response;
+  }
+  get [Symbol.toStringTag]() {
+    return "Response";
+  }
+}
+const pick = (init?: ResponseInit) => ({
+  ...(init?.status !== undefined && { status: init.status }),
+  ...(init?.statusText !== undefined && { statusText: init.statusText }),
+});
+function make(response: Response, type: string, url: string, status = response.status): Response {
+  extra.set(response, { type, url });
+  if (status !== response.status) Object.defineProperty(response, "status", { value: status });
+  return response;
+}
+
+interface RequestInit {
+  method?: string;
+  headers?: unknown;
+  body?: unknown;
+  signal?: AbortSignal | null;
+  [option: string]: unknown;
+}
+/** The document's address, which μBrowser puts in location. */
+const base = () => (globalThis as { location?: { href?: string } }).location?.href;
+export class Request extends Body {
+  readonly url: string;
+  readonly method: string;
+  readonly signal: AbortSignal;
+  readonly mode: string;
+  readonly credentials: string;
+  readonly cache: string;
+  readonly redirect: string;
+  constructor(input: unknown, init: RequestInit = {}) {
+    if (arguments.length === 0) throw new TypeError("Request needs an address");
+    const from = input instanceof Request ? input : undefined;
+    const { href, username, password } = new URL(
+      from ? from.url : input,
+      from ? undefined : base(),
+    );
+    if (username || password) throw new TypeError("An address with a password cannot be requested");
+    const method = String(init.method ?? from?.method ?? "GET");
+    const upper = method.toUpperCase();
+    if (!token.test(method) || ["CONNECT", "TRACE", "TRACK"].includes(upper))
+      throw new TypeError(`"${method}" is not a method of fetch`);
+    const known = ["DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"].includes(upper)
+      ? upper
+      : method;
+    const body = init.body ?? (from && bodyOf(from));
+    if (body !== null && body !== undefined && (known === "GET" || known === "HEAD"))
+      throw new TypeError(`A ${known} request has no body`);
+    if (from?.bodyUsed) throw new TypeError("The body was already read");
+    super(new Headers(init.headers ?? from?.headers), body);
+    this.url = href;
+    this.method = known;
+    this.signal = init.signal ?? from?.signal ?? AbortSignal.any([]);
+    this.mode = String(init.mode ?? from?.mode ?? "cors");
+    this.credentials = String(init.credentials ?? from?.credentials ?? "same-origin");
+    this.cache = String(init.cache ?? from?.cache ?? "default");
+    this.redirect = String(init.redirect ?? from?.redirect ?? "follow");
+  }
+  clone(): Request {
+    return new Request(this);
+  }
+  get [Symbol.toStringTag]() {
+    return "Request";
+  }
+}
+
+const types: Record<string, string> = {
+  avif: "image/avif",
+  bin: "application/octet-stream",
+  css: "text/css;charset=utf-8",
+  gif: "image/gif",
+  glb: "model/gltf-binary",
+  gltf: "model/gltf+json",
+  html: "text/html;charset=utf-8",
+  jpeg: "image/jpeg",
+  jpg: "image/jpeg",
+  js: "text/javascript;charset=utf-8",
+  json: "application/json;charset=utf-8",
+  mp3: "audio/mpeg",
+  ogg: "audio/ogg",
+  png: "image/png",
+  svg: "image/svg+xml",
+  ttf: "font/ttf",
+  txt: "text/plain;charset=utf-8",
+  wasm: "application/wasm",
+  wav: "audio/wav",
+  webp: "image/webp",
+  woff2: "font/woff2",
+};
+function readFile(url: URL): Response {
+  const path = decodeURIComponent(url.pathname);
+  const folder = native.files();
+  // The URL parser resolved "..", but not one that is written with %2f.
+  if (!folder || path.split("/").includes("..") || !path.startsWith(folder.replace(/\/*$/, "/")))
+    throw new TypeError(`fetch: ${path} is outside the app's files`);
+  const bytes = native.readFile(path);
+  if (!bytes) throw new TypeError(`fetch: the app has no file ${path}`);
+  const type =
+    types[/\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""] ?? "application/octet-stream";
+  return new Response(bytes, { headers: { "content-type": type } });
+}
+function readData(url: URL): Response {
+  const [, type, base64, data] = /^data:([^,]*?)(;\s*base64\s*)?,([^#]*)/i.exec(url.href) ?? [];
+  if (data === undefined) throw new TypeError("fetch: a data: address needs a comma");
+  // Percent-decoding gives bytes, not text.
+  const text = data.replace(/%([\da-f]{2})/gi, (_, code: string) =>
+    String.fromCharCode(parseInt(code, 16)),
+  );
+  let binary = text;
+  if (base64) {
+    try {
+      binary = atob(text);
+    } catch {
+      throw new TypeError("fetch: a data: address has invalid base64");
+    }
+  }
+  const mime = type!.startsWith(";") ? "text/plain" + type : type || "text/plain;charset=US-ASCII";
+  return new Response(
+    Uint8Array.from(binary, (char) => char.charCodeAt(0)),
+    { headers: { "content-type": mime } },
+  );
+}
+function read(request: Request): Response {
+  const url = new URL(request.url);
+  if (request.method !== "GET" && request.method !== "HEAD")
+    throw new TypeError(`fetch: an app's file cannot be the target of ${request.method}`);
+  if (url.protocol === "file:") return readFile(url);
+  if (url.protocol === "data:") return readData(url);
+  if (url.protocol === "blob:") {
+    const blob = blobAt(url.href);
+    if (!blob) throw new TypeError(`fetch: ${url.href} was revoked or never made`);
+    return new Response(blob);
+  }
+  throw new TypeError(
+    `fetch: Hylo on Hermes has no network yet and cannot get ${url.href}. Put the file in the app.`,
+  );
+}
+export async function fetch(input: unknown, init?: RequestInit): Promise<Response> {
+  const request = new Request(input, init);
+  request.signal.throwIfAborted();
+  const response = read(request);
+  // The result comes in a later turn, so an abort can still arrive.
+  await new Promise<void>((resolve, reject) => {
+    const forget = onAbort(request.signal, () => reject(request.signal.reason));
+    setTimeout(() => {
+      forget();
+      resolve();
+    }, 0);
+  });
+  return make(response, "basic", request.url);
+}
+export { DOMException };
