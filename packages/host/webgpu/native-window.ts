@@ -1,31 +1,10 @@
-import { dlopen, ptr, type Pointer } from "bun:ffi";
-import { join } from "node:path";
+import { openLibrary, ptr, type Pointer } from "../runtime/bun.ts";
 import { windowLibrary } from "./host-paths.ts";
 import { asPointer } from "./ffi-pointer.ts";
 import { keyFromSdl, type NativeKey } from "./keys.ts";
+import { windowSymbols } from "./window-symbols.ts";
 
-const ffi = dlopen(windowLibrary(), {
-  hylo_window_error: { args: [], returns: "cstring" },
-  hylo_window_create: { args: ["ptr", "ptr", "i32", "i32", "bool", "bool"], returns: "ptr" },
-  hylo_window_close: { args: ["ptr"], returns: "void" },
-  hylo_window_pump: { args: ["ptr"], returns: "i32" },
-  hylo_window_metrics: { args: ["ptr", "ptr"], returns: "i32" },
-  hylo_window_resize: { args: ["ptr", "i32", "i32"], returns: "i32" },
-  hylo_window_set_visible: { args: ["ptr", "bool"], returns: "i32" },
-  hylo_window_set_opacity: { args: ["ptr", "f32"], returns: "i32" },
-  hylo_window_hidden: { args: ["ptr"], returns: "i32" },
-  hylo_window_pointer: { args: ["ptr", "ptr"], returns: "u32" },
-  hylo_window_next_key: { args: ["ptr", "ptr"], returns: "i32" },
-  hylo_window_push_key: { args: ["ptr", "u32", "bool"], returns: "i32" },
-  hylo_window_request_adapter: { args: ["ptr"], returns: "ptr" },
-  hylo_window_preferred_format: { args: ["ptr"], returns: "u32" },
-  hylo_window_configure: { args: ["ptr", "ptr", "u32", "u64", "u32"], returns: "i32" },
-  hylo_window_unconfigure: { args: ["ptr"], returns: "i32" },
-  hylo_window_acquire: { args: ["ptr", "ptr"], returns: "u32" },
-  hylo_window_present: { args: ["ptr"], returns: "i32" },
-  hylo_window_discard: { args: ["ptr"], returns: "void" },
-});
-const native = ffi.symbols;
+const native = openLibrary(windowLibrary(), windowSymbols);
 
 export type SurfaceFormat = "bgra8unorm" | "rgba8unorm";
 export type AlphaMode = "opaque" | "premultiplied";
