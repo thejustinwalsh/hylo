@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -36,7 +36,7 @@ const linux = platforms.find((platform) => platform.key === "linux-x64")!;
 
 /** An installed main package with the packages of one platform, as npm lays them out. */
 function install(platform = linux, { skip = [] as string[] } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "hylo-platforms-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "hylo-platforms-")));
   folders.push(root);
   const write = (path: string, text = "") => {
     if (skip.some((part) => path.includes(part))) return;

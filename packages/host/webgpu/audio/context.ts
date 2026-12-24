@@ -11,16 +11,14 @@
 // started it on the silent sink and moved it to the device with setSinkId.
 // The library cannot move a graph that the page is using: it aborted the
 // process about once in 30 runs, and it can stop the main thread for good.
-import { dlopen, ptr } from "bun:ffi";
 import * as native from "node-web-audio-api";
+import { openLibrary, ptr } from "../../runtime/bun.ts";
 import { windowLibrary } from "../host-paths.ts";
+import { audioSymbols } from "../window-symbols.ts";
 
 function openDevice() {
   try {
-    return dlopen(windowLibrary(), {
-      hylo_audio_prepare: { args: [], returns: "void" },
-      hylo_audio_output: { args: ["ptr", "ptr"], returns: "i32" },
-    }).symbols;
+    return openLibrary(windowLibrary(), audioSymbols);
   } catch {
     // A system other than macOS, or an older window library. The first
     // context then pays for the device.
