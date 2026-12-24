@@ -1,0 +1,15 @@
+{
+  "name": "@hylo/host",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The native host that a Hylo app is compiled with: window, WebGPU, DOM and audio.",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "node-web-audio-api": "2.3.0",
+    "playwright-core": "1.66.1",
+    "postcss": "8.5.35",
+    "postcss-selector-parser": "7.2.1",
+    "wgpu-bun": "29.1.0"
+  }
+}

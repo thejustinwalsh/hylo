@@ -2,7 +2,7 @@
 // `record`, and the app then loads them from the folder beside its executable.
 import { dlopen, ptr, CString } from "bun:ffi";
 import { join } from "node:path";
-import { libraryDirectory } from "./host-paths.ts";
+import { platform, windowLibrary } from "./host-paths.ts";
 
 export interface ShaderCounts {
   /** Metal libraries compiled from source while running. */
@@ -27,7 +27,9 @@ export interface ShaderCache {
 
 /** Call before the first device creates a pipeline. Returns undefined when Metal cannot be hooked. */
 export function openShaders(directory: string, record = false): ShaderCache | undefined {
-  const { symbols: native } = dlopen(join(libraryDirectory, "libhylo_webgpu_window.dylib"), {
+  // Only Metal has this cache. Elsewhere wgpu compiles each shader when the app first uses it.
+  if (platform.backend !== "metal") return undefined;
+  const { symbols: native } = dlopen(windowLibrary(), {
     hylo_shaders_open: { args: ["ptr", "i32"], returns: "i32" },
     hylo_shaders_counts: { args: ["ptr"], returns: "void" },
     hylo_shaders_note: { args: [], returns: "ptr" },

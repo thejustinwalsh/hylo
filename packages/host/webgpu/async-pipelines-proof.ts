@@ -3,6 +3,7 @@
 import { create, globals as untyped } from "./binding.ts";
 import { configureNativeLibraries } from "./host-paths.ts";
 import { GPUPipelineError, installAsyncPipelines } from "./async-pipelines.ts";
+import "./wgpu-source.ts";
 
 const globals = untyped as unknown as typeof globalThis;
 const uncaptured: string[] = [];

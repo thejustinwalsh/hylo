@@ -1,10 +1,10 @@
 import { dlopen, ptr, type Pointer } from "bun:ffi";
 import { join } from "node:path";
-import { libraryDirectory } from "./host-paths.ts";
+import { windowLibrary } from "./host-paths.ts";
 import { asPointer } from "./ffi-pointer.ts";
 import { keyFromSdl, type NativeKey } from "./keys.ts";
 
-const ffi = dlopen(join(libraryDirectory, "libhylo_webgpu_window.dylib"), {
+const ffi = dlopen(windowLibrary(), {
   hylo_window_error: { args: [], returns: "cstring" },
   hylo_window_create: { args: ["ptr", "ptr", "i32", "i32", "bool", "bool"], returns: "ptr" },
   hylo_window_close: { args: ["ptr"], returns: "void" },

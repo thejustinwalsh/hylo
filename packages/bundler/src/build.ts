@@ -33,12 +33,11 @@ import {
 import { saveFonts } from "./fonts.ts";
 import { precacheScenes } from "./scene-precache.ts";
 import { readSplash } from "./splash.ts";
+import { copyLibraries, hostFolder, nativeFiles } from "./native-app.ts";
 import { PAGE_BUILD } from "./vite.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
 
-const repository = fileURLToPath(new URL("../../..", import.meta.url));
-const host = join(repository, "packages/host/blitz-dom");
-const webgpu = join(repository, "packages/host/webgpu");
+const host = join(hostFolder, "blitz-dom");
 
 /** Which code the Hylo optimizer changes: none, the game's, or also three.js. */
 export type Optimize = "none" | "game" | "all";
@@ -132,16 +131,22 @@ function recordShaders(
     notes.push("the recording run failed: " + (output.split("\n").at(-1) || String(error)));
   }
   // A run that fails late, such as a play script, has still recorded its shaders.
-  if (!existsSync(join(capture, "capture.json"))) return notes[0] ?? "the run recorded nothing";
   // The app makes these pipelines on other threads as it starts, on any GPU.
-  mkdirSync(join(app, "shaders"), { recursive: true });
   const seen = existsSync(session)
     ? [parseRecording(readFileSync(session, "utf8"), "the recording run")]
     : [];
-  writeFileSync(
-    join(app, "shaders", "pipelines.json"),
-    JSON.stringify(mergeRecordings([...seen, recorded.recording])),
-  );
+  const known = mergeRecordings([...seen, recorded.recording]);
+  const count = Object.keys(known.pipelines).length;
+  if (count) {
+    mkdirSync(join(app, "shaders"), { recursive: true });
+    writeFileSync(join(app, "shaders", "pipelines.json"), JSON.stringify(known));
+  }
+  // Only Metal has a shader cache to pack. Other systems keep the pipelines alone.
+  if (!existsSync(join(capture, "capture.json")))
+    return (
+      notes[0] ??
+      (count ? `${count} pipelines to prepare, no Metal shaders` : "the run recorded nothing")
+    );
   const compiler = metallib ? metalToolchain() : undefined;
   const summary = packShaders(
     capture,
@@ -258,14 +263,18 @@ function* files(directory: string): Generator<string> {
 
 /** Why this system cannot build an app, or undefined when it can. */
 export function unsupported(): string | undefined {
-  return process.platform === "darwin" && process.arch === "arm64"
-    ? undefined
-    : "Native builds need macOS on arm64.";
+  try {
+    nativeFiles();
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
 }
 
 export async function build(options: BuildOptions): Promise<BuildResult> {
-  const reason = unsupported();
-  if (reason) throw new Error(reason);
+  // Fails here, with the reason, on a system that has no native files.
+  const native = nativeFiles();
+  const { platform } = native;
   const root = resolve(options.root);
   const name = options.name ?? basename(root);
   if (!/^[\w.-]+$/.test(name)) throw new Error("The name can use letters, digits, ., _ and -");
@@ -274,7 +283,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
   if (
     existsSync(out) &&
     readdirSync(out).length &&
-    !existsSync(join(out, "lib/libhylo_blitz_dom.dylib"))
+    !existsSync(join(out, "lib", platform.libraries.dom))
   )
     throw new Error(out + " is not a native build. Choose another output folder.");
   // Read these first, so that a damaged file fails before the long steps.
@@ -293,24 +302,17 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     );
 
     const app = join(stage, "app");
-    mkdirSync(join(app, "lib"), { recursive: true });
-    const native = join(webgpu, "node_modules/@wgpu-bun/darwin-arm64/lib");
-    for (const library of [
-      join(native, "libwgpu_native.dylib"),
-      join(native, "libwgpu_bun_shim.dylib"),
-      join(host, "target/release/libhylo_blitz_dom.dylib"),
-    ])
-      cpSync(library, join(app, "lib", basename(library)));
-    execFileSync("bash", [join(webgpu, "build-window.sh"), join(app, "lib")], { stdio: "inherit" });
+    copyLibraries(native, join(app, "lib"));
+    const file = name + platform.executableSuffix;
 
     execFileSync(
-      join(webgpu, "node_modules/@oven/bun-darwin-aarch64/bin/bun"),
+      native.bun,
       [
         fileURLToPath(new URL("compile.ts", import.meta.url)),
         JSON.stringify({
           page: join(dist, "index.html"),
-          entry: join(host, "." + basename(stage) + ".ts"),
-          outfile: join(app, name),
+          entry: join(stage, "entry.ts"),
+          outfile: join(app, file),
           splash,
           title: options.title ?? null,
           ...(options.play && { play: resolve(options.play) }),
@@ -337,7 +339,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       seconds > 0
         ? recordShaders(
             app,
-            name,
+            file,
             join(stage, "shaders"),
             options.play ? undefined : seconds,
             !!options.metallib,
@@ -348,7 +350,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     renameSync(app, out);
     let bytes = 0;
     for (const file of files(out)) bytes += statSync(file).size;
-    const executable = join(out, name);
+    const executable = join(out, file);
     return { executable, executableBytes: statSync(executable).size, bytes, shaders, ...page };
   } finally {
     rmSync(stage, { recursive: true, force: true });

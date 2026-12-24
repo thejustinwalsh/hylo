@@ -87,6 +87,17 @@
       "name": "@hylo/core",
       "version": "0.0.0",
     },
+    "packages/host": {
+      "name": "@hylo/host",
+      "version": "0.0.0",
+      "dependencies": {
+        "node-web-audio-api": "2.3.0",
+        "playwright-core": "1.66.1",
+        "postcss": "8.5.35",
+        "postcss-selector-parser": "7.2.1",
+        "wgpu-bun": "29.1.0",
+      },
+    },
     "packages/oracle-strada": {
       "name": "@hylo/oracle-strada",
       "version": "0.0.0",
@@ -310,6 +321,8 @@
     "@hylo/cli": ["@hylo/cli@workspace:packages/cli"],
 
     "@hylo/core": ["@hylo/core@workspace:packages/core"],
+
+    "@hylo/host": ["@hylo/host@workspace:packages/host"],
 
     "@hylo/oracle-strada": ["@hylo/oracle-strada@workspace:packages/oracle-strada"],
 

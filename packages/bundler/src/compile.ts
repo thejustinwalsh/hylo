@@ -1,8 +1,14 @@
 // Runs in the pinned Bun: compiles a built page and the native host into one
 // executable. build.ts passes the options as JSON.
 import { rmSync } from "node:fs";
-import { relative, dirname } from "node:path";
-import { inlinePage } from "../../../packages/host/blitz-dom/inline-page.ts";
+import { relative, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { inlinePage } from "../../host/blitz-dom/inline-page.ts";
+import { platformOf } from "./platforms.ts";
+
+const hostFile = (path: string) => fileURLToPath(new URL("../../host/" + path, import.meta.url));
+// wgpu-bun does not export these modules by name, so the entry imports them by path.
+const wgpuSource = dirname(Bun.resolveSync("wgpu-bun", hostFile("webgpu")));
 
 const {
   page,
@@ -24,15 +30,22 @@ const {
 };
 const { html, scripts, title } = inlinePage(page);
 const specifier = (path: string) => {
-  const from = relative(dirname(entry), path);
+  const from = relative(dirname(entry), path).replaceAll("\\", "/");
   return JSON.stringify(from.startsWith(".") ? from : "./" + from);
 };
 const source = `
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { openPage } from "./page.ts";
-import { quit } from "./quit.ts";
+import { openPage } from ${specifier(hostFile("blitz-dom/page.ts"))};
+import { quit } from ${specifier(hostFile("blitz-dom/quit.ts"))};
+import { provideWgpuInternals } from ${specifier(hostFile("webgpu/wgpu-internals.ts"))};
+import { Arena } from ${specifier(join(wgpuSource, "desc/build.ts"))};
+import {
+  packComputePipelineDescriptor,
+  packRenderPipelineDescriptor,
+} from ${specifier(join(wgpuSource, "desc/pipeline.ts"))};
+provideWgpuInternals({ Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor });
 ${play ? `import play from ${specifier(play)};` : ""}
 const resources = join(dirname(process.execPath), "resources");
 const seconds = process.argv.find((arg) => arg.startsWith("--hylo-seconds="));
@@ -111,7 +124,7 @@ try {
           // The package names the binary of every platform, and each would be embedded.
           build.onLoad({ filter: /node-web-audio-api\/load-native\.js$/ }, () => ({
             loader: "js",
-            contents: `import native from "./node-web-audio-api.${process.platform}-${process.arch}.node";\nexport default native;`,
+            contents: `import native from "./${platformOf().audio}";\nexport default native;`,
           }));
           // A worklet starts a worker from a file and imports a run-time URL into it.
           build.onLoad({ filter: /node-web-audio-api\/js\/AudioWorklet\.js$/ }, () => ({

@@ -9,7 +9,7 @@ import {
   type Platform,
   type Session,
 } from "../../../packages/ubrowser/core.ts";
-import { configureNativeLibraries } from "./host-paths.ts";
+import { configureNativeLibraries, platform as native } from "./host-paths.ts";
 import { NativeWindow, type Metrics } from "./native-window.ts";
 import { SurfaceContext } from "./surface-context.ts";
 
@@ -27,7 +27,7 @@ export function createHost(
   } = { title: "Hylo WebGPU", width: 320, height: 240 },
 ) {
   configureNativeLibraries();
-  const gpu = create(["backend=metal"]);
+  const gpu = create(["backend=" + native.backend]);
   let window: NativeWindow | undefined;
   let adapter: Adapter | undefined;
   let device: Device | undefined;
@@ -73,7 +73,7 @@ export function createHost(
       if (closed) return null;
       if (
         options?.forceFallbackAdapter ||
-        (options?.backendType && options.backendType !== "metal")
+        (options?.backendType && options.backendType !== native.backend)
       )
         return null;
       return compatible;

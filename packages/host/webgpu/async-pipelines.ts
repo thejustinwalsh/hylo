@@ -3,14 +3,9 @@
 // window library makes it on another thread.
 import { dlopen, CString, type Pointer } from "bun:ffi";
 import { availableParallelism } from "node:os";
-import { join } from "node:path";
 import { globals } from "./binding.ts";
-import { libraryDirectory } from "./host-paths.ts";
-import { Arena } from "./node_modules/wgpu-bun/src/desc/build.ts";
-import {
-  packComputePipelineDescriptor,
-  packRenderPipelineDescriptor,
-} from "./node_modules/wgpu-bun/src/desc/pipeline.ts";
+import { windowLibrary } from "./host-paths.ts";
+import { wgpuInternals } from "./wgpu-internals.ts";
 
 type Pipeline = GPURenderPipeline | GPUComputePipeline;
 type Constructor = new (handle: Pointer, label?: string) => Pipeline;
@@ -35,7 +30,8 @@ export class GPUPipelineError extends DOMException {
 
 /** Install once, before a page asks for a pipeline. */
 export function installAsyncPipelines(): void {
-  const { symbols: native } = dlopen(join(libraryDirectory, "libhylo_webgpu_window.dylib"), {
+  const { Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor } = wgpuInternals();
+  const { symbols: native } = dlopen(windowLibrary(), {
     hylo_pipeline_start: { args: ["ptr", "ptr", "bool"], returns: "ptr" },
     hylo_pipeline_done: { args: ["ptr"], returns: "bool" },
     hylo_pipeline_error: { args: ["ptr"], returns: "ptr" },

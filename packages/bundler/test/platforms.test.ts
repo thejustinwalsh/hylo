@@ -77,7 +77,7 @@ describe("platformOf", () => {
 
   it("names the supported systems when the system is not one of them", () => {
     expect(() => platformOf({ platform: "darwin", arch: "x64" })).toThrow(
-      "Native builds do not support darwin-x64. They support darwin-arm64, linux-x64, linux-arm64, win32-x64.",
+      "Native builds do not support darwin-x64: wgpu-bun has no native package for it. They support darwin-arm64, linux-x64, linux-arm64, win32-x64.",
     );
     expect(() => platformOf({ platform: "win32", arch: "arm64" })).toThrow("win32-arm64");
   });

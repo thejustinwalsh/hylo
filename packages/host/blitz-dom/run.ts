@@ -6,6 +6,7 @@ import { encodePng, readTexture } from "../webgpu/binding.ts";
 import { inlinePage } from "./inline-page.ts";
 import { openPage } from "./page.ts";
 import { quit } from "./quit.ts";
+import "../webgpu/wgpu-source.ts";
 import { Recorder } from "./record.ts";
 
 const args = process.argv.slice(2);

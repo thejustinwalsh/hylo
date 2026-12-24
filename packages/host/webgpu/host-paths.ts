@@ -1,16 +1,47 @@
+import { dlopen } from "bun:ffi";
 import { dirname, join } from "node:path";
+import { platformOf } from "../../bundler/src/platforms.ts";
 
-export const libraryDirectory = Bun.isStandaloneExecutable
+/** The file names and graphics API of this system. */
+export const platform = platformOf();
+
+/**
+ * An app has its libraries beside its executable. A run from source takes them
+ * from HYLO_NATIVE_LIB, or else from where setup.sh and cargo build them.
+ */
+const bundled = Bun.isStandaloneExecutable
   ? join(dirname(process.execPath), "lib")
-  : join(import.meta.dir, ".reports");
+  : process.env.HYLO_NATIVE_LIB;
+export const libraryDirectory = bundled ?? join(import.meta.dir, ".reports");
+
+export const domLibrary = bundled
+  ? join(bundled, platform.libraries.dom)
+  : join(import.meta.dir, "../blitz-dom/target/release", platform.libraries.dom);
 
 export const reportDirectory = Bun.isStandaloneExecutable
   ? join(process.cwd(), ".reports")
   : join(import.meta.dir, ".reports");
 
 export function configureNativeLibraries() {
-  if (!Bun.isStandaloneExecutable) return;
+  if (!bundled) return;
   process.env.WGPU_BUN_IMPL = "wgpu-native";
-  process.env.WGPU_NATIVE_LIB = join(libraryDirectory, "libwgpu_native.dylib");
-  process.env.WGPU_BUN_SHIM_LIB = join(libraryDirectory, "libwgpu_bun_shim.dylib");
+  process.env.WGPU_NATIVE_LIB = join(bundled, platform.wgpuLibraries.native);
+  process.env.WGPU_BUN_SHIM_LIB = join(bundled, platform.wgpuLibraries.shim);
+}
+
+let window: string | undefined;
+/** The path of the window library, once the libraries that it needs can be found. */
+export function windowLibrary(): string {
+  if (window) return window;
+  // Windows looks for a DLL's imports beside the executable, not beside the
+  // DLL. Load wgpu and SDL first: they then satisfy the window library by name.
+  if (platform.os === "win32") {
+    dlopen(join(libraryDirectory, platform.wgpuLibraries.native), {
+      wgpuGetVersion: { args: [], returns: "u32" },
+    });
+    dlopen(join(libraryDirectory, platform.libraries.sdl), {
+      SDL_GetVersion: { args: [], returns: "i32" },
+    });
+  }
+  return (window = join(libraryDirectory, platform.libraries.window));
 }
