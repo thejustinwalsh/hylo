@@ -78,6 +78,26 @@ console.log(result.decisions);
 
 The low-level `transform` API uses the identity pass when omitted. Use `defaultOptimizationPasses` to request the bundlers' default pipeline.
 
+## What the passes assume
+
+The default passes rewrite only what the file itself proves. A declared type is a hint. It can be wrong in a `.d.ts`, behind `any` or after a cast, so no pass rewrites code on the strength of a type alone. When a pass cannot prove a rewrite safe, it skips that site and records why in `result.decisions`.
+
+Three things are taken as given:
+
+- Each file runs as an ES module, a CommonJS module or a function body. Its top-level names are its own. A classic script that shares top-level names with other scripts is not supported.
+- A file that uses direct `eval` or `with` is emitted as written. No pass runs on it.
+- Nothing is assumed about `Object.prototype` or `Array.prototype`. Code elsewhere may add setters, getters or indexed properties to them.
+
+The last rule costs optimizations. `shape-stabilization` and `command-buffer-sroa` cannot be proven safe when a prototype may hold a setter, so in the default list they apply nowhere. If your program and its dependencies leave the built-in prototypes alone, you can say so:
+
+```ts
+import { optimizationPassesAssuming, transform } from "hylo-optimizer";
+
+const passes = optimizationPassesAssuming({ builtinPrototypes: true });
+```
+
+`defaultOptimizationPasses` is `optimizationPassesAssuming({})`.
+
 [Optimizer examples and measured results](https://tjw.dev/hylo/optimizer.html) · [Bundler integration](https://tjw.dev/hylo/plugins.html) · [Source and test suite](https://github.com/thejustinwalsh/hylo)
 
 MIT licensed. See LICENSE and ATTRIBUTION.md.

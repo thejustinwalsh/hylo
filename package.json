@@ -17,6 +17,7 @@
     "fuzz": "node scripts/optimizer-fuzz.ts",
     "test:seeded-bugs": "node scripts/optimizer-seeded-bugs.ts",
     "test:safety-browser": "bun scripts/test-safety-browser.ts",
+    "test:dependencies": "node scripts/optimizer-dependencies.ts",
     "lint": "oxlint packages scripts",
     "verify": "bash scripts/check-ast-seam.sh && oxfmt --check packages && bun run lint && bun run build && bun run test && tsc -p packages/ubrowser/tsconfig.test.json && node examples/ubrowser/node.ts",
     "setup:quality": "bun install --cwd tools/quality --frozen-lockfile",

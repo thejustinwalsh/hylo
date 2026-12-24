@@ -6,10 +6,8 @@ import { resolve } from "node:path";
 import { readdirSync } from "node:fs";
 import {
   transform,
-  commandBufferSroaPass,
   scratchElisionPass,
   hoistReusePass,
-  shapeStabilizationPass,
   inlinePass,
   loopBoundCachePass,
   loopUnrollPass,
@@ -17,7 +15,13 @@ import {
   shaderAotGatePass,
 } from "../../packages/core/src/index.ts";
 import { createStradaOracle } from "../../packages/oracle-strada/src/index.ts";
-import { additionalCases } from "./optimization-cases.mjs";
+import {
+  additionalCases,
+  commandBufferSroaPass,
+  intactPrototypesNote,
+  needsIntactPrototypes,
+  shapeStabilizationPass,
+} from "./optimization-cases.mjs";
 import { input as vectorInput, variants } from "./vector-workload.mjs";
 
 function compile(code, passes) {
@@ -65,7 +69,7 @@ function example({
     title,
     pass: pass.name,
     description,
-    condition,
+    condition: needsIntactPrototypes.has(pass) ? `${condition} ${intactPrototypesNote}` : condition,
     impact,
     input: source,
     output: display,

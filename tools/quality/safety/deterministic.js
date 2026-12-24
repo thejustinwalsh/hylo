@@ -68,6 +68,14 @@
     timers.delete(id);
   };
 
+  // --- audio clock: sound is scheduled against it, so it follows the steps too
+  if (typeof BaseAudioContext === "function") {
+    Object.defineProperty(BaseAudioContext.prototype, "currentTime", {
+      configurable: true,
+      get: () => now / 1000,
+    });
+  }
+
   // --- storage: each copy has its own, so the copies cannot talk -------------
   const stored = new Map();
   Object.defineProperty(window, "localStorage", {
@@ -92,6 +100,15 @@
     note("console.error", args.map(String).join(" "));
     real.error(...args);
   };
+
+  /** The `key` a keyboard gives for a `code`: "KeyP" types "p", "Space" types " ". */
+  function keyOf(code) {
+    if (code === "Space") return " ";
+    if (code.startsWith("Key")) return code.slice(3).toLowerCase();
+    if (code === "Equal") return "=";
+    if (code === "Minus") return "-";
+    return code;
+  }
 
   function runFrame() {
     now += 1000 / 60;
@@ -137,7 +154,7 @@
     key(code) {
       for (const type of ["keydown", "keyup"]) {
         window.dispatchEvent(
-          new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }),
+          new KeyboardEvent(type, { code, key: keyOf(code), bubbles: true, cancelable: true }),
         );
       }
     },
