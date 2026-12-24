@@ -1,9 +1,9 @@
-// Optional Metal-window prototype. SDL3 window and wgpu-native surface share
-// the instance, adapter and device used by the Bun binding.
+// SDL3 window and wgpu-native surface. They share the instance, adapter and
+// device used by the Bun binding. surface.c has the part that differs by system.
 #include <SDL3/SDL.h>
-#include <SDL3/SDL_metal.h>
 #include <webgpu.h>
 #include <wgpu.h>
+#include "surface.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -15,7 +15,7 @@
 
 typedef struct {
     SDL_Window *window;
-    SDL_MetalView view;
+    void *view;             // the Metal view on macOS, else NULL
     WGPUInstance instance;  // borrowed from the JS GPU
     WGPUSurface surface;
     WGPUAdapter adapter;    // borrowed after ownership transfers to JS
@@ -52,7 +52,7 @@ void hylo_window_close(HyloWindow *host) {
     if (!host) return;
     if (host->configured) wgpuSurfaceUnconfigure(host->surface);
     if (host->surface) wgpuSurfaceRelease(host->surface);
-    if (host->view) SDL_Metal_DestroyView(host->view);
+    hylo_surface_destroy_view(host->view);
     if (host->window) SDL_DestroyWindow(host->window);
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     active = false;
@@ -66,7 +66,7 @@ HyloWindow *hylo_window_create(WGPUInstance instance, const char *title, int32_t
     }
     // An off-screen run stays out of the Dock and does not take the keyboard.
     if (background) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    if (!hylo_surface_prepare() || !SDL_Init(SDL_INIT_VIDEO)) {
         fail("SDL_Init", SDL_GetError());
         return NULL;
     }
@@ -78,20 +78,14 @@ HyloWindow *hylo_window_create(WGPUInstance instance, const char *title, int32_t
     }
     active = true;
     host->instance = instance;
-    if (!SDL_SetHint(SDL_HINT_VIDEO_METAL_AUTO_RESIZE_DRAWABLE, "0")) goto sdl_error;
     host->window = SDL_CreateWindow(title, width, height,
-        SDL_WINDOW_METAL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+        hylo_surface_window_flags() | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
         (hidden ? SDL_WINDOW_HIDDEN : 0));
     if (!host->window) goto sdl_error;
-    host->view = SDL_Metal_CreateView(host->window);
-    if (!host->view) goto sdl_error;
-    WGPUSurfaceSourceMetalLayer layer = WGPU_SURFACE_SOURCE_METAL_LAYER_INIT;
-    layer.layer = SDL_Metal_GetLayer(host->view);
-    if (!layer.layer) goto sdl_error;
-    WGPUSurfaceDescriptor descriptor = WGPU_SURFACE_DESCRIPTOR_INIT;
-    descriptor.nextInChain = &layer.chain;
-    host->surface = wgpuInstanceCreateSurface(instance, &descriptor);
+    SDL_ClearError();
+    host->surface = hylo_surface_create(instance, host->window, &host->view);
     if (!host->surface) {
+        if (*SDL_GetError()) goto sdl_error;
         fail("create surface", "wgpuInstanceCreateSurface returned NULL");
         hylo_window_close(host);
         return NULL;
@@ -237,7 +231,7 @@ WGPUAdapter hylo_window_request_adapter(HyloWindow *host) {
     }
     WGPURequestAdapterOptions options = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
     options.compatibleSurface = host->surface;
-    options.backendType = WGPUBackendType_Metal;
+    options.backendType = hylo_surface_backend();
     options.featureLevel = WGPUFeatureLevel_Core;
     WGPURequestAdapterCallbackInfo callback = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT;
     callback.mode = WGPUCallbackMode_AllowProcessEvents;
