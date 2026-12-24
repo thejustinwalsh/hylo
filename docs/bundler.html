@@ -52,7 +52,7 @@ await Bun.build({
 })</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
   <p>Without a certificate in <code>app.macos.identity</code>, the signature is only for the Mac that built the app. Notarization is not tested yet.</p>
   <h2>Or use the command line</h2>
-  <p>The commands work with a Vite game and need no change to its config. Run them in the Hylo checkout.</p>
+  <p>The commands work with a Vite game and need no change to its config. Every plugin option has a flag, listed by <code>bun run hylo build --help</code>. The command does not read options from the Vite config. Run it in the Hylo checkout.</p>
   <p>Open the game in a native window with hot updates.</p><div class="step"><pre><code>bun run hylo dev path/to/your-game</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
   <p>Build the app from the folder that has your game's <code>index.html</code>.</p><div class="step"><pre><code>bun run hylo build path/to/your-game</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
   <p>Play the game once to record its shaders. The next build prepares them.</p><div class="step"><pre><code>bun run hylo record path/to/your-game</code></pre><button type="button" aria-label="Copy command">Copy</button></div></section>

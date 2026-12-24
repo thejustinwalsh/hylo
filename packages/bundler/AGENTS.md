@@ -59,7 +59,9 @@ native({
 });
 ```
 
-Every setting is optional. The version comes from the game's `package.json`. The icon is the page's favicon: one that fills its square covers the rounded tile of a macOS icon, and any other sits on a tile in the page's `theme-color`. An `icon` file is used as it is. The command has `--app-id`, `--app-version` and `--icon`.
+Every setting is optional. The version comes from the game's `package.json`. The icon is the page's favicon: one that fills its square covers the rounded tile of a macOS icon, and any other sits on a tile in the page's `theme-color`. An `icon` file is used as it is. 
+
+Settings have one place: the options of a plugin, or the flags of the command. `hylo build` does not read the plugin's options from the Vite config. It takes every setting as a flag: `--app-id`, `--app-version`, `--icon`, `--category`, `--sign`, and `--info-plist` and `--entitlements` with property list files.
 
 [src/mac-app.ts](src/mac-app.ts) puts libraries in `Contents/Frameworks` and other files in `Contents/Resources`, because Apple's signing rejects them beside the executable. [app-folders.ts](../host/webgpu/app-folders.ts) finds them at run time in either layout. The app is signed with the hardened runtime, which needs the entitlement for JIT code. A second entitlement turns off library validation, because the audio library is unpacked from the executable with a signature of its own.
 

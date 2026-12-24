@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { makeMacApp, pageIcon, plist } from "../src/mac-app.ts";
+import { makeMacApp, pageIcon, plist, readPlist } from "../src/mac-app.ts";
 
 describe("pageIcon", () => {
   it("reads the favicon and the theme color in any attribute order", () => {
@@ -71,6 +71,13 @@ describe.runIf(process.platform === "darwin")("makeMacApp", () => {
     });
     expect(notes.join("\n")).toMatch(/set your own[\s\S]*no icon/);
     execFileSync("codesign", ["--verify", "--strict", join(out, "game.app")]);
+  });
+
+  it("reads the property list files that it writes", () => {
+    const entries = { "com.apple.security.network.client": true, list: ["a", 2] };
+    const file = join(folder, "my.entitlements");
+    writeFileSync(file, plist(entries));
+    expect(readPlist(file)).toEqual(entries);
   });
 
   it("rejects an id or a version that macOS cannot use", () => {

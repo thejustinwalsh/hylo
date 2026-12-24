@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildPage } from "./src/build.ts";
+import { hostCommand } from "./src/native-app.ts";
 import type { StepReport } from "./src/script.ts";
 
 const repository = fileURLToPath(new URL("../..", import.meta.url));
@@ -19,17 +20,18 @@ try {
   const run = async (scenes: boolean) => {
     const dist = join(folder, scenes ? "with" : "without");
     await buildPage(game, dist, "none", scenes);
+    const runner = hostCommand("blitz-dom/run.ts", join(folder, "lib"));
     const { stdout, stderr } = spawnSync(
-      "bash",
+      runner.command,
       [
-        join(repository, "packages/host/blitz-dom/run.sh"),
+        runner.script,
         join(dist, "index.html"),
         "--offscreen",
         "--play=" + join(repository, "packages/bundler/test/fixtures/hidden-objects/reveal.ts"),
         "--record-pipelines=" + dist + ".json",
         "--shot=" + dist + ".png",
       ],
-      { encoding: "utf8", timeout: 60_000, maxBuffer: 1 << 26 },
+      { env: runner.env, encoding: "utf8", timeout: 60_000, maxBuffer: 1 << 26 },
     );
     const report = JSON.parse(stdout.trim().split("\n").at(-1) || "null") as {
       steps: StepReport[];

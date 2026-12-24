@@ -3,6 +3,7 @@ import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { build, describe, unsupported } from "./build.ts";
 import { serve } from "./dev.ts";
+import { readPlist } from "./mac-app.ts";
 import { installBrowser } from "./native-app.ts";
 import { record } from "./record.ts";
 import { previewSplash, readSplash } from "./splash.ts";
@@ -10,6 +11,7 @@ import { previewSplash, readSplash } from "./splash.ts";
 const usage = `Usage: hylo dev [folder]
        hylo build [folder] [--out folder] [--name name] [--title title] [--optimize none|game|all] [--explain trim|allocations] [--shader-seconds N] [--metallib] [--splash file|none] [--no-scene-precache] [--aot | --no-aot]
                   [--no-app] [--app-id id] [--app-version version] [--icon file]
+                  [--category type] [--info-plist file] [--entitlements file] [--sign identity]
        hylo record [folder] [--scripts] [--play script]... [--seconds N] [--check | --replace]
        hylo splash [folder] [--splash file] [--shot out.png]
        hylo browser [--with-deps]
@@ -24,6 +26,10 @@ macOS on arm64, Linux on x64 or arm64, or Windows on x64. The game's files don't
 On macOS the result is an app bundle with an icon and a signature. --no-app makes a plain folder with an executable.
 --app-id is the app's identifier, such as com.example.game. --app-version defaults to the one in package.json.
 --icon is an .icns file or a square image. The default is the page's favicon.
+--category is the App Store category, such as public.app-category.puzzle-games.
+--info-plist and --entitlements are property list files. Their entries are added to the ones that the build writes.
+--sign is the certificate to sign with. The default signs for use on this Mac only.
+hylo build doesn't read the options of the plugin in vite.config. Give them here, or use vite build.
 --title is the window's title. The default is the page's own.
 --splash is the page to show while the app prepares its shaders. The default is hylo-splash.html in the game's folder, or a plain one.
 --no-scene-precache compiles hidden three.js objects only when they are first shown.
@@ -65,6 +71,10 @@ try {
       "app-id": { type: "string" },
       "app-version": { type: "string" },
       icon: { type: "string" },
+      category: { type: "string" },
+      "info-plist": { type: "string" },
+      entitlements: { type: "string" },
+      sign: { type: "string" },
       shot: { type: "string" },
       "no-scene-precache": { type: "boolean" },
       "with-deps": { type: "boolean" },
@@ -108,10 +118,22 @@ try {
     )
       throw new Error(usage);
     if (seconds !== undefined && !(Number(seconds) >= 0)) throw new Error(usage);
+    // Other systems make no bundle and have no plutil.
+    const read = (file: string | undefined) =>
+      file !== undefined && process.platform === "darwin" ? readPlist(file) : undefined;
+    const infoPlist = read(values["info-plist"]);
+    const entitlements = read(values.entitlements);
+    const macos = {
+      ...(values.category !== undefined && { category: values.category }),
+      ...(infoPlist && { infoPlist }),
+      ...(entitlements && { entitlements }),
+      ...(values.sign !== undefined && { identity: values.sign }),
+    };
     const app = {
       ...(values["app-id"] !== undefined && { id: values["app-id"] }),
       ...(values["app-version"] !== undefined && { version: values["app-version"] }),
       ...(values.icon !== undefined && { icon: values.icon }),
+      ...(Object.keys(macos).length && { macos }),
     };
     if (optimize !== "none" && optimize !== "game" && optimize !== "all") throw new Error(usage);
     if (explain !== undefined && explain !== "trim" && explain !== "allocations")
