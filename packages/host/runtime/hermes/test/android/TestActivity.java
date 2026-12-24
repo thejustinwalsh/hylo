@@ -6,9 +6,9 @@ import android.system.OsConstants;
 import java.io.File;
 import java.io.FileDescriptor;
 
-/** Runs app.hbc of the assets. What it prints is in files/output.txt, because the
+/** Runs app.hbc of the assets, or the linked program when there is none. What it prints is in files/output.txt, because the
  *  system's log drops long lines. */
-public class TestActivity extends org.libsdl.app.SDLActivity {
+public class TestActivity extends dev.hylo.app.HyloActivity {
   @Override
   protected void onCreate(Bundle state) {
     try {
@@ -30,6 +30,11 @@ public class TestActivity extends org.libsdl.app.SDLActivity {
 
   @Override
   protected String[] getArguments() {
-    return new String[] {"/android_asset/app.hbc"};
+    try {
+      getAssets().openFd("app.hbc").close();
+      return new String[] {"/android_asset/app.hbc"};
+    } catch (java.io.IOException none) {
+      return new String[] {};
+    }
   }
 }

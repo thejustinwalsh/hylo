@@ -1,26 +1,79 @@
-// What phones need of webgpu/window.c, without a change in it. app.sh compiles
-// window.c with these functions in place of wgpu's and SDL's.
-#include <SDL3/SDL.h>
-#include <webgpu.h>
+// What phones need of webgpu/window.c, without a change in it: window-phone.h
+// gives window.c these functions in place of wgpu's and SDL's.
+//
+// A phone takes the window away while the app is in the background, so the
+// surface that window.c got at the start is only a name here. `current` is the
+// real one, and there is none in the background.
+#include "window-phone.h"
+#include "../../webgpu/surface.h"
+#include "window-phone-system.h"
+#include <stdlib.h>
+
+static bool SDLCALL follow_app(void *data, SDL_Event *event);
+static WGPUInstance instance;
+static SDL_Window *window;
+static void *view;
+static WGPUSurface current;
+static bool configured;
+static bool paused;
+static bool pump_ends;
+static int failures;
 
 /** The window of a phone cannot be transparent. The desktop fades its splash with it. */
-bool hylo_phone_window_opacity(SDL_Window *window, float opacity) {
-  (void)window, (void)opacity;
+bool hylo_phone_window_opacity(SDL_Window *target, float opacity) {
+  (void)target, (void)opacity;
   return true;
 }
 
-#ifdef SDL_PLATFORM_ANDROID
+// --- The surface ---
+
+static void drop_surface(void) {
+  if (!current) return;
+  if (configured) wgpuSurfaceUnconfigure(current);
+  wgpuSurfaceRelease(current);
+  current = NULL;
+  configured = false;
+  hylo_phone_draws(false);
+}
+
+static void make_surface(void) {
+  if (current || paused || !window) return;
+  hylo_phone_draws(true);
+  current = hylo_surface_create(instance, window, &view);
+  if (!current) hylo_phone_draws(false);
+}
+
+WGPUSurface hylo_phone_surface_create(WGPUInstance gpu, SDL_Window *target, void **out) {
+  // Fingers come as touches. SDL would also move a mouse with the first one.
+  SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+  SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+  SDL_AddEventWatch(follow_app, NULL);
+  instance = gpu;
+  window = target;
+  make_surface();
+  *out = view;
+  if (current) hylo_phone_place(target, view);
+  return current;
+}
+void hylo_phone_surface_release(WGPUSurface surface) {
+  (void)surface;
+  SDL_RemoveEventWatch(follow_app, NULL);
+  drop_surface();
+  window = NULL;
+}
+
 // Vulkan on Android offers one alpha mode, "inherit": the system's window decides,
 // and SDL's window is opaque. window.c asks for "opaque" or "premultiplied". On an
 // opaque window both are the same picture, so both are offered, and "inherit" is set.
-
 static const WGPUCompositeAlphaMode offered[] = {WGPUCompositeAlphaMode_Opaque,
                                                  WGPUCompositeAlphaMode_Premultiplied};
 static const WGPUCompositeAlphaMode *own; // wgpu's list, which wgpu must free
 
-WGPUStatus hylo_android_get_capabilities(WGPUSurface surface, WGPUAdapter adapter,
-                                         WGPUSurfaceCapabilities *caps) {
-  WGPUStatus status = wgpuSurfaceGetCapabilities(surface, adapter, caps);
+WGPUStatus hylo_phone_surface_capabilities(WGPUSurface surface, WGPUAdapter adapter,
+                                           WGPUSurfaceCapabilities *caps) {
+  (void)surface;
+  if (!current) return WGPUStatus_Error;
+  WGPUStatus status = wgpuSurfaceGetCapabilities(current, adapter, caps);
   if (status == WGPUStatus_Success && caps->alphaModeCount == 1 &&
       caps->alphaModes[0] == WGPUCompositeAlphaMode_Inherit) {
     own = caps->alphaModes;
@@ -29,25 +82,136 @@ WGPUStatus hylo_android_get_capabilities(WGPUSurface surface, WGPUAdapter adapte
   }
   return status;
 }
-void hylo_android_free_capabilities(WGPUSurfaceCapabilities caps) {
+void hylo_phone_free_capabilities(WGPUSurfaceCapabilities caps) {
   if (caps.alphaModes == offered) {
     caps.alphaModes = own;
     caps.alphaModeCount = 1;
   }
   wgpuSurfaceCapabilitiesFreeMembers(caps);
 }
-void hylo_android_configure(WGPUSurface surface, const WGPUSurfaceConfiguration *config) {
+void hylo_phone_surface_configure(WGPUSurface surface, const WGPUSurfaceConfiguration *config) {
+  (void)surface;
+  if (!current) return;
   WGPUSurfaceConfiguration copy = *config;
   if (own) copy.alphaMode = WGPUCompositeAlphaMode_Inherit;
-  wgpuSurfaceConfigure(surface, &copy);
+  wgpuSurfaceConfigure(current, &copy);
+  configured = true;
+}
+void hylo_phone_surface_unconfigure(WGPUSurface surface) {
+  (void)surface;
+  if (current && configured) wgpuSurfaceUnconfigure(current);
+  configured = false;
+}
+void hylo_phone_surface_texture(WGPUSurface surface, WGPUSurfaceTexture *frame) {
+  (void)surface;
+  // The caller skips the frame after a timeout, and configures the surface after "outdated".
+  if (paused || !current) {
+    frame->status = WGPUSurfaceGetCurrentTextureStatus_Timeout;
+    return;
+  }
+  if (!configured) {
+    frame->status = WGPUSurfaceGetCurrentTextureStatus_Outdated;
+    return;
+  }
+  wgpuSurfaceGetCurrentTexture(current, frame);
+  bool lost = frame->status == WGPUSurfaceGetCurrentTextureStatus_Lost ||
+              frame->status == WGPUSurfaceGetCurrentTextureStatus_Error;
+  if (!lost) {
+    failures = 0;
+    return;
+  }
+  // Android can take the window before its event says so. A surface that stays
+  // broken is an error, which the caller reports.
+  if (++failures > 30) return;
+  if (frame->texture) wgpuTextureRelease(frame->texture);
+  frame->texture = NULL;
+  drop_surface();
+  frame->status = WGPUSurfaceGetCurrentTextureStatus_Timeout;
+}
+WGPUStatus hylo_phone_surface_present(WGPUSurface surface) {
+  (void)surface;
+  return current ? wgpuSurfacePresent(current) : WGPUStatus_Success;
 }
 
-/** On Android SDL's window size is in pixels. A page needs the size in points. */
-bool hylo_android_window_size(SDL_Window *window, int *width, int *height) {
-  float scale = SDL_GetWindowDisplayScale(window);
-  if (!(scale > 0) || !SDL_GetWindowSizeInPixels(window, width, height)) return false;
-  *width = (int)SDL_lroundf((float)*width / scale);
-  *height = (int)SDL_lroundf((float)*height / scale);
+// --- Events ---
+
+typedef struct {
+  double kind, finger, x, y, pressure;
+} Touch;
+static Touch *touches;
+static size_t touch_count, touch_next, touch_room;
+
+static void add_touch(double kind, const SDL_TouchFingerEvent *event) {
+  if (touch_next == touch_count) touch_next = touch_count = 0;
+  if (touch_count == touch_room) {
+    size_t room = touch_room ? touch_room * 2 : 64;
+    Touch *more = realloc(touches, room * sizeof *more);
+    if (!more) return;
+    touches = more;
+    touch_room = room;
+  }
+  float x = event->x, y = event->y;
+  hylo_phone_touch_point(window, view, &x, &y);
+  touches[touch_count++] = (Touch){kind, (double)event->fingerID, x, y, event->pressure};
+}
+
+/** SDL never queues these events. It calls this inside of SDL_PollEvent. */
+static bool SDLCALL follow_app(void *data, SDL_Event *event) {
+  (void)data;
+  if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND) paused = pump_ends = true;
+  if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND) paused = false;
   return true;
 }
-#endif
+
+/** Give window.c every event, and keep the ones that it does not know. */
+bool hylo_phone_poll_event(SDL_Event *event) {
+  // SDL's next call would wait until the app returns, and the page would not know
+  // that it was away. window.c calls again after the page does.
+  if (pump_ends) {
+    pump_ends = false;
+    return false;
+  }
+  if (!SDL_PollEvent(event)) {
+    pump_ends = false;
+    make_surface();
+    return false;
+  }
+  switch (event->type) {
+  case SDL_EVENT_FINGER_DOWN: add_touch(0, &event->tfinger); break;
+  case SDL_EVENT_FINGER_MOTION: add_touch(1, &event->tfinger); break;
+  case SDL_EVENT_FINGER_UP: add_touch(2, &event->tfinger); break;
+  case SDL_EVENT_FINGER_CANCELED: add_touch(3, &event->tfinger); break;
+  default: break;
+  }
+  return true;
+}
+
+/** Without a surface the window counts as minimized, and the host draws nothing. */
+SDL_WindowFlags hylo_phone_window_flags(SDL_Window *target) {
+  return SDL_GetWindowFlags(target) | (paused || !current ? SDL_WINDOW_MINIMIZED : 0);
+}
+bool hylo_phone_window_size(SDL_Window *target, int *width, int *height) {
+  return hylo_phone_size(target, view, width, height, false);
+}
+bool hylo_phone_window_pixels(SDL_Window *target, int *width, int *height) {
+  return hylo_phone_size(target, view, width, height, true);
+}
+
+// --- For phone/host.ts ---
+
+/** Take the oldest touch: 0 down, 1 move, 2 up or 3 cancel, the finger, the place
+ *  in points of the page, and the pressure. */
+int32_t hylo_phone_next_touch(double *out) {
+  if (touch_next == touch_count) return 0;
+  Touch *touch = &touches[touch_next++];
+  out[0] = touch->kind, out[1] = touch->finger, out[2] = touch->x, out[3] = touch->y;
+  out[4] = touch->pressure;
+  return 1;
+}
+int32_t hylo_phone_paused(void) { return paused; }
+/** Give the surface back to the system. The next one comes when the app returns. */
+void hylo_phone_leave(void) {
+  if (paused) drop_surface();
+}
+/** What covers the page: top, right, bottom and left, in points. */
+void hylo_phone_safe_area(float *out) { hylo_phone_insets(window, out); }

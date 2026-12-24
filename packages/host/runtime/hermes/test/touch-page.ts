@@ -1,0 +1,123 @@
+// A page that logs what a finger does, for the phone app of touch.ts and for
+// Chrome (touch-run.ts). The steps are in points of the page.
+export const html = `<!DOCTYPE html><html><head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#203040">
+<style>
+body { margin: 0; background: #405060; }
+#screen { position: fixed; left: 0; top: 0; width: 100%; height: 100%; }
+div { position: absolute; }
+#tap { left: 20px; top: 100px; width: 100px; height: 60px; background: #e04040; }
+#inner { left: 10px; top: 10px; width: 60px; height: 40px; background: #f0a0a0; }
+#drag { left: 20px; top: 200px; width: 150px; height: 100px; background: #40c040; touch-action: none; }
+#list { left: 200px; top: 100px; width: 150px; height: 200px; overflow-y: scroll; background: #4040e0; }
+#long { left: 0; top: 0; width: 100px; height: 1000px; background: linear-gradient(#fff, #000); }
+#quiet { left: 20px; top: 350px; width: 100px; height: 60px; background: #e0e040; }
+#claimed { left: 200px; top: 350px; width: 100px; height: 60px; background: #40e0e0; }
+#free { left: 20px; top: 450px; width: 100px; height: 60px; background: #e040e0; touch-action: none; }
+#other { left: 200px; top: 450px; width: 100px; height: 60px; background: #a0a0a0; touch-action: none; }
+</style></head><body><canvas id="screen"></canvas>
+<div id="tap"><div id="inner"></div></div><div id="drag"></div><div id="list"><div id="long"></div></div>
+<div id="quiet"></div><div id="claimed"></div><div id="free"></div><div id="other"></div>
+</body></html>`;
+
+/** What the fingers do at once: finger, "down", "move", "up" or "cancel", x and y. */
+type Step = [number, "down" | "move" | "up" | "cancel", number, number][];
+const tap = (x: number, y: number): Step[] => [[[0, "down", x, y]], [[0, "up", x, y]]];
+export const cases: Record<string, Step[]> = {
+  tap: tap(50, 130),
+  "pointerdown is prevented": tap(70, 380),
+  "touchstart is prevented": tap(250, 380),
+  "a drag that leaves its element": [
+    [[0, "down", 60, 250]],
+    [[0, "move", 100, 250]],
+    [[0, "move", 140, 330]],
+    [[0, "move", 260, 330]],
+    [[0, "up", 260, 330]],
+  ],
+  "no capture": [
+    [[0, "down", 70, 480]],
+    [[0, "move", 110, 480]],
+    [[0, "move", 230, 480]],
+    [[0, "up", 230, 480]],
+  ],
+  "two fingers": [
+    [[0, "down", 60, 230]],
+    [[1, "down", 70, 480]],
+    [[0, "move", 100, 270]],
+    [[1, "move", 110, 490]],
+    [[0, "up", 100, 270]],
+    [[1, "up", 110, 490]],
+  ],
+  "a drag that scrolls": [
+    [[0, "down", 250, 280]],
+    [[0, "move", 250, 240]],
+    [[0, "move", 250, 200]],
+    [[0, "move", 250, 160]],
+    [[0, "up", 250, 160]],
+  ],
+  "the system takes the finger": [
+    [[0, "down", 60, 250]],
+    [[0, "move", 100, 250]],
+    [[0, "cancel", 100, 250]],
+  ],
+};
+
+/** Log every event of the page. `caseLog` takes the lines since the last call. */
+export function start(): void {
+  const $ = (id: string) => document.getElementById(id)!;
+  let lines: string[] = [];
+  let ids: number[] = [];
+  // Only the order of the pointers' numbers is the same everywhere.
+  const order = (id: number) => {
+    if (!ids.includes(id)) ids.push(id);
+    return ids.indexOf(id);
+  };
+  let cancelled = false;
+  const log = (event: Event) => {
+    const { type } = event;
+    const { id, localName } = event.target as Element;
+    let text = `${type} ${id || localName}`;
+    if ("changedTouches" in event) {
+      const { touches, targetTouches, changedTouches } = event as TouchEvent;
+      const at = changedTouches[0]!;
+      text += ` finger ${at.identifier} at ${Math.round(at.clientX)} ${Math.round(at.clientY)}`;
+      text += ` of ${touches.length} here ${targetTouches.length}`;
+    } else {
+      const { clientX, clientY, button, buttons, detail } = event as MouseEvent;
+      if (type === "pointercancel" || type === "pointerdown") cancelled = type === "pointercancel";
+      // Chrome gives 0 and 0 when it takes the finger to scroll. The phone gives the place.
+      if (!cancelled) text += ` at ${Math.round(clientX)} ${Math.round(clientY)}`;
+      text += ` button ${button} buttons ${buttons} detail ${detail}`;
+      const { pointerId, pointerType, isPrimary } = event as PointerEvent;
+      if (pointerType)
+        text += ` ${pointerType} ${order(pointerId)}${isPrimary && type !== "click" ? " primary" : ""}`;
+      if (type.endsWith("down") || type === "click")
+        text += ` offset ${Math.round((event as MouseEvent).offsetX)}`;
+    }
+    lines.push(text);
+  };
+  const types =
+    "pointerover pointerout pointerdown pointermove pointerup pointercancel gotpointercapture " +
+    "lostpointercapture touchstart touchmove touchend touchcancel mousemove mousedown mouseup click dblclick";
+  for (const type of types.split(" ")) window.addEventListener(type, log);
+  for (const id of ["tap", "inner", "drag", "list", "quiet", "claimed", "free", "other"])
+    for (const type of ["pointerenter", "pointerleave"]) $(id).addEventListener(type, log);
+  $("quiet").addEventListener("pointerdown", (event) => event.preventDefault());
+  $("claimed").addEventListener("touchstart", (event) => event.preventDefault(), {
+    passive: false,
+  });
+  $("free").addEventListener("pointerdown", (event) => {
+    const { pointerId } = event;
+    if ($("free").hasPointerCapture(pointerId)) $("free").releasePointerCapture(pointerId);
+  });
+  Object.assign(globalThis, {
+    caseLog: () => {
+      const text = lines.join("\n") + `\nscrolled ${$("list").scrollTop > 0}`;
+      lines = [];
+      ids = [];
+      $("list").scrollTop = 0;
+      return text;
+    },
+  });
+}

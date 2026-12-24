@@ -470,11 +470,31 @@ One test file prints the same 34 lines in Bun, in Hermes on macOS and in Hermes 
 
 A script that Bun's or Vite's build fills with copies of Node's modules also fails to compile, so [bundle.ts](../../../host/runtime/hermes/bundle.ts) refuses a `node:` import that the preset does not cover.
 
+### A phone's page
+
+[bundle.ts](../../../host/runtime/hermes/bundle.ts) with `HYLO_FOR=phone` takes three modules from [phone/](../../../host/runtime/hermes/phone) in place of the host's: `page.ts`, `host.ts` and `browser-state.ts`. Each one wraps the module that it replaces, so the desktop's files did not change. [window-phone.c](../../../host/runtime/hermes/window-phone.c) does the same for `window.c`.
+
+**Touch.** SDL's fingers become `pointerover` to `pointerleave`, `touchstart` to `touchcancel`, pointer capture, and after a tap the mouse events and `click`. A drag scrolls when `touch-action` allows it, and then the page gets `pointercancel`. [touch-run.ts](../../../host/runtime/hermes/test/touch-run.ts) moves fingers on the emulator's touch screen and in Chrome with its touch emulation, and compares each event with its fields: 8 cases, one with two fingers, all the same. Two differences are left out of the comparison. Chrome puts `pointercancel` at 0, 0, and its `click` has `isPrimary: false`. A real phone's Chrome also holds back the first small moves of a finger. The preset does not.
+
+**Safe area.** The status bar never covers the page, as in a browser's tab. With `viewport-fit=cover` the page goes under the navigation bar and the display's cutouts, and `env(safe-area-inset-*)` says how far. Without it the page is inside of them. The bars have the page's `theme-color`. Stylo parses `env()` but always gives 0 there, so `phone/page.ts` turns it into CSS variables. A setting of Stylo's device would be better, and needs a function in `src/lib.rs`.
+
+**Background.** The page gets `blur`, `pagehide` and `visibilitychange`, `localStorage` is written, and the surface is released. The program then waits inside SDL. After the return it makes a new surface, and the page gets `visibilitychange`, `pageshow` and `focus`. Three things were wrong at first, and only runs on Android showed them:
+
+- SDL does not queue the events of the app's life. Only an event watch sees them.
+- `window.c` polls until no event is left, and SDL's second call then waits for the return. The page must know before that.
+- Android takes the window when `surfaceDestroyed` returns, and wgpu-native ends the program when it configures a surface without a window. [HyloActivity.java](../../../host/runtime/hermes/android/HyloActivity.java) waits there until the surface is released, for one second at most.
+
+[background.sh](../../../host/runtime/hermes/test/background.sh) sent match-3d away and back 10 times: no frame and at most 0.01 s of processor time in 2 s of background, and every picture after a return showed the game. After the last one it ended the app, and the last write to `localStorage` was there at the next start.
+
+[play-touch.ts](../../../host/runtime/hermes/test/play-touch.ts) plays the game with the system's touches, and [record.sh](../../../host/runtime/hermes/test/record.sh) records the screen meanwhile. [apk-run.sh](../../../host/runtime/hermes/test/apk-run.sh) fails when the app is not in front before and after a screenshot, or when the picture is the launcher's. Earlier pictures were taken after the app had ended, and showed the launcher.
+
+On iOS all of this compiles ([window-ios.m](../../../host/runtime/hermes/window-ios.m)), and nothing of it has run.
+
 ### What is left
 
 - The network, workers and audio in the preset.
-- Touch, and the app's life in the background: SDL's window goes away and comes back, and `window.c` makes its surface once.
-- The safe area. On the emulator the top of match-3d's score is behind the status bar.
+- Text input, momentum after a drag that scrolls, and a menu after a long press.
+- Some symbols have no glyph on Android: match-3d's "⟳" and "⤓" are boxes, because Blitz finds no fallback font for them.
 - A run in the iOS Simulator.
 
 ### Changes that other files need
@@ -515,7 +535,7 @@ native({
 
 **Development.** Use a debug Hermes that loads bytecode from the dev server and reloads the page on a change. Finer updates can come later through Vite's own protocol. The debugger is Hermes' [Chrome protocol](https://github.com/facebook/hermes/tree/4947871513667919bf2fe225134af3e3a1a3772c/API/hermes/cdp). A phone needs permission to use the local network.
 
-**App life.** iOS and Android stop an app in the background. The host must stop the frame loop, make no GPU calls, save the caches, and on Android make a new surface after a return. SDL reports [each step](https://github.com/libsdl-org/SDL/blob/main/docs/README-ios.md). Desktop has none of this.
+**App life.** This works on Android (question 5). iOS and Android stop an app in the background. The host must stop the frame loop, make no GPU calls, save the caches, and on Android make a new surface after a return. SDL reports [each step](https://github.com/libsdl-org/SDL/blob/main/docs/README-ios.md). Desktop has none of this.
 
 ## 7. iPad and Apple TV
 

@@ -1,0 +1,116 @@
+// blitz-dom/page.ts for a phone: the page's place on the screen, touches, and the
+// events for an app that leaves the screen and returns.
+import { DomElement, DomNode, type DomDocument } from "../../../blitz-dom/dom.ts";
+import { openPage as open, type PageOptions } from "../../../blitz-dom/page.ts";
+import { on, phone, safeArea } from "./app.ts";
+import { createMatchMedia } from "./media.ts";
+import { cancelTouches, openTouches } from "./touch.ts";
+
+export type { PageOptions } from "../../../blitz-dom/page.ts";
+
+const styleId = "hylo-safe-area";
+// Blitz knows env(safe-area-inset-top), and it is always 0 there.
+const inset = /env\(\s*(safe-area-inset-(?:top|right|bottom|left))\s*(?=[,)])/gi;
+const useVariables = (css: string) =>
+  css.includes("safe-area-inset") ? css.replace(inset, "var(--hylo-$1") : css;
+
+/** The content of a `<meta>` of this name. */
+function meta(html: string, name: string): string {
+  for (const [tag] of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const value = (key: string) =>
+      new RegExp(`\\b${key}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(tag)?.slice(1).join("");
+    if (value("name")?.toLowerCase() === name) return value("content") ?? "";
+  }
+  return "";
+}
+function themeColor(html: string): number {
+  const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(meta(html, "theme-color").trim())?.[1];
+  if (!hex) return 0;
+  return parseInt(hex.length === 3 ? hex.replace(/./g, "$&$&") : hex, 16);
+}
+
+/** CSS that a script writes gets the same variables. */
+function rewriteScripts(): void {
+  const { setAttribute } = DomElement.prototype;
+  DomElement.prototype.setAttribute = function (name: string, value: string) {
+    setAttribute.call(this, name, name === "style" ? useVariables(String(value)) : value);
+  };
+  for (const [owner, name] of [
+    [DomNode.prototype, "textContent"],
+    [DomElement.prototype, "innerHTML"],
+  ] as const) {
+    const property = Object.getOwnPropertyDescriptor(owner, name)!;
+    Object.defineProperty(owner, name, {
+      ...property,
+      set(value: string) {
+        property.set!.call(this, value == null ? value : useVariables(String(value)));
+      },
+    });
+  }
+}
+
+export function openPage(options: PageOptions): ReturnType<typeof open> {
+  const { html } = options;
+  const cover = /viewport-fit\s*=\s*cover/i.test(meta(html, "viewport"));
+  phone.hylo_phone_fit(cover, themeColor(html));
+  const style = `<style id="${styleId}"></style>`;
+  const text = useVariables(html);
+  const page = open({
+    ...options,
+    html: /<head\b[^>]*>/i.test(text)
+      ? text.replace(/<head\b[^>]*>/i, (head) => head + style)
+      : style + text,
+  });
+  rewriteScripts();
+  const { document, window } = globalThis as unknown as {
+    document: DomDocument & { dispatchEvent(event: object): void };
+    window: Window & { dispatchEvent(event: object): void };
+  };
+  openTouches(document, window as never);
+
+  let area = "";
+  const updateArea = () => {
+    const css = Object.entries(safeArea())
+      .map(([edge, size]) => `--hylo-safe-area-inset-${edge}:${size}px`)
+      .join(";");
+    if (css === area) return;
+    area = css;
+    const element = document.getElementById(styleId);
+    if (element) element.textContent = `:root{${css}}`;
+  };
+  updateArea();
+  on("frame", updateArea);
+
+  const media = createMatchMedia(window);
+  window.addEventListener("resize", media.resized);
+  for (const target of [globalThis, window] as unknown as Record<string, unknown>[]) {
+    target.matchMedia = media.matchMedia;
+    // Libraries look for the name to see whether there is a touch screen.
+    target.ontouchstart = null;
+  }
+  Object.assign(navigator, { maxTouchPoints: 5 });
+
+  // The order of the HTML standard, for a page that is kept.
+  const show = (visible: boolean) => {
+    Object.assign(document, { hidden: !visible, visibilityState: visible ? "visible" : "hidden" });
+    const event = new Event("visibilitychange", { bubbles: true });
+    document.dispatchEvent(event);
+    window.dispatchEvent(event);
+  };
+  const tell = (type: string, fields = {}) =>
+    window.dispatchEvent(Object.assign(new Event(type), fields));
+  on("hide", () => {
+    cancelTouches();
+    document.hasFocus = () => false;
+    tell("blur");
+    tell("pagehide", { persisted: true });
+    show(false);
+  });
+  on("show", () => {
+    show(true);
+    tell("pageshow", { persisted: true });
+    document.hasFocus = () => true;
+    tell("focus");
+  });
+  return page;
+}

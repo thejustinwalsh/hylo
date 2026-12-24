@@ -1,0 +1,37 @@
+// app.sh puts this in front of webgpu/window.c for phones. The names below then
+// call window-phone.c, so window.c needs no change.
+#pragma once
+#include <SDL3/SDL.h>
+#include <webgpu.h>
+#include <stdbool.h>
+
+bool hylo_phone_window_opacity(SDL_Window *window, float opacity);
+bool hylo_phone_poll_event(SDL_Event *event);
+SDL_WindowFlags hylo_phone_window_flags(SDL_Window *window);
+bool hylo_phone_window_size(SDL_Window *window, int *width, int *height);
+bool hylo_phone_window_pixels(SDL_Window *window, int *width, int *height);
+WGPUSurface hylo_phone_surface_create(WGPUInstance instance, SDL_Window *window, void **view);
+void hylo_phone_surface_release(WGPUSurface surface);
+WGPUStatus hylo_phone_surface_capabilities(WGPUSurface surface, WGPUAdapter adapter,
+                                           WGPUSurfaceCapabilities *caps);
+void hylo_phone_free_capabilities(WGPUSurfaceCapabilities caps);
+void hylo_phone_surface_configure(WGPUSurface surface, const WGPUSurfaceConfiguration *config);
+void hylo_phone_surface_unconfigure(WGPUSurface surface);
+void hylo_phone_surface_texture(WGPUSurface surface, WGPUSurfaceTexture *texture);
+WGPUStatus hylo_phone_surface_present(WGPUSurface surface);
+
+#ifdef HYLO_PHONE_NAMES
+#define SDL_SetWindowOpacity hylo_phone_window_opacity
+#define SDL_PollEvent hylo_phone_poll_event
+#define SDL_GetWindowFlags hylo_phone_window_flags
+#define SDL_GetWindowSize hylo_phone_window_size
+#define SDL_GetWindowSizeInPixels hylo_phone_window_pixels
+#define hylo_surface_create hylo_phone_surface_create
+#define wgpuSurfaceRelease hylo_phone_surface_release
+#define wgpuSurfaceGetCapabilities hylo_phone_surface_capabilities
+#define wgpuSurfaceCapabilitiesFreeMembers hylo_phone_free_capabilities
+#define wgpuSurfaceConfigure hylo_phone_surface_configure
+#define wgpuSurfaceUnconfigure hylo_phone_surface_unconfigure
+#define wgpuSurfaceGetCurrentTexture hylo_phone_surface_texture
+#define wgpuSurfacePresent hylo_phone_surface_present
+#endif

@@ -1,9 +1,10 @@
 // print-externs.ts <folder of wgpu-bun> <output folder> [more tables.ts]: writes externs.js and
 // externs.h, the calls of every C function that a Hermes app links. The tables
-// are the ones that Bun gives to bun:ffi.
+// are the ones that Bun gives to bun:ffi. HYLO_PHONE=1 adds those of phone/.
 import { join, resolve } from "node:path";
 import { pipelineSymbols, windowSymbols } from "../../webgpu/window-symbols.ts";
 import { domSymbols } from "../../blitz-dom/dom-symbols.ts";
+import { phoneSymbols } from "./phone/symbols.ts";
 import { externs } from "./externs.ts";
 import { shimSymbols } from "./wgpu-shim-symbols.ts";
 
@@ -16,6 +17,7 @@ const { script, header } = externs([
   wgpu.SYMBOLS,
   wgpu.WGPU_NATIVE_ONLY_SYMBOLS,
   shimSymbols,
+  ...(process.env.HYLO_PHONE ? [phoneSymbols] : []),
   ...(more ? (await import(resolve(more))).tables : []),
 ]);
 await Bun.write(join(output, "externs.js"), script);

@@ -1,5 +1,5 @@
 #!/bin/sh
-# apk.sh <name> [folder]: packs what HYLO_BYTECODE=1 app.sh android <name> made,
+# apk.sh <name> [folder]: packs what app.sh android <name> made,
 # and the folder's files, into .reports/hermes-apis/android/<name>.apk. It has a
 # test signature of its own, made here. HYLO_TAGS=1 leaves Android's marks on
 # heap addresses until hylo_start turns them off, for pointers.ts.
@@ -18,21 +18,22 @@ apk="$to/apk/$1"
 libraries="$apk/lib/arm64-v8a"
 mkdir -p "$apk/assets" "$apk/classes" "$libraries"
 javac -nowarn -source 11 -target 11 -cp "$platform:$gpu/sdl/classes.jar" -d "$apk/classes" \
-  "$here/android/TestActivity.java" 2>&1 | grep -v "^warning\|^[0-9]* warning" || true
+  "$here/android/TestActivity.java" "$here/../android/HyloActivity.java" 2>&1 | grep -v "^warning\|^[0-9]* warning" || true
 "$tools/d8" --min-api 26 --lib "$platform" --output "$apk" "$gpu/sdl/classes.jar" \
-  "$apk"/classes/dev/hylo/hermes/test/*.class
+  "$apk"/classes/dev/hylo/hermes/test/*.class "$apk"/classes/dev/hylo/app/*.class
 strip=$(ls -d "$sdk"/ndk/28.*/toolchains/llvm/prebuilt/*/bin/llvm-strip | head -1)
 "$strip" -o "$libraries/libmain.so" "$to/lib$1.so"
 "$strip" -o "$libraries/libhylo_blitz_dom.so" "$root/.reports/blitz/android/libhylo_blitz_dom.so"
 [ -z "${HYLO_TEST_LIBRARY:-}" ] || "$strip" -o "$libraries/$(basename "$HYLO_TEST_LIBRARY")" "$HYLO_TEST_LIBRARY"
 "$strip" -o "$libraries/libSDL3.so" "$gpu/lib/libSDL3.so"
 [ -z "${2:-}" ] || cp -R "$2/." "$apk/assets/"
-cp "$to/$1.hbc" "$apk/assets/app.hbc"
+# Without bytecode the program is in libmain.so.
+if [ -f "$to/$1.hbc" ]; then cp "$to/$1.hbc" "$apk/assets/app.hbc"; fi
 manifest="$apk/AndroidManifest.xml"
 tags=false
 [ -z "${HYLO_TAGS:-}" ] || tags=true
 sed "s/PointerTagging=\"false\"/PointerTagging=\"$tags\"/" "$here/android/AndroidManifest.xml" >"$manifest"
-"$tools/aapt2" link --manifest "$manifest" -I "$platform" -A "$apk/assets" -o "$apk/base.apk"
+"$tools/aapt2" link -0 hbc --manifest "$manifest" -I "$platform" -A "$apk/assets" -o "$apk/base.apk"
 (cd "$apk" && zip -q base.apk classes.dex && zip -q -0 base.apk lib/arm64-v8a/*)
 "$tools/zipalign" -f -P 16 4 "$apk/base.apk" "$apk/aligned.apk"
 key="$to/test.keystore"

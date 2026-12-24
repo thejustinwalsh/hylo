@@ -25,6 +25,7 @@ mkdir -p "$to"
 flags="$cflags -DHYLO_SDL -I$here -I$out/vendor -I$gpu/include -I$gpu/include/webgpu -F$gpu -DADA_INCLUDE_URL_PATTERN=0"
 
 new="$to/externs-new"
+[ "$1" = macos ] || export HYLO_PHONE=1
 more=${HYLO_TEST_C:-}
 tables=${HYLO_TEST_TABLES:-${more:+"${more%.*}.ts"}}
 "$bun" "$here/print-externs.ts" "$wgpu" "$new" ${tables:+"$tables"}
@@ -46,15 +47,11 @@ else
 fi
 window=
 if [ "$1" != macos ]; then
+  case $1 in android) phone=window-android.c ;; *) phone=window-ios.m ;; esac
   $cc $flags -c "$here/window-phone.c" -o "$to/window-phone.o"
-  app="$app $to/window-phone.o"
-  window=-DSDL_SetWindowOpacity=hylo_phone_window_opacity
-fi
-if [ "$1" = android ]; then
-  window="$window -DSDL_GetWindowSize=hylo_android_window_size
-    -DwgpuSurfaceGetCapabilities=hylo_android_get_capabilities
-    -DwgpuSurfaceCapabilitiesFreeMembers=hylo_android_free_capabilities
-    -DwgpuSurfaceConfigure=hylo_android_configure"
+  $cc $flags -fobjc-arc -c "$here/$phone" -o "$to/window-system.o"
+  app="$app $to/window-phone.o $to/window-system.o"
+  window="-DHYLO_PHONE_NAMES -include $here/window-phone.h"
 fi
 $cc $flags $window -c "$here/../../webgpu/window.c" -o "$to/window.o"
 for file in image.c wgpu-shim.c ../../webgpu/surface.c; do

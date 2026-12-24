@@ -1,0 +1,18 @@
+// The part of window-phone.c that differs: window-android.c and window-ios.m.
+#pragma once
+#include <SDL3/SDL.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+/** Before the window exists: lay the page out under everything, as with
+ *  viewport-fit=cover, or inside the safe area. The status bar never covers it.
+ *  `color` is 0xRRGGBB, for what is around the page. */
+void hylo_phone_fit(bool cover, uint32_t color);
+/** Put the view of a new surface at the page's place. */
+void hylo_phone_place(SDL_Window *window, void *view);
+bool hylo_phone_size(SDL_Window *window, void *view, int *width, int *height, bool pixels);
+/** Whether the app has a surface. The system must not take the window meanwhile. */
+void hylo_phone_draws(bool draws);
+/** From SDL's 0 to 1 to points of the page. */
+void hylo_phone_touch_point(SDL_Window *window, void *view, float *x, float *y);
+void hylo_phone_insets(SDL_Window *window, float *out);
