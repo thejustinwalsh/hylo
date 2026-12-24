@@ -33,6 +33,12 @@ const APPS = {
       ["Run 30 frames", { frames: 30 }],
     ],
     state: (w) => w.__state(),
+    reached(state, far) {
+      far.frames = Math.max(far.frames ?? 0, state.frame);
+      far.picks = Math.max(far.picks ?? 0, state.picks);
+      far.objectsMade = Math.max(far.objectsMade ?? 0, state.created);
+      far.clipPlayed ||= state.animation[0] > 0;
+    },
     invariants(state) {
       const problems = [];
       const finite = (values) => values.every((value) => Number.isFinite(value));
@@ -82,6 +88,16 @@ const APPS = {
         menuHidden: w.document.querySelector(".m3d-menu")?.hidden ?? null,
       };
     },
+    reached(state, far) {
+      far.phases = [...new Set([...(far.phases ?? []), state.phase])].sort();
+      const board = state.board;
+      if (!board) return;
+      far.score = Math.max(far.score ?? 0, board.score);
+      far.level = Math.max(far.level ?? 0, board.level);
+      far.lines = Math.max(far.lines ?? 0, board.lines);
+      const filled = board.grid.flat().filter((cell) => cell !== null && cell !== undefined).length;
+      far.cellsFilled = Math.max(far.cellsFilled ?? 0, filled);
+    },
     invariants(state, previous) {
       const problems = [];
       if (!["none", "menu", "playing", "paused", "gameover"].includes(state.phase)) {
@@ -127,14 +143,33 @@ const invariantProblems = [];
 let actions = 0;
 let agreed = true;
 let previous = null;
+// How far into the app the run got, so a run that only sat on a menu shows.
+const far = {};
 
 function publish(message) {
   verdict.dataset.equal = String(agreed);
+  verdict.dataset.difference = difference;
   verdict.dataset.errors = errors.join(" | ");
   verdict.dataset.invariants = invariantProblems.join(" | ");
   verdict.dataset.actions = String(actions);
   verdict.textContent = message;
 }
+
+/** Where two values first differ, as a path and the two values found there. */
+function firstDifference(a, b, path = "state") {
+  if (Object.is(a, b)) return null;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
+    return `${path}: ${JSON.stringify(a)} as written, ${JSON.stringify(b)} optimized`;
+  }
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    const found = firstDifference(a[key], b[key], `${path}.${key}`);
+    if (found) return found;
+  }
+  return null;
+}
+
+let difference = "";
 
 function read(which) {
   const w = frames[which].contentWindow;
@@ -155,7 +190,10 @@ function compare(label) {
   const [a, b] = [JSON.stringify(original), JSON.stringify(optimized)];
   document.getElementById("original-state").textContent = a.slice(0, 1500);
   document.getElementById("optimized-state").textContent = b.slice(0, 1500);
-  if (a !== b) agreed = false;
+  if (a !== b) {
+    agreed = false;
+    difference ||= `after ${actions} actions (${label}), ${firstDifference(original, optimized)}`;
+  }
   for (const which of ["original", "optimized"]) {
     for (const error of which === "original" ? original.errors : optimized.errors) {
       const entry = `${which}: ${error}`;
@@ -166,6 +204,26 @@ function compare(label) {
     if (!invariantProblems.includes(problem)) invariantProblems.push(problem);
   }
   previous = optimized.state;
+  app.reached(optimized.state, far);
+  // Tell the script that started this page how far the run got.
+  navigator.sendBeacon(
+    "/report",
+    JSON.stringify({
+      app: name,
+      fault,
+      actions,
+      agreed,
+      difference,
+      problems: [...errors, ...invariantProblems].join(" | ").slice(0, 600),
+      errors: errors.length,
+      invariants: invariantProblems.length,
+      draws: original.draws,
+      far,
+      rendering:
+        frames.optimized.contentWindow.__rendering ??
+        (frames.optimized.contentDocument.querySelector("canvas") ? "canvas" : null),
+    }),
+  );
   publish(
     `After ${actions} actions (${label}): ${agreed ? "the builds agree" : "THE BUILDS DIFFER"}, ` +
       `${errors.length} errors, ${invariantProblems.length} broken invariants, ` +

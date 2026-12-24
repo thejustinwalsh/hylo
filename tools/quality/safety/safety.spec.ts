@@ -2,10 +2,25 @@
 // buttons at random. The page runs the original and the optimized build of
 // one app, gives both the same actions, and writes a verdict in `#verdict`.
 import { always, eventually } from "@antithesishq/bombadil";
-import { extract } from "@antithesishq/bombadil/browser";
 
-// Uncaught exceptions, unhandled rejections and console errors of the page.
-export * from "@antithesishq/bombadil/browser/defaults";
+import { extract, weighted } from "@antithesishq/bombadil/browser";
+import { clicks, reload } from "@antithesishq/bombadil/browser/defaults/actions";
+
+// The page around the two builds must itself stay free of errors.
+export {
+  noHttpErrorCodes,
+  noUncaughtExceptions,
+  noUnhandledPromiseRejections,
+  noConsoleErrors,
+} from "@antithesishq/bombadil/browser/defaults";
+
+// Mostly the page's buttons. A reload now and then starts both builds afresh.
+// Waiting is always possible, which matters while the builds still load.
+export const explore = weighted([
+  [60, clicks],
+  [2, "Wait"],
+  [1, reload],
+]);
 
 const verdict = extract(({ document }) => {
   const node = document.querySelector<HTMLElement>("#verdict");
@@ -28,8 +43,8 @@ export const neitherBuildReportsAnError = always(() => verdict.current.errors ==
 export const stateInvariantsHold = always(() => verdict.current.invariants === "");
 
 /** Both builds load, and the run then drives them: a test that did nothing proves nothing. */
-export const bothBuildsLoad = eventually(() => verdict.current.ready).within(60, "seconds");
+export const bothBuildsLoad = eventually(() => verdict.current.ready).within(20, "seconds");
 export const actionsReachTheBuilds = eventually(() => verdict.current.actions >= 5).within(
-  90,
+  25,
   "seconds",
 );
