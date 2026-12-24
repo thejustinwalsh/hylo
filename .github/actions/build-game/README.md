@@ -35,9 +35,12 @@ Each job uploads an artifact named after the app and the system, such as `my-gam
 | `node-version` | `24` | The Node.js to set up. Leave it empty when the job already has Node.js 22.14 or later. |
 | `artifact` | app name and system | The artifact's name. Leave it empty to upload nothing. |
 | `retention-days` | `14` | How long to keep the artifact. |
+| `smoke-test` | `false` | Also run the game off screen on the runner. |
 
-The outputs are `app`, the path of the app folder, and `artifact`.
+The outputs are `app`, the path of the app folder, `artifact`, and `smoke`, the folder of the app that the smoke test ran.
 
 Supported runners are macOS on arm64, Linux on x64 and arm64, and Windows on x64. An Intel Mac and Windows on arm64 do not work, because wgpu-bun has no native package for them.
 
-On Linux the action installs Xvfb and Mesa's software Vulkan driver, because the build runs the app once, off screen. It also installs the libraries that an app loads: fontconfig, PipeWire, ALSA and D-Bus. On a Linux runner without Google Chrome it also downloads Chromium, which draws the page's canvas textures during the build.
+A Linux runner has no GPU, so the build there does not run the app: it packs the shader recordings that the game commits in `hylo-shaders/`, and the app is not tested. Set `smoke-test: true` to test it. On Linux the action then installs Xvfb, Mesa's software Vulkan driver and the libraries that an app loads (fontconfig, PipeWire, ALSA and D-Bus), builds a second copy with `--no-aot` in `dist-native-smoke`, and runs that copy off screen. The app for players is compiled ahead of time and stops on the software driver, which is why the test needs its own copy. The uploaded artifact is always the app for players. On macOS and Windows the smoke test runs the same app.
+
+On a Linux runner without Google Chrome the action also downloads Chromium, which draws the page's canvas textures during the build.

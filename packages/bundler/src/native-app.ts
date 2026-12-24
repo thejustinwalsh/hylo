@@ -42,6 +42,29 @@ export function hostCommand(script: string, libraries: string) {
 }
 
 /**
+ * Whether this machine has a GPU that an app would use, and the adapter's name.
+ * Mesa's software driver counts as none. `libraries` is as for hostCommand.
+ */
+export function hardwareAdapter(libraries: string): { hardware: boolean; name: string } {
+  const runner = hostCommand("webgpu/adapter-probe.ts", libraries);
+  const { stdout } = spawnSync(runner.command, [runner.script], {
+    env: runner.env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout: 60_000,
+  });
+  try {
+    const found = JSON.parse((stdout ?? "").trim().split("\n").at(-1)!) as {
+      type: string;
+      name: string;
+    } | null;
+    return { hardware: !!found && found.type !== "cpu", name: found?.name ?? "" };
+  } catch {
+    return { hardware: false, name: "" };
+  }
+}
+
+/**
  * Download the Chromium that draws canvas textures during a build, for a
  * system without Google Chrome. `dependencies` also installs its system
  * packages, which needs administrator rights on Linux.

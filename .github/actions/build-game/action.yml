@@ -33,6 +33,12 @@ inputs:
   retention-days:
     description: How long to keep the artifact.
     default: "14"
+  smoke-test:
+    description: >
+      Also run the game off screen on the runner. On Linux this installs Xvfb
+      and Mesa's software Vulkan driver, builds a second copy with --no-aot,
+      which runs on that driver, and runs it. The uploaded app stays the first one.
+    default: "false"
 outputs:
   app:
     description: The folder with the app, in the game's folder.
@@ -40,6 +46,9 @@ outputs:
   artifact:
     description: The name of the uploaded artifact.
     value: ${{ steps.build.outputs.artifact }}
+  smoke:
+    description: The folder with the app that the smoke test ran. On Linux it is the --no-aot copy.
+    value: ${{ steps.smoke.outputs.app }}
 runs:
   using: composite
   steps:
@@ -49,10 +58,10 @@ runs:
         node-version: ${{ inputs.node-version }}
         package-manager-cache: false
     - name: Install a display, a software Vulkan driver and what the app loads
-      if: runner.os == 'Linux'
+      if: runner.os == 'Linux' && inputs.smoke-test == 'true'
       shell: bash
       run: |
-        # The build runs the app once, off screen, to record its pipelines.
+        # Only the smoke test runs the app. A runner has no GPU, so the build does not.
         # The app loads fontconfig for text and PipeWire, ALSA and D-Bus for sound.
         sudo apt-get update
         # Ubuntu 24.04 renamed two of them.
@@ -87,9 +96,7 @@ runs:
           bunx) hylo=(bunx --no-install hylo) ;;
           *) echo "runner must be npx or bunx" >&2; exit 1 ;;
         esac
-        display=()
         if [[ "$RUNNER_OS" == Linux ]]; then
-          display=(xvfb-run -a)
           # Runners for arm64 have no Google Chrome.
           command -v google-chrome >/dev/null || "${hylo[@]}" browser --with-deps
         fi
@@ -98,7 +105,8 @@ runs:
         if [[ -n "$HYLO_PLAY" ]]; then arguments+=(--play "$HYLO_PLAY"); fi
         # Split the extra arguments at spaces, as a shell would.
         read -r -a more <<< "$HYLO_ARGUMENTS"
-        ${display[@]+"${display[@]}"} "${hylo[@]}" "${arguments[@]}" ${more[@]+"${more[@]}"}
+        "${hylo[@]}" "${arguments[@]}" ${more[@]+"${more[@]}"}
+        test -s "dist-native/$name$([[ "$RUNNER_OS" == Windows ]] && echo .exe)"
         system="$(node -p 'process.platform + "-" + process.arch')"
         if [[ "$HYLO_ARTIFACT" == auto ]]; then HYLO_ARTIFACT="$name-$system"; fi
         app="$PWD/dist-native"
@@ -115,6 +123,36 @@ runs:
           echo "artifact=$HYLO_ARTIFACT"
           echo "upload=$upload"
         } >> "$GITHUB_OUTPUT"
+    - name: Run the game off screen
+      id: smoke
+      if: inputs.smoke-test == 'true'
+      shell: bash
+      working-directory: ${{ inputs.folder }}
+      env:
+        HYLO_NAME: ${{ inputs.name }}
+        HYLO_PLAY: ${{ inputs.play }}
+        HYLO_ARGUMENTS: ${{ inputs.arguments }}
+        HYLO_RUNNER: ${{ inputs.runner }}
+      run: |
+        name="${HYLO_NAME:-$(basename "$PWD")}"
+        app=dist-native
+        display=()
+        if [[ "$RUNNER_OS" == Linux ]]; then
+          # An app that is compiled ahead of time stops on the software driver.
+          app=dist-native-smoke
+          display=(xvfb-run -a)
+          arguments=(build . --out "$app" --name "$name" --no-aot)
+          if [[ -n "$HYLO_PLAY" ]]; then arguments+=(--play "$HYLO_PLAY"); fi
+          read -r -a more <<< "$HYLO_ARGUMENTS"
+          "${display[@]}" "$HYLO_RUNNER" --no-install hylo "${arguments[@]}" ${more[@]+"${more[@]}"}
+        fi
+        run=(--hylo-offscreen)
+        # A play script ends the run. Without one, stop after a few seconds.
+        if [[ -z "$HYLO_PLAY" ]]; then run+=(--hylo-seconds=5); fi
+        (cd "$app" && ${display[@]+"${display[@]}"} "./$name" "${run[@]}")
+        app="$PWD/$app"
+        if [[ "$RUNNER_OS" == Windows ]]; then app="$(cygpath -m "$app")"; fi
+        echo "app=$app" >> "$GITHUB_OUTPUT"
     - if: steps.build.outputs.artifact != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:

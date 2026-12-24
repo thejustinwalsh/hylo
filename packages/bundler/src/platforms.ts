@@ -21,15 +21,6 @@ export interface NativePlatform {
   readonly executableSuffix: string;
   /** The graphics API that the window uses. */
   readonly backend: "metal" | "vulkan" | "d3d12";
-  /**
-   * Whether Bun compiles the app ahead of time by default. On Linux such an
-   * executable forbids the whole process to make memory executable
-   * (PR_SET_MDWE). Mesa's software Vulkan driver compiles shaders to machine
-   * code at run time and stops with a segmentation fault there, and no GPU
-   * driver is tested yet. So a Linux app keeps Bun's interpreter and JIT, and
-   * is about 13 MB larger.
-   */
-  readonly aot: boolean;
 }
 
 const unix = (extension: string, sdl: string) => ({
@@ -55,7 +46,6 @@ export const platforms: readonly NativePlatform[] = [
     wgpu: "@wgpu-bun/darwin-arm64",
     audio: "node-web-audio-api.darwin-arm64.node",
     backend: "metal",
-    aot: true,
     ...unix("dylib", "libSDL3.0.dylib"),
   },
   {
@@ -67,7 +57,6 @@ export const platforms: readonly NativePlatform[] = [
     wgpu: "@wgpu-bun/linux-x64",
     audio: "node-web-audio-api.linux-x64-gnu.node",
     backend: "vulkan",
-    aot: false,
     ...unix("so", "libSDL3.so.0"),
   },
   {
@@ -79,7 +68,6 @@ export const platforms: readonly NativePlatform[] = [
     wgpu: "@wgpu-bun/linux-arm64",
     audio: "node-web-audio-api.linux-arm64-gnu.node",
     backend: "vulkan",
-    aot: false,
     ...unix("so", "libSDL3.so.0"),
   },
   {
@@ -90,7 +78,6 @@ export const platforms: readonly NativePlatform[] = [
     wgpu: "@wgpu-bun/win32-x64",
     audio: "node-web-audio-api.win32-x64-msvc.node",
     backend: "d3d12",
-    aot: true,
     libraries: {
       window: "libhylo_webgpu_window.dll",
       sdl: "SDL3.dll",

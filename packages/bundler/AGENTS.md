@@ -8,7 +8,15 @@
 | Linux on x64 and arm64, with glibc 2.35 or later | Vulkan |
 | Windows on x64 | D3D12 |
 
-On macOS and Windows, Bun compiles the app ahead of time (`aot`). On Linux it does not: an ahead-of-time executable forbids its whole process to make memory executable (`PR_SET_MDWE`), and Mesa's software Vulkan driver, which compiles shaders to machine code at run time, then stops with a segmentation fault. A Linux app keeps Bun's interpreter and JIT instead and is about 13 MB larger. `--aot` and `--no-aot` override the default. Linux apps have only run on that software driver in CI, never on a GPU.
+Bun compiles the app ahead of time (`aot`) on every system. `--no-aot` keeps Bun's interpreter and JIT instead, about 13 MB more.
+
+On Linux, an ahead-of-time executable forbids its whole process to make memory executable (`PR_SET_MDWE`: "Non-executable mappings can't become executable", [prctl manual](https://man7.org/linux/man-pages/man2/PR_SET_MDWE.2const.html)). What that means for each driver:
+
+- Mesa's software Vulkan driver (lavapipe, on llvmpipe) "uses LLVM to do runtime code generation" ([Mesa](https://docs.mesa3d.org/drivers/llvmpipe.html)), so the app stops there with a segmentation fault. This is measured, in CI. Build with `--no-aot` for a copy that runs on it, such as a smoke test on a runner.
+- **No ahead-of-time Linux app has run on a real GPU yet.** Whether the RADV, Intel and NVIDIA Vulkan drivers need executable memory is not verified. RADV and Intel's driver compile shaders for the GPU, and Mesa's documentation names no run-time CPU code for them, but that is not proof.
+- NVIDIA documents that its OpenGL driver has "optimizations which rely on being able to write to executable memory" and says it can "disable these optimizations automatically" ([NVIDIA README](https://download.nvidia.com/XFree86/Linux-x86_64/550.54.14/README/openglenvvariables.html)). The page does not say whether the Vulkan driver does the same, or what happens when the memory is refused. Test on NVIDIA before a release.
+
+On a Linux machine without a GPU, `hylo build` does not run the app to record shaders. It says so and packs only the recordings in `hylo-shaders/`, which `hylo record` makes on a machine with a GPU. `hylo record` runs the host from source, without that restriction. A recording holds WebGPU pipeline descriptions and no driver code, so one made on the software driver should also serve a real GPU where the game asks for the same formats and features; this is not built or tested. If the app crashes in its recording run, the build fails.
 
 An Intel Mac and Windows on arm64 are not supported, because wgpu-bun has no native package for them. Bun cannot compile an app for another system, so build on each one. The [build action](../../.github/actions/build-game/README.md) does that on GitHub runners.
 

@@ -33,8 +33,9 @@ hylo build doesn't read the options of the plugin in vite.config. Give them here
 --title is the window's title. The default is the page's own.
 --splash is the page to show while the app prepares its shaders. The default is hylo-splash.html in the game's folder, or a plain one.
 --no-scene-precache compiles hidden three.js objects only when they are first shown.
---aot compiles the app ahead of time, which is the default on macOS and Windows. --no-aot keeps Bun's usual runtime.
-A Linux app is not compiled ahead of time by default: that would save about 13 MB, but the app then stops with a software Vulkan driver.
+The app is compiled ahead of time. --no-aot keeps Bun's interpreter and JIT, about 13 MB more.
+On Linux use --no-aot for a copy that runs on Mesa's software Vulkan driver, as on a CI runner: an app that is compiled ahead of time stops there.
+On a Linux machine without a GPU the build does not run the app, and packs the recordings in hylo-shaders/ only.
 --explain prints which parts of the runtime are kept, or where objects are allocated.
 
 hylo record opens the game to play, and keeps the shaders and pipelines it uses in hylo-shaders/.
