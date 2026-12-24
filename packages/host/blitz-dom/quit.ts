@@ -11,5 +11,10 @@ export function quit(code: number): never {
     });
     symbols._exit(code);
   }
+  if (process.platform === "linux") {
+    const { symbols } = dlopen("libc.so.6", { _exit: { args: ["i32"], returns: "void" } });
+    symbols._exit(code);
+  }
+  // Windows has shown no deadlock in the tests, so it exits the usual way.
   return process.exit(code);
 }

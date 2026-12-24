@@ -246,7 +246,7 @@ export const pages = [
     ],
     try: "Build Match-3D from a checkout",
     requires:
-      'The bundler is experimental and is not on npm yet. In a Hylo checkout on a Mac with Apple silicon, follow the setup steps of the <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/ubrowser/blitz-dom/README.md">native host</a>. Then build and open the example game.',
+      'The bundler is experimental and is not on npm yet. In a Hylo checkout on a Mac with Apple silicon, follow the setup steps of the <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/host/blitz-dom/README.md">native host</a>. Then build and open the example game.',
     cmd: "npm --prefix examples/match-3d ci\nbun run hylo build examples/match-3d\n./examples/match-3d/dist-native/match-3d",
     links: [
       ["packages/bundler/AGENTS.md", "Commands, recordings, loading screens and limits"],
@@ -254,7 +254,7 @@ export const pages = [
       ["packages/bundler/verify.ts", "Build, move and play check"],
       ["packages/bundler/verify-dev.ts", "Hot update check"],
       ["packages/bundler/verify-scenes.ts", "Hidden object check"],
-      ["examples/ubrowser/blitz-dom/README.md", "Native host"],
+      ["packages/host/blitz-dom/README.md", "Native host"],
     ],
     investigation:
       "Build your own WebGPU game and compare it with Chrome. Report CSS that looks different, a browser API that is missing, or a shader that still compiles during play, with the smallest page that shows it.",

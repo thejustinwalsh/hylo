@@ -1,8 +1,7 @@
 #!/usr/bin/env node
-// In this repository, run the TypeScript source. An installed package has no
-// source folder and runs the bundle that native/stage.mjs made.
+// An installed package runs the bundle that native/stage.mjs made. A checkout
+// has none and runs the TypeScript source.
 import { existsSync } from "node:fs";
 
-const source = new URL("../src/cli.ts", import.meta.url);
 const built = new URL("../dist/packages/bundler/src/cli.js", import.meta.url);
-await import(existsSync(source) ? source.href : built.href);
+await import(existsSync(built) ? built.href : new URL("../src/cli.ts", import.meta.url).href);
