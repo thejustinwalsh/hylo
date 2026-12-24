@@ -84,7 +84,7 @@ function narrow(name: string, from: readonly Kind[], to: Kind): string {
   const values = from.map((kind, index) => (kind === "u64" ? `hylo_u64(a${index})` : "a" + index));
   const result = to === "void" ? "" : "return ";
   return `${types[to][1]} ${name}(${declared});
-static inline ${type(to)} hylo_${name}(${parameters}) {
+static inline ${type(to)} narrow_${name}(${parameters}) {
   ${result}${name}(${values.join(", ")});
 }`;
 }
@@ -108,7 +108,7 @@ export function externs(tables: readonly Table[]): { script: string; header: str
     const narrowed = to === "u64" || from.includes("u64");
     if (narrowed) header.push(narrow(name, from, to));
     const options = narrowed ? '{ include: "externs.h" }' : "{}";
-    const target = narrowed ? "hylo_" + name : name;
+    const target = narrowed ? "narrow_" + name : name;
     const parameters = from.map((kind, index) => `a${index}: ${types[kind][0]}`).join(", ");
     const nothing = to === "void" ? "{}" : "{ throw 0; }";
     declarations.push(

@@ -8,3 +8,4 @@ export const platform = {
 /** wgpu-bun finds its libraries through the names in node.ts. */
 export function configureNativeLibraries(): void {}
 export const windowLibrary = () => "window library";
+export const domLibrary = "DOM library";

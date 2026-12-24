@@ -3,6 +3,7 @@
 // are the ones that Bun gives to bun:ffi.
 import { join } from "node:path";
 import { pipelineSymbols, windowSymbols } from "../../webgpu/window-symbols.ts";
+import { domSymbols } from "../../blitz-dom/dom-symbols.ts";
 import { externs } from "./externs.ts";
 import { shimSymbols } from "./wgpu-shim-symbols.ts";
 
@@ -11,6 +12,7 @@ const wgpu = await import(join(wgpuFolder, "src/ffi/symbols.ts"));
 const { script, header } = externs([
   windowSymbols,
   pipelineSymbols,
+  domSymbols,
   wgpu.SYMBOLS,
   wgpu.WGPU_NATIVE_ONLY_SYMBOLS,
   shimSymbols,
