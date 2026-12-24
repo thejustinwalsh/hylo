@@ -45,10 +45,10 @@ await Bun.build({
   plugins: [native({ title: "My game" })],
 });</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
   <h2 id="app">Set the icon, name and version</h2>
-  <p>On a Mac the build makes a signed <code>.app</code>. Its icon is the page's favicon and its version comes from <code>package.json</code>. Both plugins take other values, and entitlements, in <code>app</code>. Set <code>app: false</code> to get a plain folder with the executable instead.</p>
+  <p>The app's icon is the page's favicon, and its version comes from <code>package.json</code>. On a Mac the build makes a signed <code>.app</code>. On Windows the <code>.exe</code> has the icon and version. Linux apps have no icon yet. Both plugins take other values, and entitlements, in <code>app</code>. Set <code>app: false</code> to get a plain folder with the executable instead.</p>
   <p>Give the app its own identifier before you share it.</p><div class="step"><pre><code>native({
   title: "My game",
-  app: { id: "com.example.game", version: "1.2.0", icon: "icon.icns" },
+  app: { id: "com.example.game", version: "1.2.0", icon: "icon.png" },
 })</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
   <p>Without a certificate in <code>app.macos.identity</code>, the signature is only for the Mac that built the app. Notarization is not tested yet.</p>
   <h2>Or use the command line</h2>

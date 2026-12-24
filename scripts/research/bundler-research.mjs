@@ -122,7 +122,7 @@ await Bun.build({
 
 const appOptions = `native({
   title: "My game",
-  app: { id: "com.example.game", version: "1.2.0", icon: "icon.icns" },
+  app: { id: "com.example.game", version: "1.2.0", icon: "icon.png" },
 })`;
 
 export function bundlerRun() {
@@ -141,7 +141,7 @@ export function bundlerRun() {
   <p>The Bun plugin takes the same options, and <code>Bun.build</code> then writes both builds. The app gets the same settings and plugins as the web build. Hot updates in the native window need Vite.</p>
   ${command("Save this as build.ts beside index.html and run <code>bun build.ts</code>.", bunBuild)}
   <h2 id="app">Set the icon, name and version</h2>
-  <p>On a Mac the build makes a signed <code>.app</code>. Its icon is the page's favicon and its version comes from <code>package.json</code>. Both plugins take other values, and entitlements, in <code>app</code>. Set <code>app: false</code> to get a plain folder with the executable instead.</p>
+  <p>The app's icon is the page's favicon, and its version comes from <code>package.json</code>. On a Mac the build makes a signed <code>.app</code>. On Windows the <code>.exe</code> has the icon and version. Linux apps have no icon yet. Both plugins take other values, and entitlements, in <code>app</code>. Set <code>app: false</code> to get a plain folder with the executable instead.</p>
   ${command("Give the app its own identifier before you share it.", appOptions)}
   <p>Without a certificate in <code>app.macos.identity</code>, the signature is only for the Mac that built the app. Notarization is not tested yet.</p>
   <h2>Or use the command line</h2>

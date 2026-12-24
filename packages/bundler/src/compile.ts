@@ -4,6 +4,7 @@ import { rmSync } from "node:fs";
 import { relative, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inlinePage } from "../../host/blitz-dom/inline-page.ts";
+import type { WindowsDetails } from "./build.ts";
 import { platformOf } from "./platforms.ts";
 
 const hostFile = (path: string) => fileURLToPath(new URL("../../host/" + path, import.meta.url));
@@ -17,6 +18,7 @@ const {
   play,
   explain,
   aot,
+  windows,
   splash,
   title: named,
 } = JSON.parse(process.argv[2]!) as {
@@ -27,6 +29,8 @@ const {
   explain?: "trim" | "allocations";
   /** Compile ahead of time, or keep Bun's usual runtime. */
   aot: boolean;
+  /** The icon and details of a Windows executable. */
+  windows?: WindowsDetails;
   /** The splash page, or null for none. */
   splash: string | null;
   title: string | null;
@@ -184,6 +188,7 @@ export class AudioWorklet {
     compile: aot
       ? {
           outfile,
+          ...(windows && { windows }),
           aot: true,
           trim: { remove: unreachable },
           disallowCodeGenerationFromStrings: true,
@@ -192,6 +197,7 @@ export class AudioWorklet {
       : // Bun's usual runtime, trimmed, which runs the code with its interpreter and JIT.
         {
           outfile,
+          ...(windows && { windows }),
           trim: { remove: unreachable.filter((name) => name !== "interpreter") },
           disallowCodeGenerationFromStrings: true,
         },
