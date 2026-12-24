@@ -24,8 +24,15 @@ const member = (object: Expression, name: string): PropertyAccessExpression => (
   span,
 });
 
-/** Every member read is a plain data property. */
-const allDataProperties: PropertyFacts = { isDataPropertyAccess: () => true };
+/** Every member read is a plain data property, and every name holds a plain number. */
+const allDataProperties: PropertyFacts = {
+  isDataPropertyAccess: () => true,
+  isReadable: () => true,
+  isPlainPrimitive: () => true,
+};
+
+/** Names can be read, but nothing is known of what they hold. */
+const readableNames: PropertyFacts = { ...opaquePropertyFacts, isReadable: () => true };
 
 describe("the AST seam", () => {
   it("builds and evaluates a rule with no parser at all", () => {
@@ -37,7 +44,10 @@ describe("the AST seam", () => {
       right: id("b"),
       span,
     };
-    expect(isProvablyPure(expr, opaquePropertyFacts)).toBe(true);
+    // `a - b` calls `valueOf` on an object, so it is pure only for plain operands.
+    expect(isProvablyPure(expr, allDataProperties)).toBe(true);
+    expect(isProvablyPure(expr, readableNames)).toBe(false);
+    expect(isProvablyPure(expr, opaquePropertyFacts)).toBe(false);
   });
 
   it("carries a span on every node, which is what Part III needs", () => {
@@ -59,7 +69,28 @@ describe("isProvablyPure on the seam", () => {
       { kind: "ArrowFunction", span } as Expression,
       { kind: "FunctionExpression", span } as Expression,
     ]) {
-      expect(isProvablyPure(pure, opaquePropertyFacts)).toBe(true);
+      expect(isProvablyPure(pure, readableNames)).toBe(true);
+    }
+  });
+
+  it("rejects a name or `this` that may not be readable yet", () => {
+    // A `let` before its declaration and `this` before `super()` both throw.
+    expect(isProvablyPure(id("a"), opaquePropertyFacts)).toBe(false);
+    expect(isProvablyPure({ kind: "ThisExpression", span }, opaquePropertyFacts)).toBe(false);
+  });
+
+  it("accepts `===` on anything readable, and arithmetic only on plain values", () => {
+    const binary = (operator: "===" | "+" | "<" | "=="): Expression => ({
+      kind: "BinaryExpression",
+      operator,
+      left: id("a"),
+      right: id("b"),
+      span,
+    });
+    expect(isProvablyPure(binary("==="), readableNames)).toBe(true);
+    for (const operator of ["+", "<", "=="] as const) {
+      expect(isProvablyPure(binary(operator), readableNames)).toBe(false);
+      expect(isProvablyPure(binary(operator), allDataProperties)).toBe(true);
     }
   });
 
@@ -91,8 +122,10 @@ describe("isProvablyPure on the seam", () => {
       operand: id("i"),
       span,
     };
-    expect(isProvablyPure(bump, opaquePropertyFacts)).toBe(false);
-    expect(isProvablyPure(negate, opaquePropertyFacts)).toBe(true);
+    expect(isProvablyPure(bump, allDataProperties)).toBe(false);
+    expect(isProvablyPure(negate, allDataProperties)).toBe(true);
+    // Negating an object calls its `valueOf`.
+    expect(isProvablyPure(negate, readableNames)).toBe(false);
   });
 
   it("sees through parentheses and type-only wrappers", () => {
@@ -110,7 +143,7 @@ describe("isProvablyPure on the seam", () => {
     // is a provider rather than a call to a checker.
     const read = member(id("v"), "x");
     expect(isProvablyPure(read, allDataProperties)).toBe(true);
-    expect(isProvablyPure(read, opaquePropertyFacts)).toBe(false);
+    expect(isProvablyPure(read, readableNames)).toBe(false);
   });
 
   it("stays impure when the object of a pure read is itself impure", () => {
@@ -127,7 +160,8 @@ describe("isProvablyPure on the seam", () => {
       ],
       span,
     };
-    expect(isProvablyPure(literal, opaquePropertyFacts)).toBe(true);
+    expect(isProvablyPure(literal, readableNames)).toBe(true);
+    expect(isProvablyPure(literal, opaquePropertyFacts)).toBe(false);
   });
 
   it("rejects a spread, a method, a getter or a setter in an object literal", () => {
@@ -155,8 +189,8 @@ describe("isProvablyPure on the seam", () => {
       elements: [{ kind: "SpreadElement", expression: id("xs"), span }],
       span,
     };
-    expect(isProvablyPure(pure, opaquePropertyFacts)).toBe(true);
-    expect(isProvablyPure(spread, opaquePropertyFacts)).toBe(false);
+    expect(isProvablyPure(pure, readableNames)).toBe(true);
+    expect(isProvablyPure(spread, readableNames)).toBe(false);
   });
 
   it("treats an unmirrored node as effectful, which is what makes the migration safe", () => {

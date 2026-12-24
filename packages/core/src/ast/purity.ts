@@ -16,11 +16,16 @@ import type { Expression } from "./nodes.ts";
 import type { PropertyFacts } from "./facts.ts";
 import type { BinaryOperator, PrefixOperator } from "./nodes.ts";
 
-// Operators that compute without mutating or dispatching to user code.
+// Operators that never run user code: they compare identity or pick an operand.
+const QUIET_BINARY_OPERATORS = new Set<BinaryOperator>(["===", "!==", "&&", "||", "??"]);
+
+// Operators that convert an object operand by calling its `valueOf` or
+// `toString`, and that can throw on a bigint or a symbol. They are pure only
+// over operands known to be plain primitives.
 // Deliberately excluded: assignment forms (they mutate), `instanceof` and `in`
 // (they dispatch to Symbol.hasInstance / proxy traps and are reflective), and
 // the comma operator.
-const PURE_BINARY_OPERATORS = new Set<BinaryOperator>([
+const COERCING_BINARY_OPERATORS = new Set<BinaryOperator>([
   "+",
   "-",
   "*",
@@ -33,11 +38,6 @@ const PURE_BINARY_OPERATORS = new Set<BinaryOperator>([
   ">=",
   "==",
   "!=",
-  "===",
-  "!==",
-  "&&",
-  "||",
-  "??",
   "&",
   "|",
   "^",
@@ -46,16 +46,17 @@ const PURE_BINARY_OPERATORS = new Set<BinaryOperator>([
   ">>>",
 ]);
 
-// `++` and `--` are excluded: they mutate their operand.
-const PURE_PREFIX_OPERATORS = new Set<PrefixOperator>(["+", "-", "~", "!"]);
+// `++` and `--` are excluded: they mutate their operand. `!` converts nothing.
+const COERCING_PREFIX_OPERATORS = new Set<PrefixOperator>(["+", "-", "~"]);
 
 /**
  * Is `node` provably free of side effects and safe to move, reuse, or elide?
- * Unknown forms are proof-blocked as impure until a rule or summary covers them.
+ * Evaluating it runs no user code and cannot throw. Unknown forms are
+ * proof-blocked as impure until a rule or summary covers them.
  */
 export function isProvablyPure(node: Expression, facts: PropertyFacts): boolean {
   switch (node.kind) {
-    // Reading a binding or constructing a closure has no side effect.
+    // A literal or a closure has no side effect.
     case "NumericLiteral":
     case "BigIntLiteral":
     case "StringLiteral":
@@ -63,11 +64,15 @@ export function isProvablyPure(node: Expression, facts: PropertyFacts): boolean 
     case "RegularExpressionLiteral":
     case "BooleanLiteral":
     case "NullLiteral":
-    case "Identifier":
-    case "ThisExpression":
     case "FunctionExpression":
     case "ArrowFunction":
       return true;
+
+    // Reading a binding has no side effect, but it throws before the
+    // binding is initialized.
+    case "Identifier":
+    case "ThisExpression":
+      return facts.isReadable(node);
 
     case "ParenthesizedExpression":
     case "TypeOnlyExpression":
@@ -76,13 +81,20 @@ export function isProvablyPure(node: Expression, facts: PropertyFacts): boolean 
       return isProvablyPure(node.expression, facts);
 
     case "PrefixUnaryExpression":
-      return PURE_PREFIX_OPERATORS.has(node.operator) && isProvablyPure(node.operand, facts);
+      if (node.operator === "!") return isProvablyPure(node.operand, facts);
+      return (
+        COERCING_PREFIX_OPERATORS.has(node.operator) &&
+        isProvablyPure(node.operand, facts) &&
+        facts.isPlainPrimitive(node.operand)
+      );
 
     case "BinaryExpression":
+      if (!isProvablyPure(node.left, facts) || !isProvablyPure(node.right, facts)) return false;
+      if (QUIET_BINARY_OPERATORS.has(node.operator)) return true;
       return (
-        PURE_BINARY_OPERATORS.has(node.operator) &&
-        isProvablyPure(node.left, facts) &&
-        isProvablyPure(node.right, facts)
+        COERCING_BINARY_OPERATORS.has(node.operator) &&
+        facts.isPlainPrimitive(node.left) &&
+        facts.isPlainPrimitive(node.right)
       );
 
     case "ConditionalExpression":
@@ -93,14 +105,14 @@ export function isProvablyPure(node: Expression, facts: PropertyFacts): boolean 
       );
 
     case "PropertyAccessExpression":
-      // Pure only if the object is pure AND the read hits a data property, not
-      // a getter. The second half is the one non-syntactic fact the seam needs.
+      // Pure only if the object is pure AND the read hits a data property of
+      // an object that is certainly there, not a getter, a proxy or null.
       return isProvablyPure(node.expression, facts) && facts.isDataPropertyAccess(node);
 
     case "ObjectLiteralExpression":
       return node.properties.every((prop) => {
         if (prop.kind === "PropertyAssignment") return isProvablyPure(prop.initializer, facts);
-        if (prop.kind === "ShorthandPropertyAssignment") return true;
+        if (prop.kind === "ShorthandPropertyAssignment") return facts.isReadable(prop);
         // Spread, methods, getters, setters: impure or reflective.
         return false;
       });

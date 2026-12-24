@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { createStradaOracle } from "@hylo/oracle-strada";
 import type { DecisionRecord } from "../src/decision.ts";
 import { transform } from "../src/transform.ts";
-import { shapeStabilizationPass } from "../src/passes/shape-stabilization.ts";
+import { createShapeStabilizationPass } from "../src/passes/shape-stabilization.ts";
+
+// Every fold stands on Object.prototype holding no setter and no read-only
+// property. These tests state that, and check the rest of the proof.
+const shapeStabilizationPass = createShapeStabilizationPass({ builtinPrototypes: true });
 import { differential } from "./differential.ts";
 
 function run(code: string) {
@@ -407,14 +411,15 @@ describe("shape stabilization — tier 4 (lint)", () => {
 
   it("stabilizes a field initialized from earlier pure fields", () => {
     const out = run(
-      "function make(a: number, b: number) {\n" +
+      "function make() {\n" +
+        "  const a = 2, b = 1;\n" +
         "  const o: { x: number; y: number; z: number } = {};\n" +
         "  o.x = a * 3 + 1;\n" +
         "  o.y = b * 5 + 2;\n" +
         "  o.z = o.x - o.y;\n" +
         "  return o;\n" +
         "}\n" +
-        "const r = make(2, 1);\n" +
+        "const r = make();\n" +
         "globalThis.__r = [r.x, r.y, r.z, Object.keys(r).join(',')];",
     );
     expect(evalResult(out.code)).toEqual([7, 7, 0, "x,y,z"]);

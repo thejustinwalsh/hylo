@@ -1,0 +1,35 @@
+// Properties for the side-by-side page, checked while Bombadil clicks its
+// buttons at random. The page runs the original and the optimized build of
+// one app, gives both the same actions, and writes a verdict in `#verdict`.
+import { always, eventually } from "@antithesishq/bombadil";
+import { extract } from "@antithesishq/bombadil/browser";
+
+// Uncaught exceptions, unhandled rejections and console errors of the page.
+export * from "@antithesishq/bombadil/browser/defaults";
+
+const verdict = extract(({ document }) => {
+  const node = document.querySelector<HTMLElement>("#verdict");
+  return {
+    ready: node?.dataset.ready === "true",
+    equal: node?.dataset.equal !== "false",
+    errors: node?.dataset.errors ?? "",
+    invariants: node?.dataset.invariants ?? "",
+    actions: Number(node?.dataset.actions ?? 0),
+  };
+});
+
+/** The optimized build is in the same state as the original after every action. */
+export const optimizedBuildMatchesOriginal = always(() => verdict.current.equal);
+
+/** Neither build throws, rejects or logs an error. */
+export const neitherBuildReportsAnError = always(() => verdict.current.errors === "");
+
+/** The optimized build's state keeps the app's own rules. */
+export const stateInvariantsHold = always(() => verdict.current.invariants === "");
+
+/** Both builds load, and the run then drives them: a test that did nothing proves nothing. */
+export const bothBuildsLoad = eventually(() => verdict.current.ready).within(60, "seconds");
+export const actionsReachTheBuilds = eventually(() => verdict.current.actions >= 5).within(
+  90,
+  "seconds",
+);

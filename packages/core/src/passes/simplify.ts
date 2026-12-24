@@ -9,6 +9,7 @@ import {
   isDirectEval,
   requiresReference,
 } from "../analysis/references.ts";
+import { isLexicalList, nameIsDeclaredTwice } from "../analysis/evidence.ts";
 import { isInsideNoTransform, isNoTransformRoot } from "../analysis/no-transform.ts";
 import { isProvablyPure } from "../analysis/purity.ts";
 import { ProofBuilder } from "../analysis/proof.ts";
@@ -18,70 +19,10 @@ function numericLiteralValue(node: ts.Expression): number | undefined {
   return ts.isNumericLiteral(node) ? Number(node.text) : undefined;
 }
 
-// Discarding a computation also removes its implicit calls and exceptions. A
-// declared number can still have a valueOf hook, and a data field can be a getter.
+// Discarding a computation also removes its implicit calls and exceptions, so
+// it must be pure in the strict sense: it runs no user code and cannot throw.
 function canDiscard(expression: ts.Expression, checker: ts.TypeChecker): boolean {
-  if (!isProvablyPure(expression, checker)) return false;
-  const mayDispatch = (node: ts.Node): boolean => {
-    if (ts.isFunctionLike(node)) return false;
-    if (ts.isPropertyAccessExpression(node)) return true;
-    if (ts.isIdentifier(node) && !isInitializedBinding(node, checker)) return true;
-    if (ts.isPrefixUnaryExpression(node) && node.operator !== ts.SyntaxKind.ExclamationToken) {
-      return numericLiteralValue(node.operand) === undefined;
-    }
-    if (ts.isBinaryExpression(node)) {
-      switch (node.operatorToken.kind) {
-        case ts.SyntaxKind.EqualsEqualsEqualsToken:
-        case ts.SyntaxKind.ExclamationEqualsEqualsToken:
-        case ts.SyntaxKind.AmpersandAmpersandToken:
-        case ts.SyntaxKind.BarBarToken:
-        case ts.SyntaxKind.QuestionQuestionToken:
-          break;
-        default:
-          return (
-            numericLiteralValue(node.left) === undefined ||
-            numericLiteralValue(node.right) === undefined
-          );
-      }
-    }
-    return ts.forEachChild(node, mayDispatch) ?? false;
-  };
-  return !mayDispatch(expression);
-}
-
-/**
- * Reading a `let`, `const` or class binding before its declaration has run
- * throws. Only a binding that is declared earlier in a block around the read,
- * or that has no such dead zone, is known to be readable.
- */
-function isInitializedBinding(node: ts.Identifier, checker: ts.TypeChecker): boolean {
-  const parent = node.parent;
-  if (parent && (ts.isPropertyAssignment(parent) || ts.isPropertyAccessExpression(parent))) {
-    if (parent.name === node) return true;
-  }
-  const symbol =
-    parent && ts.isShorthandPropertyAssignment(parent)
-      ? checker.getShorthandAssignmentValueSymbol(parent)
-      : checker.getSymbolAtLocation(node);
-  if (!symbol) return false;
-  if (symbol === checker.getSymbolAtLocation(node) && node.text === "undefined") {
-    if (!symbol.valueDeclaration) return true;
-  }
-  const declaration = symbol.valueDeclaration;
-  if (!declaration || declaration.getSourceFile() !== node.getSourceFile()) return false;
-  if (ts.isParameter(declaration) || ts.isFunctionDeclaration(declaration)) return true;
-  if (!ts.isVariableDeclaration(declaration)) return false;
-  const list = declaration.parent;
-  if (!ts.isVariableDeclarationList(list)) return false;
-  if ((list.flags & ts.NodeFlags.BlockScoped) === 0) return true;
-  const block = list.parent.parent;
-  return (
-    ts.isVariableStatement(list.parent) &&
-    (ts.isBlock(block) || ts.isSourceFile(block)) &&
-    declaration.end <= node.pos &&
-    node.end <= block.end &&
-    enclosingScope(declaration) === enclosingScope(node)
-  );
+  return isProvablyPure(expression, checker);
 }
 
 function booleanLiteralValue(node: ts.Expression): boolean | undefined {
@@ -288,6 +229,10 @@ function canDropDeclaration(
   const scope = statement.parent ? enclosingScope(statement) : undefined;
   if (!scope) return { ok: false };
   if (ts.isSourceFile(scope) || containsDirectEval(scope)) return { ok: false };
+  // With two bindings of one name, removing this one can change what the
+  // other resolves to: a function declared in a nested block is hoisted out
+  // of it only when no `let` of its name stands in the way.
+  if (nameIsDeclaredTwice(declaration)) return { ok: false };
   const symbol = checker.getSymbolAtLocation(declaration.name);
   if (!symbol) return { ok: false };
   const references = findReferences(symbol, scope, checker);
@@ -301,9 +246,8 @@ function canDropStatement(
   if (statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) {
     return { ok: false };
   }
-  if ((statement.declarationList.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) === 0) {
-    return { ok: false };
-  }
+  // A `using` declaration disposes its value when the block ends.
+  if (!isLexicalList(statement.declarationList)) return { ok: false };
   const declarations = statement.declarationList.declarations;
   if (declarations.length === 0) return { ok: false };
   for (const declaration of declarations) {

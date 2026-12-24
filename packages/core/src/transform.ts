@@ -8,6 +8,7 @@ import type { ModuleGraph } from "./analysis/module-graph.ts";
 import { identityPass } from "./pass.ts";
 import { lower } from "./lower.ts";
 import { emit } from "./emit.ts";
+import { composeSourceMaps } from "./sourcemap.ts";
 import type { P2FactExport, P2RoundFact } from "./p2-facts.ts";
 import { buildP2FactExport } from "./p2-facts.ts";
 import type { ShaderFactExport } from "./shader-facts.ts";
@@ -15,6 +16,13 @@ import { buildShaderFactExport } from "./shader-facts.ts";
 import type { P1ExecutableExport, P1ExecutableExportOptions } from "./p2-executable.ts";
 import { buildP1ExecutableExport } from "./p2-executable.ts";
 
+/**
+ * One file to transform. The passes take it to be evaluated the way a bundler
+ * evaluates a file: as an ES module, a CommonJS module or a function body. Its
+ * top-level names are then its own, and other files reach only what it
+ * exports. A classic script that shares its top-level names with other
+ * scripts through the global scope is outside this contract.
+ */
 export interface TransformInput {
   readonly code: string;
   readonly fileName: string;
@@ -155,7 +163,14 @@ export function transform(input: TransformInput, options: TransformOptions): Tra
     const result = transformRound(current, options, round);
     rounds = round;
     code = result.code;
-    map = result.map;
+    // Each round maps to the code of the round before. Chain them, so the
+    // final map still points at the caller's source.
+    map =
+      map !== undefined && result.map !== undefined
+        ? composeSourceMaps(map, result.map)
+        : round === 1
+          ? result.map
+          : undefined;
     decisions.push(...result.decisions);
     roundTimings.push(...result.timings.rounds);
     p2Rounds.push(...result.p2Facts.rounds);

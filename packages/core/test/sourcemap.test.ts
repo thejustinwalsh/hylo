@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
 import { createStradaOracle } from "@hylo/oracle-strada";
+import { defaultOptimizationPasses } from "../src/default-passes.ts";
 import { transform } from "../src/transform.ts";
 import { scratchElisionPass } from "../src/passes/scratch-elision.ts";
-import { shapeStabilizationPass } from "../src/passes/shape-stabilization.ts";
+import { createShapeStabilizationPass } from "../src/passes/shape-stabilization.ts";
+
+const shapeStabilizationPass = createShapeStabilizationPass({ builtinPrototypes: true });
 
 // The fidelity gate. Once passes start rewriting code (Unit 4+), the emitted map
 // must still point each generated token back at its original source position. We
@@ -163,5 +166,55 @@ describe("source-map fidelity — rewritten output", () => {
     // The folded `x` key must map back to the line of `obj.x = 1;`.
     expect(orig.line).toBe(2);
     expect(orig.source).toContain("sh.ts");
+  });
+});
+
+describe("source-map fidelity — several rounds", () => {
+  // The first round inlines `scale`, which leaves `v.x * 2` on line 5. Only
+  // then can a second round replace `v` by scalars. Round two reads the code
+  // round one printed, so its map alone points into that code.
+  const source = [
+    "function scale(p: { x: number; y: number }, k: number): number {",
+    "  return p.x * k + p.y;",
+    "}",
+    "export function run(a: number, b: number): number {",
+    "  const v = { x: a, y: b };",
+    "  const first = scale(v, 2);",
+    "",
+    "",
+    "  return first + 1;",
+    "}",
+  ].join("\n");
+
+  it("maps the output of a later round back to the caller's source", () => {
+    const out = transform(
+      { code: source, fileName: "rounds.ts" },
+      {
+        createOracle: createStradaOracle,
+        passes: defaultOptimizationPasses,
+        strategy: "fixpoint",
+      },
+    );
+    expect(out.rounds).toBeGreaterThan(1);
+    expect(out.code).not.toContain("scale(v");
+    const tracer = new TraceMap(out.map as string);
+    const lines = out.code.split("\n");
+    const find = (pattern: RegExp) => {
+      for (let index = 0; index < lines.length; index++) {
+        const match = pattern.exec(lines[index]!);
+        if (match) return { line: index + 1, column: match.index };
+      }
+      throw new Error(`no ${pattern} in:\n${out.code}`);
+    };
+
+    // The source has two blank lines that the printed code lacks. A map that
+    // pointed into the first round's output would be off by them.
+    const last = originalPositionFor(tracer, find(/return first/));
+    expect(last.line).toBe(9);
+    expect(last.source).toContain("rounds.ts");
+    const declared = originalPositionFor(tracer, find(/\bfirst =/));
+    expect(declared.line).toBe(6);
+    expect(tracer.sources).toHaveLength(1);
+    expect(tracer.sourcesContent?.[0]).toBe(source);
   });
 });

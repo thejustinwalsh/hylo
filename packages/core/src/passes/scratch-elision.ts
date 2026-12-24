@@ -11,6 +11,8 @@ import {
   unchangedSince,
 } from "../analysis/references.ts";
 import { getAssertions } from "../analysis/assert.ts";
+import { isProvablyPure } from "../analysis/purity.ts";
+import { type Assumptions, isLetList, isLexicalList } from "../analysis/evidence.ts";
 import { ProofBuilder } from "../analysis/proof.ts";
 import { asPlainObjectLiteral } from "../analysis/field-state.ts";
 import { isInsideNoTransform, isNoTransformRoot } from "../analysis/no-transform.ts";
@@ -227,8 +229,8 @@ function stableBindingStatementFor(
   const declaration = allocation.declaration;
   if (!declaration) return undefined;
   const list = declaration.parent;
-  if (!ts.isVariableDeclarationList(list)) return undefined;
-  if ((list.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) === 0) return undefined;
+  // A `using` declaration disposes the object, so the object must exist.
+  if (!isLexicalList(list)) return undefined;
   if (list.declarations.length !== 1) return undefined;
   const statement = list.parent;
   if (!ts.isVariableStatement(statement) || !ts.isIdentifier(declaration.name)) return undefined;
@@ -277,8 +279,7 @@ function splitAssignmentFor(allocation: ObjectAllocationCandidate): ScratchAlloc
   );
   if (!declaration) return undefined;
   const list = declaration.parent;
-  if (!ts.isVariableDeclarationList(list)) return undefined;
-  if ((list.flags & ts.NodeFlags.Let) === 0) return undefined;
+  if (!isLetList(list)) return undefined;
   if (list.declarations.length !== 1) return undefined;
   if (declaration.initializer) return undefined;
   if (declaration.getStart() > assignment.parent.getStart()) return undefined;
@@ -389,8 +390,7 @@ function tupleAllocationStatement(
     return undefined;
   }
   const list = declaration.parent;
-  if (!ts.isVariableDeclarationList(list) || list.declarations.length !== 1) return undefined;
-  if ((list.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) === 0) return undefined;
+  if (!isLexicalList(list) || list.declarations.length !== 1) return undefined;
   const statement = list.parent;
   if (!ts.isVariableStatement(statement)) return undefined;
   const elements = tupleElements(current);
@@ -520,11 +520,35 @@ interface Analysis {
   readonly tupleResidue: TupleResidue[];
 }
 
+/**
+ * A function declaration is hoisted, so it can run while the initializers are
+ * evaluated. If it names the object it would have found the binding not yet
+ * initialized, and thrown. The scalars of earlier fields are already set.
+ */
+function readableTooEarly(
+  symbol: ts.Symbol,
+  scope: ts.Node,
+  initializers: readonly ts.Expression[],
+  checker: ts.TypeChecker,
+): boolean {
+  if (initializers.every((initializer) => isProvablyPure(initializer, checker))) return false;
+  return findReferences(symbol, scope, checker).some((ref) => {
+    for (let node: ts.Node = ref.parent; node && node !== scope; node = node.parent) {
+      if (ts.isFunctionDeclaration(node)) return true;
+    }
+    return false;
+  });
+}
+
+const EARLY_READ_REASON =
+  "a function declaration can read the object while its fields are computed";
+
 function analyze(
   sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   noTransformNodes: ReadonlySet<ts.Node>,
   unchanged: (node: ts.Node) => boolean,
+  assumptions: Assumptions,
 ): Analysis {
   const candidateIndex = buildCandidateIndex(sourceFile, checker);
   const replacements: Replacement[] = [];
@@ -559,8 +583,13 @@ function analyze(
       scratchAllocation.statement.getStart(),
       checker,
     );
+    // A field the literal does not define is looked up on Object.prototype
+    // when read, and can reach a setter there when assigned. Nothing in this
+    // file shows what another module put there.
     const inherited = uses.accessedKeys.find(
-      (key) => !literal.inits.has(key) && OBJECT_PROTOTYPE_KEYS.has(key),
+      (key) =>
+        !literal.inits.has(key) &&
+        (!assumptions.builtinPrototypes || OBJECT_PROTOTYPE_KEYS.has(key)),
     );
     // A scalar is a plain variable. It cannot stand for a field that the
     // object would answer from a prototype, and it names an anonymous function
@@ -570,10 +599,14 @@ function analyze(
       : literal.inits.has("__proto__")
         ? "the literal sets its prototype"
         : inherited !== undefined
-          ? `field ${inherited} is inherited from Object.prototype`
+          ? OBJECT_PROTOTYPE_KEYS.has(inherited)
+            ? `field ${inherited} is inherited from Object.prototype`
+            : `field ${inherited} is not in the literal, so Object.prototype can supply it`
           : [...literal.inits.values()].some(isAnonymousFunctionDefinition)
             ? FUNCTION_NAME_REASON
-            : undefined;
+            : readableTooEarly(symbol, scope, [...literal.inits.values()], checker)
+              ? EARLY_READ_REASON
+              : undefined;
     if (uses.replaceable && unfit !== undefined) {
       residue.push({
         statement: scratchAllocation.statement,
@@ -654,7 +687,10 @@ function analyze(
           allocation.elements.length,
           checker,
         );
-        if (uses.replaceable && uses.accessedIndices.length > 0) {
+        const early =
+          uses.replaceable &&
+          readableTooEarly(allocation.symbol, scope, allocation.elements, checker);
+        if (uses.replaceable && !early && uses.accessedIndices.length > 0) {
           const usedNames = collectIdentifierNames(scope);
           const id = counter++;
           const indexToScalar = new Map<number, string>();
@@ -672,9 +708,11 @@ function analyze(
         } else {
           tupleResidue.push({
             statement: allocation.statement,
-            blockingPredicate: uses.replaceable
-              ? "tuple has no accessed slots to scalar-replace"
-              : (uses.badReason ?? "tuple is not provably local"),
+            blockingPredicate: early
+              ? EARLY_READ_REASON
+              : uses.replaceable
+                ? "tuple has no accessed slots to scalar-replace"
+                : (uses.badReason ?? "tuple is not provably local"),
             inLoop: loopDepth > 0,
             profitability,
           });
@@ -698,197 +736,206 @@ function analyze(
   return { replacements, residue, tupleReplacements, tupleResidue };
 }
 
-export const scratchElisionPass: Pass = {
-  name: "scratch-elision",
-  transformer: (artifact: Artifact) => (context) => (sourceFile) => {
-    const checker = artifact.oracle.checker;
-    const { replacements, residue, tupleReplacements, tupleResidue } = analyze(
-      sourceFile,
-      checker,
-      artifact.noTransformNodes,
-      unchangedSince(artifact.sourceFile, sourceFile),
-    );
+/**
+ * Build the pass. With no assumption it replaces only an object whose literal
+ * defines every field that is used.
+ */
+export function createScratchElisionPass(assumptions: Assumptions = {}): Pass {
+  return {
+    name: "scratch-elision",
+    transformer: (artifact: Artifact) => (context) => (sourceFile) => {
+      const checker = artifact.oracle.checker;
+      const { replacements, residue, tupleReplacements, tupleResidue } = analyze(
+        sourceFile,
+        checker,
+        artifact.noTransformNodes,
+        unchangedSince(artifact.sourceFile, sourceFile),
+        assumptions,
+      );
 
-    // Every considered-but-not-applied candidate is recorded with its proof trace
-    // and exact blocking predicate (the "maximum effort before skip" contract).
-    for (const item of residue) {
-      const reason = item.asserted
-        ? `${item.blockingPredicate}; developer asserted reuse (hoist-to-scratch transform deferred)`
-        : item.inLoop
-          ? `${item.blockingPredicate}; assert @hylo reuse to enable hoisting`
-          : item.blockingPredicate;
-      recordDecision(artifact, {
-        site: siteOf(item.statement),
-        optimization: "scratch-elision",
-        status: "skipped",
-        reason,
-        evidence: { tier: item.asserted ? 3 : 4, profitability: item.profitability },
-        proof: new ProofBuilder()
-          .pass("enumerate", "ranked object allocation candidate")
-          .pass(
-            "profitability",
-            `score ${item.profitability.score}: ${item.profitability.reasons.join(", ")}`,
-          )
-          .fail("scalar-replaceable", item.blockingPredicate)
-          .blocked(item.blockingPredicate),
-      });
-    }
-
-    for (const item of tupleResidue) {
-      recordDecision(artifact, {
-        site: siteOf(item.statement),
-        optimization: "tuple-sroa",
-        status: "skipped",
-        reason: item.inLoop
-          ? `${item.blockingPredicate}; tuple allocation is inside a loop`
-          : item.blockingPredicate,
-        evidence: { tier: 4, profitability: item.profitability },
-        proof: new ProofBuilder()
-          .pass("enumerate", "ranked tuple allocation candidate")
-          .pass(
-            "profitability",
-            `score ${item.profitability.score}: ${item.profitability.reasons.join(", ")}`,
-          )
-          .fail("scalar-replaceable", item.blockingPredicate)
-          .blocked(item.blockingPredicate),
-      });
-    }
-
-    if (replacements.length === 0 && tupleReplacements.length === 0) return sourceFile;
-
-    const byStatement = new Map<ts.Statement, Replacement>();
-    const bySymbol = new Map<ts.Symbol, Replacement>();
-    const tupleByStatement = new Map<ts.Statement, TupleReplacement>();
-    const tupleBySymbol = new Map<ts.Symbol, TupleReplacement>();
-    for (const item of replacements) {
-      byStatement.set(item.statement, item);
-      bySymbol.set(item.symbol, item);
-      recordDecision(artifact, {
-        site: siteOf(item.statement),
-        optimization: "scratch-elision",
-        status: "applied",
-        reason: "scalar-replaced a provably-local, non-escaping, non-observed object",
-        evidence: { keys: item.keys, tier: item.tier, profitability: item.profitability },
-        proof: new ProofBuilder()
-          .pass("enumerate", "ranked object allocation candidate")
-          .pass(
-            "profitability",
-            `score ${item.profitability.score}: ${item.profitability.reasons.join(", ")}`,
-          )
-          .pass("scalar-replaceable", "every use is a static-property access")
-          .pass("reflective-observation", "never deleted, enumerated, spread, or in-tested")
-          .applied(),
-      });
-    }
-    for (const item of tupleReplacements) {
-      tupleByStatement.set(item.statement, item);
-      tupleBySymbol.set(item.symbol, item);
-      recordDecision(artifact, {
-        site: siteOf(item.statement),
-        optimization: "tuple-sroa",
-        status: "applied",
-        reason: "scalar-replaced a provably-local, non-escaping tuple literal",
-        evidence: {
-          length: item.length,
-          keys: [...item.indexToScalar.keys()],
-          profitability: item.profitability,
-        },
-        proof: new ProofBuilder()
-          .pass("enumerate", "ranked tuple allocation candidate")
-          .pass(
-            "profitability",
-            `score ${item.profitability.score}: ${item.profitability.reasons.join(", ")}`,
-          )
-          .pass("scalar-replaceable", "every use is a static element access or length read")
-          .pass(
-            "reflective-observation",
-            "never escaped, spread, enumerated, or dynamically indexed",
-          )
-          .applied(),
-      });
-    }
-
-    const { factory } = context;
-    const visit: ts.Visitor = (node) => {
-      if (isNoTransformRoot(node, artifact.noTransformNodes)) return node;
-      if (ts.isStatement(node)) {
-        const item = byStatement.get(node);
-        if (item) {
-          const declarations = item.keys.map((key) => {
-            const init = item.literalInits.get(key);
-            const ident = factory.createIdentifier(item.keyToScalar.get(key)!);
-            const propName = item.keyToPropertyName.get(key);
-            if (propName) ts.setSourceMapRange(ident, propName);
-            return factory.createVariableDeclaration(
-              ident,
-              undefined,
-              undefined,
-              init ? ts.visitNode(init, visit, ts.isExpression) : undefined,
-            );
-          });
-          return factory.createVariableStatement(
-            undefined,
-            factory.createVariableDeclarationList(declarations, ts.NodeFlags.Let),
-          );
-        }
-        const tuple = tupleByStatement.get(node);
-        if (tuple) {
-          const declarations = tuple.elements.map((init, index) =>
-            factory.createVariableDeclaration(
-              factory.createIdentifier(tuple.indexToScalar.get(index)!),
-              undefined,
-              undefined,
-              ts.visitNode(init, visit, ts.isExpression),
-            ),
-          );
-          return factory.createVariableStatement(
-            undefined,
-            factory.createVariableDeclarationList(declarations, ts.NodeFlags.Let),
-          );
-        }
+      // Every considered-but-not-applied candidate is recorded with its proof trace
+      // and exact blocking predicate (the "maximum effort before skip" contract).
+      for (const item of residue) {
+        const reason = item.asserted
+          ? `${item.blockingPredicate}; developer asserted reuse (hoist-to-scratch transform deferred)`
+          : item.inLoop
+            ? `${item.blockingPredicate}; assert @hylo reuse to enable hoisting`
+            : item.blockingPredicate;
+        recordDecision(artifact, {
+          site: siteOf(item.statement),
+          optimization: "scratch-elision",
+          status: "skipped",
+          reason,
+          evidence: { tier: item.asserted ? 3 : 4, profitability: item.profitability },
+          proof: new ProofBuilder()
+            .pass("enumerate", "ranked object allocation candidate")
+            .pass(
+              "profitability",
+              `score ${item.profitability.score}: ${item.profitability.reasons.join(", ")}`,
+            )
+            .fail("scalar-replaceable", item.blockingPredicate)
+            .blocked(item.blockingPredicate),
+        });
       }
-      if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
-        const symbol = checker.getSymbolAtLocation(node.expression);
-        const item = symbol ? bySymbol.get(symbol) : undefined;
-        if (item) {
-          const scalar = item.keyToScalar.get(node.name.text);
+
+      for (const item of tupleResidue) {
+        recordDecision(artifact, {
+          site: siteOf(item.statement),
+          optimization: "tuple-sroa",
+          status: "skipped",
+          reason: item.inLoop
+            ? `${item.blockingPredicate}; tuple allocation is inside a loop`
+            : item.blockingPredicate,
+          evidence: { tier: 4, profitability: item.profitability },
+          proof: new ProofBuilder()
+            .pass("enumerate", "ranked tuple allocation candidate")
+            .pass(
+              "profitability",
+              `score ${item.profitability.score}: ${item.profitability.reasons.join(", ")}`,
+            )
+            .fail("scalar-replaceable", item.blockingPredicate)
+            .blocked(item.blockingPredicate),
+        });
+      }
+
+      if (replacements.length === 0 && tupleReplacements.length === 0) return sourceFile;
+
+      const byStatement = new Map<ts.Statement, Replacement>();
+      const bySymbol = new Map<ts.Symbol, Replacement>();
+      const tupleByStatement = new Map<ts.Statement, TupleReplacement>();
+      const tupleBySymbol = new Map<ts.Symbol, TupleReplacement>();
+      for (const item of replacements) {
+        byStatement.set(item.statement, item);
+        bySymbol.set(item.symbol, item);
+        recordDecision(artifact, {
+          site: siteOf(item.statement),
+          optimization: "scratch-elision",
+          status: "applied",
+          reason: "scalar-replaced a provably-local, non-escaping, non-observed object",
+          evidence: { keys: item.keys, tier: item.tier, profitability: item.profitability },
+          proof: new ProofBuilder()
+            .pass("enumerate", "ranked object allocation candidate")
+            .pass(
+              "profitability",
+              `score ${item.profitability.score}: ${item.profitability.reasons.join(", ")}`,
+            )
+            .pass("scalar-replaceable", "every use is a static-property access")
+            .pass("reflective-observation", "never deleted, enumerated, spread, or in-tested")
+            .applied(),
+        });
+      }
+      for (const item of tupleReplacements) {
+        tupleByStatement.set(item.statement, item);
+        tupleBySymbol.set(item.symbol, item);
+        recordDecision(artifact, {
+          site: siteOf(item.statement),
+          optimization: "tuple-sroa",
+          status: "applied",
+          reason: "scalar-replaced a provably-local, non-escaping tuple literal",
+          evidence: {
+            length: item.length,
+            keys: [...item.indexToScalar.keys()],
+            profitability: item.profitability,
+          },
+          proof: new ProofBuilder()
+            .pass("enumerate", "ranked tuple allocation candidate")
+            .pass(
+              "profitability",
+              `score ${item.profitability.score}: ${item.profitability.reasons.join(", ")}`,
+            )
+            .pass("scalar-replaceable", "every use is a static element access or length read")
+            .pass(
+              "reflective-observation",
+              "never escaped, spread, enumerated, or dynamically indexed",
+            )
+            .applied(),
+        });
+      }
+
+      const { factory } = context;
+      const visit: ts.Visitor = (node) => {
+        if (isNoTransformRoot(node, artifact.noTransformNodes)) return node;
+        if (ts.isStatement(node)) {
+          const item = byStatement.get(node);
+          if (item) {
+            const declarations = item.keys.map((key) => {
+              const init = item.literalInits.get(key);
+              const ident = factory.createIdentifier(item.keyToScalar.get(key)!);
+              const propName = item.keyToPropertyName.get(key);
+              if (propName) ts.setSourceMapRange(ident, propName);
+              return factory.createVariableDeclaration(
+                ident,
+                undefined,
+                undefined,
+                init ? ts.visitNode(init, visit, ts.isExpression) : undefined,
+              );
+            });
+            return factory.createVariableStatement(
+              undefined,
+              factory.createVariableDeclarationList(declarations, ts.NodeFlags.Let),
+            );
+          }
+          const tuple = tupleByStatement.get(node);
+          if (tuple) {
+            const declarations = tuple.elements.map((init, index) =>
+              factory.createVariableDeclaration(
+                factory.createIdentifier(tuple.indexToScalar.get(index)!),
+                undefined,
+                undefined,
+                ts.visitNode(init, visit, ts.isExpression),
+              ),
+            );
+            return factory.createVariableStatement(
+              undefined,
+              factory.createVariableDeclarationList(declarations, ts.NodeFlags.Let),
+            );
+          }
+        }
+        if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
+          const symbol = checker.getSymbolAtLocation(node.expression);
+          const item = symbol ? bySymbol.get(symbol) : undefined;
+          if (item) {
+            const scalar = item.keyToScalar.get(node.name.text);
+            if (scalar) {
+              const ident = factory.createIdentifier(scalar);
+              ts.setSourceMapRange(ident, node);
+              return ident;
+            }
+          }
+        }
+        if (ts.isElementAccessExpression(node) && ts.isIdentifier(node.expression)) {
+          const symbol = checker.getSymbolAtLocation(node.expression);
+          const item = symbol ? bySymbol.get(symbol) : undefined;
+          const scalar = item
+            ? item.keyToScalar.get(staticElementKey(node.argumentExpression) ?? "")
+            : undefined;
           if (scalar) {
             const ident = factory.createIdentifier(scalar);
             ts.setSourceMapRange(ident, node);
             return ident;
           }
+          const tuple = symbol ? tupleBySymbol.get(symbol) : undefined;
+          const index = staticTupleIndex(node.argumentExpression);
+          const tupleScalar = index === undefined ? undefined : tuple?.indexToScalar.get(index);
+          if (tupleScalar) {
+            const ident = factory.createIdentifier(tupleScalar);
+            ts.setSourceMapRange(ident, node);
+            return ident;
+          }
         }
-      }
-      if (ts.isElementAccessExpression(node) && ts.isIdentifier(node.expression)) {
-        const symbol = checker.getSymbolAtLocation(node.expression);
-        const item = symbol ? bySymbol.get(symbol) : undefined;
-        const scalar = item
-          ? item.keyToScalar.get(staticElementKey(node.argumentExpression) ?? "")
-          : undefined;
-        if (scalar) {
-          const ident = factory.createIdentifier(scalar);
-          ts.setSourceMapRange(ident, node);
-          return ident;
+        if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
+          const symbol = checker.getSymbolAtLocation(node.expression);
+          const tuple = symbol ? tupleBySymbol.get(symbol) : undefined;
+          if (tuple && node.name.text === "length") {
+            return factory.createNumericLiteral(tuple.length);
+          }
         }
-        const tuple = symbol ? tupleBySymbol.get(symbol) : undefined;
-        const index = staticTupleIndex(node.argumentExpression);
-        const tupleScalar = index === undefined ? undefined : tuple?.indexToScalar.get(index);
-        if (tupleScalar) {
-          const ident = factory.createIdentifier(tupleScalar);
-          ts.setSourceMapRange(ident, node);
-          return ident;
-        }
-      }
-      if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
-        const symbol = checker.getSymbolAtLocation(node.expression);
-        const tuple = symbol ? tupleBySymbol.get(symbol) : undefined;
-        if (tuple && node.name.text === "length") {
-          return factory.createNumericLiteral(tuple.length);
-        }
-      }
-      return ts.visitEachChild(node, visit, context);
-    };
+        return ts.visitEachChild(node, visit, context);
+      };
 
-    return ts.visitEachChild(sourceFile, visit, context);
-  },
-};
+      return ts.visitEachChild(sourceFile, visit, context);
+    },
+  };
+}
+
+export const scratchElisionPass: Pass = createScratchElisionPass();

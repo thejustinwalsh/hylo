@@ -10,6 +10,7 @@ import {
   valueSymbol,
 } from "../analysis/references.ts";
 import { integerConstantValue, numberExpression } from "../analysis/constant.ts";
+import { isLetList } from "../analysis/evidence.ts";
 import { isInsideNoTransform, isNoTransformRoot } from "../analysis/no-transform.ts";
 import { buildCandidateIndex } from "../analysis/candidates.ts";
 import { loopProfitability, rankByProfitability } from "../analysis/profitability.ts";
@@ -102,7 +103,7 @@ function planUnroll(
 ): { plan?: UnrollPlan; blocked?: string } {
   const init = loop.initializer;
   if (!init || !ts.isVariableDeclarationList(init)) return {};
-  if ((init.flags & ts.NodeFlags.Let) === 0) return {};
+  if (!isLetList(init)) return {};
   if (init.declarations.length !== 1) return {};
   const decl = init.declarations[0]!;
   if (!ts.isIdentifier(decl.name) || !decl.initializer) return {};
