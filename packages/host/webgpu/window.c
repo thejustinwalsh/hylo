@@ -379,8 +379,10 @@ static void pipeline_error(WGPUPopErrorScopeStatus status, WGPUErrorType type,
 
 static int run_pipeline_job(void *context) {
     HyloPipelineJob *job = context;
-    // wgpu-native keeps error scopes per thread. Without one, an error would
-    // call into JavaScript from this thread.
+    // Without an error scope, an error would call into JavaScript from this thread.
+    // The library of ../one-wgpu keeps the scopes of each thread apart. wgpu-native 29
+    // has one stack for the device, so when jobs overlap there, one can take the
+    // error of another or of the page. Valid pipelines are not affected.
     wgpuDevicePushErrorScope(job->device, WGPUErrorFilter_Validation);
     job->pipeline = job->compute
                         ? (void *)wgpuDeviceCreateComputePipeline(job->device, job->descriptor)
