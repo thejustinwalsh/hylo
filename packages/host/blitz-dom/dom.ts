@@ -5,7 +5,7 @@ import { domLibrary } from "../webgpu/host-paths.ts";
 import { asPointer } from "../webgpu/ffi-pointer.ts";
 import { existsSync } from "node:fs";
 import type { MutationObserver, ResizeObserver } from "./observers.ts";
-import type { UbEvent } from "../../../packages/ubrowser/core.ts";
+import type { UbEvent } from "ubrowser/core";
 
 const { symbols: native } = dlopen(
   domLibrary,

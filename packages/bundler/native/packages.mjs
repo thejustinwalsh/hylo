@@ -52,9 +52,10 @@ export function generate() {
     files.set(join(folder, "LICENSE"), readFileSync(join(repository, "LICENSE"), "utf8"));
   }
   // The host's sources are packed into the main package, so it needs what they import.
-  const { dependencies } = JSON.parse(
+  // μBrowser is packed with the host, not installed beside it.
+  const { ubrowser: _, ...dependencies } = JSON.parse(
     readFileSync(join(repository, "packages/host/package.json"), "utf8"),
-  );
+  ).dependencies;
   files.set(mainPath, json({ ...main, dependencies, optionalDependencies: optional }));
   // The main package and the platform packages always have the same version.
   const changesets = join(repository, ".changeset/config.json");

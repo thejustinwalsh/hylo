@@ -1,5 +1,5 @@
 import * as native from "node-web-audio-api";
-import type { AudioModule } from "../../../../packages/ubrowser/core.ts";
+import type { AudioModule } from "ubrowser/core";
 import { prepareAudio } from "./context.ts";
 
 // Loading the provider is the app's start, not a frame: pay the one-time costs here.

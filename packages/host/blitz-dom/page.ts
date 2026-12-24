@@ -5,7 +5,7 @@ import {
   makeEventTarget,
   pointerFromState,
   type UbEvent,
-} from "../../../packages/ubrowser/core.ts";
+} from "ubrowser/core";
 import { globals } from "../webgpu/binding.ts";
 import { createHost } from "../webgpu/host.ts";
 import { openShaders } from "../webgpu/shader-cache.ts";

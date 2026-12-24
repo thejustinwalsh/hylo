@@ -21,7 +21,7 @@ if (mode) {
   const directory = option("dir")!;
   const shaders = mode === "plain" ? undefined : openShaders(directory, mode === "record");
   if (mode !== "plain") assert.ok(shaders, "Metal can be hooked");
-  const { install } = await import("../../../packages/ubrowser/core.ts");
+  const { install } = await import("ubrowser/core");
   const { createHost } = await import("./host.ts");
   const host = createHost({
     title: "Hylo shader cache",

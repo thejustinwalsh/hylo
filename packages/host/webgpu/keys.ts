@@ -1,4 +1,4 @@
-import type { KeyEventInit } from "../../../packages/ubrowser/core.ts";
+import type { KeyEventInit } from "ubrowser/core";
 
 export type NativeKey = KeyEventInit & { down: boolean };
 

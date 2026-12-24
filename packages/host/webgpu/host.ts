@@ -8,7 +8,7 @@ import {
   type Optional,
   type Platform,
   type Session,
-} from "../../../packages/ubrowser/core.ts";
+} from "ubrowser/core";
 import { configureNativeLibraries, platform as native } from "./host-paths.ts";
 import { NativeWindow, type Metrics } from "./native-window.ts";
 import { SurfaceContext } from "./surface-context.ts";
