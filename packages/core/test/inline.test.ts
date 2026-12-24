@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createStradaOracle } from "@hylo/oracle-strada";
 import type { DecisionRecord } from "../src/decision.ts";
@@ -22,7 +25,43 @@ function applied(out: { decisions: readonly DecisionRecord[] }): DecisionRecord[
   return out.decisions.filter((d) => d.optimization === "inline" && d.status === "applied");
 }
 
+/** Transform `code` beside a helper module, as a bundler does. */
+function runBeside(helper: string, code: string) {
+  const dir = mkdtempSync(join(tmpdir(), "hylo-inline-"));
+  try {
+    writeFileSync(join(dir, "helper.js"), helper);
+    const fileName = join(dir, "main.js");
+    writeFileSync(fileName, code);
+    return transform(
+      { code, fileName },
+      { createOracle: createStradaOracle, passes: [inlinePass] },
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 describe("inlining", () => {
+  it("prints literals and comments of another module from that module", () => {
+    // The digits fill the offsets of every literal in the helper.
+    const filler = `// ${"9".repeat(200)}\n`;
+    const out = runBeside(
+      "export function ease(t) { return 1 - (1 - t) * (1 - t); }\n" +
+        "export const label = (x) => x;\n" +
+        "export function tag(x) { return 'a' + x + `b${x}c`; }\n",
+      filler +
+        "import { ease, tag } from './helper.js';\n" +
+        "globalThis.__r = [ease(0.5), tag('z')];",
+    );
+    expect(applied(out).length).toBeGreaterThan(0);
+    expect(out.code.replace(filler, "")).not.toContain("99");
+    const body = out.code.replace(/^import .*$/m, "");
+    expect(evalResult(`const tag = (x) => 'a' + x + \`b\${x}c\`;\n${body}`)).toEqual([
+      0.75,
+      "azbzc",
+    ]);
+  });
+
   it("inlines a pure single-return helper over its parameters", () => {
     const out = run(
       "function lerp(a: number, b: number, t: number) { return a + (b - a) * t; }\n" +

@@ -60,4 +60,47 @@ describe("command-buffer SROA", () => {
     expect(decisions(out).filter((d) => d.status === "applied").length).toBe(0);
     expect(decisions(out)[0]?.reason).toContain("escapes");
   });
+
+  const fill = "const b = []; for (let i = 0; i < 3; i++) { b.push({ x: i, y: i * 2 }); }";
+  it.each([
+    [
+      "destructuring",
+      `${fill} let r = 0; for (let i = 0; i < b.length; i++) { const { x, y } = b[i]; r += x + y; } return r;`,
+    ],
+    ["a direct field read", `${fill} return b[1].y;`],
+    ["a returned command", `${fill} return b[2];`],
+    ["a command passed to a function", `${fill} const c = b[1]; return JSON.stringify(c);`],
+    ["a field write", `${fill} const c = b[1]; c.x = 9; return b[1].x;`],
+    ["an element write", `${fill} b[0] = { x: 5, y: 5 }; const c = b[0]; return c.x;`],
+    ["a changing index", `${fill} let i = 0; { const c = b[i]; i++; return c.x; }`],
+    ["a computed index", `${fill} let i = 0; { const c = b[i++]; return c.x + c.y + i; }`],
+    [
+      "different fields",
+      "const b = []; { b.push({ x: 1 }); b.push({ y: 2 }); } const c = b[1]; return [c.x, c.y];",
+    ],
+    ["a missing field", `${fill} const c = b[1]; return c.toString();`],
+    ["the result of push", "const b = []; const n = b.push({ x: 1 }); return n;"],
+    [
+      "push in an arrow body",
+      "const b = []; [1, 2].forEach((x) => b.push({ x })); const c = b[1]; return c.x;",
+    ],
+    ["a length update", `${fill} b.length--; return b.length;`],
+    ["a reset while in use", `${fill} { const c = b[1]; b.length = 0; return c.y; }`],
+    [
+      "a reset in a closure",
+      `${fill} const clear = () => { b.length = 0; }; const c = b[1]; clear(); return c.y;`,
+    ],
+  ])("keeps the result of %s", (_, body) => {
+    const code = `function f() { ${body} }\nglobalThis.__r = f();`;
+    const out = run(code);
+    expect(evalResult(out.code)).toEqual(evalResult(code));
+    expect(decisions(out).map((d) => d.status)).toEqual(["skipped"]);
+  });
+
+  it("leaves a module-level command buffer alone", () => {
+    const code =
+      "const b = [];\nfor (let i = 0; i < 3; i++) { b.push({ x: i }); }\n" +
+      "globalThis.__r = 0;\nfor (let i = 0; i < b.length; i++) { const c = b[i]; globalThis.__r += c.x; }\n";
+    expect(evalResult(run(code).code)).toBe(3);
+  });
 });
