@@ -6,6 +6,10 @@ import { hostFolder } from "./native-app.ts";
 
 export const NO_ICON = "the app has no icon, because the page has no favicon file";
 
+/** The name of the app's data folder, and its identifier on macOS. */
+export const appId = (name: string, wanted?: string): string =>
+  wanted ?? "local." + name.replaceAll("_", "-");
+
 /** The version as up to three numbers, which every system takes, without the suffix of a prerelease. */
 export function appVersion(root: string, wanted?: string): string {
   const manifest = join(root, "package.json");

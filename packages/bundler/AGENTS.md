@@ -58,7 +58,7 @@ A warning never stops a build. A name that a script tests for, as in `navigator.
 }
 ```
 
-After a change to the host, compare it with Chrome (`css-support.ts` in host/blitz-dom) and remove what now works from `gaps.ts` or [src/missing-apis.ts](src/missing-apis.ts). `verify-vite.ts` fails if the app has an API that the build warns about.
+After a change to the host, compare it with Chrome (`run.sh --compare-css` and `--compare-dom` in host/blitz-dom) and remove what now works from `gaps.ts` or [src/missing-apis.ts](src/missing-apis.ts). `verify-vite.ts` fails if the app has an API that the build warns about.
 
 ## Vite plugin
 
@@ -179,6 +179,8 @@ The page is HTML and CSS without scripts. Its images (PNG, JPEG, WebP), fonts (T
 ## Window and page
 
 `--title` sets the window's title. The default is the page's `<title>`. A run with `--hylo-offscreen` opens no window and plays no sound.
+
+`localStorage` is saved in the player's data folder, under the app's id: `~/Library/Application Support/<id>` on macOS, `%APPDATA%\<id>` on Windows and `~/.local/share/<id>` on Linux. Set `app.id` before you share the app, because a new id starts with empty storage. An off-screen run saves nothing, unless `--hylo-data=<folder>` names a folder for it.
 
 [src/fonts.ts](src/fonts.ts) downloads the Google Fonts stylesheets that the page or its code names, and their fonts, into the app. The app itself loads no style or font from the network. If the download fails, the build warns and the app uses the system's fonts. A stylesheet URL that the code puts together at run time is not found. Check that each font's license allows a copy in an app.
 

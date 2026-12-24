@@ -11,7 +11,7 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use anyrender::{AntiAliasing, PaintScene, RenderContext, Scene};
 use blitz_dom::{
-    Attribute, DocumentConfig, LocalName, NodeId, QualName, Widget,
+    Attribute, DocumentConfig, LocalName, NodeId, QualName, ScrollBehavior, Widget,
     node::ComputedStyles, ns,
 };
 use blitz_html::{HtmlDocument, HtmlProvider};
@@ -170,6 +170,18 @@ impl Dom {
 
     fn node(&self, handle: u32) -> Option<NodeId> {
         self.nodes.get(&handle).copied()
+    }
+
+    fn element_at(&mut self, x: f32, y: f32) -> u32 {
+        let mut hit = self.doc.hit(x, y).map(|hit| hit.node_id);
+        while let Some(id) = hit {
+            let Some(node) = self.doc.get_node(id) else { return 0 };
+            if node.is_element() && !node.is_anonymous() {
+                return self.hold(id);
+            }
+            hit = node.parent;
+        }
+        0
     }
 
     fn touch(&mut self) {
@@ -486,6 +498,59 @@ api! {
         found.len()
     }
 
+    /// Whether an element matches a selector: 1, 0, or -1 for an invalid selector.
+    fn dom_matches(dom, handle: u32, selector: *const u8, len: usize) -> i32 {
+        let Some(node) = dom.node(handle) else { return 0 };
+        match dom.doc.matches_selector(node, unsafe { str_arg(selector, len) }) {
+            Ok(matches) => matches.into(),
+            Err(_) => -1,
+        }
+    }
+
+    /// Copy a node, and with `deep` everything inside it.
+    fn dom_clone(dom, handle: u32, deep: bool) -> u32 {
+        let Some(node) = dom.node(handle) else { return 0 };
+        let copy = dom.doc.mutate().deep_clone_node(node);
+        if !deep {
+            dom.clear(copy);
+        }
+        dom.hold(copy)
+    }
+
+    /// The names of an element's attributes, one per line.
+    fn dom_attribute_names(dom, handle: u32, len: *mut usize) -> *const u8 {
+        let names = dom
+            .node(handle)
+            .and_then(|node| dom.doc.get_node(node)?.element_data())
+            .map(|element| element.attrs().iter().map(|attr| attr.name.local.to_string()).collect::<Vec<_>>());
+        dom.return_text(names.unwrap_or_default().join("\n"), len)
+    }
+
+    /// The scroll offset, the size of the content and the size of the box that
+    /// shows it: left, top, width, height, width, height.
+    fn dom_scroll(dom, handle: u32, out: *mut f64) {
+        dom.layout();
+        let Some(node) = dom.node(handle).and_then(|node| dom.doc.get_node(node)) else { return };
+        let offset = node.scroll_offset();
+        let values = [
+            offset.x,
+            offset.y,
+            node.scroll_width().into(),
+            node.scroll_height().into(),
+            node.client_width().into(),
+            node.client_height().into(),
+        ];
+        // SAFETY: the caller supplies six values.
+        unsafe { std::slice::from_raw_parts_mut(out, 6) }.copy_from_slice(&values);
+    }
+
+    fn dom_scroll_to(dom, handle: u32, x: f64, y: f64) {
+        dom.layout();
+        let Some(node) = dom.node(handle) else { return };
+        dom.doc.scroll_to(node, x, y, ScrollBehavior::Instant);
+        dom.touch();
+    }
+
     /// A property as `getComputedStyle` gives it, after flushing style and layout.
     fn dom_computed(dom, handle: u32, name: *const u8, name_len: usize, len: *mut usize) -> *const u8 {
         dom.layout();
@@ -523,7 +588,15 @@ api! {
     fn dom_rect(dom, handle: u32, out: *mut f64) {
         dom.layout();
         let rect = dom.node(handle).and_then(|node| dom.doc.get_client_bounding_rect(node));
-        let rect = rect.map_or([0.; 4], |r| [r.x, r.y, r.width, r.height]);
+        let mut rect = rect.map_or([0.; 4], |r| [r.x, r.y, r.width, r.height]);
+        // Blitz takes off the scroll of the page, but not that of the elements around this one.
+        let around = |id| dom.doc.get_node(id).and_then(|node: &blitz_dom::Node| node.containing_block());
+        let mut at = dom.node(handle).and_then(around);
+        while let Some(node) = at.and_then(|id| dom.doc.get_node(id)) {
+            rect[0] -= node.scroll_offset().x;
+            rect[1] -= node.scroll_offset().y;
+            at = node.containing_block();
+        }
         // SAFETY: the caller supplies four doubles.
         unsafe { std::ptr::copy_nonoverlapping(rect.as_ptr(), out, 4) };
     }
@@ -536,15 +609,13 @@ api! {
         if changed {
             dom.touch();
         }
-        let mut hit = dom.doc.hit(x, y).map(|hit| hit.node_id);
-        while let Some(id) = hit {
-            let Some(node) = dom.doc.get_node(id) else { return 0 };
-            if node.is_element() && !node.is_anonymous() {
-                return dom.hold(id);
-            }
-            hit = node.parent;
-        }
-        0
+        dom.element_at(x, y)
+    }
+
+    /// The element at a point, without a change to the hover state.
+    fn dom_hit(dom, x: f32, y: f32) -> u32 {
+        dom.layout();
+        dom.element_at(x, y)
     }
 
     fn dom_focus(dom, handle: u32) {

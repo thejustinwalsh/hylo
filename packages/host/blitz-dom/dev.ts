@@ -144,6 +144,7 @@ const { run } = openPage({
     send({ type: "bake", key: name });
     return undefined;
   },
+  storage: join(folder, "local-storage.json"),
   offscreen: flags.includes("--offscreen"),
 });
 Object.assign(globalThis, { window: globalThis, self: globalThis });

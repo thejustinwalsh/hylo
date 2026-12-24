@@ -35,7 +35,7 @@ import {
 import { saveFonts } from "./fonts.ts";
 import { precacheScenes } from "./scene-precache.ts";
 import { readSplash } from "./splash.ts";
-import { appIcon, appVersion, NO_ICON } from "./app-info.ts";
+import { appIcon, appId, appVersion, NO_ICON } from "./app-info.ts";
 import { makeMacApp, type AppOptions } from "./mac-app.ts";
 import { copyLibraries, hardwareAdapter, hostFolder, nativeFiles } from "./native-app.ts";
 import { PAGE_BUILD } from "./vite.ts";
@@ -448,6 +448,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
           outfile: join(app, file),
           splash,
           title: options.title ?? null,
+          id: appId(name, options.app ? options.app.id : undefined),
           ...(options.play && { play: resolve(options.play) }),
           aot,
           ...(windows && { windows }),

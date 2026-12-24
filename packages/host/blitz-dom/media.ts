@@ -67,6 +67,11 @@ export class ImageElement extends DomElement {
   override inserted() {
     if (this.#src && !this.ownerDocument.inlineImages) this.setAttribute("src", this.#src);
   }
+  override cloneNode(deep = false) {
+    const copy = super.cloneNode(deep) as ImageElement;
+    if (this.#src) copy.src = this.#src;
+    return copy;
+  }
   set src(url: string) {
     this.#src = url;
     if (this.parentNode && !this.ownerDocument.inlineImages) this.setAttribute("src", url);

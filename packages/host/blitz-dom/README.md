@@ -18,10 +18,12 @@ Options: `--offscreen` composes frames without presenting them, `--play=script.t
 
 `patch-crates.sh` applies `blitz-paint.patch` and `blitz-dom.patch` to the pinned Blitz crates. The first makes effects look as they do in a browser. The second gives inline SVG the colors and strokes of the page's CSS. `src/filters.rs` draws the filters that the renderer lacks.
 
-`css-support.ts` compares Blitz with Chrome for each CSS feature in `css-cases.mjs`. [native-css.mjs](../dom-composition/native-css.mjs) rewrites the CSS that differs.
+`css-support.ts` compares Blitz with Chrome for each CSS feature in `css-cases.mjs`. [native-css.mjs](../dom-composition/native-css.mjs) rewrites the CSS that differs. `dom-support.ts` runs the scripts in `dom-cases.mjs` in both and fails if a result differs. Run them with `./run.sh --compare-css` and `./run.sh --compare-dom`.
 
 ## Limits
 
+- The player cannot type in a text field.
+- `scrollTo` and `scrollIntoView` always scroll at once.
 - The document is painted by its own GPU device and copied through memory each frame.
 - `backdrop-filter` does nothing inside a group with opacity, a filter or a blend mode.
 - A color filter such as `brightness()` changes the colors of the elements inside. It does not change the game's canvas.

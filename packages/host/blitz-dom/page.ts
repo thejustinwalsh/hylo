@@ -12,6 +12,7 @@ import { openShaders } from "../webgpu/shader-cache.ts";
 import { audio } from "../webgpu/audio/provider.ts";
 import { quit } from "./quit.ts";
 import { DomDocument, DomElement, type DomEvent, getComputedStyle } from "./dom.ts";
+import { createHistory, eventClasses, openStorage } from "./browser-state.ts";
 import { patchWgpuBun } from "./gpu.ts";
 import { CanvasElement, ImageElement, setMeasurements } from "./media.ts";
 import { checkSizes, MutationObserver, ResizeObserver } from "./observers.ts";
@@ -37,6 +38,8 @@ export interface PageOptions {
    * covered display gives the window no drawable.
    */
   offscreen?: boolean;
+  /** The file of `localStorage`. Without it, the items are gone when the app quits. */
+  storage?: string;
   seconds?: number;
   /**
    * The folder of precompiled Metal shaders. With `record`, the run writes
@@ -221,17 +224,28 @@ export function openPage(options: PageOptions) {
     if (event.type === "pointerdown") pressed = true;
     if (event.type === "pointerup") pressed = false;
     const target = document.pointerTarget(clientX, clientY, pressed);
-    return target ? target.dispatchEvent(event as DomEvent) : true;
+    const proceed = target ? target.dispatchEvent(event as DomEvent) : true;
+    if (proceed && event.type === "wheel" && target) scrollByWheel(target, event as never);
+    return proceed;
   };
 
-  const stored = new Map<string, string>();
+  function scrollByWheel(target: DomElement, event: { deltaX?: number; deltaY?: number }) {
+    for (let node: unknown = target; node instanceof DomElement; node = node.parentNode)
+      if (node.scrolls()) return node.scrollBy(event.deltaX ?? 0, event.deltaY ?? 0);
+  }
+
+  const local = openStorage(options.storage);
+  const exit = (code: number) => {
+    local.save();
+    quit(code);
+  };
   Object.assign(globalThis, {
-    localStorage: {
-      getItem: (key: string) => stored.get(String(key)) ?? null,
-      setItem: (key: string, value: unknown) => void stored.set(String(key), String(value)),
-      removeItem: (key: string) => void stored.delete(String(key)),
-      clear: () => stored.clear(),
-    },
+    localStorage: local.storage,
+    sessionStorage: openStorage().storage,
+    requestIdleCallback: (callback: (deadline: object) => void) =>
+      setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 5 }), 1),
+    cancelIdleCallback: (id: number) => clearTimeout(id),
+    ...eventClasses,
     // Desktop defaults. No query of the pointer or motion preference matches.
     matchMedia: (media: string) => ({ media, matches: false, ...makeEventTarget() }),
     HTMLElement: DomElement,
@@ -318,6 +332,12 @@ export function openPage(options: PageOptions) {
     audio: { ...audio, AudioContext: trace ? TracedAudio : Context },
     baseUrl: options.baseUrl,
   });
+  Object.assign(globalThis, {
+    history: createHistory(location, (state) => {
+      const event = Object.assign(new Event("popstate"), { state });
+      host.platform.window.dispatchEvent(event as never);
+    }),
+  });
   if (options.dev) location.reload = options.dev.reload;
   addEventListener("resize", () =>
     document.resize(host.metrics.pixelWidth, host.metrics.pixelHeight, scale()),
@@ -342,7 +362,7 @@ export function openPage(options: PageOptions) {
     ticking = (async () => {
       while (loading) {
         // The player closed the window.
-        if (!host.pump()) quit(0);
+        if (!host.pump()) exit(0);
         await splash!.tick();
       }
     })();
@@ -380,7 +400,7 @@ export function openPage(options: PageOptions) {
         const step = host.step(session, before, true);
         return { step, time: performance.now() - before };
       });
-      if (step === "closed") quit(0);
+      if (step === "closed") exit(0);
       if (frames.count > count) drawn++;
       // The first frames also upload textures and geometry. Give up on a page that stays slow.
       if (drawn > 1 && (time < 40 || drawn > 20)) break;
@@ -389,7 +409,7 @@ export function openPage(options: PageOptions) {
     if (splash) {
       splash.ready();
       while (!splash.over) {
-        if (!host.pump()) quit(0);
+        if (!host.pump()) exit(0);
         await splash.tick();
       }
       splashReport = await splash.close();
@@ -494,6 +514,7 @@ export function openPage(options: PageOptions) {
       ...(replayed && { replayed }),
       ...(trace && { trace: trace.report() }),
     };
+    local.save();
     document.close();
     return report;
   }

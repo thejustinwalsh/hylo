@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { appIcon, appVersion, NO_ICON } from "./app-info.ts";
+import { appIcon, appId, appVersion, NO_ICON } from "./app-info.ts";
 
 /** A value of a property list, such as Info.plist. */
 export type PlistValue =
@@ -81,7 +81,7 @@ export interface MacApp {
 export function makeMacApp(target: string, app: MacApp, options: AppOptions): string[] {
   const notes: string[] = [];
   const { macos = {} } = options;
-  const id = options.id ?? "local." + app.name.replaceAll("_", "-");
+  const id = appId(app.name, options.id);
   if (!/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(id))
     throw new Error(`The app id ${id} must look like com.example.game`);
   if (!options.id) notes.push(`the app id is ${id}; set your own before you share the app`);

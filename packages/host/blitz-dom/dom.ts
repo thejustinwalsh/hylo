@@ -29,6 +29,12 @@ const { symbols: native } = dlopen(
     dom_children: { args: ["ptr", "u32", "ptr", "usize"], returns: "usize" },
     dom_query: { args: ["ptr", "u32", "ptr", "usize", "ptr", "usize"], returns: "usize" },
     dom_computed: { args: ["ptr", "u32", "ptr", "usize", "ptr"], returns: "ptr" },
+    dom_matches: { args: ["ptr", "u32", "ptr", "usize"], returns: "i32" },
+    dom_clone: { args: ["ptr", "u32", "bool"], returns: "u32" },
+    dom_attribute_names: { args: ["ptr", "u32", "ptr"], returns: "ptr" },
+    dom_scroll: { args: ["ptr", "u32", "ptr"], returns: "void" },
+    dom_scroll_to: { args: ["ptr", "u32", "f64", "f64"], returns: "void" },
+    dom_hit: { args: ["ptr", "f32", "f32"], returns: "u32" },
     dom_visible: { args: ["ptr", "u32", "u32"], returns: "bool" },
     dom_rect: { args: ["ptr", "u32", "ptr"], returns: "void" },
     dom_pointer: { args: ["ptr", "f32", "f32", "bool"], returns: "u32" },
@@ -113,6 +119,47 @@ export class DomNode {
   get firstChild(): DomNode | null {
     return this.childNodes[0] ?? null;
   }
+  get lastChild(): DomNode | null {
+    return this.childNodes.at(-1) ?? null;
+  }
+  get firstElementChild(): DomNode | null {
+    return this.children[0] ?? null;
+  }
+  get lastElementChild(): DomNode | null {
+    return this.children.at(-1) ?? null;
+  }
+  get childElementCount(): number {
+    return this.children.length;
+  }
+  hasChildNodes(): boolean {
+    return this.firstChild !== null;
+  }
+  #sibling(step: number, elements: boolean): DomNode | null {
+    const parent = this.parentNode;
+    if (!parent) return null;
+    const siblings = parent.childNodes;
+    let at = siblings.indexOf(this) + step;
+    while (elements && siblings[at] && !(siblings[at] instanceof DomElement)) at += step;
+    return siblings[at] ?? null;
+  }
+  get nextSibling() {
+    return this.#sibling(1, false);
+  }
+  get previousSibling() {
+    return this.#sibling(-1, false);
+  }
+  get nextElementSibling() {
+    return this.#sibling(1, true);
+  }
+  get previousElementSibling() {
+    return this.#sibling(-1, true);
+  }
+  /** A copy without listeners, as in a browser. */
+  cloneNode(deep = false): DomNode {
+    return this.ownerDocument.wrap(
+      native.dom_clone(this.ownerDocument.pointer, this.handle, Boolean(deep)),
+    )!;
+  }
   get textContent(): string {
     return this.ownerDocument.read((len) =>
       native.dom_get_text(this.ownerDocument.pointer, this.handle, len),
@@ -141,6 +188,10 @@ export class DomNode {
     return this.insertBefore(child, null);
   }
   insertBefore<T extends DomNode>(child: T, anchor: DomNode | null): T {
+    if (child instanceof DomFragment) {
+      for (const node of child.childNodes) this.insertBefore(node, anchor);
+      return child;
+    }
     const { observers } = this.ownerDocument;
     if (observers.size) child.detached();
     native.dom_insert(this.ownerDocument.pointer, this.handle, child.handle, anchor?.handle ?? 0);
@@ -151,9 +202,34 @@ export class DomNode {
   }
   /** Runs after the node gets a parent. */
   inserted(): void {}
-  append(...nodes: (DomNode | string)[]): void {
+  #insert(nodes: (DomNode | string)[], anchor: DomNode | null): void {
     for (const node of nodes)
-      this.appendChild(node instanceof DomNode ? node : this.ownerDocument.createTextNode(node));
+      this.insertBefore(
+        node instanceof DomNode ? node : this.ownerDocument.createTextNode(String(node)),
+        anchor,
+      );
+  }
+  append(...nodes: (DomNode | string)[]): void {
+    this.#insert(nodes, null);
+  }
+  prepend(...nodes: (DomNode | string)[]): void {
+    this.#insert(nodes, this.firstChild);
+  }
+  before(...nodes: (DomNode | string)[]): void {
+    const parent = this.parentNode;
+    if (parent) parent.#insert(nodes, this);
+  }
+  after(...nodes: (DomNode | string)[]): void {
+    const parent = this.parentNode;
+    if (parent) parent.#insert(nodes, this.nextSibling);
+  }
+  replaceWith(...nodes: (DomNode | string)[]): void {
+    this.before(...nodes);
+    this.remove();
+  }
+  replaceChild<T extends DomNode>(node: DomNode, child: T): T {
+    child.replaceWith(node);
+    return child;
   }
   replaceChildren(...nodes: (DomNode | string)[]): void {
     this.textContent = "";
@@ -242,6 +318,34 @@ export class DomText extends DomNode {
   }
 }
 
+/** Holds nodes until an insertion moves them into the page. */
+export class DomFragment extends DomNode {
+  readonly nodeType = 11;
+  querySelector(selector: string) {
+    return this.ownerDocument.query(selector, this.handle)[0] ?? null;
+  }
+  querySelectorAll(selector: string) {
+    return this.ownerDocument.query(selector, this.handle);
+  }
+}
+
+const voidElements =
+  /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
+const escapeHtml = (value: string) =>
+  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function serialize(node: DomNode): string {
+  if (!(node instanceof DomElement))
+    return /^(style|script)$/.test((node.parentElement as DomElement | null)?.localName ?? "")
+      ? node.textContent
+      : escapeHtml(node.textContent);
+  const tag = node.localName;
+  const attributes = node
+    .getAttributeNames()
+    .map((name) => ` ${name}="${escapeHtml(node.getAttribute(name)!).replace(/"/g, "&quot;")}"`);
+  const open = `<${tag}${attributes.join("")}>`;
+  return voidElements.test(tag) ? open : `${open}${node.innerHTML}</${tag}>`;
+}
+
 export class DomElement extends DomNode {
   readonly nodeType = 1;
   #style = new Map<string, string>();
@@ -255,6 +359,15 @@ export class DomElement extends DomNode {
   }
   get tagName() {
     return this.localName.toUpperCase();
+  }
+  get nodeName() {
+    return this.tagName;
+  }
+  getAttributeNames(): string[] {
+    const names = this.ownerDocument.read((len) =>
+      native.dom_attribute_names(this.ownerDocument.pointer, this.handle, len),
+    );
+    return names ? names.split("\n") : [];
   }
   getAttribute(name: string): string | null {
     return this.ownerDocument.read((len) =>
@@ -391,6 +504,43 @@ export class DomElement extends DomNode {
       },
     }));
   }
+  get innerHTML(): string {
+    return this.childNodes.map(serialize).join("");
+  }
+  get outerHTML(): string {
+    return serialize(this);
+  }
+  /** The text, without the line breaks that the layout adds in a browser. */
+  get innerText(): string {
+    return this.textContent;
+  }
+  set innerText(value: string) {
+    this.textContent = value;
+  }
+  insertAdjacentHTML(position: string, html: string): void {
+    const holder = this.ownerDocument.createElement("div");
+    holder.innerHTML = html;
+    const nodes = holder.childNodes;
+    if (position === "beforebegin") this.before(...nodes);
+    else if (position === "afterbegin") this.prepend(...nodes);
+    else if (position === "beforeend") this.append(...nodes);
+    else if (position === "afterend") this.after(...nodes);
+    else throw new SyntaxError(`The position ${position} is not valid`);
+  }
+  matches(selector: string): boolean {
+    const result = native.dom_matches(
+      this.ownerDocument.pointer,
+      this.handle,
+      ...text(selector),
+    );
+    if (result < 0) throw new SyntaxError(`${selector} is not a valid selector`);
+    return result === 1;
+  }
+  closest(selector: string): DomElement | null {
+    for (let node: DomNode | null = this; node instanceof DomElement; node = node.parentNode)
+      if (node.matches(selector)) return node;
+    return null;
+  }
   set innerHTML(html: string) {
     this.replaced(() =>
       native.dom_set_inner_html(this.ownerDocument.pointer, this.handle, ...text(html)),
@@ -435,6 +585,77 @@ export class DomElement extends DomNode {
   }
   get offsetHeight() {
     return this.clientHeight;
+  }
+
+  #scroll(): number[] {
+    const out = new Float64Array(6);
+    native.dom_scroll(this.ownerDocument.pointer, this.handle, out);
+    return [...out];
+  }
+  get scrollLeft() {
+    return this.#scroll()[0]!;
+  }
+  set scrollLeft(x: number) {
+    this.scrollTo(x, this.scrollTop);
+  }
+  get scrollTop() {
+    return this.#scroll()[1]!;
+  }
+  set scrollTop(y: number) {
+    this.scrollTo(this.scrollLeft, y);
+  }
+  get scrollWidth() {
+    return Math.round(this.#scroll()[2]!);
+  }
+  get scrollHeight() {
+    return Math.round(this.#scroll()[3]!);
+  }
+  /** Scrolls at once, also with `behavior: "smooth"`. */
+  scrollTo(x: number | { left?: number; top?: number } = {}, y?: number): void {
+    const [left, top] = this.#scroll() as [number, number];
+    const to = typeof x === "object" ? x : { left: x, top: y };
+    const { pointer } = this.ownerDocument;
+    native.dom_scroll_to(pointer, this.handle, Number(to.left ?? left), Number(to.top ?? top));
+    const [newLeft, newTop] = this.#scroll();
+    if (newLeft !== left || newTop !== top)
+      this.invoke({ type: "scroll", target: this, preventDefault() {}, stopPropagation() {} });
+  }
+  scrollBy(x: number | { left?: number; top?: number } = {}, y?: number): void {
+    const by = typeof x === "object" ? x : { left: x, top: y };
+    this.scrollTo(this.scrollLeft + (by.left ?? 0), this.scrollTop + (by.top ?? 0));
+  }
+  scrollIntoView(options?: boolean | { block?: string; inline?: string }): void {
+    const block =
+      typeof options === "object" ? (options.block ?? "start") : options === false ? "end" : "start";
+    const inline = (typeof options === "object" && options.inline) || "nearest";
+    /** How far to scroll so that `start` to `end` is where it should be in `size`. */
+    const distance = (align: string, start: number, end: number, size: number) => {
+      if (align === "start") return start;
+      if (align === "end") return end - size;
+      if (align === "center") return (start + end - size) / 2;
+      if (start >= 0 === end <= size) return 0;
+      // The nearest edge.
+      return Math.abs(start) < Math.abs(end - size) ? start : end - size;
+    };
+    for (let node = this.parentNode; node instanceof DomElement; node = node.parentNode) {
+      if (!node.scrolls()) continue;
+      const outer = node.getBoundingClientRect();
+      const { left, right, top, bottom } = this.getBoundingClientRect();
+      node.scrollBy(
+        distance(inline, left - outer.left, right - outer.left, outer.width),
+        distance(block, top - outer.top, bottom - outer.top, outer.height),
+      );
+    }
+  }
+  /** Whether the wheel can scroll this element. */
+  scrolls(): boolean {
+    const [, , width, height, clientWidth, clientHeight] = this.#scroll() as number[];
+    const style = getComputedStyle(this);
+    const can = (overflow: unknown) => overflow === "auto" || overflow === "scroll";
+    return (
+      (height! > clientHeight! + 1 && can(style.overflowY)) ||
+      (width! > clientWidth! + 1 && can(style.overflowX))
+    );
   }
 
   focus(_options?: unknown) {
@@ -507,6 +728,17 @@ export class DomDocument {
   /** Paint page images from the bytes that the page fetched, not from its folder. */
   inlineImages = false;
   readonly visibilityState = "visible";
+  readonly hidden = false;
+  readonly readyState = "complete";
+  hasFocus = () => true;
+  get title(): string {
+    return this.querySelector("title")?.textContent ?? "";
+  }
+  set title(value: string) {
+    let element = this.querySelector("title");
+    if (!element) this.head.appendChild((element = this.createElement("title")));
+    element.textContent = value;
+  }
   /** The fonts of an app are files beside it, so a page never waits for one. */
   readonly fonts = {
     status: "loaded",
@@ -574,6 +806,13 @@ export class DomDocument {
   createElement = (tag: string): DomElement =>
     this.wrap(native.dom_create_element(this.pointer, ...text(tag.toLowerCase()))) as DomElement;
   createElementNS = (_: string | null, tag: string): DomElement => this.createElement(tag);
+  createDocumentFragment = (): DomFragment => {
+    const handle = native.dom_create_element(this.pointer, ...text("div"));
+    const node = new DomFragment(this, handle);
+    this.#wrappers.set(handle, new WeakRef(node));
+    this.#released.register(node, handle);
+    return node;
+  };
   createTextNode = (data: string): DomText =>
     this.wrap(native.dom_create_text(this.pointer, ...text(data))) as DomText;
   query(selector: string, scope = 0): DomElement[] {
@@ -594,6 +833,9 @@ export class DomDocument {
   get body() {
     return this.querySelector("body")!;
   }
+
+  elementFromPoint = (x: number, y: number): DomElement | null =>
+    this.wrap(native.dom_hit(this.pointer, x, y)) as DomElement | null;
 
   /** Update hover and press state, then return the element under the pointer. */
   pointerTarget(x: number, y: number, pressed: boolean): DomElement | null {

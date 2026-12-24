@@ -16,6 +16,11 @@ if [[ "${1:-}" == --splash-preview ]]; then
   entry=splash-preview.ts
   shift
 fi
+# Compare the document with Chrome.
+if [[ "${1:-}" == --compare-css || "${1:-}" == --compare-dom ]]; then
+  entry="${1#--compare-}-support.ts"
+  shift
+fi
 if [[ "${1:-}" == --dev ]]; then
   entry=dev.ts
   shift
