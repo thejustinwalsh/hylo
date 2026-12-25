@@ -1,13 +1,36 @@
 import { progress, twice } from "./shared.ts";
 import data from "./data.bin?url";
 
+const png =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+let sent: ImageBitmap[] = [];
+/** An image in a file, a part of another that is upside down, and an ImageData. */
+async function sendImages(): Promise<void> {
+  const bytes = Uint8Array.from(atob(png), (letter) => letter.charCodeAt(0));
+  const file = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+  const data = new ImageData(
+    new Uint8ClampedArray(16).map((_, index) => index * 10 + 105),
+    2,
+  );
+  data.data.set([255, 255, 255, 255]);
+  for (let alpha = 3; alpha < 16; alpha += 4) data.data[alpha] = 255;
+  const part = await createImageBitmap(data, 0, 0, 1, 2, { imageOrientation: "flipY" });
+  sent = [file, part];
+  self.postMessage({ file, part, list: [file], data }, sent);
+}
+
 self.onmessage = ({ data: message }: MessageEvent) => {
   if (message instanceof MessagePort)
     message.onmessage = (event) => message.postMessage(event.data + " from the worker");
   else if (message instanceof ArrayBuffer) {
     new Uint8Array(message).reverse();
     self.postMessage(message, [message]);
-  } else if (message instanceof Int32Array) {
+  } else if (message instanceof Map && message.has("echo")) {
+    const { bitmap } = message.get("echo");
+    self.postMessage(bitmap, [bitmap]);
+  } else if (message === "images") void sendImages();
+  else if (message === "sizes") self.postMessage(sent.map(({ width }) => width));
+  else if (message instanceof Int32Array) {
     Atomics.store(message, 0, 1);
     const woken = Atomics.wait(message, 1, 0, 2000);
     self.postMessage([woken === "timed-out" ? woken : "woken", message[1]]);
