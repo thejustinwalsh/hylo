@@ -10,7 +10,7 @@ import {
 } from "../runtime/bun.ts";
 import type { IntersectionObserver } from "./intersection-observer.ts";
 import { reflectAttributes } from "./reflect.ts";
-import { type StyleAction, cssName, styleActions, styleDeclaration } from "./style-declaration.ts";
+import { type StyleAction, cssName, styleActions, styleDeclaration, StyleMemory } from "./style-declaration.ts";
 import { type CssSheet, type SheetAction, sheetActions, sheetOf } from "./style-sheets.ts";
 import { NodeIterator, TreeWalker } from "./tree-walker.ts";
 import { type Point, Range, Selection } from "./selection.ts";
@@ -40,10 +40,9 @@ function text(value: unknown): [Uint8Array, number] {
   const bytes = encoder.encode(String(value));
   return bytes.length ? [bytes, bytes.length] : [empty, 0];
 }
-const places = (path: number[]): [Uint32Array, number] => [
-  path.length ? Uint32Array.from(path) : new Uint32Array(1),
-  path.length,
-];
+const nowhere: [Uint32Array, number] = [new Uint32Array(1), 0];
+const places = (path: number[]): [Uint32Array, number] =>
+  path.length ? [Uint32Array.from(path), path.length] : nowhere;
 const kebab = (name: string) => name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
 
 /** How to filter the picture behind a layer. The lengths are in device pixels. */
@@ -538,6 +537,7 @@ export class DomElement extends DomNode {
   }
   readonly nodeType = 1;
   #styleProxy?: Record<string, unknown>;
+  readonly #styleMemory = new StyleMemory();
   #tag?: string;
 
   get localName(): string {
@@ -581,6 +581,7 @@ export class DomElement extends DomNode {
   setAttribute(name: string, value: unknown): void {
     const oldValue = this.getAttribute(name);
     const { pointer } = this.ownerDocument;
+    this.#styleMemory.clear();
     if (oldValue !== String(value))
       native.dom_set_attribute(pointer, this.handle, ...text(name), ...text(value));
     // A browser reports this even when the value stays the same.
@@ -589,6 +590,7 @@ export class DomElement extends DomNode {
   removeAttribute(name: string): void {
     const oldValue = this.getAttribute(name);
     if (oldValue === null) return;
+    this.#styleMemory.clear();
     native.dom_remove_attribute(this.ownerDocument.pointer, this.handle, ...text(name));
     this.#noticed(name, oldValue);
   }
@@ -978,12 +980,15 @@ export class DomElement extends DomNode {
     const { ownerDocument: document } = this;
     return (this.#styleProxy ??= styleDeclaration(
       (action, name, value) => {
+        const watched = document.observers.size > 0 && styleActions.indexOf(action) > 3;
+        const old = watched ? this.getAttribute("style") : null;
         const result = document.style(this, [], action, name, value);
-        const changes = styleActions.indexOf(action) > 3;
-        if (changes && result !== null) this.setAttribute("style", result);
+        if (watched && result !== null) this.#noticed("style", old);
         return result;
       },
       (name) => document.knowsProperty(name),
+      null,
+      this.#styleMemory,
     ));
   }
   set style(css: unknown) {

@@ -60,6 +60,22 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/backend/coretext.rs b/src/backe
      Some(scan::ScannedCollection::from_paths(paths.iter(), 0))
  }
  
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/backend/dwrite.rs b/src/backend/dwrite.rs
+--- a/src/backend/dwrite.rs
++++ b/src/backend/dwrite.rs
+@@ -64,6 +64,12 @@
+                 }
+             }
+         }
++        // The names of macOS, for which Chrome takes the fonts of Windows.
++        for (name, own) in [("Helvetica", "Arial"), ("Times", "Times New Roman"), ("Courier", "Courier New")] {
++            if let Some(id) = name_map.get(own).map(|own| own.id()) {
++                name_map.add_alias(id, name);
++            }
++        }
+         let mut generic_families = GenericFamilyMap::default();
+         for (family, names) in DEFAULT_GENERIC_FAMILIES {
+             generic_families.set(
 diff -ruN -x .cargo-ok -x *.orig -x target a/src/backend/fontconfig.rs b/src/backend/fontconfig.rs
 --- a/src/backend/fontconfig.rs
 +++ b/src/backend/fontconfig.rs
@@ -81,14 +97,17 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/backend/fontconfig.rs b/src/bac
          // Populate the generic family map.
          let mut generic_families = GenericFamilyMap::default();
          for (generic_family, name) in GENERIC_FAMILY_NAMES.iter().copied() {
-@@ -832,9 +843,18 @@
+@@ -832,9 +843,21 @@
      }
  }
  
 +const SAME_WIDTHS: &[(&str, &[&str])] = &[
 +    ("Arial", &["Liberation Sans", "Arimo"]),
++    ("Helvetica", &["Liberation Sans", "Arimo"]),
 +    ("Times New Roman", &["Liberation Serif", "Tinos"]),
++    ("Times", &["Liberation Serif", "Tinos"]),
 +    ("Courier New", &["Liberation Mono", "Cousine"]),
++    ("Courier", &["Liberation Mono", "Cousine"]),
 +    ("Calibri", &["Carlito"]),
 +    ("Cambria", &["Caladea"]),
 +];

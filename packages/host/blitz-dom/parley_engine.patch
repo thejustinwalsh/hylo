@@ -40,7 +40,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/shape/shaped_text.rs b/src/shap
          let scale_factor = options.font_size / f32::from(font_instance.units_per_em());
 -        let font_metrics = FontMetrics::from_harfrust_font(font_instance, options.font_size);
 +        let mut font_metrics = FontMetrics::from_harfrust_font(font_instance, options.font_size);
-+        font_metrics.add_browser_ascent(font.font.data.as_ref(), font.font.index);
++        font_metrics.use_browser_height(font.font.data.as_ref(), font.font.index, options.font_size);
  
          // Push all characters.
          let characters_start = self.characters.len();
@@ -53,19 +53,25 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/shape/shaper.rs b/src/shape/sha
          );
 -        FontMetrics::from_harfrust_font(instance, font_size)
 +        let mut metrics = FontMetrics::from_harfrust_font(instance, font_size);
-+        metrics.add_browser_ascent(font.data.as_ref(), font.index);
++        metrics.use_browser_height(font.data.as_ref(), font.index, font_size);
 +        metrics
      }
  
      /// Shape text into glyphs, overwriting `shaped_text`.
-@@ -541,4 +543,43 @@
+@@ -541,4 +543,50 @@
          options: &ShapeOptions<'_>,
          cluster: &mut CharCluster,
      ) -> Option<FontInstanceRef<'_>>;
 +}
 +
 +impl FontMetrics {
-+    pub(crate) fn add_browser_ascent(&mut self, data: &[u8], index: u32) {
++    pub(crate) fn use_browser_height(&mut self, data: &[u8], index: u32, font_size: f32) {
++        // DirectWrite gives browsers the metrics for Windows of this font, not those for macOS.
++        if cfg!(windows) && is_family(data, index, b"Consolas") {
++            self.ascent = font_size * 1884.0 / 2048.0;
++            self.descent = font_size * 514.0 / 2048.0;
++            self.leading = 0.0;
++        }
 +        if cfg!(target_os = "macos") && has_browser_ascent(data, index) {
 +            let (ascent, descent) = (self.ascent.round(), self.descent.round());
 +            self.ascent = ascent + ((ascent + descent) * 0.15).round();
@@ -76,14 +82,15 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/shape/shaper.rs b/src/shape/sha
 +/// Whether browsers on macOS add 15% to the ascent of this font, which brings its lines closer to
 +/// those of Arial, Times New Roman and Courier New. See <https://crbug.com/445830>.
 +fn has_browser_ascent(data: &[u8], index: u32) -> bool {
-+    let family = family_name(data, index);
-+    [&b"Times"[..], b"Helvetica", b"Courier"].iter().any(|name| {
-+        family.is_some_and(|family| {
-+            family == *name
-+                // UTF-16, big endian
-+                || (family.len() == name.len() * 2
-+                    && family.chunks(2).zip(*name).all(|(unit, byte)| unit == [0, *byte]))
-+        })
++    [&b"Times"[..], b"Helvetica", b"Courier"].iter().any(|name| is_family(data, index, name))
++}
++
++fn is_family(data: &[u8], index: u32, name: &[u8]) -> bool {
++    family_name(data, index).is_some_and(|family| {
++        family == name
++            // UTF-16, big endian
++            || (family.len() == name.len() * 2
++                && family.chunks(2).zip(name).all(|(unit, byte)| unit == [0, *byte]))
 +    })
 +}
 +

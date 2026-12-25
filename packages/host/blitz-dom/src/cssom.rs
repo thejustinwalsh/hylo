@@ -2,7 +2,7 @@
 //!
 //! A rule has a path: its place in the sheet, then its place in that rule, and so on.
 
-use blitz_dom::{NodeId, css_property_is_supported, resolved_style_property_names};
+use blitz_dom::{LocalName, NodeId, css_property_is_supported, resolved_style_property_names};
 use style::properties::{Importance, PropertyId};
 
 use crate::{Dom, str_arg};
@@ -18,17 +18,30 @@ unsafe fn path_arg(path: *const u32, len: usize) -> Vec<usize> {
 }
 
 impl Dom {
-    fn own_style(&self, node: NodeId, action: u32, name: &str, value: &str) -> Option<String> {
+    fn own_style(&mut self, node: NodeId, action: u32, name: &str, value: &str) -> Option<String> {
+        if action > 3 {
+            let doc = &self.doc;
+            if action < 6 {
+                let block = doc.inline_style_with_property(node, name, value, action == 5)?;
+                self.doc.mutate().set_inline_style(node, block);
+                self.touch();
+                return Some(String::new());
+            }
+            let style = LocalName::from("style");
+            let old = doc.get_node(node)?.element_data()?.attr(style.clone());
+            let css = old.unwrap_or("");
+            let new = match action {
+                6 => doc.style_attr_remove_property(css, name)?.0,
+                _ => doc.style_attr_serialize(value),
+            };
+            if old != Some(new.as_str()) {
+                self.doc.mutate().set_attribute(node, crate::attr_name("style"), &new);
+                self.touch();
+            }
+            return Some(String::new());
+        }
         let doc = &self.doc;
         let element = doc.get_node(node)?.element_data()?;
-        let attribute = || element.attr(blitz_dom::LocalName::from("style")).unwrap_or("");
-        // The ways to change it return the new attribute.
-        match action {
-            4 | 5 => return doc.style_attr_set_property(attribute(), name, value, action == 5),
-            6 => return doc.style_attr_remove_property(attribute(), name).map(|(css, _)| css),
-            7 => return Some(doc.style_attr_serialize(value)),
-            _ => {}
-        }
         let Some(block) = &element.style_attribute else { return Some(String::new()) };
         let guard = doc.guard().read();
         let block = block.read_with(&guard);
@@ -108,7 +121,6 @@ api! {
     /// A style's declarations. `depth` 0 means the element's own style, and otherwise `path`
     /// is a rule of the element's sheet. Actions: 0 text, 1 value, 2 priority, 3 names,
     /// 4 set, 5 set as important, 6 remove, 7 set the text. Returns null if it cannot.
-    /// A change of the element's own style returns the attribute that the page must set.
     fn dom_style(
         dom, handle: u32, path: *const u32, depth: usize, action: u32,
         name: *const u8, name_len: usize, value: *const u8, value_len: usize, len: *mut usize

@@ -1,17 +1,22 @@
-diff -ruN -x .cargo-ok -x *.orig a/src/lib.rs b/src/lib.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -28,7 +28,8 @@
+@@ -28,7 +28,13 @@
  ));
  
  /// The default color for text selection highlights
 -const SELECTION_COLOR: Color = Color::from_rgb8(180, 213, 255);
-+// Lets what is under it show, as in Chrome. It looks like #b4d5ff over white.
-+const SELECTION_COLOR: Color = Color::from_rgba8(130, 185, 255, 153);
++// Lets what is under it show, as in Chrome. It looks like #b4d5ff over white, and is
++// darker on Windows and Linux.
++const SELECTION_COLOR: Color = if cfg!(any(windows, target_os = "linux")) {
++    Color::from_rgba8(0, 64, 197, 204)
++} else {
++    Color::from_rgba8(130, 185, 255, 153)
++};
  
  /// Pre-computed `Scene`s for each CustomWidget, keyed by `(document id, node id)`
  type CustomWidgetSceneMap = HashMap<(usize, NodeId), Scene>;
-@@ -123,8 +124,9 @@
+@@ -123,8 +129,9 @@
      use blitz_dom::node::{CustomWidgetStatus, ProxyRenderContext};
  
      let node = doc.get_node_mut(node_id)?;
@@ -23,7 +28,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/lib.rs b/src/lib.rs
  
      if width == 0 || height == 0 {
          return None;
-diff -ruN -x .cargo-ok -x *.orig a/src/render/form_controls.rs b/src/render/form_controls.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/form_controls.rs b/src/render/form_controls.rs
 --- a/src/render/form_controls.rs
 +++ b/src/render/form_controls.rs
 @@ -1,166 +1,149 @@
@@ -317,7 +322,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/render/form_controls.rs b/src/render/form
 +    });
 +    0.2126 * r + 0.7152 * g + 0.0722 * b
  }
-diff -ruN -x .cargo-ok -x *.orig a/src/render.rs b/src/render.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
 --- a/src/render.rs
 +++ b/src/render.rs
 @@ -19,7 +19,7 @@
@@ -632,7 +637,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/render.rs b/src/render.rs
 +    let edges = layout.padding.left + layout.padding.right + layout.border.left + layout.border.right;
 +    (layout.size.width - edges) as f64 * scale
  }
-diff -ruN -x .cargo-ok -x *.orig a/src/text/parley.rs b/src/text/parley.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/parley.rs b/src/text/parley.rs
 --- a/src/text/parley.rs
 +++ b/src/text/parley.rs
 @@ -1,10 +1,12 @@
@@ -987,7 +992,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/text/parley.rs b/src/text/parley.rs
  }
  
  /// Approximates macOS font smoothing (stem dilation). CoreGraphics dilates each side by an amount
-diff -ruN -x .cargo-ok -x *.orig a/src/text_decorations.rs b/src/text_decorations.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/text_decorations.rs b/src/text_decorations.rs
 --- a/src/text_decorations.rs
 +++ b/src/text_decorations.rs
 @@ -14,7 +14,7 @@

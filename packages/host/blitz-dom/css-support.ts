@@ -82,10 +82,11 @@ for (const [index, [name, css, body]] of cases.entries()) {
     });
 }
 if (checks) {
-  // Fonts and the smoothing of edges differ between the systems, and even more so the
-  // software driver of the machines that test Linux.
-  const extra = platform.os === "darwin" ? 0.5 : limits.otherSystems;
-  const allowed = (name: string) => ((limits.cases as Record<string, number>)[name] ?? 0) + extra;
+  // The fonts differ between the systems, and so does the smoothing of edges.
+  const { darwin, linux, win32 } = limits as Record<string, Record<string, number>>;
+  const own = { darwin, linux, win32 }[platform.os as string];
+  const extra = platform.os === "darwin" ? 0.5 : 1.5;
+  const allowed = (name: string) => (own?.[name] ?? darwin?.[name] ?? 0) + extra;
   const worse = rows.filter(({ name, transformed }) => transformed > allowed(name));
   for (const { name, transformed } of worse)
     console.error(`${name}: ${transformed}% differs, and ${allowed(name).toFixed(1)}% may`);
