@@ -47,6 +47,9 @@ const variants = words.map((word) => {
   const id = /package: name='([^']+)'/.exec(run(badging, ["dump", "badging", apk]))![1]!;
   return { name: first.slice(0, at), apk, id, env: env.join(","), runs: [] as Run[] };
 });
+for (const { apk, id, name } of variants)
+  if (variants.some((other) => other.id === id && other.apk !== apk))
+    throw new Error(`${name} has the same id as another APK: build them with HYLO_ID=1`);
 interface Run {
   times: number[];
   cpu: number[];

@@ -7,6 +7,7 @@
 #include "window-phone.h"
 #include "../../webgpu/surface.h"
 #include "window-phone-system.h"
+#include <stdio.h>
 #include <stdlib.h>
 
 static bool SDLCALL follow_app(void *data, SDL_Event *event);
@@ -40,6 +41,25 @@ void hylo_phone_ticked(uint64_t nanoseconds_between) {
 }
 bool hylo_phone_idle(void) { return ticks - taken > 10; }
 
+#ifdef HYLO_MEASURE
+// For each frame: the number of its tick, and in microseconds how long after the tick it
+// asked for its picture, and the time in that call, in the page and in the present call.
+typedef struct {
+  uint32_t tick, late, acquire, page, present;
+} Pace;
+static Pace paces[4096];
+static size_t paced;
+static uint64_t acquired_at;
+void hylo_phone_print_paces(void) {
+  printf("PACE [");
+  for (size_t i = 0; i < paced; i++)
+    printf("%s[%u,%u,%u,%u,%u]", i ? "," : "", paces[i].tick, paces[i].late, paces[i].acquire,
+           paces[i].page, paces[i].present);
+  printf("]\nTICK %.3f ms\n", (double)between / SDL_NS_PER_MS);
+  fflush(stdout);
+}
+#endif
+
 /** Milliseconds until the next frame can start, or 0. */
 double hylo_phone_frame_wait(void) {
   if (paused || !current) return 0;
@@ -49,7 +69,9 @@ double hylo_phone_frame_wait(void) {
   uint64_t age = SDL_GetTicksNS() - ticked_at;
   // The display can also stop to tick.
   if (age > 100 * SDL_NS_PER_MS) return 0;
-  return age < between ? (double)(between - age) / SDL_NS_PER_MS + 0.1 : 0.2;
+  // iOS lets a sleep last a part longer than asked, so the last ones are short.
+  double left = age < between ? (double)(between - age) / SDL_NS_PER_MS : 0;
+  return left > 1 ? left * 0.8 : 0.2;
 }
 
 // --- The surface ---
@@ -143,7 +165,16 @@ void hylo_phone_surface_texture(WGPUSurface surface, WGPUSurfaceTexture *frame) 
   // Only for a frame that did not wait in the loop.
   for (double wait; (wait = hylo_phone_frame_wait()) > 0;) SDL_DelayNS((Uint64)(wait * SDL_NS_PER_MS));
   taken = ticks;
+#ifdef HYLO_MEASURE
+  uint64_t from = SDL_GetTicksNS();
+  Pace *pace = &paces[paced % 4096];
+  *pace = (Pace){.tick = taken, .late = (uint32_t)((from - ticked_at) / 1000)};
+#endif
   wgpuSurfaceGetCurrentTexture(current, frame);
+#ifdef HYLO_MEASURE
+  acquired_at = SDL_GetTicksNS();
+  pace->acquire = (uint32_t)((acquired_at - from) / 1000);
+#endif
   bool lost = frame->status == WGPUSurfaceGetCurrentTextureStatus_Lost ||
               frame->status == WGPUSurfaceGetCurrentTextureStatus_Error;
   if (!lost) {
@@ -160,7 +191,17 @@ void hylo_phone_surface_texture(WGPUSurface surface, WGPUSurfaceTexture *frame) 
 }
 WGPUStatus hylo_phone_surface_present(WGPUSurface surface) {
   (void)surface;
+#ifdef HYLO_MEASURE
+  uint64_t from = SDL_GetTicksNS();
+  WGPUStatus status = current ? wgpuSurfacePresent(current) : WGPUStatus_Success;
+  if (paced < 4095) {
+    paces[paced].page = (uint32_t)((from - acquired_at) / 1000);
+    paces[paced++].present = (uint32_t)((SDL_GetTicksNS() - from) / 1000);
+  }
+  return status;
+#else
   return current ? wgpuSurfacePresent(current) : WGPUStatus_Success;
+#endif
 }
 
 // --- Events ---
