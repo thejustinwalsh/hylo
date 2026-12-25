@@ -556,6 +556,35 @@ api! {
         }
     }
 
+    /// The top of the tree that a node is in.
+    fn dom_root(dom, handle: u32) -> u32 {
+        let Some(mut root) = dom.node(handle) else { return 0 };
+        while let Some(parent) = dom.doc.get_node(root).and_then(|node| node.parent) {
+            root = parent;
+        }
+        dom.hold(root)
+    }
+
+    /// Write up to `capacity` handles that JavaScript has of a node and of what is
+    /// in it, and return their count.
+    fn dom_held(dom, handle: u32, out: *mut u32, capacity: usize) -> usize {
+        let mut pending = Vec::from_iter(dom.node(handle));
+        let mut count = 0;
+        while let Some(id) = pending.pop() {
+            if let Some(handle) = dom.handles.get(&id) {
+                if count < capacity {
+                    // SAFETY: the caller supplies `capacity` words.
+                    unsafe { *out.add(count) = *handle };
+                }
+                count += 1;
+            }
+            if let Some(node) = dom.doc.get_node(id) {
+                pending.extend(node.children.iter().copied());
+            }
+        }
+        count
+    }
+
     /// Write up to `capacity` child handles and return the child count.
     fn dom_children(dom, handle: u32, out: *mut u32, capacity: usize) -> usize {
         let Some(node) = dom.node(handle) else { return 0 };

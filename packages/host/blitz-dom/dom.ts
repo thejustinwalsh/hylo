@@ -69,7 +69,24 @@ export interface DomEvent extends UbEvent {
   cancelBubble?: boolean;
 }
 
+/**
+ * The wrappers of the nodes in one tree. Each of them keeps all others alive, and the
+ * document keeps those of its own tree. So a node keeps its handlers and the fields that a
+ * script gave it for as long as the script can reach it, as in browsers.
+ */
+class Kin {
+  readonly nodes = new Set<DomNode>();
+  constructor(readonly root: DomNode) {}
+  take(node: DomNode): void {
+    node.kin?.nodes.delete(node);
+    node.kin = this;
+    this.nodes.add(node);
+  }
+}
+
 export class DomNode {
+  /** @internal */
+  kin!: Kin;
   constructor(
     readonly ownerDocument: DomDocument,
     readonly handle: number,
@@ -154,6 +171,13 @@ export class DomNode {
   protected replaced(change: () => void): void {
     const { observers } = this.ownerDocument;
     this.ownerDocument.leaves(this, false);
+    const { ownerDocument } = this;
+    const held = this instanceof DomText ? [] : ownerDocument.held(this);
+    const inner = change;
+    change = () => {
+      inner();
+      for (const node of held) ownerDocument.settle(node);
+    };
     if (!observers.size) return change();
     const isText = this instanceof DomText;
     const removedNodes = isText ? [] : this.childNodes;
@@ -182,6 +206,7 @@ export class DomNode {
     this.ownerDocument.leaves(child);
     if (observers.size) child.detached();
     native.dom_insert(this.ownerDocument.pointer, this.handle, child.handle, anchor?.handle ?? 0);
+    this.ownerDocument.settle(child, true);
     for (const observer of [...observers])
       observer.notice({ type: "childList", target: this, addedNodes: [child] });
     child.inserted();
@@ -252,6 +277,7 @@ export class DomNode {
     if (this.ownerDocument.observers.size) this.detached();
     this.ownerDocument.leaves(this);
     native.dom_remove(this.ownerDocument.pointer, this.handle);
+    this.ownerDocument.settle(this, true);
   }
   get nodeValue(): string | null {
     return null;
@@ -311,13 +337,10 @@ export class DomNode {
     let group = this.#listeners.get(type);
     if (!group) this.#listeners.set(type, (group = new Map()));
     group.set(listener, typeof options === "object" && options?.once === true);
-    // Blitz keeps the element alive, so its listeners must stay alive too.
-    this.ownerDocument.pinned.add(this);
   }
   removeEventListener(type: string, listener: Listener) {
     const group = this.#listeners.get(type);
     if (group?.delete(listener) && !group.size) this.#listeners.delete(type);
-    if (!this.#listeners.size) this.ownerDocument.pinned.delete(this);
   }
   /** Run this node's own listeners. */
   invoke(event: DomEvent, stopped = () => false): void {
@@ -1128,14 +1151,15 @@ export function getComputedStyle(
   element: DomElement,
   pseudo?: string | null,
 ): Record<string, unknown> {
-  const { ownerDocument, handle } = element;
+  // The style must keep its element alive.
+  const { ownerDocument } = element;
   const part = /^::?(before|after)$/.exec(pseudo ?? "")?.[1];
   const prefix = part ? `::${part} ` : "";
   const value = (name: string) => {
     ownerDocument.animations.apply();
     return (
       ownerDocument.read((len) =>
-        native.dom_computed(ownerDocument.pointer, handle, ...text(prefix + name), len),
+        native.dom_computed(ownerDocument.pointer, element.handle, ...text(prefix + name), len),
       ) ?? ""
     );
   };
@@ -1283,7 +1307,6 @@ const pointerKinds = ["move", "down", "up", "cancel"] as const;
 
 export class DomDocument {
   readonly pointer: Pointer;
-  readonly pinned = new Set<DomNode>();
   readonly observers = new Set<MutationObserver>();
   readonly resizeObservers = new Set<ResizeObserver>();
   readonly root: DomNode;
@@ -1713,6 +1736,21 @@ export class DomDocument {
   setFocus(next: DomElement | null): void {
     this.#drive({}, () => native.dom_focus(this.pointer, next?.handle ?? 0));
   }
+  /** The wrappers of the page's own tree. */
+  readonly kin: Kin;
+  /** The nodes in this one that have a wrapper, and itself. */
+  held(node: DomNode): DomNode[] {
+    return this.handles((out, capacity) =>
+      native.dom_held(this.pointer, node.handle, out, capacity),
+    );
+  }
+  /** Put a node that can be in another tree now with the wrappers of that tree. */
+  settle(node: DomNode, whole = false): void {
+    const root = this.wrap(native.dom_root(this.pointer, node.handle)) ?? node;
+    if (root.kin?.root !== root) new Kin(root).take(root);
+    else if (node.kin === root.kin) return;
+    for (const each of whole ? this.held(node) : [node]) root.kin.take(each);
+  }
   #wrappers = new Map<number, WeakRef<DomNode>>();
   #length = new BigUint64Array(1);
   #released = new FinalizationRegistry<number>((handle) => {
@@ -1776,7 +1814,7 @@ export class DomDocument {
     let top = this.documentElement as DomNode;
     while (top.parentNode) top = top.parentNode;
     this.root = top;
-    this.pinned.add(top);
+    this.kin = top.kin;
   }
 
   wrap(handle: number): DomNode | null {
@@ -1789,9 +1827,10 @@ export class DomDocument {
       : tag === "#comment"
         ? new DomComment(this, handle)
         : this.#create(this, handle, tag);
-    if (tag === "dialog") supportDialog(node as DomElement, this.dialogs);
     this.#wrappers.set(handle, new WeakRef(node));
     this.#released.register(node, handle);
+    this.settle(node);
+    if (tag === "dialog") supportDialog(node as DomElement, this.dialogs);
     return node;
   }
   read(call: (length: BigUint64Array) => Pointer | bigint | null): string | null {
@@ -1819,6 +1858,7 @@ export class DomDocument {
     const node = new DomFragment(this, handle);
     this.#wrappers.set(handle, new WeakRef(node));
     this.#released.register(node, handle);
+    this.settle(node);
     return node;
   };
   createTextNode = (data: string): DomText =>
