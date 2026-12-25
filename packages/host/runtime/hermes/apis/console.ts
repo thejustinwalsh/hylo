@@ -49,7 +49,8 @@ const show = (value: unknown) => inspect(value, 2, []);
 
 export function format(args: readonly unknown[]): string {
   const rest = [...args];
-  if (typeof rest[0] !== "string") return rest.map(show).join(" ");
+  // A text alone stays as it is, with its percent signs.
+  if (typeof rest[0] !== "string" || rest.length === 1) return rest.map(show).join(" ");
   const text = (rest.shift() as string).replace(/%[sdifjoOc%]/g, (code) => {
     if (code === "%%") return "%";
     if (!rest.length) return code;

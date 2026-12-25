@@ -1,6 +1,7 @@
 // wpt.ts <runner of build.sh> [part of a name]: runs each Web Platform Test of
 // wpt.txt in this Bun and in Hermes, and compares every result of every test.
 import { mkdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
 const [runner, only = ""] = process.argv.slice(2) as [string, string?];
@@ -48,6 +49,12 @@ async function run(command: string[]): Promise<Results | string> {
     : `no results: ${(errors || output).trim().slice(0, 300)}`;
 }
 
+// The one that Vite has.
+const { resolve } = createRequire(join(import.meta.dir, "../../../../bundler/package.json"));
+const { transformSync } = createRequire(resolve("vite"))("esbuild") as {
+  transformSync(code: string, options: { supported: Record<string, boolean> }): { code: string };
+};
+const generators = /async\s*(?:function)?\s*\*/;
 const total = { tests: 0, same: 0, bun: 0, hermes: 0 };
 for (const file of files) {
   const test = text(file);
@@ -59,7 +66,19 @@ for (const file of files) {
     "\n;\n",
   );
   await Bun.write(script, `(function () {\n${code}\n}).call(globalThis);\n`);
-  const [bun, hermes] = [await run([process.execPath, script]), await run([runner, script])];
+  // Hermes cannot read an async generator. A test with one runs as esbuild rewrites it.
+  const lowered = script.replace(/cjs$/, "lowered.cjs");
+  if (generators.test(code))
+    await Bun.write(
+      lowered,
+      transformSync(await Bun.file(script).text(), {
+        supported: { "async-generator": false, "for-await": false },
+      }).code,
+    );
+  const [bun, hermes] = [
+    await run([process.execPath, script]),
+    await run([runner, generators.test(code) ? lowered : script]),
+  ];
   const byName = (results: Results | string) =>
     new Map(
       typeof results === "string" ? [] : results.results.map((result) => [result[0], result]),
