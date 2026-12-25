@@ -21,3 +21,8 @@ AUDIO_SOURCE_SHA256=19a067e9982505650411de7c0476d26e065f875ccb4893bddb84ae0a0c8f
 RUST_VERSION=1.97.1
 # The oldest macOS that the libraries load on. Bun needs 13.
 MACOS_MINIMUM=13.0
+
+# One library with wgpu-native and Blitz, see ../../host/one-wgpu. 0 builds Blitz
+# alone, beside the released wgpu-native.
+: "${HYLO_ONE_WGPU=1}"
+if [[ "$HYLO_ONE_WGPU" == 0 ]]; then HYLO_ONE_WGPU=""; fi

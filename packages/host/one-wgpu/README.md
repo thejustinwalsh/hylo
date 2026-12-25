@@ -2,13 +2,13 @@
 
 This crate puts wgpu-native and the [Blitz DOM library](../blitz-dom) into one library, so an app has one copy of wgpu, and Blitz paints on the game's own GPU device. The page's picture then never goes through memory.
 
-It is an experiment. The default build still has two libraries. To build this one, which also needs libclang:
+This is the default build, and needs libclang:
 
 ```bash
-HYLO_ONE_WGPU=1 bash packages/bundler/native/build.sh
+bash packages/bundler/native/build.sh
 ```
 
-The platform package then has a `libwgpu_native` of its own and no `libhylo_blitz_dom`. The bundler and the host see that and use it for both. Run the build again without the variable to go back.
+The platform package has this `libwgpu_native` and no `libhylo_blitz_dom`. With `HYLO_ONE_WGPU=0` the build makes `libhylo_blitz_dom` alone, and the app loads the released wgpu-native beside it. The bundler and the host look at which files the package has.
 
 ## How it works
 
@@ -60,23 +60,6 @@ ANDROID_NDK_HOME=... bash build-static.sh android
 ```
 
 Each writes `libhylo_one_wgpu.a` for arm64 to `target/static/`, with the functions of wgpu-native and the `dom_` functions of Blitz, and prints the system libraries to link with it. The Rust targets are `aarch64-apple-ios`, `aarch64-apple-ios-sim` and `aarch64-linux-android`.
-
-## In the workflows
-
-The branch switches its own runs with the last lines of [versions.sh](../../bundler/native/versions.sh) and a step in the action test-game. To turn it on for good, remove both and change the job `package` in `.github/workflows/native.yml`:
-
-```yaml
-    env:
-      KEY: ${{ matrix.key }}
-      HYLO_ONE_WGPU: "1"
-```
-
-```yaml
-          path: |
-            .reports/native/${{ matrix.key }}/one-target
-            .reports/native/cargo-registry
-          key: one-${{ matrix.key }}-${{ hashFiles('packages/host/one-wgpu/Cargo.lock', 'packages/host/one-wgpu/*.patch', 'packages/host/one-wgpu/fetch.sh', 'packages/host/blitz-dom/*.patch', 'packages/bundler/native/versions.sh', 'packages/bundler/native/linux-builder.Dockerfile') }}
-```
 
 ## What is tested
 
