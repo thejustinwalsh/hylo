@@ -1,10 +1,11 @@
 // Checks that hidden three.js objects compile before they are shown, and that
 // the frame that shows them has the same pixels as without the change.
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { linkPackages } from "./test/link-packages.ts";
 import { buildPage } from "./src/build.ts";
 import { hostCommand } from "./src/native-app.ts";
 import type { StepReport } from "./src/script.ts";
@@ -16,7 +17,7 @@ try {
   cpSync(join(repository, "packages/bundler/test/fixtures/hidden-objects"), game, {
     recursive: true,
   });
-  symlinkSync(join(repository, "examples/match-3d/node_modules"), join(game, "node_modules"));
+  linkPackages(join(repository, "examples/match-3d/node_modules"), game);
   const run = async (scenes: boolean) => {
     const dist = join(folder, scenes ? "with" : "without");
     await buildPage(game, dist, "none", scenes);

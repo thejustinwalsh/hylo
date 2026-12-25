@@ -10,12 +10,12 @@ import {
   mkdtempSync,
   readdirSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { linkPackages } from "./test/link-packages.ts";
 import { missingApis, missingMethods } from "./src/missing-apis.ts";
 
 const repository = fileURLToPath(new URL("../..", import.meta.url));
@@ -29,12 +29,7 @@ function verify(tool: string) {
     cpSync(join(repository, "packages/bundler/test/fixtures/hidden-objects"), game, {
       recursive: true,
     });
-    // Bun does not find Vite's second config file when node_modules itself is a link.
-    const installed = join(repository, "examples/match-3d/node_modules");
-    mkdirSync(join(game, "node_modules"));
-    for (const name of readdirSync(installed))
-      if (name !== ".vite-temp")
-        symlinkSync(join(installed, name), join(game, "node_modules", name));
+    linkPackages(join(repository, "examples/match-3d/node_modules"), game);
     rmSync(join(game, "vite.config.js"));
     const plugin = JSON.stringify(join(repository, `packages/bundler/src/${tool}.ts`));
     if (tool === "bun")
