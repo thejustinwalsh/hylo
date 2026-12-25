@@ -82,7 +82,7 @@ export interface BuildOptions {
   /**
    * The id, version and icon of the app. A macOS build makes an app bundle,
    * `<name>.app`, and false makes a plain folder with an executable instead,
-   * as other systems get. On Windows the executable has the icon and version.
+   * as other systems get. On Windows the executable has the icon and version. On Linux the window has the icon.
    */
   readonly app?: false | AppOptions;
   /** Print what Bun keeps of the runtime, or where each object is allocated. */
@@ -473,6 +473,12 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
         description: options.title ?? name,
         version: appVersion(root, version),
       };
+    }
+
+    if (platform.os === "linux") {
+      const icon = join(dist, "hylo-icon.png");
+      if (!appIcon(dist, icon, stage, options.app ? options.app.icon : undefined))
+        notes.push(NO_ICON);
     }
 
     const { entries, dynamic } = page.workers;

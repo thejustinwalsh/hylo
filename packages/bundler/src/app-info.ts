@@ -61,7 +61,7 @@ function favicon(dist: string, href: string | undefined, folder: string): string
 }
 
 /**
- * Write the app's icon to `target`, an .icns or .ico file. `wanted` is the
+ * Write the app's icon to `target`, an .icns, .ico or .png file. `wanted` is the
  * user's own icon. Returns false when there is none and the page has no favicon.
  */
 export function appIcon(dist: string, target: string, work: string, wanted?: string): boolean {
@@ -74,7 +74,7 @@ export function appIcon(dist: string, target: string, work: string, wanted?: str
   }
   const mac = extname(target) === ".icns";
   const drawn = mac ? join(work, "icon.iconset") : target;
-  // Windows has no tile behind an icon, so a favicon is used as it is.
+  // Windows and Linux have no tile behind an icon, so a favicon is used as it is.
   const finished = wanted || !mac ? ["--finished"] : [];
   execFileSync(
     process.execPath,

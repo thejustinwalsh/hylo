@@ -89,7 +89,7 @@ describe.runIf(process.platform === "darwin")("makeMacApp", () => {
   });
 });
 
-it("draws a favicon as an .ico file with every size that Windows uses", () => {
+it("draws a favicon as an .ico file with every size that Windows uses, and as a .png file for Linux", () => {
   const folder = mkdtempSync(join(tmpdir(), "hylo-icon-"));
   try {
     writeFileSync(join(folder, "index.html"), `<link rel=icon href="icon.svg">`);
@@ -110,6 +110,10 @@ it("draws a favicon as an .ico file with every size that Windows uses", () => {
       return png.readUInt32BE(16);
     });
     expect(sizes).toEqual([16, 20, 24, 32, 40, 48, 64, 128, 256]);
+
+    const linux = join(folder, "icon.png");
+    expect(appIcon(folder, linux, folder)).toBe(true);
+    expect(readFileSync(linux).readUInt32BE(16)).toBe(256);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
