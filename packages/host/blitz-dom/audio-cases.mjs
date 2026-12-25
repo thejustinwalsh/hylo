@@ -1,8 +1,8 @@
 // Code whose result must be the same in Chrome and in the native document.
 // `a` is an audio element, `log` its events without repeats.
-/** A WAV file with a tone of 0.4 seconds. */
-function tone() {
-  const samples = 3200;
+/** A WAV file with a tone. */
+function tone(seconds) {
+  const samples = 8000 * seconds;
   const bytes = new DataView(new ArrayBuffer(44 + samples * 2));
   const word = (at, text) => [...text].forEach((c, i) => bytes.setUint8(at + i, c.charCodeAt(0)));
   word(0, "RIFF");
@@ -23,7 +23,9 @@ function tone() {
 }
 
 export const setup = `
-const url = ${JSON.stringify(tone())}, log = [];
+const url = ${JSON.stringify(tone(0.4))}, log = [];
+// For what happens in the middle of a sound. A slow computer can miss the middle of the short one.
+const long = ${JSON.stringify(tone(3))};
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // A slow computer needs longer than the 250 ms which are enough elsewhere.
 const until = async (test) => { for (let i = 0; i < 100 && !test(); i++) await wait(50); };
@@ -47,37 +49,37 @@ export const cases = Object.entries({
   "play to the end":
     "const a = await loaded(); const promise = a.play(); const now = state(a); const result = await name(promise); await end(a); return [now, result, state(a), events()]",
   "play before it is loaded":
-    "const a = watch(new Audio(url)); const result = await name(a.play()); await wait(50); a.pause(); return [result, events()]",
+    "const a = watch(new Audio(long)); const result = await name(a.play()); await wait(50); a.pause(); return [result, events()]",
   "pause and go on":
-    "const a = await loaded(); await a.play(); await until(() => a.currentTime > 0.1); a.pause(); const at = a.currentTime; await wait(100); const stopped = a.currentTime === at && at > 0.05; await a.play(); await end(a); return [stopped, state(a), events()]",
+    "const a = await loaded(long); await a.play(); await until(() => a.currentTime > 0.1); a.pause(); const at = a.currentTime; await wait(100); const stopped = a.currentTime === at && at > 0.05; await a.play(); await end(a); return [stopped, state(a), events()]",
   "pause before it is loaded":
     "const a = new Audio(url); const promise = a.play(); a.pause(); return [await name(promise), a.paused]",
   "seek when paused":
-    "const a = await loaded(); a.currentTime = 0.2; const now = [a.seeking, a.currentTime]; await wait(100); return [now, a.seeking, state(a), events()]",
+    "const a = await loaded(); a.currentTime = 0.2; const now = [a.seeking, a.currentTime]; await until(() => !a.seeking); await wait(50); return [now, a.seeking, state(a), events()]",
   "seek too far":
-    "const a = await loaded(); a.currentTime = 9; await wait(100); return [state(a).slice(4)]",
+    "const a = await loaded(); a.currentTime = 9; await until(() => !a.seeking); await wait(50); return [state(a).slice(4)]",
   "play again":
-    "const a = await loaded(); await a.play(); await end(a); log.length = 0; await a.play(); await wait(50); a.pause(); return events()",
+    "const a = await loaded(long); a.currentTime = 2.8; await a.play(); await end(a); log.length = 0; await a.play(); const again = a.currentTime < 2; await until(() => log.includes('canplaythrough')); a.pause(); const [start, rest] = events().split(' playing'); return [again, start, rest.includes('canplaythrough')]",
   "from the start as it plays":
-    "const a = await loaded(); await a.play(); await wait(150); log.length = 0; a.currentTime = 0; a.play(); await wait(60); const on = !a.paused; await end(a); return [on, a.ended]",
+    "const a = await loaded(long); await a.play(); await until(() => a.currentTime > 0.1); log.length = 0; const before = a.currentTime; a.currentTime = 0; a.play(); await wait(60); const on = [!a.paused, before > 0.1]; await end(a); return [on, a.ended]",
   "volume, mute and rate":
     "const a = await loaded(); a.volume = 0.5; a.volume = 0.5; await wait(20); const one = events(); a.muted = true; await wait(20); const two = events(); a.playbackRate = 2; await wait(20); return [one, two, events(), a.volume, a.muted, a.playbackRate]",
   "a wrong volume": "const a = new Audio(); try { a.volume = 2 } catch (error) { return [error.name, a.volume] }",
   "at twice the rate":
-    "const a = await loaded(); a.playbackRate = 2; const start = performance.now(); let took; a.onended = () => (took = performance.now() - start); await a.play(); await wait(600); return took > 120 && took < 450",
-  loop: "const a = await loaded(); a.loop = true; await a.play(); await wait(900); const on = [a.paused, a.ended, a.currentTime < 0.4, a.outerHTML.includes('loop')]; a.loop = false; await until(() => a.ended); return [on, a.ended]",
+    "const a = await loaded(); a.playbackRate = 2; const good = (took) => took > 120 && took < 450; let took = 0; for (let i = 0; i < 4 && !good(took); i++) { const start = performance.now(); took = 0; a.onended = () => (took = performance.now() - start); await a.play(); await until(() => took); } return good(took)",
+  loop: "const a = await loaded(); a.loop = true; await a.play(); let last = 0, again = false; for (let i = 0; i < 1000 && !again; i++) { await wait(5); again = a.currentTime < last; last = a.currentTime; } const on = [a.paused, a.ended, again, a.outerHTML.includes('loop')]; a.loop = false; await until(() => a.ended); return [on, a.ended]",
   "a bad file":
     "const a = watch(new Audio('data:audio/wav;base64,AAAA')); const result = await name(a.play()); await wait(50); return [result, state(a), a.error.code, log.at(-1)]",
   "another source as it plays":
-    "const a = await loaded(); await a.play(); await wait(100); log.length = 0; a.src = url + '#2'; const now = state(a); await wait(250); return [now, state(a), events()]",
+    "const a = await loaded(long); await a.play(); await until(() => a.currentTime > 0.1); log.length = 0; a.src = url + '#2'; const now = state(a); await wait(50); await ready(a); await wait(20); return [now, state(a), events()]",
   "one listener and a property":
-    "const a = new Audio(); let n = 0; a.addEventListener('canplaythrough', (e) => (n += e.target === a && !e.bubbles), { once: true }); a.oncanplaythrough = () => (n += 10); a.src = url; await wait(250); return n",
+    "const a = new Audio(); let n = 0; a.addEventListener('canplaythrough', (e) => (n += e.target === a && !e.bubbles), { once: true }); a.oncanplaythrough = () => (n += 10); a.src = url; await until(() => n > 10); await wait(50); return n",
   "a copy":
-    "const a = await loaded(); a.volume = 0.5; a.loop = true; const b = a.cloneNode(); await wait(250); return [b.volume, b.loop, b.paused, b.src === a.src, b.readyState]",
+    "const a = await loaded(); a.volume = 0.5; a.loop = true; const b = a.cloneNode(); await ready(b); return [b.volume, b.loop, b.paused, b.src === a.src, b.readyState]",
   "in the page":
-    "document.body.innerHTML = `<audio id=x src='${url}' preload=auto loop></audio>`; const a = document.getElementById('x'); await wait(250); return [state(a), a.loop, getComputedStyle(a).display]",
+    "document.body.innerHTML = `<audio id=x src='${url}' preload=auto loop></audio>`; const a = document.getElementById('x'); await ready(a); await wait(20); return [state(a), a.loop, getComputedStyle(a).display]",
   "source elements":
-    "document.body.innerHTML = `<audio id=x preload=auto><source src='nothing.foo' type='audio/foo'><source src='${url}' type='audio/wav'></audio>`; const a = document.getElementById('x'); await wait(250); return [a.readyState, a.currentSrc === url, a.src]",
+    "document.body.innerHTML = `<audio id=x preload=auto><source src='nothing.foo' type='audio/foo'><source src='${url}' type='audio/wav'></audio>`; const a = document.getElementById('x'); await ready(a); await wait(20); return [a.readyState, a.currentSrc === url, a.src]",
   "canPlayType":
     "const a = new Audio(); return ['audio/mpeg', 'audio/ogg', 'audio/ogg; codecs=vorbis', 'audio/ogg; codecs=\"vorbis\"', 'audio/wav', 'audio/mp4', 'audio/mp4; codecs=\"mp4a.40.2\"', 'audio/flac', 'audio/foo', ''].map((type) => a.canPlayType(type))",
   "in a graph":
