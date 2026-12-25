@@ -1,7 +1,8 @@
 // The functions of a library that has wgpu-native and Blitz in one file, see
 // ../one-wgpu. With them Blitz paints on the page's GPU device. The library in
 // this folder does not have them, and its pictures are copied through memory.
-import { dlopen } from "bun:ffi";
+import { openLibrary } from "../runtime/bun.ts";
+import { sharedSymbols } from "./dom-symbols.ts";
 import { domLibrary } from "../webgpu/host-paths.ts";
 
 function open() {
@@ -10,10 +11,7 @@ function open() {
   // A device handle is only valid in the wgpu-native that made it.
   if (process.env.WGPU_NATIVE_LIB !== domLibrary) return undefined;
   try {
-    return dlopen(domLibrary, {
-      dom_share_device: { args: ["ptr", "ptr"], returns: "void" },
-      dom_layer_texture: { args: ["ptr", "u32", "ptr", "ptr"], returns: "bool" },
-    }).symbols;
+    return openLibrary(domLibrary, sharedSymbols);
   } catch {
     return undefined;
   }

@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
-# Unpack the pinned Blitz crates into vendor/ and apply our patches.
+# Unpack the pinned crates into vendor/ and apply our patches.
 # Cargo.toml builds those copies.
 #   blitz-paint.patch  effects look as they do in a browser
 #   blitz-dom.patch    inline SVG gets the colors and strokes of the page's CSS,
 #                      text fields show a placeholder and their text as Chrome does
+#   parley_engine.patch  Helvetica, Times and Courier have the line height of
+#                      browsers on macOS
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-version=0.3.0-beta.8
 sha256() {
   if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
 patch_crate() {
-  local name="$1" checksum="$2" archive="$1-$version.crate" stamp
+  local name="$1" version="$2" checksum="$3" archive="$1-$2.crate" stamp
   stamp="$checksum $(tr -d '\r' < "$here/$name.patch" | git hash-object --stdin)"
   if [[ "$(cat "$name.stamp" 2>/dev/null)" == "$stamp" ]]; then return; fi
   rm -rf "$name" "$name-$version" "$name.stamp"
@@ -29,5 +30,6 @@ patch_crate() {
 }
 mkdir -p "$here/vendor"
 cd "$here/vendor"
-patch_crate blitz-paint e8f55c1c1f8e4cfcfa58e70d41a1ea25ac2e99134d49da1bb6c03147fed88298
-patch_crate blitz-dom a719aaa395e5aeaee64bab0203490092c027ae0e9e5f174dfde85743340383d0
+patch_crate blitz-paint 0.3.0-beta.8 e8f55c1c1f8e4cfcfa58e70d41a1ea25ac2e99134d49da1bb6c03147fed88298
+patch_crate blitz-dom 0.3.0-beta.8 a719aaa395e5aeaee64bab0203490092c027ae0e9e5f174dfde85743340383d0
+patch_crate parley_engine 0.14.0 69dd62a75f25b47df7b5eebb57206a701b92b253b99500169b7aa9c7480d06b9

@@ -36,6 +36,7 @@ wgpu_context = "=0.11.0"
 [patch.crates-io]
 blitz-dom = { path = "../blitz-dom/vendor/blitz-dom" }
 blitz-paint = { path = "../blitz-dom/vendor/blitz-paint" }
+parley_engine = { path = "../blitz-dom/vendor/parley_engine" }
 wgpu = { path = "vendor/wgpu" }
 
 [profile.release]
