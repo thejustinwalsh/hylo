@@ -302,7 +302,16 @@ The 900 frames of match-3d, with WebGPU calls that do nothing, three runs of eac
 - **Page faults, memory and the time to the first frame** do not change with any of them.
 - LTO of Hermes takes 5 s for each target, and 325 MB. The library is 10.7 MB for iOS. Apple's linker takes it for the simulator, where the game ran, and for a device, where only a small program was linked.
 
-**To do with the dev and release targets:** (d) becomes the default of the release engine that we package, when the CI job that builds it installs a pinned LLVM 22. Local and dev builds may stay without LTO, and the build must say which kind it made. On a real iPhone, (d) is among the first things to run.
+**With equal hardening, (d) is 4 to 8% faster** than the NDK's clang for a median frame. The table above gives LLVM 22 a head start, because it had lost the NDK's hardening (see below). A later run gave both `-fstack-protector-strong -D_FORTIFY_SOURCE=2` (**measured** on the emulator, six rounds in turn, load average 6 to 7):
+
+| Android emulator       | JIT, all CPU | Median | Static, all CPU | Median | APK, JIT and static |
+| ---------------------- | ------------ | ------ | --------------- | ------ | ------------------- |
+| The NDK's clang        | 5,825        | 2.30   | 7,261           | 2.48   | 35.8, 45.6 MB       |
+| (d) LTO of Hermes only | 5,438        | 2.11   | 5,592           | 2.39   | 36.4, 46.2 MB       |
+
+The 7,261 is probably an outlier, so do not read a gain of 23% from it.
+
+**In the kits:** (d) becomes the default of the release engine that we package, when the CI job that builds it installs a pinned LLVM 22. Local and dev builds may stay without LTO, and the build must say which kind it made. On a real iPhone, (d) is among the first things to run.
 
 **Android uses the JIT, and iOS static code.** With (d) on Android the JIT takes 6% less CPU time than static code, its START is 6 ms shorter, its APK 9.5 MB smaller, and it links in 7 s instead of 67. Static code needs 21 MB less memory (111 and 132; both rise by 25 when a collection has just run). On iOS, without a JIT, static code is 1.7 times as fast as bytecode. A real phone still has to confirm this: `test/phone.ts` compares the APKs over USB.
 
@@ -898,7 +907,7 @@ Three things were wrong in the first run. SDL's Metal view is in the window only
 - Momentum after a drag that scrolls, and a menu after a long press.
 - **Symbols that the page's fonts lack.** match-3d's "⟳" and "⤓" were boxes on Android, and "⟳" was a striped box on iOS. Both systems have them, in Noto Sans Symbols and Apple Symbols. But fontique, which finds Blitz's fonts, looks for another font by script, and a symbol has the script of the text around it. iOS's `.LastResort` font also claims every character and draws only the striped box. A patch of fontique for phones adds all fonts of the system after the script's own, those with many symbols first, and leaves `.LastResort` out. Then the text layout takes the first font that has the character. Both buttons are right on both phones, and also "∑ ⇄ ⌘ ⚙" and Japanese, Korean, Arabic and Hindi text ([fonts.ts](../../../host/runtime/hermes/test/fonts.ts), seen in screenshots). A line with a character that no font has takes 0.05 to 0.11 ms for a layout instead of 0.014 (**measured**, once on each). The patch is [fontique.patch](../../../host/blitz-dom/fontique.patch). It also reads the font files in a fixed order: before, iOS drew the same page in two versions, 5 runs of 8 against 3, and now 8 of 8 are the same (**measured**).
 - **Characters that no phone has:** the build can compare the characters of the page with a list of those that the fonts of Android 8 and iOS 16 have, and warn. For the rest it can add a subset of an open font such as Noto Sans Symbols 2 (OFL, with its notice). The game needs none.
-- **Emoji are missing on iOS,** though not on Android. Apple stores them there in a format of its own, `emjc`, where the Mac has PNG. Core Text can draw them into a picture for Blitz. That is not written.
+- **Emoji are missing on iOS,** though not on Android. Apple stores them there in a format of its own, `emjc`, where the Mac has PNG. Core Text can draw them into a picture for Blitz. That is not written, and it ranks high: many games use emoji in their HTML.
 - A run on a real iPhone and a real Android phone.
 
 ### Changes that other files need
@@ -911,37 +920,50 @@ Three things were wrong in the first run. SDL's Metal view is in the window only
 
 ## 6. Building the app
 
-Settings stay in one place, as they do now: the options of `native()` or the flags of `hylo build`. Add two keys beside `macos`:
+`hylo build --target ios|android` makes the app, and `hylo dev --target ios|android` opens the game in the simulator, on an emulator or on an Android phone, with updates from Vite. The options of `native()` do the same, and there is no second config file. `hylo --help` has every option.
 
-```ts
-native({
-  app: {
-    id: "com.example.game",
-    ios: {
-      team: "TEAMID",
-      orientation: "landscape",
-      infoPlist: {},
-      entitlements: {},
-      minimum: "16.0",
-    },
-    android: { minSdk: 26, permissions: [], manifest: {}, keystore: "release.jks" },
-  },
-});
-```
+There is no Xcode or Gradle project. [phone-app.ts](../../src/phone-app.ts) calls Apple's and Android's own tools directly (`actool`, `codesign`, `aapt2`, `apksigner`), because all that changes from game to game is a script, its files, an icon and one property list or manifest. That needs no project to look after, and a build of a small page takes seconds. A game that needs a system extension, such as a widget, has no place for it yet.
 
-`hylo build --platform ios-simulator|ios|android` picks the system, and `hylo run` starts it.
+### Kits
 
-For iOS it also gives the launch screen the splash page's color. The asset catalog gets a color set, for example `LaunchBackground`, and Info.plist names it: `UILaunchScreen` with `UIColorName`. The color is the one that the phone preset already finds ([page.ts](../../../host/runtime/hermes/phone/page.ts)): the `theme-color` of the splash page, then of the page, then the first background color in the splash page's CSS. Without this the app starts with a white or black flash.
+A developer has neither Hermes' sources nor our Rust. [kit.sh](kit.sh) makes a folder with everything of an app but the game: a linked program for bytecode, the objects and libraries to link a game as machine code, the headers for that, and Hermes' compilers. There is one for each system (`ios-sim`, `ios`, `android`) and variant (`release`, `dev`). They belong in packages of their own, so that a project gets only those it asks for. Packed, one is 31 to 41 MB.
 
-**Generate the native projects.** Expo calls this [continuous native generation](https://docs.expo.dev/workflow/continuous-native-generation/): the project is output, not source. Write an Xcode project and a Gradle project into the build folder and call `xcodebuild` and `gradle`. Signing, archives and store uploads then work as Apple and Google document them. A user who needs more opens the project, and `infoPlist`, `entitlements` and `manifest` cover the common cases. For the simulator the build can skip Xcode, as [app.sh](experiments/app.sh) does.
+|             | iOS release          | Android release | dev, both      |
+| ----------- | -------------------- | --------------- | -------------- |
+| The game    | machine code         | bytecode, JIT   | bytecode       |
+| Hermes      | lean: no JS compiler | the same        | with compiler  |
+| Debugger    | no                   | no              | DevTools       |
+| Source maps | beside the app       | the same        | served by Hylo |
+| App id      | yours                | yours           | yours + `.dev` |
 
-**Signing.** Pass the team to Xcode and let it manage profiles. Read passwords from the environment, never from options.
+A build fails if a release has the debugger, the connection to `hylo dev` or the JavaScript compiler in it. Hermes without its compiler (`HERMES_LEAN=1` of [build-engine.sh](build-engine.sh)) saves 2.7 MB on Android and 3.6 MB on iOS. In exchange `eval` and `new Function` throw, which the build says when a script names one.
 
-**App Store.** Apple's [rule 2.5.2](https://developer.apple.com/app-store/review/guidelines/#2.5.2) forbids an app to download code that changes its features. Compiled code and bytecode inside the app are fine. Do not offer updates over the network in release builds.
+**For CI:** the job that packs the kits needs LLVM 22, pinned, for `HERMES_LTO=1`, and sets `HERMES_LEAN=1` for releases. `kit.json` records whether Hermes has LTO, and a build without it says so.
 
-**Development.** Use a debug Hermes that loads bytecode from the dev server and reloads the page on a change. Finer updates can come later through Vite's own protocol. The debugger is Hermes' [Chrome protocol](https://github.com/meta/hermes/tree/4947871513667919bf2fe225134af3e3a1a3772c/API/hermes/cdp). A phone needs permission to use the local network.
+### Signing
 
-**App life.** This works on Android (question 5). iOS and Android stop an app in the background. The host must stop the frame loop, make no GPU calls, save the caches, and on Android make a new surface after a return. SDL reports [each step](https://github.com/libsdl-org/SDL/blob/main/docs/README-ios.md). Desktop has none of this.
+The build never looks for a key or a certificate. Each comes from an option, and is checked before the build starts.
+
+- **iPhone and iPad:** `--profile` is the provisioning profile, and `--sign` the full name of a certificate in it. [ios-profile.ts](../../src/ios-profile.ts) checks the app id, the date and the name against the profile, and gives `codesign` the certificate's fingerprint, since `codesign` also accepts a part of a name. With a profile alone the app has no signature. Without both it is for the simulator.
+- **Android:** `--sign` is a keystore. The passwords come from HYLO_KEYSTORE_PASSWORD and HYLO_KEY_PASSWORD, which other processes cannot read as they could a command line. HYLO_KEY_ALIAS names the key when there are several.
+
+**Google Play needs an `.aab`**, an Android App Bundle, for a new app. We make only an `.apk`, which works for tests and other stores. An `.aab` holds the same files with the manifest and resources as protocol buffers: `aapt2 link --proto-format`, then Google's `bundletool`. **App Store Connect** needs an `.ipa` and the entries that Xcode adds to Info.plist (`DTSDKName` and others). Neither is written.
+
+### Development
+
+`hylo dev` listens on 127.0.0.1 only, and an Android device reaches it through `adb reverse`. A change arrives as a hot update, in about 0.1 s on the emulator. Workers start from the same server. The page of a real iPhone cannot come this way: it would need the local network, and a permission for that.
+
+Chrome's DevTools attach through `chrome://inspect`: breakpoints, variables, steps, the console and the CPU profiler, with the game's own files. The inspector has a thread and a connection of its own, so it still answers when the game stops at a breakpoint. Its address has a random part, and it refuses other origins, since any web page can reach a port of this machine. Tested with a client of the protocol, not yet in Chrome's own window.
+
+### Files on Android
+
+Blitz reads images and fonts of the document itself, from a path, and there is no path into an APK. The app unpacks those files once for each version ([document-files.ts](../../../host/runtime/hermes/phone/document-files.ts)). Textures and sounds that the game loads stay in the APK.
+
+### Limits
+
+- **A rejected promise is reported up to 2 s late.** Hermes waits, in case a handler is added.
+- **One Hermes runtime for each thread.** Each worker has a heap of its own, and values cross as copies, or without one when they are transferred. A debugger for workers needs a session for each runtime. DevTools sees the page only.
+- **App Store.** Apple's [rule 2.5.2](https://developer.apple.com/app-store/review/guidelines/#2.5.2) forbids an app to download code that changes its features. Code inside the app is fine. Release builds do not load code over the network.
 
 ## 7. iPad and Apple TV
 
@@ -964,10 +986,10 @@ Do it after iOS ships.
 | 2. Hermes and iOS presets | Generated externs for each table, the `bun:ffi` adapter, wgpu-bun's shim for the simulator | wgpu-bun, unchanged, draws a cube in the simulator with the same pixels as the Mac. **Done on macOS, not run in the simulator** |
 | 3. Host APIs              | Timers, files, text, images, `fetch` for app files                                         | μBrowser starts and three.js draws match-3d's board without DOM or audio. **Done on macOS**                                     |
 | 4. Full game              | Blitz, audio, touch, background and return                                                 | match-3d plays in the simulator. Its files did not change. **The HTML layer is done on macOS and Android**                      |
-| 5. iOS app                | Generated Xcode project, signing, icons, `hylo run`                                        | It runs on a real iPhone and iPad, and passes Apple's upload check                                                              |
-| 6. Android app            | Gradle project, SDL's activity, Vulkan surface, tagged pointers                            | It runs on a real phone and passes Play's 16 KB check                                                                           |
+| 5. iOS app                | The app without an Xcode project, signing, icons, an `.ipa`                                | It runs on a real iPhone and iPad, and passes Apple's upload check. **Done for the simulator**                                  |
+| 6. Android app            | The app without Gradle, SDL's activity, Vulkan surface, an `.aab`                          | It runs on a real phone and passes Play's 16 KB check. **Done for the emulator, as an `.apk`**                                  |
 | 7. Speed on phones        | Fewer draw calls with Hylo's optimizer, more kernels, Hermes' JIT on Android               | A frame budget on a real phone, before and after                                                                                |
-| 8. Development            | Reload and debugger                                                                        | An edit shows on the device in under two seconds                                                                                |
+| 8. Development            | Reload and debugger                                                                        | An edit shows on the device in under two seconds. **Done in the simulator and the emulator**                                    |
 | 9. Apple TV               | wgpu-native for tvOS, focus and gamepads                                                   | match-3d runs with a gamepad                                                                                                    |
 
 Phase 1 needs nothing from phase 0, so it can start now. Phases 0 to 4 need no Apple account. Get a phone into phase 5 early: no number here comes from one.
