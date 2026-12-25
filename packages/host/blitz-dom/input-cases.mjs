@@ -10,11 +10,13 @@ input[type=checkbox],input[type=radio]{width:16px;height:16px}textarea{height:60
 <textarea id="notes">one two
 three</textarea><input id="box" type="checkbox"><label id="label" for="box">Box</label>
 <input id="r1" type="radio" name="r" checked><input id="r2" type="radio" name="r">
-<button id="plain" type="button">Plain</button><button id="off" disabled>Off</button><div id="menu"><p id="p0">0</p><p>1</p><p>2</p></div>`;
+<button id="plain" type="button">Plain</button><button id="off" disabled>Off</button><div id="menu"><p id="p0">0</p><p>1</p><p>2</p></div>
+<canvas id="game" style="position:absolute;left:250px;top:0;width:100px;height:60px"></canvas>
+<canvas id="board" tabindex="0" style="position:absolute;left:250px;top:80px;width:100px;height:60px"></canvas>`;
 
 // `select` is left out: Chrome sends it a moment later than Blitz.
 const types =
-  "pointerdown mousedown pointerup mouseup click dblclick keydown keypress keyup beforeinput input change focusin focusout submit";
+  "pointerdown mousedown pointerup mouseup click auxclick dblclick contextmenu keydown keypress keyup beforeinput input change focusin focusout submit";
 export const setup = `
 const $ = (id) => document.getElementById(id), log = (globalThis.eventLog = []);
 for (const type of "${types}".split(" "))
@@ -29,12 +31,19 @@ for (const type of "${types}".split(" "))
 const state =
   "const a = document.activeElement; return [a.id, a.value ?? null, a.selectionStart ?? null, a.selectionEnd ?? null]";
 const click = (id) => ({ click: id });
+const rightClick = (id) => ({ click: id, button: 2 });
 const keys = (...names) => names.map((key) => ({ key }));
 const run = (code) => ({ run: code });
 const typed = [click("name"), ...keys("End")];
 
 export const cases = Object.entries({
   "click a button": [click("plain")],
+  "right click": [rightClick("p0")],
+  "click a canvas": [click("game")],
+  "double click a canvas": [click("game"), click("game")],
+  "right click a canvas": [rightClick("game")],
+  "click a canvas that takes the focus": [click("board"), ...keys("a"), run(state)],
+  "click a canvas while typing": [click("name"), click("game"), ...keys("b"), run(state)],
   "click a disabled button": [click("off")],
   "type in a field": [...typed, ...keys("!", "Shift+B")],
   "leave a changed field": [...typed, ...keys("x"), click("plain")],
