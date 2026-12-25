@@ -1,0 +1,62 @@
+// Checks what the garbage collector takes: no node that a script can still reach, with its
+// handlers and fields, and every other one.
+import { DomDocument, type DomElement, getComputedStyle } from "./dom.ts";
+
+type Fields = DomElement & { note?: number; onclick?: () => void };
+
+export async function checkLifetimes(): Promise<void> {
+  const document = new DomDocument(
+    '<!doctype html><p id="styled" style="opacity:.5">x</p><p id="noted">x</p><p id="heard">x</p><p id="handled">x</p><div id="box"><b><i>1</i></b></div>',
+    { pixelWidth: 400, pixelHeight: 300, scale: 1 },
+  );
+  const find = (id: string) => document.getElementById(id) as Fields;
+  let clicks = 0;
+  let freed = 0;
+  const registry = new FinalizationRegistry(() => freed++);
+  // In a function of its own, so that its variables are gone after it.
+  const [style, held] = (() => {
+    find("noted").note = 1;
+    find("heard").addEventListener("click", () => clicks++);
+    find("handled").onclick = () => clicks++;
+    // Made outside the page, and then added.
+    const panel = document.createElement("div");
+    const button = document.createElement("button") as Fields;
+    button.id = "added";
+    button.onclick = () => clicks++;
+    panel.append(button);
+    document.body.append(panel);
+    // Any part of a removed tree keeps the others.
+    const box = find("box");
+    box.note = 2;
+    box.remove();
+    for (let i = 0; i < 100; i++) {
+      const outer = document.createElement("div") as Fields;
+      const inner = document.createElement("span") as Fields;
+      inner.onclick = () => outer.remove();
+      outer.append(inner);
+      panel.append(outer);
+      registry.register(outer, 0);
+      registry.register(inner, 0);
+      if (i % 2) outer.remove();
+      else outer.innerHTML = "";
+      if (!(i % 2)) outer.replaceWith("");
+    }
+    return [getComputedStyle(find("styled")), box.firstChild!.firstChild!];
+  })();
+  for (let i = 0; i < 100 && freed < 200; i++) {
+    Bun.gc(true);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  for (const id of ["heard", "handled", "added"]) find(id).click();
+  const got = JSON.stringify({
+    opacity: style.opacity,
+    note: find("noted").note,
+    clicks,
+    removed: (held.parentNode!.parentNode as Fields).note,
+    freed,
+  });
+  registry.unregister(held);
+  document.close();
+  const want = '{"opacity":"0.5","note":1,"clicks":3,"removed":2,"freed":200}';
+  if (got !== want) throw new Error(`After garbage collection\n  expected: ${want}\n  got:      ${got}`);
+}

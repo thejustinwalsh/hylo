@@ -20,6 +20,8 @@ export const domSymbols = {
   dom_get_text: { args: ["ptr", "u32", "ptr"], returns: "ptr" },
   dom_set_inner_html: { args: ["ptr", "u32", "ptr", "usize"], returns: "void" },
   dom_parent: { args: ["ptr", "u32"], returns: "u32" },
+  dom_root: { args: ["ptr", "u32"], returns: "u32" },
+  dom_held: { args: ["ptr", "u32", "ptr", "usize"], returns: "usize" },
   dom_children: { args: ["ptr", "u32", "ptr", "usize"], returns: "usize" },
   dom_query: { args: ["ptr", "u32", "ptr", "usize", "ptr", "usize"], returns: "usize" },
   dom_computed: { args: ["ptr", "u32", "ptr", "usize", "ptr"], returns: "ptr" },

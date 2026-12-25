@@ -3,6 +3,7 @@
 // Usage: run.sh --check-mutations [cases] [first seed]
 import { eventClasses } from "./browser-state.ts";
 import { DomDocument, type DomElement } from "./dom.ts";
+import { checkLifetimes } from "./lifetime-support.ts";
 import { transformNativeCss } from "../dom-composition/native-css.mjs";
 
 type Step = [name: string, a: number, b: number];
@@ -131,6 +132,7 @@ const run = (...args: string[]) =>
 const count = Number(mode ?? 400);
 let seed = Number(rest[0] ?? 1);
 const end = seed + count;
+await checkLifetimes();
 let failures = 0;
 // Each of these once broke the document.
 const known: Record<string, Step[]> = {
