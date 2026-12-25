@@ -24,11 +24,46 @@ const server = createServer((request, response) => {
 }).listen(0, "127.0.0.1");
 await new Promise((ready) => server.once("listening", ready));
 
-const browser = await openChrome("draw the page's canvas textures");
+// Chrome asks the player before a page can reach a server on this computer, such as the game's own
+// while it is developed. Nobody can answer here.
+const browser = await openChrome("draw the page's canvas textures", [
+  "--disable-features=LocalNetworkAccessChecks",
+]);
 try {
   const tab = await browser.newPage();
   const errors = [];
   tab.on("pageerror", (error) => errors.push(error.message));
+  const own = served ? new URL(page).origin : `http://127.0.0.1:${server.address().port}`;
+  // A build must not add scores, players or statistics to the game's real servers. The page can
+  // read files from other hosts, which it may draw, but it sends nothing.
+  const missing = new Set();
+  const miss = (method, url) => {
+    const { origin, host, pathname } = new URL(url);
+    missing.add(`${method} ${origin === own ? "" : host}${pathname}`);
+  };
+  await tab.route("**/*", (route) => {
+    const request = route.request();
+    if (["GET", "HEAD"].includes(request.method()) && request.resourceType() !== "ping")
+      return route.fallback();
+    miss(request.method(), request.url());
+    return route.abort();
+  });
+  await tab.routeWebSocket(
+    (url) => url.host !== new URL(own).host,
+    (socket) => {
+      miss("WebSocket", socket.url());
+      void socket.close();
+    },
+  );
+  tab.on("requestfailed", (request) => {
+    if (new URL(request.url()).origin !== own) miss(request.method(), request.url());
+  });
+  tab.on("response", (response) => {
+    const { origin, pathname } = new URL(response.url());
+    // A path without an extension is a server's address, not a file that the build forgot.
+    if (response.status() >= 400 && (origin !== own || !extname(pathname)))
+      miss(response.request().method(), response.url());
+  });
   await tab.addInitScript(`(${(create) => {
     const tracer = create();
     const contexts = new Map();
@@ -74,7 +109,7 @@ try {
   }})(${createCanvasTracer})`);
   // The page's own modules wait for the fonts of its first stylesheets.
   await tab.route(
-    (url) => url.href === (served ? page : `http://127.0.0.1:${server.address().port}/`),
+    (url) => url.href === (served ? page : `${own}/`),
     async (route) => {
       const response = await route.fetch();
       const body = (await response.text()).replace(
@@ -89,10 +124,21 @@ try {
       await route.fulfill({ response, body });
     },
   );
-  await tab.goto(served ? page : `http://127.0.0.1:${server.address().port}/`);
-  await tab.waitForLoadState("networkidle");
+  await tab.goto(served ? page : `${own}/`, { waitUntil: "domcontentloaded" });
+  // A page that asks a server again and again is never idle.
+  await tab.waitForLoadState("networkidle", { timeout: 15_000 }).catch((error) => {
+    if (error.name !== "TimeoutError") throw error;
+  });
   await tab.waitForTimeout(Number(process.env.HYLO_BAKE_MS ?? 2000));
-  if (errors.length) throw new Error("The page failed while baking: " + errors.join("; "));
+  if (errors.length) {
+    const failure = "The page failed while baking: " + errors.join("; ");
+    if (!missing.size) throw new Error(failure);
+    // The page can fail only because it has no server here.
+    console.error(
+      `${failure}\nIt got no answer for ${[...missing].join(", ")}. The build goes on. ` +
+        "Drawings that the page makes after such an answer can be missing.",
+    );
+  }
   const canvases = await tab.evaluate(() => globalThis.__hyloBaked());
   const out = join(root, "hylo-canvas");
   if (!served) rmSync(out, { recursive: true, force: true });

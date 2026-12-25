@@ -33,7 +33,7 @@ bash packages/bundler/native/build.sh   # on Linux: build-linux.sh
 
 The Metal shader cache below exists only on macOS. On Linux and Windows the app ships the recorded pipelines and makes them as it starts, and wgpu compiles each shader then.
 
-A build draws the page's canvas textures in Google Chrome. Set `HYLO_CHROME` to use another Chromium browser, or run `hylo browser` to download one.
+A build draws the page's canvas textures in Google Chrome. Set `HYLO_CHROME` to use another Chromium browser, or run `hylo browser` to download one. While it draws, the page can read files from other hosts, but `bake.mjs` stops everything that it sends: a build must not write to the game's real servers. An error of the page fails the build, unless a server gave the page no answer. Then it is a warning.
 
 ## CSS and browser APIs
 
