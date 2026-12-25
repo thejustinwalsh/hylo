@@ -59,15 +59,36 @@ export function matches(media: string, page: Page, display: string, engine?: Eng
 export function createMatchMedia(page: Page, display: string, engine?: Engine) {
   type List = { media: string; matches: boolean; onchange: ((event: unknown) => void) | null };
   const lists = new Set<WeakRef<List & ReturnType<typeof makeEventTarget>>>();
+  // A page often keeps only its listener, and the list must stay for it.
+  const heard = new Set<object>();
   const matchMedia = (media: string) => {
     const target = makeEventTarget();
+    const listeners = new Set<unknown>();
+    let onchange: List["onchange"] = null;
+    const follow = () => void (listeners.size || onchange ? heard.add(list) : heard.delete(list));
     const list = {
+      ...target,
       media,
       matches: matches(media, page, display, engine),
-      onchange: null as List["onchange"],
-      ...target,
-      addListener: (listener: () => void) => target.addEventListener("change", listener),
-      removeListener: (listener: () => void) => target.removeEventListener("change", listener),
+      get onchange() {
+        return onchange;
+      },
+      set onchange(listener) {
+        onchange = listener;
+        follow();
+      },
+      addEventListener: ((type, listener, options) => {
+        target.addEventListener(type, listener, options);
+        listeners.add(listener);
+        follow();
+      }) as typeof target.addEventListener,
+      removeEventListener: ((type, listener) => {
+        target.removeEventListener(type, listener);
+        listeners.delete(listener);
+        follow();
+      }) as typeof target.removeEventListener,
+      addListener: (listener: () => void) => list.addEventListener("change", listener),
+      removeListener: (listener: () => void) => list.removeEventListener("change", listener),
     };
     lists.add(new WeakRef(list));
     return list;
