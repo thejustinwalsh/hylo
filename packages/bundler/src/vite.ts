@@ -124,8 +124,10 @@ export function native({ dev = true, device, ...options }: NativeOptions = {}): 
               app: app || {},
               ...(where !== undefined && { device: where }),
             });
+            // The server can end while the app is still being built.
+            if (!httpServer.listening) return phone.close();
             watcher.on("change", () => phone.changed());
-            httpServer.once("close", () => phone.close());
+            closeApp = () => phone.close();
             return;
           }
           const reason = builder.unsupported() ?? https;

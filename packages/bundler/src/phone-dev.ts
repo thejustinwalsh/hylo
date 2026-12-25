@@ -412,12 +412,12 @@ export async function openPhoneApp(options: PhoneDevOptions): Promise<DevApp> {
     if (closed) return;
     closed = true;
     clearTimeout(waiting);
-    try {
-      device.stop(app.id);
-      device.release?.(port);
-    } catch {
-      // The device is gone.
-    }
+    for (const clean of [() => device.stop(app.id), () => device.release?.(port)])
+      try {
+        clean();
+      } catch {
+        // The device is gone.
+      }
   };
   console.log(`hylo: opening ${options.name} on ${device.name}`);
   const where = inspector.port === 9229 ? "" : ` Add localhost:${inspector.port} under Configure.`;
