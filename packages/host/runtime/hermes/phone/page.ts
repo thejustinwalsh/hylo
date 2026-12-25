@@ -121,13 +121,7 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
 
   const media = createMatchMedia(window, display, (feature) => document.media(feature)[1]);
   window.addEventListener("resize", media.resized);
-  // The page's scripts ask for it before the first frame, where page.ts sets it.
-  let { dark } = nativeWindow!.state;
-  if (dark) {
-    const { pixelWidth, pixelHeight, width } = nativeWindow!.metrics();
-    document.dark = dark;
-    document.resize(pixelWidth, pixelHeight, pixelWidth / width);
-  }
+  let { dark } = document;
   on("frame", () => {
     if (dark === document.dark) return;
     dark = document.dark;
