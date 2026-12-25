@@ -5,6 +5,7 @@ import { readTexture } from "../../../webgpu/binding.ts";
 import type { Recording } from "../../../../bundler/src/recordings.ts";
 import type { NativeDevice, NativeTexture } from "../../../webgpu/types/wgpu-bun";
 import { openPage } from "../../../blitz-dom/page.ts";
+import { makeShadersCold } from "./cold-shaders.ts";
 import { logPipelines } from "./pipeline-log.ts";
 import { provideWgpuInternals } from "../../../webgpu/wgpu-internals.ts";
 import { Arena } from "wgpu-bun/src/desc/build.ts";
@@ -16,6 +17,8 @@ import {
 interface Setup {
   precache?: Recording;
   splash?: string;
+  /** Compile the shaders as after a new installation, also when a cache has them. */
+  cold?: boolean;
   /** Print the pipelines that the page makes, and which of them are in this recording. */
   log?: boolean;
   recorded?: Recording;
@@ -71,6 +74,7 @@ const slowest: { frame: number; from: number; ms: number }[] = [];
 let hud: string | undefined;
 let reading: Promise<void> | undefined;
 
+if (page.gameSetup.cold) makeShadersCold();
 const { run, splash } = openPage({
   // The other runs have no window for it, and count their frames.
   ...(live === "window" && { precache: page.gameSetup.precache, splash: page.gameSetup.splash }),

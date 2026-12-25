@@ -33,7 +33,7 @@ const noSharedMemory =
   "class SharedArrayBuffer { get byteLength() { throw new TypeError(); } get growable() { return false; } }\n";
 /** Modules that phone/ has under the same name. It imports the shared ones itself. */
 const phoneFolder = join(here, "phone");
-const phoneModules = /\/(page|host|browser-state|provider)\.ts$/;
+const phoneModules = /\/(page|host|browser-state|provider|pipeline-recorder)\.ts$/;
 const replaced = [...packages].filter(([name]) => name.startsWith("/"));
 const packageFile = (specifier: string): string | undefined => {
   const name = [...packages.keys()].find((n) => specifier === n || specifier.startsWith(n + "/"));

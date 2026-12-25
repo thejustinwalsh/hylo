@@ -170,15 +170,19 @@ In that build on iOS a frame of play is (static code, load average 8 to 10):
 
 The main thread is busy for 5 to 6 ms of the 16.7, and for 15 to 16 ms in the slowest 1%. START takes 102 ms without the sampler.
 
-**The first START after an installation.** The system has no compiled shaders then, and the driver compiles them in the frame that needs them. The desktop app avoids this: it makes the recorded pipelines behind the splash page. The phone tests passed neither the recordings nor the splash page to the host. Now they do. match-3d as bytecode on the iOS Simulator, installed anew for each of the first two rows (**measured**, frame work in ms, load average 5 to 7):
+**The first START after an installation.** The system has no compiled shaders then, and the driver compiles them in the frame that needs them. The desktop app avoids this: it makes the recorded pipelines behind the splash page. The phone tests passed neither the recordings nor the splash page to the host. Now they do. match-3d as bytecode, frame work in ms (**measured**, load average 4 to 6, one run of each):
 
-|                                       | Pipelines on START | START      | First frame |
-| ------------------------------------- | ------------------ | ---------- | ----------- |
-| New installation, nothing made before | 503                | 640        | 1,650       |
-| New installation, recorded pipelines  | 4                  | 151 to 156 | 232 to 244  |
-| Second and third start, the same app  | not measured       | 144 to 146 | 221 to 223  |
+|                                       | iOS Simulator, START | First frame | Android emulator, START | First frame |
+| ------------------------------------- | -------------------- | ----------- | ----------------------- | ----------- |
+| No shader is cached, nothing recorded | 753                  | 1,846       | 642                     | 1,469       |
+| No shader is cached, recorded         | 146                  | 235         | 160                     | 231 to 266  |
 
-So on iOS the driver's part of the freeze is gone, and the rest is the work of three.js. The price is a longer splash page on the first start: 3.3 s to make 54 pipelines, and 0.2 s on later starts. The recordings have every pipeline that the game made in this run. [pipeline-log.ts](../../../host/runtime/hermes/test/pipeline-log.ts) lists those that they lack: two of `blitz-dom/overlay.ts`, which the host makes for the first frame.
+So the driver's part of the freeze is gone on both, and the rest of START is the work of three.js. The price is a longer splash page on the first start: about 3 s for 54 pipelines, and 0.2 s on later starts of iOS.
+
+- **A cold start:** the emulator compiles in the Mac's driver, whose cache outlives the app, so a new installation is not cold there. [cold-shaders.ts](../../../host/runtime/hermes/test/cold-shaders.ts) puts a number of the run into every shader of three.js. On iOS that gives the same as a new installation: 640 and 151 to 156 ms.
+- **Android makes them on the page's own device.** The splash page has another device. Metal keeps what one device compiled for the next, but a Vulkan driver need not, and the emulator cannot show whether a phone's does. [pipeline-recorder.ts](../../../host/runtime/hermes/phone/pipeline-recorder.ts) of the preset waits for the page's `requestDevice`, makes the pipelines on that device while the splash page shows the progress, and gives each to the page when it asks for the same one.
+- **The window's format:** Android's is `rgba8unorm`, and a recording from a Mac has `bgra8unorm`. The preset changes it in the pipelines that draw to the window.
+- **What the recordings lack:** [pipeline-log.ts](../../../host/runtime/hermes/test/pipeline-log.ts) lists it. Here that is only two pipelines of `blitz-dom/overlay.ts`, 130 to 150 ms on iOS. The page's first frame needs them, and the splash page still covers it.
 
 The ten most expensive functions of a typical frame are all in three.js or in how Hermes finds properties for it:
 
