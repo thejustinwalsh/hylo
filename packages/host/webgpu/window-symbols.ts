@@ -28,6 +28,8 @@ export const windowSymbols = {
   hylo_window_next_key: { args: ["ptr", "ptr"], returns: "i32" },
   hylo_window_text_input: { args: ["ptr", "bool", "i32", "i32", "i32", "i32"], returns: "i32" },
   hylo_window_clipboard: { args: ["ptr"], returns: "cstring" },
+  hylo_window_open_url: { args: ["ptr"], returns: "i32" },
+  hylo_window_start_program: { args: ["ptr"], returns: "i32" },
   hylo_window_set_clipboard: { args: ["ptr", "ptr"], returns: "i32" },
   hylo_window_push_key: { args: ["ptr", "u32", "bool"], returns: "i32" },
   hylo_window_request_adapter: { args: ["ptr"], returns: "ptr" },

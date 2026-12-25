@@ -497,6 +497,41 @@ int32_t hylo_window_set_clipboard(HyloWindow *host, const char *text) {
     return SDL_SetClipboardText(text) ? 1 : fail("clipboard", SDL_GetError());
 }
 
+// Open an address in the player's browser or mail program.
+int32_t hylo_window_open_url(const char *url) {
+    if (!url) return fail("open", "no address");
+    return SDL_OpenURL(url) ? 1 : fail("open", SDL_GetError());
+}
+
+// Start a program that goes on without this one. `arguments` has one in each line.
+int32_t hylo_window_start_program(const char *arguments) {
+    if (!arguments) return fail("start", "no program");
+    char *text = SDL_strdup(arguments);
+    size_t count = 1;
+    for (const char *at = arguments; *at; at++) count += *at == '\n';
+    const char **list = SDL_calloc(count + 1, sizeof *list);
+    if (!text || !list) {
+        SDL_free(text);
+        SDL_free(list);
+        return fail("start", "out of memory");
+    }
+    char *at = text;
+    for (size_t i = 0; i < count; i++) {
+        list[i] = at;
+        char *end = SDL_strchr(at, '\n');
+        if (!end) break;
+        *end = 0;
+        at = end + 1;
+    }
+    SDL_Process *process = SDL_CreateProcess(list, false);
+    SDL_free(text);
+    SDL_free(list);
+    if (!process) return fail("start", SDL_GetError());
+    // This frees what SDL knows about it, and does not stop it.
+    SDL_DestroyProcess(process);
+    return 1;
+}
+
 typedef struct {
     WGPUAdapter adapter;
     bool done;

@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { encodePng, readTexture } from "../webgpu/binding.ts";
 import { inlinePage } from "./inline-page.ts";
-import { openPage } from "./page.ts";
+import { joinWindow, openPage } from "./page.ts";
 import { quit } from "./quit.ts";
 import "../webgpu/wgpu-source.ts";
 import { Recorder } from "./record.ts";
@@ -56,15 +56,7 @@ const { run } = openPage({
       ? () => lastFrame(shotPath) as Recorder
       : undefined,
 });
-// Unbundled code can mix `window.x` and bare `x`, so here they are one object.
-// A native build resolves both at compile time instead.
-Object.assign(globalThis, {
-  window: globalThis,
-  self: globalThis,
-  parent: globalThis,
-  top: globalThis,
-  frames: globalThis,
-});
+joinWindow();
 const report = await run(scripts.map((script) => () => import(script)));
 console.log(JSON.stringify(report));
 quit(report.errors.length ? 1 : 0);

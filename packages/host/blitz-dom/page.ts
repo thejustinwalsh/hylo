@@ -14,10 +14,13 @@ import { createHost } from "../webgpu/host.ts";
 import type { NativeDevice } from "../webgpu/types/wgpu-bun";
 import { openShaders } from "../webgpu/shader-cache.ts";
 import { audio } from "../webgpu/audio/provider.ts";
+import { FileReader, XMLSerializer } from "./file-reader.ts";
+import { IntersectionObserver } from "./intersection-observer.ts";
+import { createNavigation } from "./navigation.ts";
 import { quit } from "./quit.ts";
 import { DomDocument, DomElement, DomText, type DomEvent, getComputedStyle } from "./dom.ts";
 import { cssFunctions, DOMPoint, DOMRect, navigatorFields, nodeClasses } from "./browser-basics.ts";
-import { createHistory, eventClasses, openCookies, openStorage } from "./browser-state.ts";
+import { eventClasses, openCookies, openStorage } from "./browser-state.ts";
 import { Cursors } from "./cursor.ts";
 import { patchWgpuBun } from "./gpu.ts";
 import { KeyframeEffect, ScriptAnimation } from "./animate.ts";
@@ -78,7 +81,28 @@ export interface PageOptions {
     documentUrl: string;
     reload(): void;
   };
+  /** The command that starts the app again, for `location.reload()`. */
+  restart?: string[];
+  /** Where the page was when it started the app again. */
+  resume?: Resume;
   createRecorder?: (metrics: { pixelWidth: number; pixelHeight: number }) => Recorder;
+}
+
+/** What a page keeps when it loads itself again. */
+export interface Resume {
+  href: string;
+  session: Record<string, string>;
+}
+
+/**
+ * Make `window` and the global object one, for code that is not bundled: it can mix
+ * `window.x` and bare `x`. A native build resolves both at compile time instead.
+ */
+export function joinWindow(): void {
+  const place = Object.getOwnPropertyDescriptor(globalThis.window, "location")!;
+  const names = ["window", "self", "parent", "top", "frames"];
+  Object.assign(globalThis, Object.fromEntries(names.map((name) => [name, globalThis])));
+  Object.defineProperty(globalThis, "location", place);
 }
 
 /** The color of the page behind its elements. */
@@ -336,6 +360,32 @@ export function openPage(options: PageOptions) {
     pixelDepth: 24,
     orientation: { angle: 0, type: "landscape-primary", ...makeEventTarget() },
   };
+  // On a phone the keyboard makes this smaller, and the host then says so.
+  const seen = () => host.metrics.visible ?? { ...host.metrics, left: 0, top: 0 };
+  const visualViewport = {
+    ...makeEventTarget(),
+    scale: 1,
+    get width() {
+      return seen().width;
+    },
+    get height() {
+      return seen().height;
+    },
+    get offsetLeft() {
+      return seen().left;
+    },
+    get offsetTop() {
+      return seen().top;
+    },
+    get pageLeft() {
+      return seen().left + root().scrollLeft;
+    },
+    get pageTop() {
+      return seen().top + root().scrollTop;
+    },
+  };
+  const sessionStorage = openStorage().storage;
+  Object.assign(sessionStorage, options.resume?.session);
   const root = () => document.documentElement;
   // `install` makes these global.
   host.platform.images = {
@@ -373,7 +423,24 @@ export function openPage(options: PageOptions) {
     blur() {},
     close: () => exit(0),
     localStorage: local.storage,
-    sessionStorage: openStorage().storage,
+    sessionStorage,
+    visualViewport,
+    // Without the title bar, and as if the window were in the corner of the screen.
+    outerWidth: host.metrics.width,
+    outerHeight: host.metrics.height,
+    screenX: 0,
+    screenY: 0,
+    screenLeft: 0,
+    screenTop: 0,
+    length: 0,
+    frameElement: null,
+    status: "",
+    print() {},
+    stop() {},
+    moveTo() {},
+    moveBy() {},
+    resizeTo() {},
+    resizeBy() {},
     requestIdleCallback: (callback: (deadline: object) => void) =>
       setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 5 }), 1),
     cancelIdleCallback: (id: number) => clearTimeout(id),
@@ -396,6 +463,9 @@ export function openPage(options: PageOptions) {
     },
     MutationObserver,
     ResizeObserver,
+    IntersectionObserver,
+    FileReader,
+    XMLSerializer,
     getComputedStyle,
   };
   Object.assign(globalThis, pageApis);
@@ -587,6 +657,15 @@ export function openPage(options: PageOptions) {
   };
   input.keyboard = documentKeyboard(document, host.window, clipboard);
   Object.assign(host.platform.navigator, navigatorFields(), {
+    userActivation: {
+      get isActive() {
+        return document.isActivated;
+      },
+    },
+    sendBeacon(url: string, body: BodyInit | null = null) {
+      void fetch(url, { method: "POST", body, keepalive: true }).catch(() => {});
+      return true;
+    },
     clipboard: {
       readText: async () => clipboard.text,
       writeText: async (value: string) => void (clipboard.text = String(value)),
@@ -627,14 +706,44 @@ export function openPage(options: PageOptions) {
     audio: { ...audio, AudioContext: trace ? TracedAudio : Context },
     baseUrl: options.baseUrl,
   });
-  Object.assign(globalThis, {
-    history: createHistory(location, (state) => {
-      const event = Object.assign(new Event("popstate"), { state });
-      host.platform.window.dispatchEvent(event as never);
-    }),
+  const send = (type: string, fields: object) =>
+    void host.platform.window.dispatchEvent(Object.assign(new Event(type), fields) as never);
+  const navigation = createNavigation(options.resume?.href ?? options.baseUrl, {
+    send,
+    scroll(id) {
+      const target = id && document.getElementById(id);
+      if (target) target.scrollIntoView();
+      else if (!id || id === "top") root().scrollTo(0, 0);
+    },
+    open(url) {
+      // As in browsers, a script cannot open pages by itself.
+      if (!document.takeActivation())
+        console.warn(`The page may open ${url} only when the player presses something`);
+      else if (offscreen) console.info(`The page opens ${url}`);
+      else host.window.openUrl(url);
+    },
+    load(href) {
+      if (options.dev) options.dev.reload();
+      else if (options.restart) {
+        const resume: Resume = { href, session: { ...(sessionStorage as object) } };
+        host.window.startProgram(...options.restart, "--hylo-resume=" + JSON.stringify(resume));
+        exit(0);
+      } else console.info(`The page loads itself again as ${href}`);
+    },
   });
+  const { location, history, open } = navigation;
+  document.follow = (link) => {
+    if (link.hasAttribute("download")) console.warn("The app cannot save the file of a link");
+    else navigation.go(link.href);
+  };
+  Object.assign(globalThis, { location, history, open });
   // Code can also hold the window in a variable.
-  Object.assign(host.platform.window, pageApis, { history });
+  Object.assign(host.platform.window, pageApis, { history, open });
+  Object.defineProperty(host.platform.window, "location", {
+    get: () => location,
+    set: (to: unknown) => navigation.go(to),
+    configurable: true,
+  });
   const scrolled = () => {
     const { scrollLeft, scrollTop } = root();
     const now = { scrollX: scrollLeft, scrollY: scrollTop, pageXOffset: scrollLeft, pageYOffset: scrollTop };
@@ -642,10 +751,13 @@ export function openPage(options: PageOptions) {
     Object.assign(host.platform.window, now);
   };
   addEventListener("scroll", scrolled);
-  if (options.dev) location.reload = options.dev.reload;
-  addEventListener("resize", () =>
-    document.resize(host.metrics.pixelWidth, host.metrics.pixelHeight, scale()),
-  );
+  addEventListener("resize", () => {
+    document.resize(host.metrics.pixelWidth, host.metrics.pixelHeight, scale());
+    const size = { outerWidth: host.metrics.width, outerHeight: host.metrics.height };
+    Object.assign(globalThis, size);
+    Object.assign(host.platform.window, size);
+    visualViewport.dispatchEvent(makeEvent("resize", {}, visualViewport as never));
+  });
   addEventListener("error", (event) => {
     const { error, message } = event as ErrorEvent;
     fail(error instanceof Error ? Bun.inspect(error) : String(message));

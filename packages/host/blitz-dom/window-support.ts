@@ -220,6 +220,34 @@ same(
 sdl.SDL_DetachVirtualJoystick(joystick);
 same("a gamepad that leaves", [poll()[first], connected], [null, [`-${first}`]]);
 
+// A click on what is in a link follows it, unless the page prevents that.
+const followed: string[] = [];
+Object.assign(globalThis, { location: new URL("http://page.test/") });
+document.follow = (link) => followed.push(link.href);
+b.innerHTML = '<a href="https://example.com/a?b"><span>x</span></a>';
+const inner = b.querySelector("span")!;
+inner.click();
+b.addEventListener("click", (event) => event.preventDefault!(), { once: true });
+inner.click();
+same("a followed link", followed, ["https://example.com/a?b"]);
+
+if (process.platform !== "win32") {
+  const file = `${process.env.TMPDIR ?? "/tmp"}/hylo started ${process.pid}`;
+  host.window.startProgram("/bin/sh", "-c", 'echo "$1" > "$0"', file, '{"a b":"\u00e9"}');
+  for (let i = 0; i < 100 && !(await Bun.file(file).exists()); i++) await Bun.sleep(20);
+  await Bun.sleep(20);
+  same("a started program", (await Bun.file(file).text()).trim(), '{"a b":"\u00e9"}');
+  await Bun.file(file).delete();
+}
+
+// One press allows one new window.
+document.takeActivation();
+same("no press", document.takeActivation(), false);
+button(down, 1, 50, 50);
+button(up, 1, 50, 50);
+drain();
+same("a press", [document.takeActivation(), document.takeActivation()], [true, false]);
+
 document.close();
 host.close();
 console.log(failed ? `${failed} window checks failed` : "The window checks passed");

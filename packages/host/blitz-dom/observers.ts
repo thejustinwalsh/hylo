@@ -137,7 +137,8 @@ export class ResizeObserver {
   }
 }
 
-/** Run the resize observers of a document, once in each frame. */
+/** Run the size and view observers of a document, once in each frame. */
 export function checkSizes(document: DomDocument, scale: number): void {
   for (const observer of [...document.resizeObservers]) observer.check(scale);
+  for (const observer of [...document.intersectionObservers]) observer.check(document);
 }
