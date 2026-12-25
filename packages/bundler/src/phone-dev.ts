@@ -11,6 +11,7 @@ import { readableTrace, takeMap } from "./dev-trace.ts";
 import type { DevApp } from "./dev.ts";
 import { servePage } from "./dev-page.ts";
 import type { AppOptions } from "./mac-app.ts";
+import { openInspector } from "./dev-inspector.ts";
 import { hostFolder } from "./native-app.ts";
 import { buildDevApp } from "./phone-app.ts";
 import { phoneTools, type AndroidTools, type PhoneTarget } from "./phone-tools.ts";
@@ -247,6 +248,12 @@ export async function openPhoneApp(options: PhoneDevOptions): Promise<DevApp> {
   const asked = new Set<string>();
   /** The source map of each module that the app has, by its path. */
   const maps = new Map<string, object>();
+  const inspector = await openInspector(options.name, (path) => {
+    const map = maps.get(path) as { sources?: string[] } | undefined;
+    // The names of the source files, as addresses of the dev server.
+    const sources = map?.sources?.map((name) => new URL(name, new URL(path, base)).href);
+    return map && { ...map, sources };
+  });
   const readable = (text: string) => readableTrace(text, base.origin, maps);
   let current: Socket | undefined;
   let failed = false;
@@ -256,6 +263,7 @@ export async function openPhoneApp(options: PhoneDevOptions): Promise<DevApp> {
   /** Answers one connection of the app: of its page, or of a worker. */
   function serve(socket: Socket) {
     let page = false;
+    let inspected = false;
     const sockets = new Map<number, WebSocket>();
     const send = (message: object, body?: Uint8Array) => {
       if (socket.writable) socket.write(encode(message, body));
@@ -271,6 +279,12 @@ export async function openPhoneApp(options: PhoneDevOptions): Promise<DevApp> {
           }),
       );
     const actions: Record<string, (message: FromApp, body: Buffer) => void> = {
+      // Its own connection, which goes on while a breakpoint stops the page.
+      inspector() {
+        inspected = true;
+        inspector.connect((type, text) => send({ type }, text ? Buffer.from(text) : undefined));
+      },
+      inspect: (_, body) => inspector.send(body.toString()),
       hello({ worker }) {
         if (worker) return;
         page = true;
@@ -293,7 +307,8 @@ export async function openPhoneApp(options: PhoneDevOptions): Promise<DevApp> {
           if (made.map) maps.set(path as string, made.map);
           // The app asks for these right away.
           const imports = (made.deps ?? []).map((name) => "\n//hylo-import " + name).join("");
-          return [{}, Buffer.from(made.code + imports)];
+          const debug = made.map ? "\n//# sourceMappingURL=" + inspector.map(path as string) : "";
+          return [{}, Buffer.from(made.code + imports + debug)];
         });
       },
       fetch({ id, url, method, headers }, body) {
@@ -357,6 +372,7 @@ export async function openPhoneApp(options: PhoneDevOptions): Promise<DevApp> {
     socket.on("error", () => {});
     socket.on("close", () => {
       for (const web of sockets.values()) web.close();
+      if (inspected) inspector.disconnect();
       if (!page || socket !== current) return;
       current = undefined;
       if (closed) return;
@@ -401,6 +417,8 @@ export async function openPhoneApp(options: PhoneDevOptions): Promise<DevApp> {
     }
   };
   console.log(`hylo: opening ${options.name} on ${device.name}`);
+  const where = inspector.port === 9229 ? "" : ` Add localhost:${inspector.port} under Configure.`;
+  console.log(`hylo: for DevTools, open chrome://inspect in Chrome.${where}`);
   device.install(app.app);
   restart();
   process.once("exit", stop);
@@ -412,6 +430,7 @@ export async function openPhoneApp(options: PhoneDevOptions): Promise<DevApp> {
       process.off("exit", stop);
       stop();
       server.close();
+      inspector.close();
       current?.destroy();
     },
   };

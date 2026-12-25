@@ -5,6 +5,7 @@ import { openPage as open, type PageOptions } from "../../../blitz-dom/page.ts";
 import { on, phone, safeArea } from "./app.ts";
 import { errors, nativeWindow } from "./host.ts";
 import { openKeyboard } from "./keyboard.ts";
+import { readable } from "./document-files.ts";
 import type { Display } from "./manifest.ts";
 import { createMatchMedia } from "./media.ts";
 import { covers, meta } from "./safe-area.ts";
@@ -24,7 +25,7 @@ const styleId = "hylo-safe-area";
 // Blitz knows env(safe-area-inset-top), and it is always 0 there.
 const inset = /env\(\s*(safe-area-inset-(?:top|right|bottom|left))\s*(?=[,)])/gi;
 const useVariables = (css: string) =>
-  css.includes("safe-area-inset") ? css.replace(inset, "var(--hylo-$1") : css;
+  readable(css.includes("safe-area-inset") ? css.replace(inset, "var(--hylo-$1") : css);
 
 /** #rgb or #rrggbb */
 function hexColor(color: string): number {
@@ -48,7 +49,11 @@ function openingColor({ splash, html }: PhonePageOptions): number {
 function rewriteScripts(): void {
   const { setAttribute } = DomElement.prototype;
   DomElement.prototype.setAttribute = function (name: string, value: string) {
-    setAttribute.call(this, name, name === "style" ? useVariables(String(value)) : value);
+    if (name === "style") value = useVariables(String(value));
+    // Not of a sound, which the page reads by itself.
+    else if (/^(?:src|href)$/.test(name) && /^(?:img|image|link|use)$/i.test(this.localName))
+      value = readable(String(value));
+    setAttribute.call(this, name, value);
   };
   for (const [owner, name] of [
     [DomNode.prototype, "textContent"],
@@ -104,7 +109,15 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
 
   const media = createMatchMedia(window, display);
   window.addEventListener("resize", media.resized);
+  // webgpu/host.ts only has a stub that throws.
+  function Image(width?: number, height?: number) {
+    const image = document.createElement("img");
+    if (width !== undefined) image.setAttribute("width", String(width));
+    if (height !== undefined) image.setAttribute("height", String(height));
+    return image;
+  }
   for (const target of [globalThis, window] as unknown as Record<string, unknown>[]) {
+    target.Image = Image;
     target.matchMedia = media.matchMedia;
     // Libraries look for the name to see whether there is a touch screen.
     target.ontouchstart = null;

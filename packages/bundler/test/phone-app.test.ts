@@ -5,7 +5,14 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { displayOf, orientationOf, shortNameOf } from "../../host/runtime/hermes/phone/manifest.ts";
 import { fromRoot } from "../src/build.ts";
 import { checkOutput } from "../src/output.ts";
-import { androidManifest, checkPhone, phoneId, versionCode } from "../src/phone-app.ts";
+import {
+  androidManifest,
+  checkPhone,
+  documentFiles,
+  makesCode,
+  phoneId,
+  versionCode,
+} from "../src/phone-app.ts";
 import { phoneTools, type Machine } from "../src/phone-tools.ts";
 
 let folder: string;
@@ -153,4 +160,25 @@ test("the plugin's paths start at the game's folder", () => {
     app: { android: { keystore: "keys/release.jks" } },
   });
   expect(app).toEqual({ android: { keystore: "/game/keys/release.jks" } });
+});
+
+test("finds the files that a document reads by itself", () => {
+  expect(
+    documentFiles([
+      "assets/b.PNG",
+      "assets/app.js",
+      "assets\\style.css",
+      "hylo-canvas/1x1.png",
+      "hylo-fonts/00ff",
+      "a.mp3",
+      "face.woff2",
+    ]),
+  ).toEqual(["assets/b.PNG", "assets/style.css", "face.woff2", "hylo-fonts/00ff"]);
+});
+
+test("sees scripts that make code from text", () => {
+  for (const script of ["x=new Function('a')", "(0,eval)(s)", ";eval(s)"])
+    expect(makesCode(script)).toBe(true);
+  for (const script of ["a.eval(s)", "medieval(s)", "newFunction()", "function eval2(){}"])
+    expect(makesCode(script)).toBe(false);
 });

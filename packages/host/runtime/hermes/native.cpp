@@ -28,6 +28,11 @@ namespace jsi = facebook::jsi;
 using jsi::Runtime;
 using jsi::Value;
 
+#ifdef HYLO_DEV
+#include <hermes/cdp/CDPAgent.h>
+#include <hermes/cdp/CDPDebugAPI.h>
+#endif
+
 namespace {
 
 double now() {
@@ -166,6 +171,7 @@ void add(Runtime &rt, jsi::Object &object, const char *name, unsigned count, Hos
 
 #ifdef HYLO_DEV
 #include "dev-channel.h"
+#include "dev-inspector.h"
 #endif
 
 void install(Runtime &rt) {
@@ -173,6 +179,9 @@ void install(Runtime &rt) {
   add(rt, native, "now", 0, [](Runtime &, const Value *, size_t) { return Value(now()); });
   add(rt, native, "print", 2, [](Runtime &rt, const Value *args, size_t) {
     print(args[0].getBool(), args[1].asString(rt).utf8(rt));
+#ifdef HYLO_DEV
+    if (Inspector::current) Inspector::current->log(args[0].getBool(), args[1].asString(rt).utf8(rt));
+#endif
     return Value();
   });
   add(rt, native, "parallelism", 0, [](Runtime &, const Value *, size_t) {
@@ -353,6 +362,9 @@ void loop(Runtime &rt) {
   if (!turn.isObject()) return;
   auto run = turn.getObject(rt).getFunction(rt);
   for (;;) {
+#ifdef HYLO_DEV
+    if (Inspector::current) Inspector::current->run();
+#endif
     double wait = run.call(rt).asNumber();
     rt.drainMicrotasks();
     if (wait < 0) return;
@@ -470,6 +482,10 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
 #ifdef HYLO_MEASURE
   config.withGCConfig(gcConfig()).withEnableSampleProfiling(getenv("HYLO_PROFILE") != nullptr);
 #endif
+#ifdef HYLO_DEV
+  // For the Performance panel of DevTools.
+  config.withEnableSampleProfiling(true);
+#endif
   Preset preset(config.build());
   Runtime &rt = *preset.runtime;
   int code = 0;
@@ -480,6 +496,10 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
   try {
     auto *hermes = jsi::castInterface<facebook::hermes::IHermes>(&rt);
     preset.setUp(install_more);
+#ifdef HYLO_DEV
+    std::unique_ptr<Inspector> inspector;
+    if (auto port = getenv("HYLO_DEV")) inspector = std::make_unique<Inspector>(*preset.runtime, atoi(port));
+#endif
 #ifdef HYLO_MEASURE
     rt.global().setProperty(
         rt, "hyloFrame",

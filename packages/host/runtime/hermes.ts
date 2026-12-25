@@ -44,7 +44,27 @@ type Calls<Table extends Symbols> = {
   ) => Results[Table[Name]["returns"]];
 };
 
+/** Where Blitz finds the files of a document. phone/document-files.ts changes it on Android. */
+export const documents = { address: (url: string) => url };
+type NewDocument = (
+  html: Uint8Array,
+  length: number,
+  url: Uint8Array,
+  urlLength: number,
+  ...size: number[]
+) => Pointer | null;
+function withAddress<Table>(calls: Table): Table {
+  const { dom_new } = calls as { dom_new: NewDocument };
+  const create: NewDocument = (html, length, url, urlLength, ...size) => {
+    const address = documents.address(new TextDecoder().decode(url.subarray(0, urlLength)));
+    const bytes = new TextEncoder().encode(address);
+    return dom_new(html, length, bytes.length ? bytes : url, bytes.length, ...size);
+  };
+  return { ...calls, dom_new: create };
+}
+
 /** The functions of a table. `path` only names the library in an error. */
 export function openLibrary<const Table extends Symbols>(path: string, table: Table): Calls<Table> {
-  return dlopen(path, table).symbols as unknown as Calls<Table>;
+  const calls = dlopen(path, table).symbols as unknown as Calls<Table>;
+  return "dom_new" in calls ? withAddress(calls) : calls;
 }

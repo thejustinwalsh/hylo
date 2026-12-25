@@ -13,6 +13,7 @@ import "../../../workers/embind.ts";
 import { native } from "../native.ts";
 // bundle.ts swaps the shared modules for the phone's only outside of this folder.
 import { dataFolder } from "./browser-state.ts";
+import { unpackDocumentFiles } from "./document-files.ts";
 import type { Display } from "./manifest.ts";
 import { openPage } from "./page.ts";
 
@@ -39,6 +40,7 @@ function file(name: string): Uint8Array | undefined {
 
 export async function runApp({ scripts, worker, id, ...page }: AppPage): Promise<void> {
   provideWgpuInternals({ Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor });
+  unpackDocumentFiles(id);
   const recorded = file("shaders/pipelines.json");
   const baseUrl = "file://" + encodeURI(native.files()) + "web/index.html";
   const { run, splash } = openPage({

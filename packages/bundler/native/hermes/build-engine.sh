@@ -4,6 +4,7 @@
 #   build-engine.sh <source folder> <output folder> macos|ios-sim|ios|android...
 # HERMES_JIT=1 includes the JIT, except on iOS, which does not allow one.
 # HERMES_DEV=1 is for development: it has the debugger, and symbols beside the optimizations.
+# HERMES_LEAN=1 is for a release: it has no compiler for JavaScript, so eval throws.
 # HERMES_LTO=1 optimizes Hermes at link time with the LLVM 22 of llvm.sh, and writes machine code,
 # so an app needs no special compiler. For experiments, HERMES_LTO=bitcode leaves that step to the
 # app's link, and HERMES_LLVM=1 only changes the compiler. For those two <output folder>/llvm is
@@ -81,11 +82,13 @@ for target in "$@"; do
         "-DIMPORT_HOST_COMPILERS=$out/configured/ImportHostCompilers.cmake" ;;
     *) echo "unknown target $target" >&2; exit 1 ;;
   esac
-  build "$folder" hermesvm_a jsi
+  vm=hermesvm_a
+  [ "${HERMES_LEAN:-0}" = 0 ] || vm=hermesvmlean_a
+  build "$folder" $vm jsi
   cp "$folder/lib/config/libhermesvm-config.h" "$out/$target/"
-  # hermesvm_a has all of the VM and the compiler. Beside it are JSI, Boost and the
+  # hermesvm_a has all of the VM and the compiler, and hermesvmlean_a only the VM. Beside it are JSI, Boost and the
   # JIT's assembler.
-  libraries=$(find "$folder" -name 'libhermesvm_a.a' -o -name 'libjsi.a' -o -name 'libboost_context.a' -o -name 'libasmjit.a')
+  libraries=$(find "$folder" -name "lib$vm.a" -o -name 'libjsi.a' -o -name 'libboost_context.a' -o -name 'libasmjit.a')
   if [ "$target" = android ]; then
     ar=$(ls "$ndk"/toolchains/llvm/prebuilt/*/bin/llvm-ar | head -1)
     [ ! -f "$out/llvm" ] || ar="$root/.reports/llvm/ar"

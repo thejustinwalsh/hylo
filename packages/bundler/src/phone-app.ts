@@ -3,14 +3,17 @@
 // machine code. Android has Hermes' JIT, and a debug build starts faster to build, so those
 // two run the game as bytecode.
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -142,6 +145,36 @@ export interface PhoneResult {
   readonly pipelines: number;
 }
 
+/** Whether a script can make code from text. */
+export const makesCode = (script: string): boolean =>
+  /\bnew Function\s*\(|(?<![\w$.])eval\s*\(|\(\s*0\s*,\s*eval\s*\)/.test(script);
+
+/** What Blitz reads from a page's folder by itself. It cannot read inside an APK. */
+export const documentFiles = (names: readonly string[]): string[] =>
+  names
+    .map((name) => name.replaceAll("\\", "/"))
+    .filter(
+      (name) =>
+        name.startsWith("hylo-fonts/") ||
+        (/\.(?:png|jpe?g|webp|gif|avif|svg|bmp|ico|css|woff2?|ttf|otf)$/i.test(name) &&
+          !name.startsWith("hylo-canvas/")),
+    )
+    .sort();
+/** Lists them for host/runtime/hermes/phone/document-files.ts, which unpacks them. */
+function writeDocumentFiles(files: string): void {
+  const web = join(files, "web");
+  const names = documentFiles(
+    readdirSync(web, { recursive: true, encoding: "utf8" }).filter((name) =>
+      statSync(join(web, name)).isFile(),
+    ),
+  );
+  if (!names.length) return;
+  const all = createHash("sha256");
+  for (const name of names) all.update(name + "\0").update(readFileSync(join(web, name)));
+  const version = all.digest("hex").slice(0, 16);
+  writeFileSync(join(files, "document.json"), JSON.stringify({ version, files: names }));
+}
+
 export function buildPhone(build: PhoneBuild): PhoneResult {
   const { target, debug, tools, dist, stage, out, name, root, app, workers, splash } = build;
   const { kit } = tools;
@@ -174,6 +207,7 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
       `warning: ${file} can start a worker from text or a run-time address. A phone app has only ` +
         'the code of the build, so give it a file: new Worker(new URL("./worker.js", import.meta.url))',
     );
+  const code = [...compiled].map((file) => join(dist, file)).filter((file) => existsSync(file));
   const page = JSON.parse(
     run(tools.bun, [
       fileURLToPath(new URL("phone-compile.ts", import.meta.url)),
@@ -186,7 +220,7 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
         splash,
         safeArea: build.safeArea,
         workers: names,
-        code: [...compiled].map((file) => join(dist, file)).filter((file) => existsSync(file)),
+        code,
         live: !!build.live,
       } satisfies PhoneScriptsOptions),
     ])
@@ -196,10 +230,17 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
   ) as PhoneScripts;
   if (page.warning && !build.safeArea) notes.push("warning: " + page.warning);
 
+  if (!debug && !build.live && code.some((file) => makesCode(readFileSync(file, "utf8"))))
+    notes.push(
+      "the page's scripts name eval or new Function. A release for a phone has no compiler for " +
+        "JavaScript, so such a call throws there",
+    );
+
   // The files beside the program.
   const files = join(stage, "files");
   mkdirSync(files);
   build.copyFiles(join(files, "web"), compiled);
+  if (target === "android") writeDocumentFiles(files);
   const pipelines = Object.keys(build.recorded.pipelines).length;
   if (pipelines) {
     mkdirSync(join(files, "shaders"));
