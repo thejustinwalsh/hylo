@@ -15,6 +15,7 @@ export interface NativePlugin {
   apply(config: unknown, env: { command: string }): boolean;
   configResolved(config: ViteConfig): void;
   configureServer(server: ViteServer): void;
+  buildEnd(): void;
   generateBundle(this: unknown): void;
   closeBundle: { sequential: true; order: "post"; handler(): Promise<void> };
 }
@@ -64,6 +65,7 @@ export function native({ dev = true, ...options }: NativeOptions = {}): NativePl
   let first = true;
   let skip = false;
   let bundled = false;
+  let closeApp: (() => void) | undefined;
   const plugin: NativePlugin = {
     name: "hylo:native",
     // Vitest also starts a dev server.
@@ -89,9 +91,15 @@ export function native({ dev = true, ...options }: NativeOptions = {}): NativePl
           if (!httpServer.listening) return;
           const app = openDevApp(address(httpServer, base), cache);
           watcher.on("change", () => app.changed());
-          httpServer.once("close", () => app.close());
+          closeApp = () => app.close();
         })();
       });
+    },
+    // A dev server calls this when it begins to close. Its HTTP server closes only
+    // after the app has disconnected.
+    buildEnd() {
+      closeApp?.();
+      closeApp = undefined;
     },
     generateBundle() {
       const { environment } = this as { environment?: { name: string } };
