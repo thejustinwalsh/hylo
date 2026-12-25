@@ -4,7 +4,7 @@
 // lifetimes.sh runs it. LIFETIMES has the first seed, the one after the last, and how often to
 // remove the elements: the peak of the memory, which USAGE has, must not grow with it.
 import { DomDocument } from "../../../blitz-dom/dom.ts";
-import { checkLifetimes } from "../../../blitz-dom/lifetime-support.ts";
+import { checkLargePage, checkLifetimes } from "../../../blitz-dom/lifetime-support.ts";
 import { native } from "../native.ts";
 
 const page = globalThis as unknown as {
@@ -26,6 +26,9 @@ page.Bun = {
 
 await checkLifetimes();
 console.log("no node that a script can reach was collected, and every other one was");
+const begin = performance.now();
+checkLargePage();
+console.log(`work on a page with 20,000 elements: ${(performance.now() - begin).toFixed(0)} ms`);
 
 const document = new DomDocument("<!doctype html><body>", {
   pixelWidth: 400,

@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -35,6 +36,7 @@ public class HyloActivity extends SDLActivity {
   // Hidden from the first frame, before the page has said what it wants.
   private boolean bars;
   private volatile int[] safe = new int[4];
+  private volatile int[] visible;
   private final Object drawing = new Object();
   private boolean draws;
 
@@ -116,6 +118,12 @@ public class HyloActivity extends SDLActivity {
     mLayout.setOnApplyWindowInsetsListener((view, insets) -> {
       place(insets);
       return insets;
+    });
+    // The system moves the whole window up for the keyboard, in steps. Each one draws the
+    // views, and their new place is known after it.
+    mLayout.getViewTreeObserver().addOnPreDrawListener(() -> {
+      mLayout.post(this::findVisible);
+      return true;
     });
   }
 
@@ -237,6 +245,35 @@ public class HyloActivity extends SDLActivity {
     } catch (InterruptedException error) {
       Thread.currentThread().interrupt();
     }
+  }
+
+  /** Find what the keyboard leaves free of the page. */
+  private void findVisible() {
+    if (mSurface == null) return;
+    int[] at = new int[2];
+    mSurface.getLocationOnScreen(at);
+    int height = getWindow().getDecorView().getHeight();
+    int keyboard;
+    WindowInsets insets = mLayout.getRootWindowInsets();
+    if (Build.VERSION.SDK_INT >= 30) {
+      keyboard = insets == null ? 0 : insets.getInsets(WindowInsets.Type.ime()).bottom;
+    } else {
+      Rect free = new Rect();
+      mLayout.getWindowVisibleDisplayFrame(free);
+      keyboard = height - free.bottom;
+      // A navigation bar is lower than any keyboard.
+      if (keyboard < height / 6) keyboard = 0;
+    }
+    int top = Math.max(0, -at[1]);
+    int end = Math.min(mSurface.getHeight(), height - keyboard - at[1]);
+    visible = keyboard == 0
+        ? null
+        : new int[] {0, top, mSurface.getWidth(), Math.max(0, end - top)};
+  }
+
+  /** What the keyboard leaves free of the page: left, top, width and height in pixels, or null. */
+  public int[] visibleArea() {
+    return visible;
   }
 
   /** What covers the page: top, right, bottom and left, in pixels. */

@@ -765,26 +765,28 @@ For iOS, [Bun's request](https://github.com/oven-sh/bun/issues/21237) is open, a
 
 ## 5. What Hermes lacks
 
-Hermes has promises, async functions, typed arrays, `Proxy`, `BigInt`, `Map`, `WeakRef`, `FinalizationRegistry`, `queueMicrotask`, `TextEncoder`, `TextDecoder`, `atob` and `btoa`. (**measured**) Its compiler refuses async generators and `import.meta`.
+Hermes has promises, async functions, typed arrays, `Proxy`, `BigInt`, `Map`, `WeakRef`, `FinalizationRegistry`, `queueMicrotask`, `TextEncoder`, `TextDecoder`, `atob` and `btoa`. (**measured**) Its compiler refuses async generators, `using` and `import.meta`. The build translates the first two for phones, with esbuild, and only in files that have them. An error and a trace still name the place in the source file.
 
 [packages/host/runtime/hermes](../../../host/runtime/hermes) adds the rest:
 
-| Added                                                               | With                                                                                                                     |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Timers, `performance`, `console`, `structuredClone`, `Blob`, `File` | Our own JavaScript                                                                                                       |
-| `requestAnimationFrame`                                             | μBrowser's `makeRaf`                                                                                                     |
-| `EventTarget`, `Event`, `AbortController`                           | [event-target-shim](https://github.com/mysticatea/event-target-shim), MIT, and our own                                   |
-| `URL`, `URLSearchParams`                                            | [Ada](https://github.com/ada-url/ada), MIT or Apache                                                                     |
-| `Headers`, `Request`, `Response`, `fetch` of the app's own files    | Our own JavaScript and C++                                                                                               |
-| `localStorage`                                                      | The host's `browser-state.ts`, unchanged, over file functions in C++. It passes two runs of the app on macOS and Android |
-| `crypto.getRandomValues`, `crypto.randomUUID`                       | The system's generator, `arc4random_buf`                                                                                 |
-| `toLocaleString` of a number                                        | The user's own format, from Core Foundation or Java's `NumberFormat`. It has the digits and grouping options             |
-| Files inside an APK                                                 | `file:///android_asset/...`, through Android's asset manager                                                             |
-| `Image`, `createImageBitmap` for PNG, JPEG, GIF and BMP             | [stb_image](https://github.com/nothings/stb), public domain or MIT                                                       |
+| Added                                                                        | With                                                                                                                                        |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Timers, `performance`, `console`, `structuredClone`, `Blob`, `File`          | Our own JavaScript                                                                                                                          |
+| `requestAnimationFrame`                                                      | μBrowser's `makeRaf`                                                                                                                        |
+| `EventTarget`, `Event`, `AbortController`                                    | [event-target-shim](https://github.com/mysticatea/event-target-shim), MIT, and our own                                                      |
+| `URL`, `URLSearchParams`                                                     | [Ada](https://github.com/ada-url/ada), MIT or Apache                                                                                        |
+| `Headers`, `Request`, `Response`, `FormData`, `fetch` of the app's own files | Our own JavaScript and C++                                                                                                                  |
+| `fetch` of an `https:` address                                               | The system's HTTP client, NSURLSession or HttpsURLConnection. See [The network](#the-network)                                               |
+| Streams, with `response.body` and `blob.stream()`                            | Our own JavaScript, after the [Streams Standard](https://streams.spec.whatwg.org). A reader with its own buffer (`mode: "byob"`) is missing |
+| `localStorage`                                                               | The host's `browser-state.ts`, unchanged, over file functions in C++. It passes two runs of the app on macOS and Android                    |
+| `crypto.getRandomValues`, `crypto.randomUUID`                                | The system's generator, `arc4random_buf`                                                                                                    |
+| `toLocaleString` of a number                                                 | The user's own format, from Core Foundation or Java's `NumberFormat`. It has the digits and grouping options                                |
+| Files inside an APK                                                          | `file:///android_asset/...`, through Android's asset manager                                                                                |
+| `Image`, `createImageBitmap` for PNG, JPEG, GIF and BMP                      | [stb_image](https://github.com/nothings/stb), public domain or MIT                                                                          |
 
 [NOTICES.md](../../../host/runtime/hermes/NOTICES.md) has the licenses.
 
-One test file prints the same 34 lines in Bun, in Hermes on macOS and in Hermes on Android. Of 3,487 cases of the Web Platform Tests, Bun passes 3,324 and Hermes 3,244. The cases that only Hermes fails need `SharedArrayBuffer`, `FormData`, streams, `MessageChannel`, resizable buffers or the Big5 encoding, or check details of `Event` and `Headers`. (**measured**. The Web Platform Tests ran on macOS only, and nothing ran on iOS)
+One test file prints the same 34 lines in Bun, in Hermes on macOS and in Hermes on Android. Of 5,041 cases of the Web Platform Tests, Hermes passes 4,681 and Bun 4,653. The cases that only Hermes fails need `SharedArrayBuffer`, a stream reader with its own buffer, resizable buffers or the Big5 encoding, or check details of `Event` and `Headers`. (**measured**. The Web Platform Tests ran on macOS only, and nothing ran on iOS)
 
 ### What `hylo check` needs to know
 
@@ -792,18 +794,15 @@ One test file prints the same 34 lines in Bun, in Hermes on macOS and in Hermes 
 
 | API                                                                   | On Hermes                                                                                                                                                                                                                  |
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Worker`, `SharedWorker`                                              | Throws. Do the work in the page                                                                                                                                                                                            |
-| `WebSocket`, `EventSource`, `XMLHttpRequest`                          | Throws. No network yet. Load the app's files with `fetch`                                                                                                                                                                  |
-| `fetch` of an `http:` or `https:` address                             | Rejects with the address. The check can see it only when the address is in the code                                                                                                                                        |
+| `SharedWorker`                                                        | Throws. An app has one page, so use a `Worker`                                                                                                                                                                             |
+| `WebSocket`, `EventSource`, `XMLHttpRequest`                          | Throws. `fetch` works, also with `text/event-stream` read from `response.body`                                                                                                                                             |
+| `fetch` of an `http:` address                                         | Rejects. An app gets only `https:` addresses                                                                                                                                                                               |
 | A WebAssembly module that the build did not find, or one with threads | Throws. The build finds files and base64, so Draco, Basis and Rapier run                                                                                                                                                   |
 | `Intl`                                                                | Throws. `number.toLocaleString()` uses the user's format. Another locale gives a warning, and `style`, `currency` and other options throw. `toLocaleString` of a `Date` still ignores both. Format the text in the program |
-| `FormData`                                                            | Throws                                                                                                                                                                                                                     |
-| `MessageChannel`, `ReadableStream`, `SharedArrayBuffer`               | `undefined`, because React and three.js test for them and have another way                                                                                                                                                 |
-| `response.body`, `blob.stream()`                                      | Use `arrayBuffer()` or `text()`                                                                                                                                                                                            |
+| `SharedArrayBuffer`, `Atomics`                                        | `undefined`. The build names the places that use them without a test                                                                                                                                                       |
 | `crypto.subtle`                                                       | `undefined`                                                                                                                                                                                                                |
 | Resizable array buffers, `TextDecoder` for East Asian text            | Not in Hermes                                                                                                                                                                                                              |
 | WebP and AVIF images                                                  | Rejects with the format. The build can convert them                                                                                                                                                                        |
-| Async generators                                                      | The compiler refuses them. The build can translate them                                                                                                                                                                    |
 
 A script that Bun's or Vite's build fills with copies of Node's modules also fails to compile, so [bundle.ts](../../../host/runtime/hermes/bundle.ts) refuses a `node:` import that the preset does not cover.
 
@@ -901,9 +900,32 @@ The longest frame is START's in every run, from one picture to the next. The mar
 
 Three things were wrong in the first run. SDL's Metal view is in the window only after the window shows, so the first size was 0. SDL's touches are relative to that view, not to the window. And a Metal layer in the simulator does not wait for the display, so the page ran at up to 146 frames in a second. A display link paces it now.
 
+### The network
+
+`fetch` uses the system's own HTTP client, so certificates, proxies, HTTP/2 on iOS and the user's own settings are the system's work, and no TLS library is in the app. What both share is in one place: [net-js.h](../../../host/runtime/hermes/net-js.h) hands the parts of an answer to the page, and [network.ts](../../../host/runtime/hermes/apis/network.ts) follows redirects, so that the rules are the same on each system.
+
+- **Only `https:`.** `http:` is refused in the page with an error that says so, before the system sees it. `hylo dev` still loads the page from its own server.
+- **The permission.** An Android app asks for `INTERNET`, and the build says that it added it. `--no-network` (`network: false`) leaves it out; then `fetch` fails with an error that names the option, also in a worker and on iOS, and `navigator.onLine` is false.
+- **Certificates.** [certificates.sh](../../../host/runtime/hermes/test/certificates.sh) makes an issuer and servers for one run. On both systems a valid certificate is accepted, and one that has expired, is for another host, is signed by itself or has an unknown issuer is refused (**measured**, with the issuer trusted in a simulator of its own and in a copy of the APK). A release trusts the system's issuers only.
+- **Memory.** The app holds up to 1 MB of an answer that the page has not read, and the system's buffers come on top. With a page that reads slowly, a server could send 11 to 13 MB on iOS and 6 to 8 MB on Android of a 300 MB file, and the app's memory stayed level. A download that the page dropped ends when its response is garbage.
+- **Speed**, with a server on the same Mac: 300 MB in 0.2 s in the simulator and 2.0 s in the emulator, and 60 small requests in 59 and 67 ms (**measured** once, load average above 10).
+- **In the background** iOS stops the app after some seconds: a download pauses and goes on when the app returns, if the server waited. On Android it goes on until 1 MB waits for the page, whose timers stand still.
+
+There are no cookies, no cache and no CORS: the page is the app's own, as on the desktop. An app's requests differ from the desktop's in these ways:
+
+|                                                   | Phones                                                                                           | Desktop (Bun)    |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------- |
+| A body of bytes without a `content-type`          | Is sent as `application/octet-stream`, because both systems would call it a form                 | Has none         |
+| A text body without one                           | Is sent as `text/plain;charset=UTF-8`, as the standard says                                      | Has none         |
+| `response.statusText`                             | Empty on iOS                                                                                     | The server's     |
+| Several `set-cookie` headers                      | One joined value on iOS                                                                          | Apart            |
+| Methods of your own, such as `PURGE`              | Android's client refuses them                                                                    | Are sent         |
+| A slow `text/plain` answer, or one without a type | iOS holds back the first 512 bytes to guess the type. Send events as `text/event-stream` or JSON | Arrives at once  |
+| A request body that is a stream                   | Is read whole first                                                                              | Is sent in parts |
+
 ### What is left
 
-- The network in the preset.
+- `WebSocket`, and web fonts from addresses other than Google's.
 - Momentum after a drag that scrolls, and a menu after a long press.
 - **Symbols that the page's fonts lack.** match-3d's "⟳" and "⤓" were boxes on Android, and "⟳" was a striped box on iOS. Both systems have them, in Noto Sans Symbols and Apple Symbols. But fontique, which finds Blitz's fonts, looks for another font by script, and a symbol has the script of the text around it. iOS's `.LastResort` font also claims every character and draws only the striped box. A patch of fontique for phones adds all fonts of the system after the script's own, those with many symbols first, and leaves `.LastResort` out. Then the text layout takes the first font that has the character. Both buttons are right on both phones, and also "∑ ⇄ ⌘ ⚙" and Japanese, Korean, Arabic and Hindi text ([fonts.ts](../../../host/runtime/hermes/test/fonts.ts), seen in screenshots). A line with a character that no font has takes 0.05 to 0.11 ms for a layout instead of 0.014 (**measured**, once on each). The patch is [fontique.patch](../../../host/blitz-dom/fontique.patch). It also reads the font files in a fixed order: before, iOS drew the same page in two versions, 5 runs of 8 against 3, and now 8 of 8 are the same (**measured**).
 - **Characters that no phone has:** the build can compare the characters of the page with a list of those that the fonts of Android 8 and iOS 16 have, and warn. For the rest it can add a subset of an open font such as Noto Sans Symbols 2 (OFL, with its notice). The game needs none.

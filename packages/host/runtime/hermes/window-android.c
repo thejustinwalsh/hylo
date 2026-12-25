@@ -82,6 +82,21 @@ void hylo_phone_insets(SDL_Window *window, float *out) {
   for (int i = 0; i < 4; i++) out[i] = (float)pixels[i] / scale;
 }
 
+bool hylo_phone_visible(SDL_Window *window, float *out) {
+  JNIEnv *env = SDL_GetAndroidJNIEnv();
+  static jmethodID visible;
+  jint pixels[4] = {0};
+  (*env)->PushLocalFrame(env, 8);
+  jobject activity = SDL_GetAndroidActivity();
+  if (!visible) visible = method(env, activity, "visibleArea", "()[I");
+  jintArray values = visible ? (*env)->CallObjectMethod(env, activity, visible) : NULL;
+  if (values) (*env)->GetIntArrayRegion(env, values, 0, 4, pixels);
+  (*env)->PopLocalFrame(env, NULL);
+  float scale = scale_of(window);
+  for (int i = 0; i < 4; i++) out[i] = (float)pixels[i] / scale;
+  return values != NULL;
+}
+
 static pthread_mutex_t display_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t display_wanted = PTHREAD_COND_INITIALIZER;
 static bool wanted;
@@ -122,6 +137,8 @@ void hylo_phone_watch_display(void) {
   }
   pthread_mutex_unlock(&display_lock);
 }
+
+bool hylo_phone_open_address(const char *url) { return SDL_OpenURL(url); }
 
 /** Of the audio library, which finds the device through Java. */
 void hylo_audio_android(void *vm, void *activity);
