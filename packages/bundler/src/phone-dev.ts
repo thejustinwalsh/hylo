@@ -69,6 +69,8 @@ interface Device {
   install(app: string): void;
   start(id: string, port: number): void;
   stop(id: string): void;
+  /** The port is not used any more. */
+  release?(port: number): void;
   /** The command that shows what the app printed. */
   log(id: string): string;
 }
@@ -213,6 +215,7 @@ async function androidDevice(tools: AndroidTools, wanted?: string): Promise<Devi
       shell("am", "start", "-S", "-n", activity, "--es", "hylo_dev", String(port));
     },
     stop: (id) => void shell("am", "force-stop", id),
+    release: (port) => void adb("-s", found, "reverse", "--remove", `tcp:${port}`),
     log: () => `"adb -s ${found} logcat -d -t 300"`,
   };
 }
@@ -390,7 +393,12 @@ export async function openPhoneApp(options: PhoneDevOptions): Promise<DevApp> {
     if (closed) return;
     closed = true;
     clearTimeout(waiting);
-    device.stop(app.id);
+    try {
+      device.stop(app.id);
+      device.release?.(port);
+    } catch {
+      // The device is gone.
+    }
   };
   console.log(`hylo: opening ${options.name} on ${device.name}`);
   device.install(app.app);
