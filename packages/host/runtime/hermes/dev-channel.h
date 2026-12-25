@@ -42,8 +42,8 @@ struct DevChannel {
     std::lock_guard guard(lock);
     ended = true;
   }
-  /** "" or the reason of a failure. */
-  std::string open(int port) {
+  /** "" or the reason of a failure. Without `queue`, the caller reads the socket. */
+  std::string open(int port, bool queue = true) {
     socket = ::socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in address{};
     address.sin_family = AF_INET;
@@ -54,7 +54,7 @@ struct DevChannel {
     int on = 1;
     setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
     signal(SIGPIPE, SIG_IGN);
-    reader = std::thread([this] { read(); });
+    if (queue) reader = std::thread([this] { read(); });
     return "";
   }
   bool send(const uint8_t *data, size_t size) {
