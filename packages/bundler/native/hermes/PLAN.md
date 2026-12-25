@@ -842,24 +842,25 @@ Before this, Android had 52 frames in a second. `gpu-queue.c` followed only the 
 
 The combined commands go to the driver after the page's function, so the program as a whole gains 0.3 ms in a frame, not 0.4. The desktop does not use this. It is a proposal.
 
-**What the splash page costs.** (**measured** with match-3d and 54 recorded pipelines, shaders cold, load average 3 to 6)
+**What the splash page costs.** (**measured** with match-3d and 54 recorded pipelines, 18 of them from an old recording without multisampling, shaders cold, load average 3 to 6)
 
 - **Memory: 198 MB on Android, against 180 without it.** It was 412. Android's allocator named the owner of the difference: 54 buffers of 4.7 MB in the emulator's own Vulkan driver, which keeps one for every thread that ever called it. `window.c` starts a thread for each pipeline. On phones [window-phone.c](../../../host/runtime/hermes/window-phone.c) now gives these jobs to a few threads that stay. The splash page's own device was freed all along. A phone's driver may never have had this cost.
 - **Time to the game's first picture, on the emulator, in ms:** the pipelines 3,360, on the two threads that its two cores allow; the page's script 330; the first frames 260, of which 105 load textures; the splash page's end 170. On the iOS Simulator the pipelines take 1,900 to 2,000, the script 370, the first frames 210 and the end 150.
-- **Half of the pipelines can wait.** The game takes 26 of them for its first picture, 6 to 8 more at START, and about 20 not at all in 10 s of play. If an entry of a recording has `later: true`, the splash page does not wait for it, and the page's device makes it afterwards, one started in each frame ([made-pipelines.ts](../../../host/runtime/hermes/phone/made-pipelines.ts)). With the last 28 marked by hand:
+- **Some pipelines can wait.** If an entry of a recording has `later: true`, the splash page does not wait for it. Threads make it while the page's script runs, two at a time and after all other work ([made-pipelines.ts](../../../host/runtime/hermes/phone/made-pipelines.ts)). A page that asks for one that still waits makes it at once, and one that a thread has is waited for. match-3d's recording for the current release has 36 pipelines. A trial of the recorder marks the 8 that the game first makes after the player's first press. Medians, shaders cold, load average 2 to 4 (**measured**, ten runs of each on iOS after the one that follows the installation, eight on Android):
 
-|                                         | All before | 28 later             |
-| --------------------------------------- | ---------- | -------------------- |
-| Game visible, Android, median           | 3.7 s      | 3.0 s                |
-| Game visible, iOS, median of 12         | 3.5 s      | 2.4 s                |
-| The best of the same                    | 2.7 s      | 2.2 s                |
-| START 0.5 s after the picture, Android  | 106 ms     | 105 ms               |
-| The same on iOS                         | 95 to 101  | 250 to 640           |
-| The game's own warm-up after 1.5 s, iOS | 124 to 136 | 116 to 118, once 305 |
+|                                                      | All before | 8 later |
+| ---------------------------------------------------- | ---------- | ------- |
+| Game visible, iOS                                    | 2.48 s     | 2.16 s  |
+| Game visible, Android                                | 3.53 s     | 3.39 s  |
+| Longest frame in 2 s, START pressed after 0.5 s, iOS | 116 ms     | 113 ms  |
+| The same on Android                                  | 132 ms     | 129 ms  |
+| Longest frame in 2 s, START pressed after 1.5 s, iOS | 117 ms     | 114 ms  |
+| The same on Android                                  | 131 ms     | 128 ms  |
 
-- **Still to do in the recorder:** nothing writes that mark yet, so today every pipeline is made first. A recording has the pipelines in the order of their first use, but not where the first picture ends. The recorder should mark what is first made after the player's first input. Its files are shared with the desktop, where the same mark would shorten the splash page too.
+The longest frame is START's in every run, from one picture to the next. The mark is not in a release yet. Two mistakes of the preset hid most of this at first. All later pipelines started together, so the page's own waited behind them in Metal's compiler, and START took 250 to 640 ms. And `setImmediate` gave each caller a frame of the display for itself, so the splash page, which always waits for the next frame, kept `precachePipelines` out for up to 1.5 s. That also happened without the marks.
+
 - On iOS the first ones stay on the splash page's device. On the page's device they were not faster: medians of 3.1 and 3.7 s in 16 rounds each.
-- **The first start after an installation on iOS** showed black for 1.6 s. Metal starts (0.7 to 1.7 s) and compiles Blitz's own shaders (1 s), and iOS has removed its launch screen by then. A plain window in the splash page's color fills that time now. Later starts need 0.15 s. The launch screen itself is white or black, whichever the system uses. The bundler should give it the same color, with `UILaunchScreen` and a color in the asset catalog.
+- **The first start after an installation on iOS** showed black for 1.6 s. Metal starts (0.7 to 1.7 s) and compiles Blitz's own shaders (1 s), and iOS has removed its launch screen by then. A plain window in the splash page's color fills that time now. Later starts need 0.15 s. The launch screen itself is the system's white or black until `hylo build` gives it a color (see below).
 
 **iOS.** All of this runs in the simulator of an iPhone 17 with iOS 27.2 (**measured**):
 
@@ -910,6 +911,8 @@ native({
 ```
 
 `hylo build --platform ios-simulator|ios|android` picks the system, and `hylo run` starts it.
+
+For iOS it also gives the launch screen the splash page's color. The asset catalog gets a color set, for example `LaunchBackground`, and Info.plist names it: `UILaunchScreen` with `UIColorName`. The color is the one that the phone preset already finds ([page.ts](../../../host/runtime/hermes/phone/page.ts)): the `theme-color` of the splash page, then of the page, then the first background color in the splash page's CSS. Without this the app starts with a white or black flash.
 
 **Generate the native projects.** Expo calls this [continuous native generation](https://docs.expo.dev/workflow/continuous-native-generation/): the project is output, not source. Write an Xcode project and a Gradle project into the build folder and call `xcodebuild` and `gradle`. Signing, archives and store uploads then work as Apple and Google document them. A user who needs more opens the project, and `infoPlist`, `entitlements` and `manifest` cover the common cases. For the simulator the build can skip Xcode, as [app.sh](experiments/app.sh) does.
 
