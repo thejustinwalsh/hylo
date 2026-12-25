@@ -366,7 +366,7 @@ deherm also tried types on a whole game. It does not compile that way, so its re
 ## 2. How much of a real game compiles
 
 All of match-3d does, after one change that the bundler makes: Hermes has no top-level `await`, so the bundle goes into an async function. (**measured**)
-The bundle has no `eval`, `new Function`, dynamic `import()`, `Intl`, `WebAssembly` or `FinalizationRegistry`.
+The bundle has no `eval`, `new Function`, dynamic `import()`, `WebAssembly` or `FinalizationRegistry`.
 
 - Untyped code compiles to C that calls Hermes' runtime for most operations. It keeps JavaScript's behavior.
 - Hermes does not support `with`, local `eval`, ES modules or `FinalizationRegistry` ([features](https://github.com/meta/hermes/blob/4947871513667919bf2fe225134af3e3a1a3772c/doc/Features.md)). The bundler already removes modules. It should reject the others with a clear message.
@@ -780,7 +780,7 @@ Hermes has promises, async functions, typed arrays, `Proxy`, `BigInt`, `Map`, `W
 | Streams, with `response.body` and `blob.stream()`                            | Our own JavaScript, after the [Streams Standard](https://streams.spec.whatwg.org). A reader with its own buffer (`mode: "byob"`) is missing |
 | `localStorage`                                                               | The host's `browser-state.ts`, unchanged, over file functions in C++. It passes two runs of the app on macOS and Android                    |
 | `crypto.getRandomValues`, `crypto.randomUUID`                                | The system's generator, `arc4random_buf`                                                                                                    |
-| `toLocaleString` of a number                                                 | The user's own format, from Core Foundation or Java's `NumberFormat`. It has the digits and grouping options                                |
+| `Intl`, `toLocaleString`, `localeCompare`                                    | Hermes' own, over Foundation or Java's ICU, with our corrections. See [Languages](#languages)                                               |
 | Files inside an APK                                                          | `file:///android_asset/...`, through Android's asset manager                                                                                |
 | `Image`, `createImageBitmap` for PNG, JPEG, GIF and BMP                      | [stb_image](https://github.com/nothings/stb), public domain or MIT                                                                          |
 
@@ -788,21 +788,48 @@ Hermes has promises, async functions, typed arrays, `Proxy`, `BigInt`, `Map`, `W
 
 One test file prints the same 34 lines in Bun, in Hermes on macOS and in Hermes on Android. Of 5,041 cases of the Web Platform Tests, Hermes passes 4,681 and Bun 4,653. The cases that only Hermes fails need `SharedArrayBuffer`, a stream reader with its own buffer, resizable buffers or the Big5 encoding, or check details of `Event` and `Headers`. (**measured**. The Web Platform Tests ran on macOS only, and nothing ran on iOS)
 
+### Languages
+
+Hermes has an `Intl` of its own with `NumberFormat`, `DateTimeFormat`, `Collator` and `getCanonicalLocales`. It asks the system: Foundation on iOS, and ICU through Java on Android, so the app carries no language data. [intl.ts](../../../host/runtime/hermes/apis/intl.ts) and [intl-numbers.ts](../../../host/runtime/hermes/apis/intl-numbers.ts) correct what differs from Chrome: how halves round, signs, digits of a `BigInt`, `notation`, the parts of a number, and the user's own language as the default. They also keep the formatters that `toLocaleString` and `localeCompare` need, because making one is slow.
+
+[intl.sh](../../../host/runtime/hermes/test/intl.sh) prints 110 results in Chrome and on Hermes, and compares them:
+
+|                                             | iOS simulator | Android emulator |
+| ------------------------------------------- | ------------- | ---------------- |
+| Lines as in Chrome, the phone in English    | 103 of 110    | 103 of 110       |
+| Lines as in Chrome, the phone set to German | 103 of 110    | 103 of 110       |
+| New `NumberFormat`                          | 12 µs         | 613 µs           |
+| New `DateTimeFormat`                        | 158 µs        | 586 µs           |
+| `format`                                    | 0.7 µs        | 2.2 µs           |
+| `toLocaleString`                            | 0.8 µs        | 2.4 µs           |
+| `toLocaleDateString`                        | 1.3 µs        | 3.7 µs           |
+| Sort 1,000 names with `localeCompare`       | 3.6 ms        | 6.9 ms           |
+| Larger app                                  | 171 KB        | 43 KB            |
+
+(**measured**, bytecode, one run of each.) The start of a small page did not change on Android: 233 ms with it and 241 without, medians of seven starts in turn. The first use of each class costs more: a page that used seven of these calls once took 23 ms for them on iOS and 27 ms on Android. Workers have the same `Intl`.
+
+Four of the seven different lines are classes that Hermes does not have, and one is the list of classes. The other two differ by system:
+
+- Apple: `¥` in place of `￥` for yen in Japanese, and no long form of compact numbers, so `1.2M` and not `1.2 million`. A warning says so.
+- Android: `US Dollar 1,234,567.80` for `currencyDisplay: "name"`, and no `fractionalSecondDigits`.
+
+Translation libraries often want `PluralRules`. Android's ICU has the rules, and Apple's systems have no public function for them.
+
 ### What `hylo check` needs to know
 
 `missing-apis.ts` has one list for the desktop, and it recommends `Worker` and `WebSocket`. On Hermes that advice is wrong. A list for a Hermes target needs the desktop's entries with other advice, and these:
 
-| API                                                                   | On Hermes                                                                                                                                                                                                                  |
-| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SharedWorker`                                                        | Throws. An app has one page, so use a `Worker`                                                                                                                                                                             |
-| `WebSocket`, `EventSource`, `XMLHttpRequest`                          | Throws. `fetch` works, also with `text/event-stream` read from `response.body`                                                                                                                                             |
-| `fetch` of an `http:` address                                         | Rejects. An app gets only `https:` addresses                                                                                                                                                                               |
-| A WebAssembly module that the build did not find, or one with threads | Throws. The build finds files and base64, so Draco, Basis and Rapier run                                                                                                                                                   |
-| `Intl`                                                                | Throws. `number.toLocaleString()` uses the user's format. Another locale gives a warning, and `style`, `currency` and other options throw. `toLocaleString` of a `Date` still ignores both. Format the text in the program |
-| `SharedArrayBuffer`, `Atomics`                                        | `undefined`. The build names the places that use them without a test                                                                                                                                                       |
-| `crypto.subtle`                                                       | `undefined`                                                                                                                                                                                                                |
-| Resizable array buffers, `TextDecoder` for East Asian text            | Not in Hermes                                                                                                                                                                                                              |
-| WebP and AVIF images                                                  | Rejects with the format. The build can convert them                                                                                                                                                                        |
+| API                                                                                                             | On Hermes                                                                                                 |
+| --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `SharedWorker`                                                                                                  | Throws. An app has one page, so use a `Worker`                                                            |
+| `WebSocket`, `EventSource`, `XMLHttpRequest`                                                                    | Throws. `fetch` works, also with `text/event-stream` read from `response.body`                            |
+| `fetch` of an `http:` address                                                                                   | Rejects. An app gets only `https:` addresses                                                              |
+| A WebAssembly module that the build did not find, or one with threads                                           | Throws. The build finds files and base64, so Draco, Basis and Rapier run                                  |
+| `Intl.PluralRules`, `RelativeTimeFormat`, `ListFormat`, `DisplayNames`, `Locale`, `Segmenter`, `DurationFormat` | `undefined`, so that libraries can test for them. The build names the places that use them without a test |
+| `SharedArrayBuffer`, `Atomics`                                                                                  | `undefined`. The build names the places that use them without a test                                      |
+| `crypto.subtle`                                                                                                 | `undefined`                                                                                               |
+| Resizable array buffers, `TextDecoder` for East Asian text                                                      | Not in Hermes                                                                                             |
+| WebP and AVIF images                                                                                            | Rejects with the format. The build can convert them                                                       |
 
 A script that Bun's or Vite's build fills with copies of Node's modules also fails to compile, so [bundle.ts](../../../host/runtime/hermes/bundle.ts) refuses a `node:` import that the preset does not cover.
 
