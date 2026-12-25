@@ -16,6 +16,7 @@ export function documentPointer(document: DomDocument, feed: PointerFeed): Point
         up: (event) => document.pointerInput("up", event),
         cancel: (event) => document.pointerInput("cancel", event),
         wheel: (event) => document.wheelInput(event),
+        leave: () => document.pointerLeft(),
       }),
   };
 }

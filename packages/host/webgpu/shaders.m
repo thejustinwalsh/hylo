@@ -17,6 +17,7 @@
 // arguments, so the result is the one that wgpu would have got without this file.
 //
 // Compiled without ARC: the replaced methods return owned objects.
+#import <AppKit/AppKit.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
@@ -641,4 +642,12 @@ int32_t hylo_shaders_save(void) {
         return [json writeToFile:[directory stringByAppendingPathComponent:@"capture.json"]
                       atomically:YES];
     }
+}
+
+void hylo_wheel_pixels(float *x, float *y) {
+    NSEvent *event = NSApp.currentEvent;
+    if (event.type != NSEventTypeScrollWheel) return;
+    const CGFloat notch = event.hasPreciseScrollingDeltas ? 1 : 40;
+    *x = (float)(-event.scrollingDeltaX * notch);
+    *y = (float)(event.scrollingDeltaY * notch);
 }

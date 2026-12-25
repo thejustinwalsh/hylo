@@ -17,6 +17,18 @@ export interface SplashReport {
   frames: number;
 }
 
+/** Resolves when no frame of the device waits for the window any more. */
+export async function finishPresents(device: NativeDevice): Promise<void> {
+  const gpu = device as unknown as GPUDevice;
+  // Work that follows the last present ends only after it.
+  const fence = gpu.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_DST });
+  const encoder = gpu.createCommandEncoder();
+  encoder.clearBuffer(fence);
+  gpu.queue.submit([encoder.finish()]);
+  await gpu.queue.onSubmittedWorkDone();
+  fence.destroy();
+}
+
 /** What the host tells a splash page. */
 export function updateSplash(
   document: DomDocument,
@@ -149,17 +161,9 @@ export async function openSplash(host: ReturnType<typeof createHost>, options: S
     /** Give the window to the page. */
     async close(): Promise<SplashReport> {
       document.close();
-      if (!offscreen) {
-        // The page presents from another GPU queue, so a frame still waiting in this
-        // one could reach the window after the page's first. Work that follows the
-        // last present ends only when nothing waits any more.
-        const fence = gpu.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_DST });
-        const encoder = gpu.createCommandEncoder();
-        encoder.clearBuffer(fence);
-        gpu.queue.submit([encoder.finish()]);
-        await gpu.queue.onSubmittedWorkDone();
-        fence.destroy();
-      }
+      // The page presents from another GPU queue, so a frame still waiting in this
+      // one could reach the window after the page's first.
+      if (!offscreen) await finishPresents(device);
       if (!offscreen) host.context.unconfigure();
       spare?.destroy();
       device.destroy();

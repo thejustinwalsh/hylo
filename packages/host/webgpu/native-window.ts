@@ -1,7 +1,7 @@
 import { openLibrary, ptr, type Pointer } from "../runtime/bun.ts";
 import { windowLibrary } from "./host-paths.ts";
 import { asPointer } from "./ffi-pointer.ts";
-import { keyFromSdl, type NativeKey } from "./keys.ts";
+import { keyFromSdl, modifiersFromSdl, type NativeKey } from "./keys.ts";
 import { windowSymbols } from "./window-symbols.ts";
 
 const native = openLibrary(windowLibrary(), windowSymbols);
@@ -28,10 +28,59 @@ function check(ok: unknown): asserts ok {
   if (!ok) throw new Error(String(native.hylo_window_error()));
 }
 
+const pointerKinds = ["", "move", "down", "up", "wheel", "leave"] as const;
+export interface NativePointer {
+  kind: (typeof pointerKinds)[number];
+  clientX: number;
+  clientY: number;
+  /** How far the pointer moved, or how far the page scrolls. */
+  dx: number;
+  dy: number;
+  button: number;
+  buttons: number;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  metaKey: boolean;
+}
+
+/** SDL_SystemCursor by the name in CSS. Any other name gets the default pointer. */
+const cursors: Record<string, number> = {
+  text: 1,
+  "vertical-text": 1,
+  wait: 2,
+  crosshair: 3,
+  cell: 3,
+  progress: 4,
+  "nwse-resize": 5,
+  "nesw-resize": 6,
+  "ew-resize": 7,
+  "col-resize": 7,
+  "ns-resize": 8,
+  "row-resize": 8,
+  move: 9,
+  "all-scroll": 9,
+  grab: 9,
+  grabbing: 9,
+  "not-allowed": 10,
+  "no-drop": 10,
+  pointer: 11,
+  "nw-resize": 12,
+  "n-resize": 13,
+  "ne-resize": 14,
+  "e-resize": 15,
+  "se-resize": 16,
+  "s-resize": 17,
+  "sw-resize": 18,
+  "w-resize": 19,
+};
+
 export class NativeWindow {
   #window: Pointer | null;
   #sizes = new Int32Array(4);
-  #xy = new Float32Array(2);
+  #pointer = new Float32Array(9);
+  #gamepad = new Float32Array(21);
+  #cursor = "default";
   #texture = new BigUint64Array(1);
   #key = new Uint32Array(16);
   #typing = "undefined";
@@ -101,9 +150,58 @@ export class NativeWindow {
     return native.hylo_window_hidden(this.handle) !== 0;
   }
 
-  pointer() {
-    const buttons = native.hylo_window_pointer(this.handle, ptr(this.#xy));
-    return { clientX: this.#xy[0]!, clientY: this.#xy[1]!, buttons };
+  get state(): { hidden: boolean; focused: boolean; fullscreen: boolean } {
+    const bits = native.hylo_window_state(this.handle);
+    return { hidden: (bits & 1) !== 0, focused: (bits & 2) !== 0, fullscreen: (bits & 4) !== 0 };
+  }
+
+  setFullscreen(on: boolean): void {
+    check(native.hylo_window_set_fullscreen(this.handle, on));
+  }
+
+  /** Hide the pointer and keep it in place. Its events still tell how far it moves. */
+  lockPointer(on: boolean): void {
+    check(native.hylo_window_lock_pointer(this.handle, on));
+  }
+
+  /** Show the pointer in a shape of CSS. The page asks in each frame. */
+  setCursor(name: string): void {
+    if (name === this.#cursor) return;
+    this.#cursor = name;
+    check(native.hylo_window_set_cursor(this.handle, name === "none" ? -1 : (cursors[name] ?? 0)));
+  }
+
+  startGamepads(): void {
+    check(native.hylo_window_start_gamepads(this.handle));
+  }
+  /** The buttons and axes of the gamepad in a place. They change with the next call. */
+  gamepad(index: number): { number: number; values: Float32Array } | undefined {
+    const number = native.hylo_window_gamepad(this.handle, index, ptr(this.#gamepad));
+    return number ? { number, values: this.#gamepad } : undefined;
+  }
+  gamepadName(index: number): string {
+    return String(native.hylo_window_gamepad_name(this.handle, index));
+  }
+  shakeGamepad(index: number, strong: number, weak: number, millis: number): boolean {
+    const time = Math.min(5000, Math.max(0, Math.round(millis)));
+    return native.hylo_window_shake_gamepad(this.handle, index, strong, weak, time) !== 0;
+  }
+
+  /** Take the pointer events received by the last pump, oldest first. */
+  *pointerEvents(): Generator<NativePointer> {
+    while (native.hylo_window_next_pointer(this.handle, ptr(this.#pointer))) {
+      const [kind, clientX, clientY, dx, dy, button, buttons, modifiers] = this.#pointer;
+      yield {
+        kind: pointerKinds[kind!]!,
+        clientX: clientX!,
+        clientY: clientY!,
+        dx: dx!,
+        dy: dy!,
+        button: button!,
+        buttons: buttons!,
+        ...modifiersFromSdl(modifiers!),
+      };
+    }
   }
 
   /** Take the keys received by the last pump, oldest first. */

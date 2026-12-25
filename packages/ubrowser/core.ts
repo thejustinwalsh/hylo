@@ -212,6 +212,9 @@ export interface PointerEventInit {
   shiftKey: boolean;
   altKey: boolean;
   metaKey: boolean;
+  /** How far the pointer moved, when the host knows. */
+  movementX?: number;
+  movementY?: number;
 }
 export interface WheelEventInit {
   clientX: number;
@@ -247,6 +250,7 @@ export interface PointerSink {
   up(e: PointerEventInit): void; // -> "pointerup" on canvas
   cancel(e: PointerEventInit): void; // -> "pointercancel" on canvas
   wheel(e: WheelEventInit): void; // -> "wheel" on canvas
+  leave?(): void; // The pointer left the window. Only a host with a document takes it.
 }
 export interface KeyboardSink {
   down(e: KeyEventInit): void; // -> "keydown" on window

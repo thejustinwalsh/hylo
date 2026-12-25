@@ -107,6 +107,8 @@ sound.onended = () => console.log("sound played");
 sound.play().catch((error) => console.log("no sound: " + error));
 localStorage.setItem("runs", Number(localStorage.getItem("runs")) + 1);
 console.log("run " + localStorage.getItem("runs"));
+console.log("cookie " + document.cookie);
+document.cookie = "kept=yes; max-age=1000";
 `,
     );
     appendFileSync(
@@ -139,8 +141,11 @@ await import("./panel/panel.js");
         { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 },
       );
     const output = play();
-    if (!output.includes("run 1") || !play().includes("run 2"))
+    const again = play();
+    if (!output.includes("run 1") || !again.includes("run 2"))
       throw new Error("The app did not keep localStorage for its next run");
+    if (output.includes("cookie kept") || !again.includes("cookie kept=yes"))
+      throw new Error("The app did not keep a cookie for its next run");
     const report = JSON.parse(output.trim().split("\n").at(-1)!) as {
       presented: number;
       errors: string[];

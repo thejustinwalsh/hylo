@@ -159,6 +159,13 @@ export class Overlay {
     });
   }
 
+  /** Copy a texture that has the COPY_SRC usage to one of the same size. */
+  copy(from: GPUTexture, to: GPUTexture): void {
+    const encoder = this.#device.createCommandEncoder();
+    encoder.copyTextureToTexture({ texture: from }, { texture: to }, [from.width, from.height]);
+    this.#device.queue.submit([encoder.finish()]);
+  }
+
   /** Draw `from`, which needs the TEXTURE_BINDING usage, over the whole of `to`. */
   stretch(from: GPUTexture, to: GPUTexture): void {
     const device = this.#device;
@@ -191,7 +198,14 @@ export class Overlay {
    * Returns true when the document was repainted. The target needs the
    * COPY_SRC usage if the document has a `backdrop-filter`.
    */
-  draw(document: DomDocument, time: number, target: NativeTexture, clear = false): boolean {
+  draw(
+    document: DomDocument,
+    time: number,
+    target: NativeTexture,
+    clear?: boolean | GPUColorDict,
+    /** What `document.paint` gave, when the caller has painted it. */
+    layers?: number,
+  ): boolean {
     const { width, height } = target;
     const device = this.#device;
     if (this.#document !== document) {
@@ -205,7 +219,7 @@ export class Overlay {
       this.#count = 0;
       this.#pixels = new Uint8Array(this.#direct ? 0 : width * height * 4);
     }
-    const painted = document.paint(time);
+    const painted = layers ?? document.paint(time);
     if (painted) this.#count = painted;
     let changed = false;
     for (let i = 0; i < painted; i++) {
@@ -233,7 +247,9 @@ export class Overlay {
       const filtered = backdrop && this.#filter(encoder, picture, backdrop, i);
       const loadOp = clear && !i ? "clear" : "load";
       const pass = encoder.beginRenderPass({
-        colorAttachments: [{ view, loadOp, storeOp: "store" }],
+        colorAttachments: [
+          { view, loadOp, storeOp: "store", ...(typeof clear === "object" && { clearValue: clear }) },
+        ],
       });
       if (filtered) {
         const { x, y, width, height } = filtered;

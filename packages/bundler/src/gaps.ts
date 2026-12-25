@@ -120,6 +120,12 @@ const declarations: readonly (readonly [RegExp, RegExp, string, string])[] = [
     "The image is not drawn. Use url().",
   ],
   [
+    /^cursor$/,
+    /\burl\(/,
+    "a cursor from an image",
+    "The pointer has the shape that follows the image. Use cursor: none and move an element.",
+  ],
+  [
     /^(anchor-name|position-anchor|position-area)$/,
     /^(?!none$|auto$)/,
     "anchor positioning",
