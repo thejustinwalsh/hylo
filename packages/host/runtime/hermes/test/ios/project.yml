@@ -1,0 +1,25 @@
+# For xcodegen: a test that touches the screen of another app.
+name: Touches
+options:
+  deploymentTarget: { iOS: "16.0" }
+settings:
+  CODE_SIGN_IDENTITY: "-"
+  CODE_SIGNING_REQUIRED: "NO"
+  DEVELOPMENT_TEAM: ""
+  GENERATE_INFOPLIST_FILE: "YES"
+targets:
+  Host:
+    type: application
+    platform: iOS
+    sources: [Host.swift]
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: dev.hylo.hermes.touches.host }
+  Touches:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Touches.swift]
+    dependencies: [{ target: Host }]
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: dev.hylo.hermes.touches }
+schemes:
+  Touches:
+    build: { targets: { Host: all, Touches: [test] } }
+    test: { targets: [Touches] }

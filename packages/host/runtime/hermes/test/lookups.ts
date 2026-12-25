@@ -5,13 +5,13 @@ const out: string[] = [];
 const say = (name: string, value: unknown) => out.push(name + ": " + String(value));
 // One place in the code that reads each name, so that its cache sees every object.
 const read = {
-  a: (o: Any) => o.a,
-  b: (o: Any) => o.b,
-  c: (o: Any) => o.c,
+  a: (o: any) => o.a,
+  b: (o: any) => o.b,
+  c: (o: any) => o.c,
   toString: (o: Any) => typeof o.toString,
-  length: (o: Any) => o.length,
+  length: (o: any) => o.length,
 };
-const often = (get: (o: Any) => unknown, ...objects: Any[]) => {
+const often = (get: (o: any) => unknown, ...objects: unknown[]) => {
   let last: unknown[] = [];
   for (let i = 0; i < 40; i++) last = objects.map(get);
   return last.join();
@@ -84,18 +84,44 @@ say("missing", often(read.b, ...missing));
 say("on Object.prototype", often(read.b, ...missing));
 delete (Object.prototype as Any).b;
 say("and not", often(read.b, ...missing));
-say("length", often(read.length, [1, 2], "abc", (_a: unknown, _b: unknown) => 0, { length: 7 }, {}, new Uint8Array(3)));
+say(
+  "length",
+  often(
+    read.length,
+    [1, 2],
+    "abc",
+    (_a: unknown, _b: unknown) => 0,
+    { length: 7 },
+    {},
+    new Uint8Array(3),
+  ),
+);
 
 let calls = 0;
 const proxy: Any = new Proxy({}, { get: (_, name) => (name === "a" ? ++calls : undefined) });
-say("a proxy", [often(read.a, proxy), often(read.a, Object.create(proxy)), often(read.a, chain(3, proxy))]);
+say("a proxy", [
+  often(read.a, proxy),
+  often(read.a, Object.create(proxy)),
+  often(read.a, chain(3, proxy)),
+]);
 say("lazy", often(read.length, ...[1, 2, 3].map((n) => new Function("return " + n))));
-class A { get c() { return this.constructor.name; } }
+class A {
+  get c() {
+    return this.constructor.name;
+  }
+}
 class B extends A {}
 class C extends B {}
-class D extends C { override get c() { return "D's " + super.c; } }
+class D extends C {
+  override get c() {
+    return "D's " + super.c;
+  }
+}
 say("getters", often(read.c, new A(), new B(), new C(), new D()));
-say("receivers", often((o) => Reflect.get(A.prototype, "c", o), new C(), { constructor: { name: "none" } }));
+say(
+  "receivers",
+  often((o) => Reflect.get(A.prototype, "c", o), new C(), { constructor: { name: "none" } }),
+);
 
 // More classes and names than the cache has places, with a random program.
 let seed = 1;
@@ -105,7 +131,8 @@ const gets = names.map((name) => new Function("o", `return o.${name}`) as (o: An
 const objects: Any[] = [{}];
 const slow = (o: Any | null, name: string): unknown => {
   for (; o; o = Object.getPrototypeOf(o))
-    if (Object.prototype.hasOwnProperty.call(o, name)) return Object.getOwnPropertyDescriptor(o, name)!.value;
+    if (Object.prototype.hasOwnProperty.call(o, name))
+      return Object.getOwnPropertyDescriptor(o, name)!.value;
   return undefined;
 };
 let wrong = 0;
@@ -118,7 +145,13 @@ for (let step = 0; step < 200000; step++) {
   else if (action === 2) delete object[names[name]!];
   else if (action === 3 && step % 50 === 0)
     for (let i = 0; i < 100; i++) object["q" + random(1000)] = i;
-  else if (action === 4) Object.defineProperty(object, names[name]!, { value: step, enumerable: !random(2), configurable: true, writable: true });
+  else if (action === 4)
+    Object.defineProperty(object, names[name]!, {
+      value: step,
+      enumerable: !random(2),
+      configurable: true,
+      writable: true,
+    });
   else if (gets[name]!(object) !== slow(object, names[name]!)) wrong++;
   for (let i = 0; i < objects.length; i++) objects[i] ??= {};
 }

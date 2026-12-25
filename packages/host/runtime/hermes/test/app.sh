@@ -76,7 +76,7 @@ fi
 window=
 if [ "$1" != macos ]; then
   case $1 in android) phone=window-android.c ;; *) phone=window-ios.m ;; esac
-  $cc $flags -c "$here/window-phone.c" -o "$to/window-phone.o"
+  $cc $flags ${HYLO_TEST_FLAGS:-} -c "$here/window-phone.c" -o "$to/window-phone.o"
   $cc $flags -fobjc-arc -c "$here/$phone" -o "$to/window-system.o"
   app="$app $to/window-phone.o $to/window-system.o"
   window="-DHYLO_PHONE_NAMES -include $here/window-phone.h"

@@ -12,7 +12,7 @@ Times are the best of many runs. Medians were up to four times higher, so compar
 4. **Compile all code to machine code, and make it faster with checked shortcuts, not with types.** The goal is **decided**: static code wherever possible, and the dynamic runtime for the rest. The method is my proposal. Two steps do it for unmodified three.js: a header with fast paths for every property, element and call, and a generator that turns numeric methods into C. The world matrices take half the time, and a whole frame about a fifth less. Types stay for the C bindings.
 5. **Generate the Xcode and Gradle projects** from the options that `native()` and `hylo build` already have. Do not add a config file.
 
-The Hermes preset and most of the browser APIs exist now, in [packages/host/runtime/hermes](../../../host/runtime/hermes) (question 5). With them match-3d plays in Hermes with its real HTML layer, on macOS and in an app on an Android emulator. Web Audio works there too, and nothing has run on iOS since the preset exists.
+The Hermes preset and most of the browser APIs exist now, in [packages/host/runtime/hermes](../../../host/runtime/hermes) (question 5). With them match-3d plays in Hermes with its real HTML layer, on macOS, in an app on an Android emulator and in an app in the iOS Simulator. Web Audio works there too. No real phone has run it.
 The largest open item is the cost of the renderer: with Static Hermes, three.js spends about 9 microseconds of JavaScript on each draw call on this Mac, and 85% of a frame is not math. Fewer draw calls gain more than any compiler work (question 2).
 
 ## What the experiments show
@@ -125,17 +125,17 @@ The first frame comes after 1.0 s in all three. **Use the JIT on Android and sta
 
 **Where a frame goes.** [sampler.cpp](../../../host/runtime/hermes/test/profile/sampler.cpp) samples the main thread inside the app, on macOS, iOS and Android, and [profile.ts](../../../host/runtime/hermes/test/profile/profile.ts) maps each sample back to the page's own source. Static code, in ms, before gpu-queue.c below (**measured**, on a Mac that did other work too):
 
-| Part of the main thread              | macOS, typical | macOS, START | Emulator, typical | Emulator, START |
-| ------------------------------------ | -------------- | ------------ | ----------------- | --------------- |
-| three.js                             | 3.0 (50%)      | 90 (68%)     | 5.9 (16%)         | 132             |
-| Glue to WebGPU, in JavaScript        | 0.35 (6%)      |              | 1.0               | 7               |
-| wgpu                                 | 0.4 (7%)       | 13           | 1.0               | 10              |
-| Graphics driver, and waiting in it   | 1.4 (23%)      |              | 27.1 (74%)        | 70              |
-| HTML in Blitz                        | 0.4 (7%)       | 16           | 0.7               | 28              |
-| DOM and page                         | 0.12 (2%)      |              | 0.3               |                 |
-| The game itself                      | 0.09 (1.5%)    |              | 0.2               |                 |
-| Garbage collector                    | 0.08 (1.3%)    | 5            | 0.1               | 8               |
-| **Whole frame**                      | **5.97**       | **133**      | **36.5**          | **258**         |
+| Part of the main thread            | macOS, typical | macOS, START | Emulator, typical | Emulator, START |
+| ---------------------------------- | -------------- | ------------ | ----------------- | --------------- |
+| three.js                           | 3.0 (50%)      | 90 (68%)     | 5.9 (16%)         | 132             |
+| Glue to WebGPU, in JavaScript      | 0.35 (6%)      |              | 1.0               | 7               |
+| wgpu                               | 0.4 (7%)       | 13           | 1.0               | 10              |
+| Graphics driver, and waiting in it | 1.4 (23%)      |              | 27.1 (74%)        | 70              |
+| HTML in Blitz                      | 0.4 (7%)       | 16           | 0.7               | 28              |
+| DOM and page                       | 0.12 (2%)      |              | 0.3               |                 |
+| The game itself                    | 0.09 (1.5%)    |              | 0.2               |                 |
+| Garbage collector                  | 0.08 (1.3%)    | 5            | 0.1               | 8               |
+| **Whole frame**                    | **5.97**       | **133**      | **36.5**          | **258**         |
 
 An empty field is a part that was too small to list. The rows for START are with a warm shader cache. With a cold one the driver compiles pipelines for another 394 ms on the Mac.
 
@@ -145,18 +145,33 @@ An empty field is a part that was too small to list. The rows for START are with
 - **15 submits and 204 buffer writes were not small.** wgpu makes a staging buffer for each write, and each submit goes to the driver. [gpu-queue.c](../../../host/runtime/hermes/gpu-queue.c) puts a frame's small writes into one staging buffer and its submits into one. The median in the emulator fell from 31.9 to 7.6 ms, the slowest 1% from 75.5 to 31.0, and the main thread's processor time from 34 to 12.7 ms. On macOS a frame got 9% shorter, with the same pixels. `test/queue.ts` checks the order and the errors against Bun.
 - **The time before the first frame:** 0.3 s of 0.9 on the Mac and 0.6 s of 2.0 in the emulator go to one loop that hashes the baked canvases, in `canvas-trace.mjs`. A hash in C, which the preset already has, would remove most of it. The file belongs to the bundler.
 
+**One wgpu for the game and the page** ([one-wgpu](../../../host/one-wgpu)) matters most at a phone's resolution. In the iOS Simulator with 1206 x 2622 pixels, reading Blitz's picture back and uploading it took two thirds of the main thread on the title screen, and the page had 45 frames in a second. With `HYLO_ONE_WGPU=1` in `test/app.sh` Blitz paints on the game's device, and it has 60. The program is 4.6 MB smaller too.
+
+In that build a frame of play is (static code, load average 8 to 10):
+
+| Part of the main thread       | Typical, in ms | START, warm shader cache |
+| ----------------------------- | -------------- | ------------------------ |
+| Waiting for the display       | 9.9            | 0                        |
+| three.js                      | 2.7            | 86                       |
+| wgpu, the driver, and Blitz   | 3.0            | 33                       |
+| Glue to WebGPU, in JavaScript | 0.8            | 2.4                      |
+| Everything else               | 0.3            | 8.5                      |
+| **Whole frame**               | **16.7**       | **130**                  |
+
+The main thread is busy for 5 to 6 ms of the 16.7, and for 15 to 16 ms in the slowest 1%. START takes 102 ms without the sampler, but about a second the first time after an installation, when the system has no compiled shaders. That is the largest hitch left.
+
 The ten most expensive functions of a typical frame are all in three.js or in how Hermes finds properties for it:
 
-| Function                                                        | What it would take                                                                                     |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `updateNode`, `updateByType` (`NodeFrame`)                      | Fewer nodes that update each frame. They look into two `WeakMap`s for every node                        |
-| `get` of `ChainMap`                                             | A key in the render object in place of a chain of `WeakMap`s. A change in three.js                      |
-| `_update` of `Bindings`, `get` of `DataMap`                     | The same                                                                                               |
-| `_getChildren` of `Node`                                        | It is called for the cache key. three.js could keep the key                                             |
-| `_draw` of the WebGPU backend                                   | Fewer draws, by instancing in the game                                                                  |
-| `getNamedDescriptorUnsafe`, 6.5% (Hermes)                       | A cache for properties that are far up the prototype chain, which Hermes' own cache does not cover      |
-| `getByIdWithReceiverCore`, 6.3% (Hermes)                        | The same                                                                                               |
-| `call`, 4.7% (Hermes)                                           | Direct calls of functions that are known when the page is compiled                                      |
+| Function                                    | What it would take                                                                                 |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `updateNode`, `updateByType` (`NodeFrame`)  | Fewer nodes that update each frame. They look into two `WeakMap`s for every node                   |
+| `get` of `ChainMap`                         | A key in the render object in place of a chain of `WeakMap`s. A change in three.js                 |
+| `_update` of `Bindings`, `get` of `DataMap` | The same                                                                                           |
+| `_getChildren` of `Node`                    | It is called for the cache key. three.js could keep the key                                        |
+| `_draw` of the WebGPU backend               | Fewer draws, by instancing in the game                                                             |
+| `getNamedDescriptorUnsafe`, 6.5% (Hermes)   | A cache for properties that are far up the prototype chain, which Hermes' own cache does not cover |
+| `getByIdWithReceiverCore`, 6.3% (Hermes)    | The same                                                                                           |
+| `call`, 4.7% (Hermes)                       | Direct calls of functions that are known when the page is compiled                                 |
 
 ### Which Hermes
 
@@ -721,7 +736,7 @@ A script that Bun's or Vite's build fills with copies of Node's modules also fai
 **Full screen.** The status and navigation bars are hidden, as in most games. A swipe from the top or the bottom shows them over the page for a few seconds, and the page keeps its size. They are hidden again after a return from the background, after the notification shade and after another app's dialog, which [bars.sh](../../../host/runtime/hermes/test/bars.sh) checks. An app that wants the bars asks for them with `"display": "standalone"` in its web app manifest. `minimal-ui` and `browser` do the same. `fullscreen`, a manifest without `display` and no manifest mean hidden. [manifest.ts](../../../host/runtime/hermes/phone/manifest.ts) reads it in the build, so the bundler has to call `displayOf` and give the result to `openPage`. `matchMedia("(display-mode: …)")` agrees with it.
 
 - Android explains the full screen once to each user, in front of the first app that has it. The tests turn this notice off on the emulator.
-- On iOS the status bar is hidden, the home indicator hides itself, and the system's gestures are deferred at every edge. This only compiled. Developers have reported that iOS ignores the deferral when the indicator hides itself, and Apple's documentation does not say. If a simulator run shows this, the deferral matters more, and `prefersHomeIndicatorAutoHidden` in [window-ios.m](../../../host/runtime/hermes/window-ios.m) has to go. The bundler should also write `UIStatusBarHidden` into `Info.plist`, for the launch screen.
+- On iOS the status bar is hidden, and the system's gestures are deferred at every edge: the first swipe from the top shows a handle, and the first from the bottom lights up the home indicator. With an indicator that hides itself, iOS 27 left the game at the first swipe from the bottom, so it is only dimmed. The bundler should also write `UIStatusBarHidden` into `Info.plist`, for the launch screen.
 - An app with bars starts without them on Android and shows them when its page has loaded.
 
 **Safe area.** The camera cutout is a safe area, and hidden bars are not. With `viewport-fit=cover` the page goes under the cutout, and `env(safe-area-inset-*)` says how far. Without it the page is clear of the cutout, and the page's `theme-color` fills the area beside it. When the bars are visible, the status bar never covers the page, and the navigation bar counts as an inset. Android's simulated tall cutout gave a top inset of 48 points with `cover`, and a page that starts 48 points lower without it. Stylo parses `env()` but always gives 0 there, so `phone/page.ts` turns it into CSS variables. A setting of Stylo's device would be better, and needs a function in `src/lib.rs`.
@@ -736,14 +751,25 @@ A script that Bun's or Vite's build fills with copies of Node's modules also fai
 
 [play-touch.ts](../../../host/runtime/hermes/test/play-touch.ts) plays the game with the system's touches, and [record.sh](../../../host/runtime/hermes/test/record.sh) records the screen meanwhile. [apk-run.sh](../../../host/runtime/hermes/test/apk-run.sh) fails when the app is not in front before and after a screenshot, or when the picture is the launcher's. Earlier pictures were taken after the app had ended, and showed the launcher.
 
-On iOS all of this compiles ([window-ios.m](../../../host/runtime/hermes/window-ios.m)), and nothing of it has run.
+**iOS.** All of this runs in the simulator of an iPhone 17 with iOS 27.2 (**measured**):
+
+- The app is one executable. Hermes, SDL, wgpu, Blitz and Web Audio are linked into it, and it loads only libraries of the system. [ios.sh](../../../host/runtime/hermes/test/ios.sh) fails if that changes. It has 41 MB without local symbols, and 17 MB as a ZIP file.
+- The page has 402 x 874 points with insets of 62 at the top and 34 at the bottom.
+- [ios-touch.sh](../../../host/runtime/hermes/test/ios-touch.sh) plays match-3d with the touches of an Apple UI test and records the screen: 35 touches, 3 matches.
+- [ios-background.sh](../../../host/runtime/hermes/test/ios-background.sh) sent the game away and back four times: no frame, no sound and at most 0.07 s of processor time in 2 s, and the last write to `localStorage` survived the end of the app.
+- The sound went to the device through a gain of 0, so that nobody heard it. Its clock ran, and the signal before the gain reached 0.39.
+- WebAssembly gives the same 98 and 13 lines as Bun. iOS checks each access to memory: 10 million loop steps take 10 ms, and a step of Rapier with 500 boxes 1.6 to 2.0 ms.
+- Frames 10, 100 and 300 of the scripted game have the same state and texts as on Android. At most 26 of 256,000 pixels differ from the Mac's by more than 8. Android's emulator differs from the Mac in 713 to 6,454.
+
+Three things were wrong in the first run. SDL's Metal view is in the window only after the window shows, so the first size was 0. SDL's touches are relative to that view, not to the window. And a Metal layer in the simulator does not wait for the display, so the page ran at up to 146 frames in a second. A display link paces it now.
 
 ### What is left
 
 - The network and workers in the preset.
 - Text input, momentum after a drag that scrolls, and a menu after a long press.
 - Some symbols have no glyph on Android: match-3d's "⟳" and "⤓" are boxes, because Blitz finds no fallback font for them.
-- A run in the iOS Simulator.
+- A run on a real iPhone and a real Android phone.
+- On iOS, the "⟳" on match-3d's rotate button is another symbol, with six lines.
 
 ### Changes that other files need
 
@@ -860,6 +886,7 @@ cd packages/host/runtime/hermes/test
 ./transfer.sh                   # ArrayBuffers between two runtimes on two threads
 ./wasm.sh macos <three.js>      # WebAssembly: each feature, Draco, Basis and Rapier, compared with Bun
 ./dom-library.sh macos          # the library of the HTML layer; also ios-sim and android
+./ios.sh play "frames"          # what app.sh ios-sim made, in the simulator that HYLO_SIMULATOR names
 ./audio-library.sh macos        # the library of Web Audio, for the same targets
 ./dom.sh macos                  # the DOM cases in Chrome, Bun and Hermes
 ./audio.sh <match-3d>           # Web Audio in Bun and Hermes, without a device
