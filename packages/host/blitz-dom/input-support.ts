@@ -47,6 +47,7 @@ function play(document: DomDocument, steps: Step[]): string[] {
   const evaluate = (source: string) => new Function("document", source)(document) as unknown;
   evaluate(setup);
   Object.assign(globalThis, {
+    getSelection: document.getSelection,
     Option: function (...values: [string?, string?, boolean?, boolean?]) {
       return newOption(document, ...values);
     },
@@ -85,6 +86,10 @@ for (const [index, [name, steps]] of (cases as [string, Step[]][]).entries()) {
   if (only && name !== only) continue;
   const document = new DomDocument(native, { pixelWidth: 400, pixelHeight: 500, scale: 1 });
   // As `getContext("webgpu")` does.
+  document.bubble = (event) =>
+    (document as unknown as Record<string, ((event: unknown) => void) | undefined>)[
+      "on" + event.type
+    ]?.(event);
   for (const canvas of document.querySelectorAll("canvas")) document.cutout(canvas);
   let result: string[];
   try {

@@ -12,6 +12,7 @@ import type { IntersectionObserver } from "./intersection-observer.ts";
 import { reflectAttributes } from "./reflect.ts";
 import { type CssSheet, StyleSheets } from "./style-sheets.ts";
 import { NodeIterator, TreeWalker } from "./tree-walker.ts";
+import { type Point, Range, Selection } from "./selection.ts";
 import { choiceOf, chosenOf, choose, markControls, OptionList, optionAfter, optionsOf, textOf } from "./select.ts";
 import { Animations, KeyframeEffect, ScriptAnimation, type AnimateOptions, type Keyframes } from "./animate.ts";
 import { Dialogs, supportDialog } from "./dialog.ts";
@@ -420,6 +421,32 @@ export class DomText extends DomNode {
   }
   set data(value: string) {
     this.textContent = value;
+  }
+  /** Move the text from `offset` on into a new text after this one. */
+  splitText(offset: number): DomText {
+    const { data } = this;
+    if (offset > data.length)
+      throw new DOMException("The offset is larger than the text's length.", "IndexSizeError");
+    const rest = this.ownerDocument.createTextNode(data.slice(offset));
+    this.after(rest);
+    this.data = data.slice(0, offset);
+    return rest;
+  }
+  substringData(offset: number, count: number): string {
+    return this.data.slice(offset, offset + count);
+  }
+  appendData(text: string): void {
+    this.data += text;
+  }
+  insertData(offset: number, text: string): void {
+    this.replaceData(offset, 0, text);
+  }
+  deleteData(offset: number, count: number): void {
+    this.replaceData(offset, count, "");
+  }
+  replaceData(offset: number, count: number, text: string): void {
+    const { data } = this;
+    this.data = data.slice(0, offset) + text + data.slice(offset + count);
   }
 }
 
@@ -1404,6 +1431,10 @@ export class DomDocument {
     // Without a focused element, Blitz sends the keys to the root and browsers to the body.
     if (type.startsWith("key") && found === this.documentElement) found = this.body;
     if (!(found instanceof DomElement)) return false;
+    if (type === "selectionchange" && found === this.documentElement) {
+      this.notify(type, false);
+      return false;
+    }
     if (this.#list?.has(found)) return false;
     const target = this.dialogs.behind(found);
     // Blitz can focus an element that a browser does not, such as a canvas.
@@ -1999,8 +2030,9 @@ export class DomDocument {
   pointerLockElement: DomElement | null = null;
   #lockedAt = { x: 0, y: 0 };
   /** Send an event of the document itself. */
-  notify(type: string): void {
+  notify(type: string, bubbles = true): void {
     const event = makeEvent(type) as DomEvent;
+    if (!bubbles) event.cancelBubble = true;
     Object.defineProperty(event, "target", { value: this, configurable: true });
     this.bubble(event);
   }
@@ -2111,6 +2143,65 @@ export class DomDocument {
   elementFromPoint = (x: number, y: number): DomElement | null => {
     const element = this.wrap(native.dom_hit(this.pointer, x, y)) as DomElement | null;
     return element && this.dialogs.behind(element);
+  };
+
+  readonly #selection = new Selection(this);
+  getSelection = (): Selection => this.#selection;
+  createRange = (): Range => new Range(this);
+  /** Have Blitz select the text between two places in texts, or nothing. */
+  select(points: Point[]): void {
+    const [from, to] = points;
+    native.dom_select_text(
+      this.pointer,
+      from?.node.handle ?? 0,
+      from?.offset ?? 0,
+      to?.node.handle ?? 0,
+      to?.offset ?? 0,
+    );
+  }
+  /** Where the text that Blitz selects starts and ends, in the player's direction. */
+  selected(): Point[] {
+    const out = new Uint32Array(4);
+    if (!native.dom_selected_text(this.pointer, out)) return [];
+    return [
+      { node: this.wrap(out[0]!)!, offset: out[1]! },
+      { node: this.wrap(out[2]!)!, offset: out[3]! },
+    ];
+  }
+  /** The boxes of a part of a text, one for each line. */
+  textRects(text: DomText, start: number, end: number): DOMRect[] {
+    let out = new Float64Array(4 * 16);
+    const read = () =>
+      Number(
+        native.dom_text_rects(this.pointer, text.handle, start, end, out, out.length / 4),
+      );
+    let count = read();
+    if (count * 4 > out.length) {
+      out = new Float64Array(count * 4);
+      count = read();
+    }
+    return Array.from({ length: count }, (_, i) => {
+      const [x, y, width, height] = out.subarray(i * 4, i * 4 + 4);
+      return new DOMRect(x, y, width, height);
+    });
+  }
+  caretPositionFromPoint = (x: number, y: number) => {
+    const out = new Uint32Array(2);
+    if (!native.dom_text_at(this.pointer, x, y, out)) return null;
+    const [offsetNode, offset] = [this.wrap(out[0]!)!, out[1]!];
+    return {
+      offsetNode,
+      offset,
+      getClientRect: () => this.textRects(offsetNode as DomText, offset, offset)[0] ?? null,
+    };
+  };
+  caretRangeFromPoint = (x: number, y: number): Range | null => {
+    const at = this.caretPositionFromPoint(x, y);
+    if (!at) return null;
+    const range = this.createRange();
+    range.setStart(at.offsetNode, at.offset);
+    range.collapse(true);
+    return range;
   };
 
   /** The part of the canvas that its picture covers. Its own background shows beside it. */

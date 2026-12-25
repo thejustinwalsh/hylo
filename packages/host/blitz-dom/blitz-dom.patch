@@ -69,7 +69,15 @@ diff -ruN -x .cargo-ok -x *.orig a/assets/default.css b/assets/default.css
 diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
 --- a/src/document.rs
 +++ b/src/document.rs
-@@ -396,6 +396,9 @@
+@@ -64,6 +64,7 @@
+ use style::selector_parser::{ServoElementSnapshot, SnapshotFlags};
+ use style::servo_arc::Arc as ServoArc;
+ use style::values::GenericAtomIdent;
++use parley::{Affinity, Cursor, Selection};
+ use style::values::computed::UserSelect;
+ use style::values::computed::ui::CursorKind;
+ use style::{
+@@ -396,6 +397,9 @@
      /// May contain multiple nodes for the same id: `get_element_by_id`
      /// returns the first in tree order.
      pub(crate) nodes_to_id: HashMap<String, SmallVec<[NodeId; 1]>>,
@@ -79,7 +87,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
      /// Map of `<style>` and `<link>` node IDs to their associated stylesheet
      pub(crate) nodes_to_stylesheet: BTreeMap<NodeId, DocumentStyleSheet>,
      /// Incremented whenever `nodes_to_stylesheet` changes (a stylesheet is
-@@ -567,6 +570,8 @@
+@@ -567,6 +571,8 @@
              animations: DocumentAnimationSet::default(),
              snapshots,
              nodes_to_id,
@@ -88,6 +96,74 @@ diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
              viewport_initialized: viewport.window_size != (0, 0),
              viewport,
              media_type,
+@@ -3529,6 +3535,67 @@
+             .filter(|&&child_id| self.get_node(child_id).is_some_and(|n| n.is_anonymous()))
+             .nth(target_index)
+             .copied()
++    }
++
++    /// The inline root and layout offset of the selection's anchor and focus.
++    pub fn text_selection_endpoints(&self) -> Option<[(NodeId, usize); 2]> {
++        let lookup = |parent_id, idx| self.find_anonymous_block_by_index(parent_id, idx);
++        let TextSelection { anchor, focus } = &self.text_selection;
++        Some([
++            (anchor.resolve_node_id(lookup)?, anchor.offset),
++            (focus.resolve_node_id(lookup)?, focus.offset),
++        ])
++    }
++
++    /// The boxes of a range of an inline root's text, one per line, relative to the viewport.
++    pub fn text_range_rects(&self, inline_root: NodeId, start: usize, end: usize) -> Vec<BoundingRect> {
++        let Some(root) = self.get_node(inline_root) else { return Vec::new() };
++        let Some(inline) =
++            root.element_data().and_then(|element| element.inline_layout_data.as_ref())
++        else {
++            return Vec::new();
++        };
++        let layout = &inline.layout;
++        let scale = layout.scale() as f64;
++        let (pos, box_) = self.physical_unrounded_geometry(inline_root);
++        let scroll = self.client_scroll_offset(root);
++        let x = pos.x as f64 - scroll.x + (box_.padding.left + box_.border.left) as f64;
++        let y = pos.y as f64 - scroll.y
++            + (box_.padding.top + box_.border.top + inline.block_offset) as f64;
++        let mut rects = Vec::new();
++        let mut add = |x0: f64, x1: f64, line: usize| {
++            let Some(line) = layout.get(line) else { return };
++            // As tall as the font of the text, which can differ from the height of the line.
++            let covers = |run: &parley::Run<'_, _>| {
++                let range = run.text_range();
++                range.start <= end && range.end > start
++            };
++            let Some(run) = line.runs().find(covers).or_else(|| line.runs().last()) else { return };
++            let metrics = line.metrics();
++            let baseline = metrics.baseline;
++            // A space at the end of a line takes no room.
++            let edge = (metrics.offset + metrics.advance - metrics.hanging_advance) as f64;
++            let (x0, x1) = if x1 > x0 { (x0.min(edge), x1.min(edge)) } else { (x0, x1) };
++            let top = (baseline - run.font_metrics().ascent.round()) as f64;
++            let bottom = (baseline + run.font_metrics().descent.round()) as f64;
++            rects.push(BoundingRect {
++                x: snap_to_layout_unit(x + x0 / scale),
++                y: snap_to_layout_unit(y + top / scale),
++                width: snap_to_layout_unit((x1 - x0) / scale),
++                height: snap_to_layout_unit((bottom - top) / scale),
++            });
++        };
++        let cursor = |at| Cursor::from_byte_index(layout, at, Affinity::Downstream);
++        if start == end {
++            let caret = cursor(start).geometry(layout, 0.);
++            let middle = ((caret.y0 + caret.y1) / 2.) as f32;
++            let line = layout.lines().position(|line| middle < line.metrics().block_max_coord);
++            add(caret.x0, caret.x0, line.unwrap_or(0));
++        } else {
++            Selection::new(cursor(start), cursor(end))
++                .geometry_with(layout, |rect, line| add(rect.x0, rect.x1, line));
++        }
++        rects
+     }
+ 
+     /// Check if there is an active (non-empty) text selection
 diff -ruN -x .cargo-ok -x *.orig a/src/events/mod.rs b/src/events/mod.rs
 --- a/src/events/mod.rs
 +++ b/src/events/mod.rs
@@ -120,7 +196,55 @@ diff -ruN -x .cargo-ok -x *.orig a/src/events/mod.rs b/src/events/mod.rs
 diff -ruN -x .cargo-ok -x *.orig a/src/events/pointer.rs b/src/events/pointer.rs
 --- a/src/events/pointer.rs
 +++ b/src/events/pointer.rs
-@@ -393,6 +393,7 @@
+@@ -237,17 +237,9 @@
+             match event.id.kind() {
+                 PointerKind::Mouse | PointerKind::Pen => {
+                     let selection_target = doc.mousedown_node_id.filter(|&id| {
+-                        let node = &doc.nodes[id];
+-                        !node.element_data().is_some_and(|el| {
++                        !doc.nodes[id].element_data().is_some_and(|el| {
+                             matches!(el.special_data, SpecialElementData::TextInput(_))
+-                        }) && node
+-                            .primary_styles()
+-                            .is_some_and(|style| style.clone_user_select() == UserSelect::Auto)
+-                            && node.parent.is_some_and(|parent| {
+-                                doc.nodes[parent].primary_styles().is_some_and(|style| {
+-                                    style.clone_user_select() != UserSelect::None
+-                                })
+-                            })
++                        }) && can_start_selection(doc, id)
+                     });
+                     if let Some(target) = selection_target {
+                         doc.drag_mode = DragMode::PendingSelection { x, y };
+@@ -388,11 +380,35 @@
+     changed
+ }
+ 
++/// The closest node that contains both, which can be one of them.
++fn common_ancestor(doc: &BaseDocument, a: NodeId, b: NodeId) -> Option<NodeId> {
++    let parents = |node: NodeId| {
++        std::iter::successors(Some(node), |&id| doc.nodes.get(id).and_then(|node| node.parent))
++    };
++    parents(b).find(|&outer| parents(a).any(|id| id == outer))
++}
++
++/// Whether a press on this node can start or change the selection of text.
++fn can_start_selection(doc: &BaseDocument, node: NodeId) -> bool {
++    let mut at = Some(node);
++    while let Some(node) = at.and_then(|id| doc.nodes.get(id)) {
++        let select = node.primary_styles().map(|style| style.clone_user_select());
++        match select {
++            Some(UserSelect::None) => return false,
++            Some(UserSelect::Text | UserSelect::All | UserSelect::Contain) => return true,
++            _ if node.element_data().is_some_and(|el| el.is_button()) => return false,
++            _ => at = node.parent,
++        }
++    }
++    true
++}
++
+ /// Record that the pointer has pressed, for counting clicks and detecting drags, and stop
+ /// a scroll that is under way. Runs for every `pointerdown`, including one whose default
  /// action was prevented.
  pub(crate) fn record_pointerdown(
      doc: &mut BaseDocument,
@@ -128,7 +252,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/events/pointer.rs b/src/events/pointer.rs
      event: &BlitzPointerEvent,
      timestamp: Timestamp,
  ) {
-@@ -416,6 +417,11 @@
+@@ -416,6 +432,11 @@
      doc.mousedown_position = taffy::Point { x, y };
      doc.drag_mode = DragMode::None;
      doc.scroll_animation = ScrollAnimationState::None;
@@ -140,7 +264,47 @@ diff -ruN -x .cargo-ok -x *.orig a/src/events/pointer.rs b/src/events/pointer.rs
  }
  
  /// The default action of a `pointerdown`, which [`record_pointerdown`] has recorded.
-@@ -624,7 +630,9 @@
+@@ -515,7 +536,9 @@
+         ClickTarget::Disabled => (),
+         ClickTarget::SelectableText => {
+             // Handle text selection for non-input elements
+-            if let Some((inline_root_id, byte_offset)) = doc.find_text_position(x, y) {
++            if !can_start_selection(doc, actual_target) {
++                // As in browsers, such a press leaves the selection as it is.
++            } else if let Some((inline_root_id, byte_offset)) = doc.find_text_position(x, y) {
+                 doc.set_text_selection(inline_root_id, byte_offset, inline_root_id, byte_offset);
+                 doc.shell_provider.request_redraw();
+             } else {
+@@ -597,7 +620,15 @@
+     // Don't dispatch click if we were doing a text selection drag or panning
+     // the document with a touch. Nor for a prevented touch or pen: that may be a
+     // prevented `touchend`, which does suppress the click.
+-    let do_click = drag_mode == DragMode::None && (!default_prevented || event.is_mouse());
++    // Browsers also send it when the player selected text within one element.
++    let stayed = matches!(
++        drag_mode,
++        DragMode::None
++            | DragMode::PendingSelection { .. }
++            | DragMode::Selecting
++            | DragMode::SelectionCancelled
++    );
++    let do_click = stayed && (!default_prevented || event.is_mouse());
+ 
+     // Repaint so a dragged scrollbar thumb drops its active styling, and
+     // restart its fade-out delay now that the drag no longer holds it shown
+@@ -614,6 +645,11 @@
+         doc.shell_provider.request_redraw();
+     }
+ 
++    // A press and a release on two elements click the closest one around both.
++    let target = doc
++        .mousedown_node_id
++        .and_then(|pressed| common_ancestor(doc, pressed, target))
++        .unwrap_or(target);
+     if do_click {
+         match event.button {
+             MouseEventButton::Main => {
+@@ -624,7 +660,9 @@
              }
              MouseEventButton::Secondary => {
                  doc.queue_ua_event(target, DomEventData::AuxClick(event.clone()), timestamp);
@@ -1315,6 +1479,32 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
      }
  
      /// Computes the Document-relative coordinates of the `Node`
+@@ -1945,7 +2021,6 @@
+ 
+         // One rect per line box: the union of all of the target's fragments on that line
+         Some(layout.lines().filter_map(move |line| {
+-            let line_metrics = line.metrics();
+             let mut line_rect: Option<taffy::Rect<f32>> = None;
+ 
+             for item in line.items() {
+@@ -1956,13 +2031,10 @@
+                         }
+                         let x0 = glyph_run.offset();
+                         let x1 = x0 + glyph_run.advance();
+-                        // Use the line box's block extent rather than the
+-                        // run's font ascent/descent: fonts with small
+-                        // typographic metrics would otherwise produce rects
+-                        // that clip the rendered glyphs. This matches the
+-                        // geometry used for text selection highlights.
+-                        let y0 = line_metrics.block_min_coord;
+-                        let y1 = line_metrics.block_max_coord;
++                        // As tall as the font, whatever the height of the line.
++                        let metrics = glyph_run.run().font_metrics();
++                        let y0 = glyph_run.baseline() - metrics.ascent.round();
++                        let y1 = glyph_run.baseline() + metrics.descent.round();
+                         union(&mut line_rect, x0, y0, x1, y1);
+                     }
+                     PositionedLayoutItem::InlineBox(inline_box) => {
 diff -ruN -x .cargo-ok -x *.orig a/src/node/serialize.rs b/src/node/serialize.rs
 --- a/src/node/serialize.rs
 +++ b/src/node/serialize.rs
