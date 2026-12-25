@@ -9,11 +9,18 @@
 namespace {
 JavaVM *vm;
 
+/** Java must forget a thread that C++ started before that ends. */
+struct Attached {
+  JNIEnv *env = nullptr;
+  Attached() { vm->AttachCurrentThread(&env, nullptr); }
+  ~Attached() { vm->DetachCurrentThread(); }
+};
 /** The Java of this thread, or null in a program without a Java VM. */
 JNIEnv *java() {
   JNIEnv *env = nullptr;
-  if (vm) vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6);
-  return env;
+  if (!vm || vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK) return env;
+  thread_local Attached attached; // A worker.
+  return attached.env;
 }
 /** Local references die with it. An exception in Java ends as an empty result. */
 struct Frame {

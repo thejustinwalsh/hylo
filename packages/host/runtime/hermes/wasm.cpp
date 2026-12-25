@@ -85,7 +85,7 @@ struct Record : std::enable_shared_from_this<Record> {
   }
 };
 
-// One for each runtime. It lives as long as the process.
+// One for each runtime.
 struct State {
   Runtime *runtime;
   std::vector<std::weak_ptr<Record>> records;
@@ -869,7 +869,7 @@ uint32_t wasm_rt_grow_funcref_table(wasm_rt_funcref_table_t *table, uint32_t del
   return old;
 }
 
-void hylo_install_wasm(void *vmRuntime) {
+void *hylo_install_wasm(void *vmRuntime) {
   Runtime &runtime = *static_cast<Runtime *>(vmRuntime);
   auto *state = new State{&runtime};
   runtime.addCustomRootsFunction([state](GC *, RootAcceptor &acceptor) {
@@ -923,6 +923,8 @@ void hylo_install_wasm(void *vmRuntime) {
   }
   symbol("hyloWasm");
   (void)JSObject::putNamed_RJS(runtime.getGlobal(), runtime, lv.name.get(), lv.object);
+  return state;
 }
+void hylo_end_wasm(void *state) { delete static_cast<State *>(state); }
 
 } // extern "C"

@@ -14,7 +14,10 @@ for (let i = 0; i < 20; i++) {
 }
 console.log("drop: made and dropped here:", levels.join(" "));
 const worker = new Worker("drop-worker");
-const next = () => new Promise<MessageEvent>((done) => worker.addEventListener("message", done as never, { once: true }));
+const next = () =>
+  new Promise<MessageEvent>((done) =>
+    worker.addEventListener("message", done as never, { once: true }),
+  );
 await next();
 levels.length = 0;
 for (let i = 0; i < 20; i++) {

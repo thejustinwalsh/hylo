@@ -15,7 +15,11 @@ class NativeWorkerClass extends (EventTarget as unknown as typeof globalThis.Eve
     if (/^[a-z]+:/i.test(module)) {
       const message = `The app has no worker for ${module}. The build names the scripts that make one at run time`;
       console.error(message);
-      setTimeout(() => this.dispatchEvent(new ErrorEvent("error", { message, cancelable: true }) as unknown as Event));
+      setTimeout(() =>
+        this.dispatchEvent(
+          new ErrorEvent("error", { message, cancelable: true }) as unknown as Event,
+        ),
+      );
       return;
     }
     [this.#worker, this.#port] = threads.spawn(module, JSON.stringify(workerData ?? null));

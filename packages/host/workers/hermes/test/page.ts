@@ -12,7 +12,9 @@ installWorkers({ href, base: href, module: (path) => moduleOf(path, href) });
 // The host's page does this in an app: /file is in the app's folder.
 const { fetch, Request } = globalThis;
 const address = (input: unknown) =>
-  typeof input === "string" || input instanceof URL ? resolve(String(input), href, href).href : input;
+  typeof input === "string" || input instanceof URL
+    ? resolve(String(input), href, href).href
+    : input;
 Object.assign(globalThis, {
   fetch: (input: string, init?: RequestInit) => fetch(address(input) as string, init),
   Request: class extends Request {

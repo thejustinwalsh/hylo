@@ -14,6 +14,8 @@ interface Threads {
   expects(): boolean;
   spawn(module: string, data: string): [worker: number, port: number];
   terminate(worker: number): void;
+  /** Hold all workers after their task, or let them go on. */
+  pause(paused: boolean): void;
 }
 const scope = globalThis as unknown as { hyloWorkers: Threads; hyloTurn: () => number };
 export const threads = scope.hyloWorkers;
@@ -34,24 +36,27 @@ export function endThread(): void {
 }
 
 // The timers of the preset return the time until the next one, and native.cpp sleeps. With
-// workers this one sleeps, because a message must be able to wake it. A message and a timer
-// or frame take turns, so that neither can hold up the other.
+// workers this one sleeps, because a message must be able to wake it. Messages get a few
+// milliseconds and then a timer or frame has its turn, so that neither can hold up the other.
+// A frame waits for the display, so with one message for each it would be 60 in a second.
 const timers = scope.hyloTurn;
-let messageWasLast = false;
+const share = 3;
+let since = 0;
 scope.hyloTurn = () => {
   if (ended) return -1;
-  if (!messageWasLast) {
+  if (!since || performance.now() - since < share) {
     const message = threads.receive();
     if (message) {
-      messageWasLast = true;
+      since ||= performance.now();
       const [port, [value], ports] = message;
       receivers.get(port)?.(value, ports);
       return ended ? -1 : 0;
     }
   }
-  messageWasLast = false;
+  since = 0;
   const next = timers();
-  if (next === 0) return 0;
+  // A worker looks here whether the app is in the background.
+  if (next === 0) return !threads.port || threads.wait(0) ? 0 : -1;
   if (next < 0 && !threads.expects()) return -1;
   // Long, but not for ever: a port can lose its other end without a message.
   return threads.wait(next < 0 ? 1000 : next) ? 0 : -1;

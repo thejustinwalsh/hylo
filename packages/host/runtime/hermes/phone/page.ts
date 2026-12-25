@@ -101,7 +101,10 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
   };
   const tell = (type: string, fields = {}) =>
     window.dispatchEvent(Object.assign(new Event(type), fields));
+  // The page's own thread stops with its frames, and Android lets the others run.
+  const { hyloWorkers } = globalThis as { hyloWorkers?: { pause(paused: boolean): void } };
   on("hide", () => {
+    hyloWorkers?.pause(true);
     cancelTouches();
     document.hasFocus = () => false;
     tell("blur");
@@ -109,6 +112,7 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
     show(false);
   });
   on("show", () => {
+    hyloWorkers?.pause(false);
     show(true);
     tell("pageshow", { persisted: true });
     document.hasFocus = () => true;
