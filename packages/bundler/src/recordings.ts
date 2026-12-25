@@ -14,8 +14,8 @@ export interface PipelineRecord {
   /** The WebGPU descriptor without labels. Each `module` is a key of `modules`. */
   readonly descriptor: { [key: string]: Json };
   /**
-   * The page first made it after the player's first press, so its first picture
-   * does not need it. Not a part of the key.
+   * The page first made it after the player's first press on a picture of the
+   * game, so the first picture does not need it. Not a part of the key.
    */
   readonly later?: true;
 }
