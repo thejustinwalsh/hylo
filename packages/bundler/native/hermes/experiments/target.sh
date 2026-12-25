@@ -23,7 +23,7 @@ target() {
       strip="strip -x" ;;
     android)
       ndk="${ANDROID_NDK_HOME:-$HOME/Library/Android/sdk/ndk/28.2.13676358}/toolchains/llvm/prebuilt/darwin-x86_64/bin"
-      hard="-fstack-protector -D_FORTIFY_SOURCE=2" # As llvm.sh does.
+      hard="-fstack-protector-strong -D_FORTIFY_SOURCE=2" # As the NDK does with CMake.
       cc="$ndk/aarch64-linux-android26-clang -fPIC $hard"
       cxx="$ndk/aarch64-linux-android26-clang++ -fPIC $hard"
       link="-Wl,--gc-sections -static-libstdc++ -llog"
