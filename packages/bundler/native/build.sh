@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Build the native libraries of this system's platform package:
-# SDL3, the window library and the Blitz DOM library, and on Linux also the
-# wgpu-bun shim and the audio binding.
+# SDL3, the window library, and wgpu-native with the Blitz DOM library inside it.
+# On Linux also the wgpu-bun shim and the audio binding.
 # Usage: build.sh [output folder]   (default: ../platforms/<system>-<cpu>/lib)
-# HYLO_ONE_WGPU=1 builds wgpu-native from source with the Blitz DOM library inside it, see
-# ../../host/one-wgpu. That also needs libclang.
-# Needs cmake, a C compiler, cargo and curl. On Linux, run it through build-linux.sh.
+# HYLO_ONE_WGPU=0 builds the Blitz DOM library alone, for the released wgpu-native. See
+# ../../host/one-wgpu.
+# Needs cmake, a C compiler, cargo, libclang and curl. On Linux, run it through build-linux.sh.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repository="$(cd "$here/../../.." && pwd)"

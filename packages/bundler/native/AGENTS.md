@@ -38,13 +38,13 @@ node packages/bundler/native/licenses.mjs <key>
 node packages/bundler/native/linkage.mjs check packages/bundler/platforms/<key>/lib --key <key>
 ```
 
-`build.sh` needs cmake, a C compiler, cargo and curl. It downloads SDL3 and the `@wgpu-bun` package of the system, checks each against the SHA-256 in [versions.sh](versions.sh), and writes the libraries to `platforms/<key>/lib`. Nothing it downloads or builds is committed.
+`build.sh` needs cmake, a C compiler, cargo, libclang and curl. It downloads SDL3 and the `@wgpu-bun` package of the system, checks each against the SHA-256 in [versions.sh](versions.sh), and writes the libraries to `platforms/<key>/lib`. Nothing it downloads or builds is committed.
 
 `build-linux.sh` runs the same script in [the Steam Runtime "sniper" SDK](linux-builder.Dockerfile), pinned by digest. A library built there loads on the Steam Deck, in the Steam Linux Runtime and on distributions with glibc 2.31 or later. SDL3 loads X11, Wayland and the audio systems only when it uses them, so it starts without any of them. The window asks for X11 first and falls back to Wayland; `SDL_VIDEODRIVER=wayland` forces Wayland, which no test runs yet.
 
 `licenses.mjs` writes `THIRD-PARTY-LICENSES.txt` with the license of every Rust crate in the Blitz DOM library. The SDL3 license is copied by the build.
 
-With `HYLO_ONE_WGPU=1`, both build scripts put wgpu-native and Blitz into one library, `libwgpu_native`, and leave out `libhylo_blitz_dom`. See [one-wgpu](../../host/one-wgpu). It needs libclang: the Xcode tools and the LLVM of the Windows runners have it, and the Linux image installs it. `licenses.mjs`, `publish.mjs` and the bundler look at which of the two files the package has. `linkage/` has a record for each.
+Both build scripts put wgpu-native and Blitz into one library, `libwgpu_native`. See [one-wgpu](../../host/one-wgpu). `HYLO_ONE_WGPU=0` builds `libhylo_blitz_dom` alone instead, for the released wgpu-native. The one library needs libclang: the Xcode tools and the LLVM of the Windows runners have it, and the Linux image installs it. `licenses.mjs`, `publish.mjs` and the bundler look at which of the two files the package has. `linkage/` has a record for each.
 
 ## Linkage check
 
