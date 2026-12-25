@@ -48,3 +48,8 @@ test("a key whose text is not here yet waits", () => {
     "a+ a-",
   ]);
 });
+test("text that an input method composes types no key", () => {
+  const composing = { text: "に", caret: [1, 1] };
+  expect(order([...tap("n"), ...tap("i"), composing])).toEqual(["n+ n- i+ i- 'に'", ""]);
+  expect(order([composing, { text: "に" }])).toEqual(["'に' 'に'", ""]);
+});
