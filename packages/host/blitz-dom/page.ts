@@ -461,6 +461,7 @@ export function openPage(options: PageOptions) {
     trace?.start();
     let saved = started;
     let wait = 0;
+    let due = started;
     while (!done && performance.now() - started < seconds * 1000) {
       // While someone edits the game, an error is not the end of the session.
       if (errors.length && !options.dev) break;
@@ -480,7 +481,15 @@ export function openPage(options: PageOptions) {
       }
       await recorder?.settle();
       // Presentation waits for the display. Off screen or behind another window, pace at 60 Hz.
-      wait = offscreen || step === "skipped" ? 1000 / 60 - (performance.now() - before) : 0;
+      // Count from the time that the frame was due, so that late timers do not add up.
+      if (offscreen || step === "skipped") {
+        const now = performance.now();
+        due = Math.max(due + 1000 / 60, now);
+        wait = due - now;
+      } else {
+        due = before;
+        wait = 0;
+      }
     }
     void script;
     const elapsed = (performance.now() - started) / 1000;
