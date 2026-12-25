@@ -143,6 +143,19 @@ function checkList(): void {
   document.keyInput(true, { key: " ", code: "Space", repeat: false, ...none });
   press(document, "Escape");
   expect("Escape closes the list", "2", false, "keydown");
+  const height = (pointerType: string) => {
+    const at = { clientX: box.left + 5, clientY: box.top + 5, button: 0, buttons: 1, pointerType };
+    document.pointerInput("down", { ...at, ...none });
+    document.pointerInput("up", { ...at, ...none, buttons: 0 });
+    const found = document.querySelector("hylo-option")!.getBoundingClientRect().height;
+    press(document, "Escape");
+    return found;
+  };
+  const [mouse, touch] = [height("mouse"), height("touch")];
+  if (mouse >= 30 || touch !== 44) {
+    failed++;
+    console.error(`rows are ${mouse} px high for a mouse and ${touch} px for a finger`);
+  }
   document.close();
 }
 if (!only) checkList();

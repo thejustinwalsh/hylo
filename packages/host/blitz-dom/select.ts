@@ -94,6 +94,8 @@ export class OptionList {
     readonly select: DomElement,
     /** Gets the chosen option, or undefined when the player closed the list. */
     readonly done: (index?: number) => void,
+    /** Make the rows high enough for a finger. */
+    touch = false,
   ) {
     const document = select.ownerDocument;
     this.#at = choiceOf(select);
@@ -159,7 +161,7 @@ export class OptionList {
       const value = (name: string) =>
         (own.getPropertyValue as (name: string) => string)(name).trim();
       const look = {
-        display: "block",
+        ...(touch ? { display: "flex", "align-items": "center", "min-height": "44px" } : { display: "block" }),
         padding: `0 12px 0 ${inside ? 24 : 12}px`,
         color: value("--hylo-color") || "inherit",
         background: value("--hylo-background") || "none",
