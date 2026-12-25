@@ -18,9 +18,9 @@ shared-gpu = []
 [dependencies]
 anyrender = "=0.16.0"
 anyrender_vello_gpu = "=0.13.0"
-blitz-dom = { version = "=0.3.0-beta.8", default-features = false, features = ["custom-widget", "floats", "svg", "system-fonts", "woff"] }
+blitz-dom = { version = "=0.3.0-beta.8", default-features = false, features = ["accessibility", "complex-scripts", "custom-widget", "file-input", "floats", "scrollbars", "svg", "system-fonts", "text-transform-icu", "woff", "writing-mode"] }
 blitz-html = { version = "=0.3.0-beta.8", default-features = false }
-blitz-paint = { version = "=0.3.0-beta.8", default-features = false, features = ["custom-widget", "svg"] }
+blitz-paint = { version = "=0.3.0-beta.8", default-features = false, features = ["custom-widget", "scrollbars", "svg"] }
 blitz-traits = { version = "=0.3.0-beta.8", default-features = false }
 data-url = "=0.3.2"
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }

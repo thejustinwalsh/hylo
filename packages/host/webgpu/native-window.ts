@@ -1,4 +1,4 @@
-import { openLibrary, ptr, type Pointer } from "../runtime/bun.ts";
+import { CString, openLibrary, ptr, type Pointer } from "../runtime/bun.ts";
 import { windowLibrary } from "./host-paths.ts";
 import { asPointer } from "./ffi-pointer.ts";
 import { keyFromSdl, modifiersFromSdl, type NativeKey } from "./keys.ts";
@@ -84,7 +84,7 @@ export class NativeWindow {
   #gamepad = new Float32Array(21);
   #cursor: string | object = "default";
   #texture = new BigUint64Array(1);
-  #key = new Uint32Array(16);
+  #key = new Uint32Array(18);
   #typing = "undefined";
 
   constructor(
@@ -152,9 +152,40 @@ export class NativeWindow {
     return native.hylo_window_hidden(this.handle) !== 0;
   }
 
-  get state(): { hidden: boolean; focused: boolean; fullscreen: boolean } {
+  get state(): { hidden: boolean; focused: boolean; fullscreen: boolean; dark: boolean } {
     const bits = native.hylo_window_state(this.handle);
-    return { hidden: (bits & 1) !== 0, focused: (bits & 2) !== 0, fullscreen: (bits & 4) !== 0 };
+    const [hidden, focused, fullscreen, dark] = [1, 2, 4, 8].map((bit) => (bits & bit) !== 0);
+    return { hidden: hidden!, focused: focused!, fullscreen: fullscreen!, dark: dark! };
+  }
+
+  setTitle(title: string): void {
+    check(native.hylo_window_set_title(this.handle, ptr(Buffer.from(title + "\0"))));
+  }
+
+  /** What the player dragged over the window since the last call, in order. */
+  *drops(): Generator<{ kind: "over" | "leave" | "drop"; x: number; y: number; files: string[] }> {
+    const bits = native.hylo_window_take_drop(this.handle, ptr(this.#pointer));
+    const [x, y] = this.#pointer as unknown as [number, number];
+    if (bits & 1) yield { kind: "over", x, y, files: [] };
+    if (bits & 4)
+      yield { kind: "drop", x, y, files: this.#paths(native.hylo_window_dropped) ?? [] };
+    else if (bits & 2) yield { kind: "leave", x, y, files: [] };
+  }
+  /** Let the player choose files, of `types` such as `png` or of any type. */
+  chooseFiles(types: string[], many: boolean, folder = false): void {
+    const list = ptr(Buffer.from(types.join(";") + "\0"));
+    check(native.hylo_window_choose_files(this.handle, list, many, folder));
+  }
+  /** The files that the player chose, which can be none, or undefined until then. */
+  chosenFiles(): string[] | undefined {
+    return this.#paths(native.hylo_window_chosen);
+  }
+  #paths(read: (window: Pointer, size: Pointer) => Pointer | bigint | null): string[] | undefined {
+    const size = new BigUint64Array(1);
+    const data = asPointer(read(this.handle, ptr(size)));
+    if (!data) return undefined;
+    const length = Number(size[0]);
+    return length ? new CString(data, 0, length - 1).toString().split("\0") : [];
   }
 
   setFullscreen(on: boolean): void {
@@ -215,11 +246,12 @@ export class NativeWindow {
   }
 
   /** Take the keys received by the last pump, oldest first. */
-  *keys(): Generator<NativeKey | { text: string }> {
+  *keys(): Generator<NativeKey | { text: string; caret?: [number, number] }> {
     for (let kind; (kind = native.hylo_window_next_key(this.handle, ptr(this.#key))); ) {
-      if (kind === 2) {
-        const bytes = new Uint8Array(this.#key.buffer, 4, this.#key[0]);
-        yield { text: new TextDecoder().decode(bytes) };
+      if (kind >= 2) {
+        const text = new TextDecoder().decode(new Uint8Array(this.#key.buffer, 4, this.#key[0]));
+        const [start, length] = [this.#key[16]! | 0, this.#key[17]! | 0];
+        yield kind === 2 ? { text } : { text, caret: [start, start + Math.max(0, length)] };
         continue;
       }
       const [scancode, keycode, modifiers, down, repeat] = this.#key;

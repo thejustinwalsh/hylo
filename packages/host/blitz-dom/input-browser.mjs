@@ -1,9 +1,22 @@
 // Prints Chrome's results for input-cases.mjs as a JSON array.
 import { openChrome } from "./chrome.mjs";
-import { cases, code, page as html, setup } from "./input-cases.mjs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cases, code, files, page as html, setup } from "./input-cases.mjs";
 
 const browser = await openChrome("compare the input with Chrome");
 const page = await browser.newPage({ viewport: { width: 400, height: 500 } });
+const folder = mkdtempSync(join(tmpdir(), "hylo-input-"));
+const path = (name) => join(folder, name);
+for (const [name, content] of Object.entries(files)) writeFileSync(path(name), content);
+const devtools = await page.context().newCDPSession(page);
+let answer = [];
+page.on("filechooser", (chooser) => chooser.setFiles(answer.map(path)));
+const middle = async (id) => {
+  const { x, y, width, height } = await page.locator("#" + id).boundingBox();
+  return [x + width / 2, y + height / 2];
+};
 const out = [];
 for (const [, steps] of cases) {
   await page.goto("about:blank");
@@ -33,9 +46,29 @@ for (const [, steps] of cases) {
       await page.mouse.down();
       for (const at of to) await page.mouse.move(x + at, y + 8);
       await page.mouse.up();
+    } else if (step.choose) answer = step.choose;
+    else if (step.compose !== undefined)
+      await devtools.send("Input.imeSetComposition", {
+        text: step.compose,
+        selectionStart: step.compose.length,
+        selectionEnd: step.compose.length,
+      });
+    else if (step.commit) await devtools.send("Input.insertText", { text: step.commit });
+    else if (step.carry) {
+      const [from, ...over] = step.carry;
+      await page.mouse.move(...(await middle(from)));
+      await page.mouse.down();
+      for (const id of over) await page.mouse.move(...(await middle(id)), { steps: 1 });
+      await page.mouse.up();
+    } else if (step.dropFiles) {
+      const [x, y] = await middle(step.dropFiles);
+      const data = { items: [], files: step.files.map(path), dragOperationsMask: 1 };
+      for (const type of ["dragEnter", "dragOver", "drop"])
+        await devtools.send("Input.dispatchDragEvent", { type, x, y, data });
     } else results.push((await page.evaluate(`(() => {${code(step.run)}})()`)) ?? null);
   }
   out.push([...(await page.evaluate("eventLog")), ...results.map((value) => JSON.stringify(value))]);
 }
 await browser.close();
+rmSync(folder, { recursive: true });
 process.stdout.write(JSON.stringify(out));

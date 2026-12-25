@@ -147,6 +147,8 @@ export const eventClasses = {
   AnimationEvent: class AnimationEvent extends UiEvent {},
   CompositionEvent: class CompositionEvent extends UiEvent {},
   ClipboardEvent: class ClipboardEvent extends UiEvent {},
+  MediaQueryListEvent: class MediaQueryListEvent extends UiEvent {},
+  FormDataEvent: class FormDataEvent extends UiEvent {},
   DragEvent: class DragEvent extends UiEvent {},
   PopStateEvent: class PopStateEvent extends UiEvent {},
   HashChangeEvent: class HashChangeEvent extends UiEvent {},

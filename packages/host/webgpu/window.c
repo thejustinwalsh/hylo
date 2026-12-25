@@ -24,7 +24,16 @@
 typedef struct {
     SDL_KeyboardEvent key;
     char text[KEY_TEXT + 1];
+    // An input method still composes the text, with the caret there.
+    bool composing;
+    int32_t start, length;
 } HyloKey;
+
+// Files that the player dropped or chose. A zero byte ends each path.
+typedef struct {
+    char *data;
+    size_t size;
+} HyloPaths;
 
 enum { POINTER_MOVE = 1, POINTER_DOWN, POINTER_UP, POINTER_WHEEL, POINTER_LEAVE };
 
@@ -36,6 +45,8 @@ typedef struct {
     uint32_t buttons;
     SDL_Keymod modifiers;
 } HyloPointer;
+
+enum { DROP_OVER = 1, DROP_LEAVE = 2, DROP_FILES = 4 };
 
 typedef struct {
     SDL_Window *window;
@@ -62,11 +73,18 @@ typedef struct {
     bool gamepads_on;
     SDL_Gamepad *gamepads[GAMEPADS];
     char *clipboard;
+    uint32_t drop; // DROP_OVER, DROP_LEAVE and DROP_FILES since the last question
+    float drop_x, drop_y;
+    HyloPaths dropped;
+    HyloPaths chosen;
     SDL_Keymod pushed; // the modifiers that a scripted run holds
 } HyloWindow;
 
 static char error_text[512];
 static bool active;
+
+// What the file dialog gave. It can call back from a thread of its own.
+static void *answer;
 
 static int fail(const char *operation, const char *message) {
     SDL_snprintf(error_text, sizeof(error_text), "%s: %s", operation, message);
@@ -89,6 +107,8 @@ void hylo_window_close(HyloWindow *host) {
     hylo_surface_destroy_view(host->view);
     if (host->window) SDL_DestroyWindow(host->window);
     SDL_free(host->clipboard);
+    SDL_free(host->dropped.data);
+    SDL_free(host->chosen.data);
     for (int i = 0; i < SDL_SYSTEM_CURSOR_COUNT; ++i) SDL_DestroyCursor(host->cursors[i]);
     SDL_DestroyCursor(host->image_cursor);
     for (int i = 0; i < GAMEPADS; ++i) SDL_CloseGamepad(host->gamepads[i]);
@@ -122,6 +142,8 @@ HyloWindow *hylo_window_create(WGPUInstance instance, const char *title, int32_t
     }
     // An off-screen run stays out of the Dock and does not take the keyboard.
     if (background) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
+    // The page draws the text that an input method composes.
+    SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
     if (!hylo_surface_prepare() || !SDL_Init(SDL_INIT_VIDEO)) {
         fail("SDL_Init", SDL_GetError());
         return NULL;
@@ -163,6 +185,7 @@ static HyloKey *add_key(HyloWindow *host) {
     if (host->key_count == KEY_QUEUE) return NULL;
     HyloKey *entry = &host->keys[(host->key_head + host->key_count++) % KEY_QUEUE];
     entry->text[0] = 0;
+    entry->composing = false;
     return entry;
 }
 
@@ -179,6 +202,41 @@ static void add_text(HyloWindow *host, const char *text) {
         memcpy(entry->text, text, size);
         entry->text[size] = 0;
         text += size;
+    }
+}
+
+static void add_composed(HyloWindow *host, const SDL_TextEditingEvent *event) {
+    HyloKey *entry = add_key(host);
+    if (!entry) return;
+    SDL_utf8strlcpy(entry->text, event->text ? event->text : "", sizeof entry->text);
+    entry->composing = true;
+    entry->start = event->start;
+    entry->length = event->length;
+}
+
+static bool add_path(HyloPaths *paths, const char *path) {
+    const size_t size = SDL_strlen(path) + 1;
+    char *data = SDL_realloc(paths->data, paths->size + size);
+    if (!data) return false;
+    memcpy(data + paths->size, path, size);
+    *paths = (HyloPaths){data, paths->size + size};
+    return true;
+}
+
+static void take_drop(HyloWindow *host, const SDL_DropEvent *event) {
+    if (event->type == SDL_EVENT_DROP_BEGIN) {
+        SDL_free(host->dropped.data);
+        host->dropped = (HyloPaths){0};
+        return;
+    }
+    if (event->type == SDL_EVENT_DROP_POSITION) {
+        host->drop = (host->drop & DROP_FILES) | DROP_OVER;
+        host->drop_x = event->x;
+        host->drop_y = event->y;
+    } else if (event->type == SDL_EVENT_DROP_FILE && event->data) {
+        add_path(&host->dropped, event->data);
+    } else if (event->type == SDL_EVENT_DROP_COMPLETE) {
+        host->drop |= host->dropped.size ? DROP_FILES : DROP_LEAVE;
     }
 }
 
@@ -252,6 +310,10 @@ int32_t hylo_window_pump(HyloWindow *host) {
             if (entry) entry->key = event.key;
         } else if (event.type == SDL_EVENT_TEXT_INPUT && event.text.windowID == id) {
             add_text(host, event.text.text);
+        } else if (event.type == SDL_EVENT_TEXT_EDITING && event.edit.windowID == id) {
+            add_composed(host, &event.edit);
+        } else if (event.type >= SDL_EVENT_DROP_FILE && event.type <= SDL_EVENT_DROP_POSITION) {
+            take_drop(host, &event.drop);
         } else if ((event.type == SDL_EVENT_MOUSE_MOTION && event.motion.windowID == id) ||
                    ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
                     event.button.windowID == id) ||
@@ -337,7 +399,65 @@ uint32_t hylo_window_state(HyloWindow *host) {
     const SDL_WindowFlags flags = SDL_GetWindowFlags(host->window);
     return ((flags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) ? 1u : 0u) |
            ((flags & SDL_WINDOW_INPUT_FOCUS) ? 2u : 0u) |
-           ((flags & SDL_WINDOW_FULLSCREEN) ? 4u : 0u);
+           ((flags & SDL_WINDOW_FULLSCREEN) ? 4u : 0u) |
+           (SDL_GetSystemTheme() == SDL_SYSTEM_THEME_DARK ? 8u : 0u);
+}
+
+int32_t hylo_window_set_title(HyloWindow *host, const char *title) {
+    if (!host || !title) return fail("title", "closed window");
+    return SDL_SetWindowTitle(host->window, title) ? 1 : fail("title", SDL_GetError());
+}
+
+// What the player dragged over the window since the last call: DROP_* values, and the place.
+uint32_t hylo_window_take_drop(HyloWindow *host, float *at) {
+    if (!host || !at) return 0;
+    const uint32_t drop = host->drop;
+    host->drop = 0;
+    at[0] = host->drop_x;
+    at[1] = host->drop_y;
+    return drop;
+}
+
+// The dropped files, until the next drop.
+const char *hylo_window_dropped(HyloWindow *host, uint64_t *size) {
+    if (!host || !size) return NULL;
+    *size = host->dropped.size;
+    return host->dropped.data;
+}
+
+static void SDLCALL files_chosen(void *unused, const char *const *files, int filter) {
+    (void)unused;
+    (void)filter;
+    HyloPaths *paths = SDL_calloc(1, sizeof *paths);
+    if (!paths) return;
+    // SDL gives no list after an error. The page then hears that nothing was chosen.
+    if (!files) SDL_Log("The file dialog failed: %s", SDL_GetError());
+    for (; files && *files; files++) add_path(paths, *files);
+    HyloPaths *old = SDL_SetAtomicPointer(&answer, paths);
+    if (old) SDL_free(old->data);
+    SDL_free(old);
+}
+
+// Let the player choose files. `types` has extensions such as `png;jpg`, or nothing for all.
+int32_t hylo_window_choose_files(HyloWindow *host, const char *types, bool many, bool folder) {
+    static char pattern[512];
+    static SDL_DialogFileFilter filter = {"Files", pattern};
+    if (!host || !types) return fail("choose files", "closed window");
+    SDL_strlcpy(pattern, types, sizeof pattern);
+    if (folder) SDL_ShowOpenFolderDialog(files_chosen, NULL, host->window, NULL, many);
+    else SDL_ShowOpenFileDialog(files_chosen, NULL, host->window, &filter, *pattern ? 1 : 0, NULL, many);
+    return 1;
+}
+
+// The chosen files, until the next call. Returns NULL while the dialog is open.
+const char *hylo_window_chosen(HyloWindow *host, uint64_t *size) {
+    HyloPaths *paths = host && size ? SDL_SetAtomicPointer(&answer, NULL) : NULL;
+    if (!paths) return NULL;
+    SDL_free(host->chosen.data);
+    host->chosen = *paths;
+    SDL_free(paths);
+    *size = host->chosen.size;
+    return host->chosen.data ? host->chosen.data : "";
 }
 
 // The system may take a moment. hylo_window_state tells when it is done.
@@ -438,10 +558,12 @@ int32_t hylo_window_next_key(HyloWindow *host, uint32_t *out) {
     const HyloKey *entry = &host->keys[host->key_head];
     host->key_head = (host->key_head + 1) % KEY_QUEUE;
     --host->key_count;
-    if (entry->text[0]) {
+    if (entry->text[0] || entry->composing) {
         out[0] = (uint32_t)SDL_strlen(entry->text);
         memcpy(out + 1, entry->text, out[0]);
-        return 2;
+        out[16] = (uint32_t)entry->start;
+        out[17] = (uint32_t)entry->length;
+        return entry->composing ? 3 : 2;
     }
     const SDL_KeyboardEvent *key = &entry->key;
     out[0] = (uint32_t)key->scancode;

@@ -20,8 +20,8 @@ test("-webkit-line-clamp becomes the form that the style engine knows", () => {
   );
   assert.match(css, /\.a:focus-visible \{ display: flow-root; line-clamp: 2 -webkit-legacy \}/);
   assert.match(css, /\.b \{ display: flow-root; line-clamp: none !important \}/);
-  assert.match(css, /\.c \{ display: -webkit-box \}/);
-  assert.equal(changes.length, 2);
+  assert.match(css, /\.c \{ display: flex \}/);
+  assert.equal(changes.length, 3);
 });
 
 test("the parts of progress bars and sliders become boxes that Blitz draws", () => {

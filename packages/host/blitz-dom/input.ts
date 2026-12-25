@@ -33,13 +33,14 @@ export function documentKeyboard(document: DomDocument, window: Window, clipboar
       for (let i = 0; i < events.length; i++) {
         const event = events[i]!;
         if ("text" in event) {
-          document.textInput(event.text);
+          if (event.caret) document.composeInput(event.text, event.caret);
+          else document.textInput(event.text);
           continue;
         }
         const { down, ...key } = event;
         // The system reports the text of a key right after the key.
         const next = events[i + 1];
-        const typed = down && key.key.length === 1 && next && "text" in next ? next.text : "";
+        const typed = down && key.key.length === 1 && next && "text" in next && !next.caret ? next.text : "";
         if (typed) i++;
         document.keyInput(down, key, typed);
         copyAndPaste();

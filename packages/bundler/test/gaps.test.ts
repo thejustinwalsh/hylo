@@ -11,13 +11,16 @@ it("finds CSS that the app draws differently", () => {
   border-image: none;
   background: url(a.png) fixed;
 }
-@container (width > 9px) { li::marker { width: 5cqw } }`;
+@container (width > 9px) { li::marker { width: 5cqw } }
+.c { scroll-snap-type: x mandatory; margin-trim: none; width: --big(2) }
+@counter-style a { symbols: x }`;
   expect(found(cssGaps(css, "a.css"))).toEqual([
     "3:3 3D transforms",
     "5:3 fixed backgrounds",
-    "7:1 container queries",
     "7:28 ::marker",
-    "7:41 container query units",
+    "8:6 scroll snapping",
+    "8:56 new CSS functions",
+    "9:1 @counter-style",
   ]);
   expect(cssGaps("a { color: $red; // {\n", "a.scss")).toEqual([]);
 });
@@ -35,6 +38,7 @@ it("finds elements, and the styles and scripts of a page", () => {
 <style>
   p::first-line { color: red }
 </style><script type="module">new EventSource("a")</script>
+<input type="file"><form method="post"></form>
 <a href="b" contenteditable="false"></a><a href="b" download></a><p contenteditable></p>`;
   expect(found(htmlGaps(html, "index.html")).sort()).toEqual(
     [
@@ -43,8 +47,9 @@ it("finds elements, and the styles and scripts of a page", () => {
       "3:39 <details> without a <summary>",
       "5:3 ::first-line",
       "6:35 EventSource",
-      "7:41 a link that saves a file",
-      "7:66 contenteditable",
+      "7:20 a form with POST",
+      "8:41 a link that saves a file",
+      "8:66 contenteditable",
     ].sort(),
   );
 });

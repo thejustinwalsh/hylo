@@ -10,15 +10,19 @@ import {
 } from "../runtime/bun.ts";
 import type { IntersectionObserver } from "./intersection-observer.ts";
 import { reflectAttributes } from "./reflect.ts";
-import { type CssSheet, StyleSheets } from "./style-sheets.ts";
+import { type StyleAction, cssName, styleActions, styleDeclaration } from "./style-declaration.ts";
+import { type CssSheet, type SheetAction, sheetActions, sheetOf } from "./style-sheets.ts";
 import { NodeIterator, TreeWalker } from "./tree-walker.ts";
 import { type Point, Range, Selection } from "./selection.ts";
-import { choiceOf, chosenOf, choose, markControls, OptionList, optionAfter, optionsOf, textOf } from "./select.ts";
+import { choiceOf, chosenOf, choose, markControls, resetChoice, OptionList, optionAfter, optionsOf, textOf } from "./select.ts";
 import { Animations, KeyframeEffect, ScriptAnimation, type AnimateOptions, type Keyframes } from "./animate.ts";
 import { Dialogs, supportDialog } from "./dialog.ts";
 import { popoverKind } from "./popover.ts";
 import { matchStates } from "../dom-composition/states.mjs";
 import { meterOf, progressOf, sliderOf } from "./slider.ts";
+import { DataTransfer, dropEffects, ElementDrag, fileList, type DropEffect } from "./data-transfer.ts";
+import { MediaQueries } from "./media-queries.ts";
+import { addressOf, resetParts, typesOf } from "./forms.ts";
 import { domSymbols } from "./dom-symbols.ts";
 import { domLibrary } from "../webgpu/host-paths.ts";
 import { asPointer } from "../webgpu/ffi-pointer.ts";
@@ -36,6 +40,10 @@ function text(value: unknown): [Uint8Array, number] {
   const bytes = encoder.encode(String(value));
   return bytes.length ? [bytes, bytes.length] : [empty, 0];
 }
+const places = (path: number[]): [Uint32Array, number] => [
+  path.length ? Uint32Array.from(path) : new Uint32Array(1),
+  path.length,
+];
 const kebab = (name: string) => name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
 
 /** How to filter the picture behind a layer. The lengths are in device pixels. */
@@ -529,7 +537,6 @@ export class DomElement extends DomNode {
     else this.removeAttribute("popovertarget");
   }
   readonly nodeType = 1;
-  #style = new Map<string, string>();
   #styleProxy?: Record<string, unknown>;
   #tag?: string;
 
@@ -801,6 +808,8 @@ export class DomElement extends DomNode {
     if (this.localName === "progress") return progressOf(this).value as unknown as string;
     if (this.localName === "meter") return meterOf(this).value as unknown as string;
     if (this.isSlider) return String(this.slider.parse(this.getAttribute("value")));
+    // As in browsers, the page does not learn where the player keeps the file.
+    if (this.isFileInput) return this.#files.length ? "C:\\fakepath\\" + this.#files[0]!.name : "";
     if (this.localName === "select") return (this.multiple ? this.selectedOptions![0] : chosenOf(this))?.value ?? "";
     const value = this.getAttribute("value");
     if (value !== null) return value;
@@ -820,6 +829,11 @@ export class DomElement extends DomNode {
       this.setAttribute("value", slider.parse(value));
       return;
     }
+    if (this.isFileInput) {
+      if (String(value ?? "")) throw new DOMException("A page can only empty a file input", "InvalidStateError");
+      this.files = [];
+      return;
+    }
     if (!this.isTextField) {
       this.setAttribute("value", value);
       return;
@@ -832,6 +846,36 @@ export class DomElement extends DomNode {
         native.dom_set_value(this.ownerDocument.pointer, this.handle, ...text(wanted));
     } else if (multiline) this.textContent = wanted;
     else this.setAttribute("value", wanted);
+  }
+  get isFileInput(): boolean {
+    return this.localName === "input" && this.type === "file";
+  }
+  /** What the player chose in a file input. */
+  #files: readonly File[] = [];
+  get files(): ReturnType<typeof fileList> | null | undefined {
+    if (this.localName !== "input") return undefined;
+    return this.isFileInput ? fileList(this.#files) : null;
+  }
+  set files(files: Iterable<File> | null | undefined) {
+    if (!this.isFileInput || !files) return;
+    this.#files = [...files];
+    const names = this.#files.map((file) => file.name + "\0").join("");
+    native.dom_set_files(this.ownerDocument.pointer, this.handle, ...text(names));
+  }
+  get accept(): string {
+    return this.getAttribute("accept") ?? "";
+  }
+  set accept(value: string) {
+    this.setAttribute("accept", value);
+  }
+  /** Take the value of the page's HTML again, where Blitz has not. */
+  resetValue(): void {
+    if (this.isFileInput) this.#files = [];
+    else if (this.isSlider && this.#start !== undefined) {
+      if (this.#start === null) this.removeAttribute("value");
+      else this.setAttribute("value", this.#start);
+      this.#start = undefined;
+    } else if (this.localName === "select") resetChoice(this);
   }
   get checked(): boolean {
     const state = native.dom_checked(this.ownerDocument.pointer, this.handle);
@@ -870,11 +914,22 @@ export class DomElement extends DomNode {
     return this.querySelector("button,input,select,textarea");
   }
   get elements(): DomElement[] {
-    return this.querySelectorAll("button,input,select,textarea");
+    const controls = 'button,fieldset,input:not([type="image" i]),output,select,textarea';
+    if (this.localName !== "form") return this.querySelectorAll(controls);
+    // A control elsewhere in the page can name its form.
+    const root = this.isConnected ? this.ownerDocument : this;
+    return root.querySelectorAll(controls).filter((control) => control.form === this);
   }
   requestSubmit(submitter: DomElement | null = null): void {
-    if (this.send(makeEvent("submit", { submitter })))
-      this.ownerDocument.dialogs.submitted(this, submitter);
+    if (this.send(makeEvent("submit", { submitter }))) this.ownerDocument.sendForm(this, submitter);
+  }
+  submit(): void {
+    this.ownerDocument.sendForm(this, null);
+  }
+  reset(): void {
+    if (this.localName !== "form" || !this.send(makeEvent("reset"))) return;
+    native.dom_reset(this.ownerDocument.pointer, this.handle);
+    resetParts(this.ownerDocument, this);
   }
   #selection(): Uint32Array {
     const out = new Uint32Array(2);
@@ -920,45 +975,19 @@ export class DomElement extends DomNode {
     });
   }
   get style(): Record<string, unknown> {
-    if (this.#styleProxy) return this.#styleProxy;
-    const styles = this.#style;
-    const commit = () =>
-      this.setAttribute("style", [...styles].map(([name, value]) => `${name}:${value}`).join(";"));
-    const parse = (value: string) => {
-      styles.clear();
-      for (const rule of value.split(/;(?![^(]*\))/)) {
-        const colon = rule.indexOf(":");
-        if (colon > 0) styles.set(rule.slice(0, colon).trim(), rule.slice(colon + 1).trim());
-      }
-    };
-    parse(this.getAttribute("style") ?? "");
-    const set = (name: string, value: unknown) => {
-      if (value === "" || value == null) styles.delete(name);
-      else styles.set(name, String(value));
-      commit();
-    };
-    const property = (key: string) =>
-      key.startsWith("--") ? key : kebab(key).replace(/^webkit-/, "-webkit-");
-    const methods: Record<string, unknown> = {
-      setProperty: set,
-      removeProperty: (name: string) => set(name, ""),
-      getPropertyValue: (name: string) => styles.get(name) ?? "",
-    };
-    return (this.#styleProxy = new Proxy(methods, {
-      get: (_, key) =>
-        typeof key !== "string"
-          ? undefined
-          : key === "cssText"
-            ? (this.getAttribute("style") ?? "")
-            : (methods[key] ?? styles.get(property(key)) ?? ""),
-      set: (_, key, value) => {
-        if (key === "cssText") {
-          parse(String(value));
-          commit();
-        } else set(property(String(key)), value);
-        return true;
+    const { ownerDocument: document } = this;
+    return (this.#styleProxy ??= styleDeclaration(
+      (action, name, value) => {
+        const result = document.style(this, [], action, name, value);
+        const changes = styleActions.indexOf(action) > 3;
+        if (changes && result !== null) this.setAttribute("style", result);
+        return result;
       },
-    }));
+      (name) => document.knowsProperty(name),
+    ));
+  }
+  set style(css: unknown) {
+    this.style.cssText = css;
   }
   get innerHTML(): string {
     return this.childNodes.map(serialize).join("");
@@ -1014,7 +1043,6 @@ export class DomElement extends DomNode {
   }
 
   getBoundingClientRect() {
-    this.ownerDocument.styles.apply();
     const out = new Float64Array(4);
     native.dom_rect(this.ownerDocument.pointer, this.handle, out);
     const [x, y, width, height] = out as unknown as [number, number, number, number];
@@ -1130,7 +1158,6 @@ export class DomElement extends DomNode {
 
   #scroll(): number[] {
     const out = new Float64Array(6);
-    this.ownerDocument.styles.apply();
     native.dom_scroll(this.ownerDocument.pointer, this.handle, out);
     return [...out];
   }
@@ -1152,18 +1179,20 @@ export class DomElement extends DomNode {
   get scrollHeight() {
     return Math.round(this.#scroll()[3]!);
   }
-  /** Scrolls at once, also with `behavior: "smooth"`. The event follows with the next frame. */
-  scrollTo(x: number | { left?: number; top?: number } = {}, y?: number): void {
+  /** The event follows with the next frame. */
+  scrollTo(x: number | ScrollPlace = {}, y?: number): void {
     const [left, top] = this.#scroll() as [number, number];
-    const to = typeof x === "object" ? x : { left: x, top: y };
+    const to: ScrollPlace = typeof x === "object" ? x : { left: x, top: y };
     const { pointer } = this.ownerDocument;
-    native.dom_scroll_to(pointer, this.handle, Number(to.left ?? left), Number(to.top ?? top));
+    const how = to.behavior === "smooth" ? 2 : to.behavior === "instant" ? 1 : 0;
+    native.dom_scroll_to(pointer, this.handle, Number(to.left ?? left), Number(to.top ?? top), how);
   }
-  scrollBy(x: number | { left?: number; top?: number } = {}, y?: number): void {
-    const by = typeof x === "object" ? x : { left: x, top: y };
-    this.scrollTo(this.scrollLeft + (by.left ?? 0), this.scrollTop + (by.top ?? 0));
+  scrollBy(x: number | ScrollPlace = {}, y?: number): void {
+    const by: ScrollPlace = typeof x === "object" ? x : { left: x, top: y };
+    this.scrollTo({ ...by, left: this.scrollLeft + (by.left ?? 0), top: this.scrollTop + (by.top ?? 0) });
   }
-  scrollIntoView(options?: boolean | { block?: string; inline?: string }): void {
+  scrollIntoView(options?: boolean | { block?: string; inline?: string; behavior?: string }): void {
+    const behavior = typeof options === "object" ? options.behavior : undefined;
     const block =
       typeof options === "object" ? (options.block ?? "start") : options === false ? "end" : "start";
     const inline = (typeof options === "object" && options.inline) || "nearest";
@@ -1180,10 +1209,11 @@ export class DomElement extends DomNode {
       if (!node.scrolls()) continue;
       const outer = node.getBoundingClientRect();
       const { left, right, top, bottom } = this.getBoundingClientRect();
-      node.scrollBy(
-        distance(inline, left - outer.left, right - outer.left, outer.width),
-        distance(block, top - outer.top, bottom - outer.top, outer.height),
-      );
+      node.scrollBy({
+        left: distance(inline, left - outer.left, right - outer.left, outer.width),
+        top: distance(block, top - outer.top, bottom - outer.top, outer.height),
+        behavior,
+      });
     }
   }
   /** Whether the wheel can scroll this element. */
@@ -1228,8 +1258,7 @@ export class DomElement extends DomNode {
     );
   }
   get sheet(): CssSheet | null {
-    if (this.localName !== "style" || !this.isConnected) return null;
-    return this.ownerDocument.styles.of(this);
+    return this.localName === "style" || this.localName === "link" ? sheetOf(this) : null;
   }
   /** Vite's preload helper asks a link element for this before polyfilling. */
   get relList() {
@@ -1266,14 +1295,13 @@ export function getComputedStyle(
       ) ?? ""
     );
   };
-  return new Proxy({} as Record<string, unknown>, {
-    get: (_, key) =>
-      typeof key !== "string"
-        ? undefined
-        : key === "getPropertyValue"
-          ? value
-          : value(key === "cssFloat" ? "float" : kebab(key)),
-  });
+  const names = () =>
+    ownerDocument.read((len) => native.dom_css_names(ownerDocument.pointer, len))!.split("\n");
+  return styleDeclaration(
+    (action, name) =>
+      action === "value" ? value(name!) : action === "names" ? names().join("\n") : action === "text" ? "" : null,
+    (name) => ownerDocument.knowsProperty(name),
+  );
 }
 
 for (const name of ["min", "low", "high", "optimum"] as const)
@@ -1334,6 +1362,10 @@ const eventClass = (type: string) => {
   if (type === "wheel") return eventClasses.WheelEvent;
   if (type.startsWith("key")) return eventClasses.KeyboardEvent;
   if (/^(focus|blur)/.test(type)) return eventClasses.FocusEvent;
+  if (/^(drag|drop)/.test(type)) return eventClasses.DragEvent;
+  if (/^(copy|cut|paste)$/.test(type)) return eventClasses.ClipboardEvent;
+  if (type.startsWith("composition")) return eventClasses.CompositionEvent;
+  if (type === "submit") return eventClasses.SubmitEvent;
   if (/^(before)?input$/.test(type)) return eventClasses.InputEvent;
   if (type === "command") return eventClasses.CommandEvent;
   if (/^(before)?toggle$/.test(type)) return eventClasses.ToggleEvent;
@@ -1373,6 +1405,7 @@ function toggleBox(box: DomElement): (() => void) | undefined {
 
 const modifierBits = (e: Modifiers) =>
   Number(!!e.shiftKey) | (Number(!!e.ctrlKey) << 1) | (Number(!!e.altKey) << 2) | (Number(!!e.metaKey) << 3);
+type ScrollPlace = { left?: number | undefined; top?: number | undefined; behavior?: string | undefined };
 type Modifiers = { shiftKey?: boolean; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean };
 type PointerFields = Modifiers & {
   clientX: number;
@@ -1463,6 +1496,7 @@ export class DomDocument {
       this.notify(type, false);
       return false;
     }
+    if (type === "windowfocus" || type === "windowblur") return false;
     if (this.#list?.has(found)) return false;
     const target = this.dialogs.behind(found);
     // Blitz can focus an element that a browser does not, such as a canvas.
@@ -1490,17 +1524,30 @@ export class DomDocument {
     }
     const undo = type === "click" ? toggleBox(target) : undefined;
     const event = made ?? makeEvent(type, this.#fields(type, target, other, data));
+    if (type.startsWith("drag") && this.transfer)
+      this.transfer.start(dropEffects[native.dom_drop_effect(this.pointer, 9)]!);
     if (!target.send(event)) {
       undo?.();
+      // The page's own text goes to the clipboard.
+      if (/^(copy|cut)$/.test(type)) this.#copied = this.#clipboard!.getData("text/plain");
       return true;
+    }
+    if (type === "reset") resetParts(this, target);
+    if (type === "compositionupdate" && this.#previewing) this.#previewed(target, data);
+    // As in browsers, a file input takes files that the page does not.
+    if (target.isFileInput && !target.disabled && this.transfer?.types.includes("Files")) {
+      if (type === "dragover") return true;
+      if (type === "drop") this.#give(target, this.transfer.files);
     }
     if (undo) {
       this.#typed = { inputType: "", data: null };
       target.send(makeEvent("input"));
       target.send(makeEvent("change"));
     }
-    if (type === "submit" && this.dialogs.submitted(target, this.wrap(other) as DomElement | null))
+    if (type === "submit") {
+      this.sendForm(target, this.wrap(other) as DomElement | null);
       return true;
+    }
     if (type === "keydown" && this.dialogs.key(key!, Boolean((this.#input as KeyFields).shiftKey))) return true;
     if (type === "mousedown") {
       // A press on a part of a dialog that takes no focus gives it to the dialog.
@@ -1536,6 +1583,10 @@ export class DomDocument {
       if (/^(checkbox|radio)$/.test(target.type) && target.localName === "input") {
         if (!made && this.#clicks.count === 2 && !key)
           target.send(makeEvent("dblclick", this.#fields("dblclick", target, 0, "")));
+        return true;
+      }
+      if (target.isFileInput) {
+        void this.chooseFiles(target);
         return true;
       }
       const labelled = target.closest("label")?.control;
@@ -1598,14 +1649,17 @@ export class DomDocument {
       const key = type.startsWith("transition") ? "propertyName" : "animationName";
       return { [key]: name, elapsedTime: Number(elapsedTime), pseudoElement };
     }
-    if (/^(copy|cut|paste)$/.test(type)) return { clipboardData: { getData: () => data } };
+    if (/^(copy|cut|paste)$/.test(type)) {
+      this.#clipboard = type === "paste" ? DataTransfer.withText(data) : new DataTransfer();
+      return { clipboardData: this.#clipboard };
+    }
     if (type.startsWith("key")) {
       const charCode = type === "keypress" ? other : 0;
       // Blitz knows the keys that print no character, letters and digits.
       const keyCode = other || legacyKeyCodes[(this.#input as KeyFields).code] || 0;
       return { ...this.#input, keyCode, which: keyCode, charCode };
     }
-    if (!/^(pointer|gotpointer|lostpointer|mouse|wheel|click|auxclick|contextmenu|dblclick)/.test(type))
+    if (!/^(pointer|gotpointer|lostpointer|mouse|wheel|click|auxclick|contextmenu|dblclick|drag|drop)/.test(type))
       return {};
     const input = this.#input as PointerFields;
     const { clientX = 0, clientY = 0, button } = input;
@@ -1619,7 +1673,8 @@ export class DomDocument {
       screenY: clientY,
       button: type === "pointermove" ? -1 : Math.max(0, button ?? 0),
       detail: /click$|^mouse(down|up)$/.test(type) ? this.#clicks.count : 0,
-      relatedTarget: /(over|out|enter|leave)$/.test(type) ? this.wrap(other) : null,
+      relatedTarget: /^(pointer|mouse)(over|out|enter|leave)$/.test(type) ? this.wrap(other) : null,
+      ...(/^(drag|drop)/.test(type) && { dataTransfer: this.transfer }),
     };
     Object.defineProperties(fields, {
       offsetX: { enumerable: true, get: () => clientX - box().left },
@@ -1755,6 +1810,10 @@ export class DomDocument {
       return this.#sendLocked(names, fields);
     }
     this.#at = { x, y };
+    if (this.#drag.pointer(kind, fields)) {
+      this.#pressed = undefined;
+      return;
+    }
     if (this.#list && !this.#list.select.isConnected) this.#closeList();
     if (this.#list) {
       const inside = this.#list.pointer(kind, x, y);
@@ -1786,6 +1845,116 @@ export class DomDocument {
     );
     if (kind === "up") this.#letGo();
     if (kind === "up" || kind === "cancel") this.#pressed = undefined;
+    if (kind === "move") this.#drag.moved(fields);
+  }
+  /** What the player drags over the page. */
+  transfer: DataTransfer | undefined;
+  readonly #drag = new ElementDrag(this);
+  /** The pointer now drags something, so the page loses it. */
+  cancelPointer(at: { clientX: number; clientY: number }): void {
+    this.pointerInput("cancel", { ...at, button: 0, buttons: 0 });
+  }
+  sendDrag(source: DomElement, type: string, at: { clientX: number; clientY: number }, transfer?: DataTransfer): boolean {
+    const outer = this.#input;
+    const before = this.transfer;
+    this.#input = { ...outer, ...at, button: 0, buttons: type === "dragend" ? 0 : 1 };
+    this.transfer = transfer;
+    try {
+      return source.send(makeEvent(type, this.#fields(type, source, 0, "")));
+    } finally {
+      this.#input = outer;
+      this.transfer = before;
+    }
+  }
+  /** Move what is dragged, by the player or from outside with `files`. Returns what a drop did. */
+  dragInput(
+    kind: "over" | "leave" | "drop",
+    fields: { clientX: number; clientY: number } & Modifiers,
+    files?: readonly File[],
+  ): DropEffect {
+    const { clientX, clientY } = fields;
+    const own = this.#drag.active || !files ? this.transfer : undefined;
+    if (!own) this.transfer = DataTransfer.of(kind === "drop" ? files : undefined);
+    const transfer = this.transfer!;
+    transfer.effectChanged = (effect) =>
+      void native.dom_drop_effect(this.pointer, dropEffects.indexOf(effect));
+    let effect = 0;
+    this.#drive({ button: 0, buttons: kind === "drop" ? 0 : 1, ...fields }, () => {
+      const names = (files ?? []).map((file) => file.name + "\0").join("");
+      effect = native.dom_drag(
+        this.pointer,
+        ["over", "leave", "drop"].indexOf(kind),
+        clientX,
+        clientY,
+        modifierBits(fields),
+        ...text(names),
+        performance.now(),
+      );
+    });
+    if (files) this.transfer = undefined;
+    return dropEffects[effect]!;
+  }
+  /** Let the player choose the files of an input. */
+  async chooseFiles(input: DomElement): Promise<void> {
+    const choose = this.shell?.chooseFiles;
+    if (!choose) return console.warn("The page wants files from the player, and this run has no file dialog");
+    const folder = input.hasAttribute("webkitdirectory");
+    const files = await choose({ types: typesOf(input.accept), many: Boolean(input.multiple), folder });
+    const same = files.length === input.files!.length && files.every((file, at) => file.name === input.files![at]!.name);
+    if (files.length && !same) this.#give(input, files);
+    else input.send(new eventClasses.UIEvent("cancel", { bubbles: true }) as unknown as DomEvent);
+  }
+  #give(input: DomElement, files: readonly File[]): void {
+    input.files = input.multiple ? files : files.slice(0, 1);
+    this.#typed = { inputType: "", data: null };
+    input.send(makeEvent("input"));
+    input.send(makeEvent("change"));
+  }
+  /** The page lets a form go. In browsers, the answer replaces the page. */
+  sendForm(form: DomElement, submitter: DomElement | null): void {
+    if (this.dialogs.submitted(form, submitter) || !this.go) return;
+    const { url, method } = addressOf(form, submitter);
+    if (method === "post") console.warn("The app has one page, and cannot send a form with POST. Use fetch.");
+    else this.go(url);
+  }
+  /** Go to the address of a form, or of a link in an `<iframe>`. */
+  go?: (url: string) => void;
+  /** The title that the page has set since the last call. */
+  takeTitle(): string | null {
+    return this.read((len) => native.dom_title(this.pointer, len));
+  }
+  /** The window got or lost the keyboard. The focused element stays, but hears of it. */
+  windowFocused(on: boolean): void {
+    if (this.focused === on) return;
+    this.focused = on;
+    if (!on) {
+      void this.lockPointer(null);
+      this.#drag.end({ clientX: this.#at.x, clientY: this.#at.y }, false);
+    }
+    this.#drive({}, () => native.dom_window_focus(this.pointer, on, performance.now()));
+    const held = this.#focused;
+    for (const type of on ? ["focus", "focusin"] : ["blur", "focusout"]) held?.send(makeEvent(type));
+  }
+  /** A media query as CSS writes it, and whether it matches. */
+  media(query: string): [string, boolean] {
+    const matches = new Uint32Array(1);
+    const css = this.read((len) => native.dom_media(this.pointer, ...text(query), matches, len));
+    return [css ?? "", matches[0] === 1];
+  }
+  supportsCss(condition: string): boolean {
+    return native.dom_css_supports(this.pointer, ...text(condition));
+  }
+  /** Returns 0, or the place of the reason in `RegisterCustomPropertyResult`. */
+  registerProperty(name: string, syntax: string, inherits: boolean, initial?: string): number {
+    const value = text(initial ?? "");
+    return native.dom_register_property(
+      this.pointer, ...text(name), ...text(syntax), inherits, ...value, initial !== undefined,
+    );
+  }
+  parseMatrix(value: string): { values: number[]; is2D: boolean } | undefined {
+    const out = new Float64Array(16);
+    const kind = native.dom_matrix(this.pointer, ...text(value), out);
+    return kind ? { values: [...out], is2D: kind === 2 } : undefined;
   }
   wheelInput(fields: WheelFields): void {
     const { clientX, clientY, deltaX, deltaY } = fields;
@@ -1815,6 +1984,9 @@ export class DomDocument {
   }
   /** Text from the clipboard, or from an input method. */
   textInput(value: string, paste = false): void {
+    // Blitz ends a composition with empty text, and then takes the final text.
+    if (this.#composing && !paste) this.composeInput("", [-1, -1]);
+    this.#ending = false;
     this.#drive({}, () =>
       native.dom_text(this.pointer, ...text(value), paste, performance.now()),
     );
@@ -1826,8 +1998,49 @@ export class DomDocument {
   get wantsPaste(): boolean {
     return native.dom_wants_paste(this.pointer);
   }
+  /** Show the text that an input method composes, with the caret in it, in characters. */
+  composeInput(value: string, [start, end]: readonly [number, number]): void {
+    const bytes = (count: number) =>
+      count < 0 ? -1 : encoder.encode([...value].slice(0, count).join("")).length;
+    this.#ending = value === "" && this.#composing;
+    this.#composing = value !== "";
+    this.#previewing = true;
+    try {
+      this.#drive({}, () =>
+        native.dom_compose(this.pointer, ...text(value), bytes(start), bytes(end), performance.now()),
+      );
+    } finally {
+      this.#previewing = false;
+    }
+  }
+  #composing = false;
+  /** The composition is empty. The final text follows, or the player gave up. */
+  #ending = false;
+  #previewing = false;
+  /** Blitz shows what is composed, and tells the page only of the final text. */
+  #previewed(target: DomElement, data: string): void {
+    const typed = { inputType: "insertCompositionText", data, isComposing: true };
+    target.send(makeEvent("beforeinput", typed));
+    target.send(makeEvent("input", typed));
+  }
+  #endComposition(): void {
+    if (!this.#ending) return;
+    this.#ending = false;
+    const target = this.#focused;
+    if (target) {
+      target.send(makeEvent("compositionupdate", { data: "" }));
+      this.#previewed(target, "");
+    }
+    this.#drive({}, () => native.dom_compose(this.pointer, ...text(""), -2, -2, performance.now()));
+  }
+  /** What the page put into its `copy` or `cut` event. */
+  #clipboard?: DataTransfer;
+  #copied: string | undefined;
   /** The text that the player copied since the last call. */
   takeCopied(): string | null {
+    const copied = this.#copied;
+    this.#copied = undefined;
+    if (copied) return copied;
     return this.read((len) => native.dom_copied(this.pointer, len));
   }
   clickFromScript(target: DomElement, event: DomEvent): void {
@@ -1841,6 +2054,7 @@ export class DomDocument {
   }
   /** Send the events that scrolling, layout and animations queued. */
   flush(): void {
+    this.#endComposition();
     // As in browsers, an element that is hidden or disabled loses the focus with
     // the next frame. Its keys would still work otherwise.
     const held = this.#focused;
@@ -1859,6 +2073,8 @@ export class DomDocument {
     if (this.pointerLockElement?.isConnected === false) void this.lockPointer(null);
     if (this.fullscreenElement?.isConnected === false) void this.showFullscreen(null);
     this.#drive({}, () => native.dom_flush(this.pointer));
+    const link = this.go && this.read((len) => native.dom_navigation(this.pointer, len));
+    if (link) this.go!(link);
   }
   get activeElement(): DomElement {
     const focused = this.wrap(native.dom_focused(this.pointer)) as DomElement | null;
@@ -1921,9 +2137,34 @@ export class DomDocument {
   readonly contentType = "text/html";
   readonly currentScript = null;
   readonly doctype = { name: "html", publicId: "", systemId: "", nodeType: 10, nodeName: "html" };
-  readonly styles = new StyleSheets(this);
-  get styleSheets(): CssSheet[] {
-    return this.query("style").map((element) => element.sheet!);
+  get styleSheets(): CssSheet[] & { item(index: number): CssSheet | null } {
+    const elements = this.query("style, link[rel~=stylesheet]");
+    const sheets = elements.flatMap((element) => element.sheet ?? []);
+    return Object.assign(sheets, { item: (index: number) => sheets[index] ?? null });
+  }
+  readonly #properties = new Map<string, boolean>();
+  knowsProperty(name: string): boolean {
+    let known = this.#properties.get(name);
+    if (known === undefined)
+      this.#properties.set(name, (known = native.dom_css_known(this.pointer, ...text(name))));
+    return known;
+  }
+  /** The declarations of an element's own style, or of the rule at a path in its sheet. */
+  style(owner: DomElement, path: number[], action: StyleAction, name = "", value = ""): string | null {
+    return this.read((length) =>
+      native.dom_style(
+        this.pointer, owner.handle, ...places(path), styleActions.indexOf(action),
+        ...text(name), ...text(value), length,
+      ),
+    );
+  }
+  sheet(owner: DomElement, path: number[], action: SheetAction, css = "", index = 0): string | null {
+    return this.read((length) =>
+      native.dom_sheet(
+        this.pointer, owner.handle, ...places(path), sheetActions.indexOf(action),
+        ...text(css), index, length,
+      ),
+    );
   }
   get children(): DomNode[] {
     return this.root.children;
@@ -2057,7 +2298,11 @@ export class DomDocument {
   /** What the page asks of the window, when there is one. */
   /** Goes where a link leads. */
   follow?: (link: DomElement) => void;
-  shell?: { setFullscreen(on: boolean): void; lockPointer(on: boolean): void };
+  shell?: {
+    setFullscreen(on: boolean): void;
+    lockPointer(on: boolean): void;
+    chooseFiles?(wanted: { types: string[]; many: boolean; folder: boolean }): Promise<File[]>;
+  };
   readonly fullscreenEnabled = true;
   fullscreenElement: DomElement | null = null;
   pointerLockElement: DomElement | null = null;
@@ -2253,18 +2498,21 @@ export class DomDocument {
   cutout(element: DomElement) {
     native.dom_cutout(this.pointer, element.handle);
   }
+  readonly mediaQueries = new MediaQueries(this);
+  /** Whether the system prefers dark colors. */
+  dark = false;
   resize(pixelWidth: number, pixelHeight: number, scale: number) {
     this.height = pixelHeight / scale;
     this.width = pixelWidth / scale;
     this.#closeList();
-    native.dom_resize(this.pointer, pixelWidth, pixelHeight, scale);
+    native.dom_resize(this.pointer, pixelWidth, pixelHeight, scale, this.dark);
+    this.mediaQueries.check();
   }
   /**
    * Paint the document. Returns its number of layers, or 0 when all of their
    * pixels are current. A layer starts at each element with a `backdrop-filter`.
    */
   paint(time: number): number {
-    this.styles.apply();
     markControls(this);
     return native.dom_paint(this.pointer, time);
   }

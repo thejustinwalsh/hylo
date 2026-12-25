@@ -1,20 +1,29 @@
 // Runs input-cases.mjs in Chrome and in the native document, and compares the results.
 import { eventClasses } from "./browser-state.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DomDocument } from "./dom.ts";
+import { PageFormData } from "./forms.ts";
+import { filesAt } from "./page-files.ts";
 import { newOption } from "./select.ts";
 import { transformNativeCss } from "../dom-composition/native-css.mjs";
 // @ts-expect-error the cases are plain JavaScript, which Node also runs
-import { cases, code, page, setup } from "./input-cases.mjs";
+import { cases, code, files, page, setup } from "./input-cases.mjs";
 
-type Step = { key?: string; click?: string; button?: number; drag?: string; at?: number[]; run?: string; frame?: boolean };
+type Step = { choose?: string[]; compose?: string; commit?: string; carry?: string[]; dropFiles?: string; files?: string[]; key?: string; click?: string; button?: number; drag?: string; at?: number[]; run?: string; frame?: boolean };
 const chrome = Bun.spawnSync(["node", new URL("input-browser.mjs", import.meta.url).pathname], {
   stderr: "inherit",
 });
 const expected = JSON.parse(chrome.stdout.toString()) as string[][];
-Object.assign(globalThis, eventClasses);
+Object.assign(globalThis, eventClasses, { FormData: PageFormData });
+const folder = mkdtempSync(join(tmpdir(), "hylo-input-"));
+for (const [name, content] of Object.entries(files as Record<string, string>))
+  writeFileSync(join(folder, name), content);
 const mac = process.platform === "darwin";
 const only = Bun.argv[2];
 
+let clipboard = "";
 function press(document: DomDocument, name: string) {
   const parts = name === "+" ? ["+"] : name.split("+");
   const last = parts.at(-1)!;
@@ -23,8 +32,11 @@ function press(document: DomDocument, name: string) {
     .map((key) => (key === "ControlOrMeta" ? (mac ? "Meta" : "Control") : key));
   const flags = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
   const flag = { Shift: "shiftKey", Control: "ctrlKey", Alt: "altKey", Meta: "metaKey" } as const;
-  const send = (down: boolean, key: string, code: string) =>
+  const send = (down: boolean, key: string, code: string) => {
     document.keyInput(down, { key, code, repeat: false, ...flags });
+    clipboard = document.takeCopied() ?? clipboard;
+    if (document.wantsPaste) document.textInput(clipboard, true);
+  };
   for (const key of held) {
     flags[flag[key as keyof typeof flag]] = true;
     send(true, key, key + "Left");
@@ -43,7 +55,7 @@ function press(document: DomDocument, name: string) {
   }
 }
 
-function play(document: DomDocument, steps: Step[]): string[] {
+async function play(document: DomDocument, steps: Step[]): Promise<string[]> {
   const evaluate = (source: string) => new Function("document", source)(document) as unknown;
   evaluate(setup);
   Object.assign(globalThis, {
@@ -53,10 +65,24 @@ function play(document: DomDocument, steps: Step[]): string[] {
     },
   });
   const results: unknown[] = [];
+  let answer: string[] = [];
+  document.shell = {
+    setFullscreen() {},
+    lockPointer() {},
+    chooseFiles: async () => filesAt(answer.map((name) => join(folder, name))),
+  };
+  const middle = (id: string) => {
+    const { left, top, width, height } = document.getElementById(id)!.getBoundingClientRect();
+    return { clientX: left + width / 2, clientY: top + height / 2, ...buttons };
+  };
   const buttons = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
   for (const step of steps) {
     if (step.key) press(document, step.key);
-    else if (step.frame) document.flush();
+    else if (step.frame) {
+      document.flush();
+      // A file dialog answers later.
+      await Bun.sleep(0);
+    }
     else if (step.click) {
       const { left, top } = document.getElementById(step.click)!.getBoundingClientRect();
       const at = { clientX: left + 6, clientY: top + 8, ...buttons };
@@ -71,6 +97,21 @@ function play(document: DomDocument, steps: Step[]): string[] {
       document.pointerInput("down", { ...from!, button: 0, buttons: 1 });
       for (const at of to) document.pointerInput("move", { ...at, button: -1, buttons: 1 });
       document.pointerInput("up", { ...(to.at(-1) ?? from!), button: 0, buttons: 0 });
+    } else if (step.choose) answer = step.choose;
+    else if (step.compose !== undefined)
+      document.composeInput(step.compose, [step.compose.length, step.compose.length]);
+    else if (step.commit) document.textInput(step.commit);
+    else if (step.carry) {
+      const [from, ...over] = step.carry.map(middle);
+      document.pointerInput("move", { ...from!, button: -1, buttons: 0 });
+      document.pointerInput("down", { ...from!, button: 0, buttons: 1 });
+      for (const at of over) document.pointerInput("move", { ...at, button: -1, buttons: 1 });
+      document.pointerInput("up", { ...over.at(-1)!, button: 0, buttons: 0 });
+    } else if (step.dropFiles) {
+      const at = middle(step.dropFiles);
+      const given = filesAt(step.files!.map((name) => join(folder, name)));
+      document.dragInput("over", at, []);
+      document.dragInput("drop", at, given);
     } else results.push(evaluate(code(step.run!)) ?? null);
   }
   const { eventLog } = globalThis as unknown as { eventLog: string[] };
@@ -93,7 +134,7 @@ for (const [index, [name, steps]] of (cases as [string, Step[]][]).entries()) {
   for (const canvas of document.querySelectorAll("canvas")) document.cutout(canvas);
   let result: string[];
   try {
-    result = play(document, steps);
+    result = await play(document, steps);
   } catch (error) {
     result = [Bun.inspect(error)];
   }
@@ -140,7 +181,7 @@ function checkList(): void {
   point("up", ...row("Expert"));
   expect("a drag chooses", "Expert", false, "mousedown", "input", "change", "mouseup");
   click(box.left + 5, box.top + 5);
-  click(20, 450);
+  click(395, 440);
   expect("a click outside closes the list", "Expert", false, "mousedown", "mouseup");
   document.keyInput(true, { key: " ", code: "Space", repeat: false, ...none });
   for (const key of ["Home", "ArrowDown", "Enter"]) press(document, key);
@@ -166,4 +207,5 @@ function checkList(): void {
 if (!only) checkList();
 const count = only ? 1 : cases.length;
 console.log(`${count - failed} of ${count} input cases are the same as in Chrome`);
+rmSync(folder, { recursive: true });
 process.exit(failed ? 1 : 0);

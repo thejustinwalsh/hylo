@@ -1,4 +1,4 @@
-diff -ruN -x .cargo-ok -x *.orig a/assets/default.css b/assets/default.css
+diff -ruN -x .cargo-ok -x *.orig -x target a/assets/default.css b/assets/default.css
 --- a/assets/default.css
 +++ b/assets/default.css
 @@ -69,27 +69,34 @@
@@ -66,7 +66,7 @@ diff -ruN -x .cargo-ok -x *.orig a/assets/default.css b/assets/default.css
  }
  
  button,
-diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/document.rs b/src/document.rs
 --- a/src/document.rs
 +++ b/src/document.rs
 @@ -64,6 +64,7 @@
@@ -87,7 +87,18 @@ diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
      /// Map of `<style>` and `<link>` node IDs to their associated stylesheet
      pub(crate) nodes_to_stylesheet: BTreeMap<NodeId, DocumentStyleSheet>,
      /// Incremented whenever `nodes_to_stylesheet` changes (a stylesheet is
-@@ -567,6 +571,8 @@
+@@ -433,6 +437,10 @@
+     /// dedicated storage on the node because their style changed (populated by
+     /// the style traversal and by pseudo-element box construction).
+     pub(crate) pending_style_image_nodes: Vec<NodeId>,
++    /// How many times this resolve has started again for a changed container.
++    pub(crate) container_passes: u8,
++    /// Elements with a size `container-type`.
++    pub(crate) containers: HashSet<NodeId>,
+ 
+     // Tracks in-flight "critical" resources (e.g. stylesheets linked from the `<head>`),
+     // keyed by request id
+@@ -567,6 +575,8 @@
              animations: DocumentAnimationSet::default(),
              snapshots,
              nodes_to_id,
@@ -96,7 +107,16 @@ diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
              viewport_initialized: viewport.window_size != (0, 0),
              viewport,
              media_type,
-@@ -931,6 +937,11 @@
+@@ -614,6 +624,8 @@
+             image_cache: HashMap::new(),
+             pending_images: HashMap::new(),
+             pending_style_image_nodes: Vec::new(),
++            container_passes: 0,
++            containers: HashSet::default(),
+             pending_critical_resources: HashSet::new(),
+             controls_to_form: HashMap::new(),
+             net_provider,
+@@ -931,6 +943,11 @@
          data: DomEventData,
          timestamp: Timestamp,
      ) {
@@ -108,7 +128,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
          self.queue_event(DomEvent::new(
              target,
              data,
-@@ -1895,7 +1906,17 @@
+@@ -1895,7 +1912,17 @@
                      // Clear layout cache
                      node.clear_layout_cache();
                      node.insert_damage(ALL_DAMAGE);
@@ -126,7 +146,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
                      if is_html_img {
                          self.queue_ua_event(node_id, DomEventData::Load, timestamp);
                      }
-@@ -2136,24 +2157,29 @@
+@@ -2136,24 +2163,29 @@
      /// All elements at viewport coordinates (x, y), from topmost to bottommost,
      /// as for `document.elementsFromPoint()`.
      ///
@@ -170,7 +190,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
      }
  
      /// Walk up the tree to the nearest DOM node whose id is stable across
-@@ -2509,14 +2535,14 @@
+@@ -2509,14 +2541,14 @@
              return (None, None);
          }
          let scroll = self.viewport_scroll();
@@ -188,7 +208,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
      }
  
      /// Update hover at viewport-relative coordinates in CSS pixels.
-@@ -3529,6 +3555,67 @@
+@@ -3529,6 +3561,67 @@
              .filter(|&&child_id| self.get_node(child_id).is_some_and(|n| n.is_anonymous()))
              .nth(target_index)
              .copied()
@@ -256,7 +276,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
      }
  
      /// Check if there is an active (non-empty) text selection
-diff -ruN -x .cargo-ok -x *.orig a/src/events/mod.rs b/src/events/mod.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/events/mod.rs b/src/events/mod.rs
 --- a/src/events/mod.rs
 +++ b/src/events/mod.rs
 @@ -174,7 +174,7 @@
@@ -285,7 +305,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/events/mod.rs b/src/events/mod.rs
              handle_pointerdown(doc, target_node_id, event, timestamp);
          }
          DomEventData::MouseDown(_) => {
-diff -ruN -x .cargo-ok -x *.orig a/src/events/pointer.rs b/src/events/pointer.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/events/pointer.rs b/src/events/pointer.rs
 --- a/src/events/pointer.rs
 +++ b/src/events/pointer.rs
 @@ -237,17 +237,9 @@
@@ -407,7 +427,49 @@ diff -ruN -x .cargo-ok -x *.orig a/src/events/pointer.rs b/src/events/pointer.rs
              }
              MouseEventButton::Auxiliary | MouseEventButton::Fourth | MouseEventButton::Fifth => {
                  doc.queue_ua_event(target, DomEventData::AuxClick(event.clone()), timestamp);
-diff -ruN -x .cargo-ok -x *.orig a/src/events/queue.rs b/src/events/queue.rs
+@@ -809,38 +847,13 @@
+                 }
+                 #[cfg(feature = "file-input")]
+                 local_name!("input") if el.attr(local_name!("type")) == Some("file") => {
+-                    use crate::qual_name;
+                     //TODO: Handle accept attribute https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/accept by passing an appropriate filter
+                     let multiple = el.attr(local_name!("multiple")).is_some();
+                     let files = doc.shell_provider.open_file_dialog(multiple, None);
+-
+-                    if let Some(file) = files.first() {
+-                        el.attrs
+-                            .set(qual_name!("value", html), &file.to_string_lossy());
++                    // A dialog that the player closes changes nothing.
++                    if !files.is_empty() {
++                        doc.set_files(node_id, files);
+                     }
+-                    let text_content = match files.len() {
+-                        0 => crate::form::EMPTY_FILE_INPUT_LABEL.to_string(),
+-                        1 => files
+-                            .first()
+-                            .unwrap()
+-                            .file_name()
+-                            .unwrap_or_default()
+-                            .to_string_lossy()
+-                            .to_string(),
+-                        x => format!("{x} Files Selected"),
+-                    };
+-
+-                    if files.is_empty() {
+-                        el.special_data = SpecialElementData::None;
+-                    } else {
+-                        el.special_data = SpecialElementData::FileInput(files.into())
+-                    }
+-                    let child_label_id = doc.nodes[node_id].children[1];
+-                    let child_text_id = doc.nodes[child_label_id].children[0];
+-                    let text_data = doc.nodes[child_text_id]
+-                        .text_data_mut()
+-                        .expect("Text data not found");
+-                    text_data.content = text_content;
+                 }
+                 _ => {}
+             }
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/events/queue.rs b/src/events/queue.rs
 --- a/src/events/queue.rs
 +++ b/src/events/queue.rs
 @@ -15,18 +15,20 @@
@@ -440,7 +502,76 @@ diff -ruN -x .cargo-ok -x *.orig a/src/events/queue.rs b/src/events/queue.rs
          }
  
          if self.events.len() >= MAX_PENDING_EVENTS {
-diff -ruN -x .cargo-ok -x *.orig a/src/layout/construct.rs b/src/layout/construct.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/form.rs b/src/form.rs
+--- a/src/form.rs
++++ b/src/form.rs
+@@ -16,7 +16,7 @@
+ use style_dom::ElementState;
+ 
+ #[cfg(feature = "file-input")]
+-pub(crate) const EMPTY_FILE_INPUT_LABEL: &str = "No File Selected";
++pub(crate) const EMPTY_FILE_INPUT_LABEL: &str = "No file chosen";
+ 
+ /// https://url.spec.whatwg.org/#default-encode-set
+ const DEFAULT_ENCODE_SET: percent_encoding::AsciiSet = percent_encoding::CONTROLS
+@@ -153,24 +153,44 @@
+                 .element_data()
+                 .is_some_and(|element| element.file_data().is_some())
+             {
+-                let label_text = self.nodes[id]
+-                    .children
+-                    .get(1)
+-                    .and_then(|&label_id| self.nodes[label_id].children.first())
+-                    .copied();
+-                self.nodes[id].element_data_mut().unwrap().special_data =
+-                    crate::node::SpecialElementData::None;
+-                let mut mutator = self.mutate();
+-                mutator.clear_attribute(id, crate::qual_name!("value", html));
+-                if let Some(text_id) = label_text {
+-                    mutator.set_node_text(text_id, EMPTY_FILE_INPUT_LABEL);
+-                }
++                self.set_files(id, Vec::new());
+                 changed = true;
+             }
+         }
+         if changed {
+             self.shell_provider.request_redraw();
+         }
++    }
++
++    /// The files that the player chose for a file input.
++    #[cfg(feature = "file-input")]
++    pub fn set_files(&mut self, input: NodeId, files: Vec<std::path::PathBuf>) {
++        use crate::node::SpecialElementData;
++        let name = |file: &std::path::PathBuf| {
++            file.file_name().unwrap_or_default().to_string_lossy().into_owned()
++        };
++        let label = match files.as_slice() {
++            [] => EMPTY_FILE_INPUT_LABEL.to_string(),
++            [file] => name(file),
++            files => format!("{} files", files.len()),
++        };
++        let text = self.nodes[input]
++            .children
++            .get(1)
++            .and_then(|&label| self.nodes[label].children.first())
++            .copied();
++        let Some(element) = self.nodes[input].element_data_mut() else {
++            return;
++        };
++        element.special_data = if files.is_empty() {
++            SpecialElementData::None
++        } else {
++            SpecialElementData::FileInput(files.into())
++        };
++        if let Some(text) = text {
++            self.mutate().set_node_text(text, &label);
++        }
++        self.shell_provider.request_redraw();
+     }
+ 
+     /// Construct the form data entry list for `form_id`.
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/construct.rs b/src/layout/construct.rs
 --- a/src/layout/construct.rs
 +++ b/src/layout/construct.rs
 @@ -8,9 +8,11 @@
@@ -781,7 +912,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/construct.rs b/src/layout/construc
  }
  
  fn create_checkbox_input(doc: &mut BaseDocument, input_element_id: NodeId) {
-diff -ruN -x .cargo-ok -x *.orig a/src/layout/counters.rs b/src/layout/counters.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/counters.rs b/src/layout/counters.rs
 --- a/src/layout/counters.rs
 +++ b/src/layout/counters.rs
 @@ -0,0 +1,338 @@
@@ -1123,7 +1254,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/counters.rs b/src/layout/counters.
 +        *find(counters, &pair.name.0, owner) = pair.value;
 +    }
 +}
-diff -ruN -x .cargo-ok -x *.orig a/src/layout/damage.rs b/src/layout/damage.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/damage.rs b/src/layout/damage.rs
 --- a/src/layout/damage.rs
 +++ b/src/layout/damage.rs
 @@ -521,7 +521,7 @@
@@ -1135,7 +1266,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/damage.rs b/src/layout/damage.rs
                  }
                  node.insert_damage(ONLY_RELAYOUT);
              }
-diff -ruN -x .cargo-ok -x *.orig a/src/layout/inline/build.rs b/src/layout/inline/build.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/build.rs b/src/layout/inline/build.rs
 --- a/src/layout/inline/build.rs
 +++ b/src/layout/inline/build.rs
 @@ -85,8 +85,20 @@
@@ -1160,7 +1291,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/inline/build.rs b/src/layout/inlin
                      CaseTransform::NONE,
                  );
                  builder.push_generated_text(marker_id, &format!("{char} "));
-diff -ruN -x .cargo-ok -x *.orig a/src/layout/inline/layout.rs b/src/layout/inline/layout.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/layout.rs b/src/layout/inline/layout.rs
 --- a/src/layout/inline/layout.rs
 +++ b/src/layout/inline/layout.rs
 @@ -593,6 +593,8 @@
@@ -1214,7 +1345,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/inline/layout.rs b/src/layout/inli
                  } + padding.sum_axes();
                  let mut rect = taffy::Rect {
                      left: 0.0,
-diff -ruN -x .cargo-ok -x *.orig a/src/layout/list.rs b/src/layout/list.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/list.rs b/src/layout/list.rs
 --- a/src/layout/list.rs
 +++ b/src/layout/list.rs
 @@ -131,24 +131,16 @@
@@ -1269,7 +1400,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/list.rs b/src/layout/list.rs
  }
  
  #[cfg(test)]
-diff -ruN -x .cargo-ok -x *.orig a/src/layout/mod.rs b/src/layout/mod.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/mod.rs b/src/layout/mod.rs
 --- a/src/layout/mod.rs
 +++ b/src/layout/mod.rs
 @@ -29,6 +29,7 @@
@@ -1302,7 +1433,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/mod.rs b/src/layout/mod.rs
                                  &mut doc.font_ctx.lock().unwrap(),
                                  &mut doc.layout_ctx,
                              );
-diff -ruN -x .cargo-ok -x *.orig a/src/mutator.rs b/src/mutator.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/mutator.rs b/src/mutator.rs
 --- a/src/mutator.rs
 +++ b/src/mutator.rs
 @@ -383,6 +383,11 @@
@@ -1337,7 +1468,39 @@ diff -ruN -x .cargo-ok -x *.orig a/src/mutator.rs b/src/mutator.rs
                      | local_name!("checked")
                      | local_name!("width")
                      | local_name!("height")
-diff -ruN -x .cargo-ok -x *.orig a/src/node/custom_widget.rs b/src/node/custom_widget.rs
+@@ -1607,22 +1618,16 @@
+         }
+         #[cfg(feature = "file-input")]
+         if let ("input", Some("file")) = (tagname, type_attr) {
+-            let button_id = self.create_element(
+-                qual_name!("button", html),
+-                vec![
+-                    Attribute {
+-                        name: qual_name!("type", html),
+-                        value: "button".to_string(),
+-                    },
+-                    Attribute {
+-                        name: qual_name!("tabindex", html),
+-                        value: "-1".to_string(),
+-                    },
+-                ],
+-            );
+-            let label_id = self.create_element(qual_name!("label", html), vec![]);
++            // Names of their own, so that rules for buttons and labels do not match them.
++            let part = |name: &str| QualName::new(None, ns!(html), LocalName::from(name));
++            let button_id = self.create_element(part("hylo-file-button"), vec![]);
++            let label_id = self.create_element(part("hylo-file-label"), vec![]);
+             let text_id = self.create_text_node(crate::form::EMPTY_FILE_INPUT_LABEL);
+-            let button_text_id = self.create_text_node("Browse");
++            let multiple = self.doc.nodes[target_id]
++                .element_data()
++                .is_some_and(|el| el.has_attr(local_name!("multiple")));
++            let button_text_id =
++                self.create_text_node(if multiple { "Choose Files" } else { "Choose File" });
+             self.append_children(target_id, &[button_id, label_id]);
+             self.append_children(label_id, &[text_id]);
+             self.append_children(button_id, &[button_text_id]);
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/custom_widget.rs b/src/node/custom_widget.rs
 --- a/src/node/custom_widget.rs
 +++ b/src/node/custom_widget.rs
 @@ -107,6 +107,14 @@
@@ -1355,10 +1518,27 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/custom_widget.rs b/src/node/custom_w
      /// Handle input events (mouse, keyboard, etc)
      ///
      /// A drag over the widget is refused unless the widget sets the `dropEffect` of the
-diff -ruN -x .cargo-ok -x *.orig a/src/node/element.rs b/src/node/element.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/element.rs b/src/node/element.rs
 --- a/src/node/element.rs
 +++ b/src/node/element.rs
-@@ -764,7 +764,7 @@
+@@ -149,6 +149,8 @@
+     pub final_layout: Layout,
+     pub scroll_offset: crate::Point<f64>,
+     pub scrollable_overflow: KurboRect,
++    /// The content box that container queries see, for an element with a size `container-type`.
++    pub container_size: Option<taffy::Size<f32>>,
+     /// The writing mode this node's layout algorithm ran in (the root takes it from `<body>`),
+     /// recorded by the layout pass for CSSOM geometry lookups.
+     #[cfg(feature = "writing-mode")]
+@@ -163,6 +165,7 @@
+             final_layout: Layout::new(),
+             scroll_offset: crate::Point::ZERO,
+             scrollable_overflow: KurboRect::ZERO,
++            container_size: None,
+             #[cfg(feature = "writing-mode")]
+             writing_mode: stylo_taffy::WritingMode::empty(),
+         }
+@@ -764,7 +767,7 @@
              .find(|attr| attr.name.expanded() == nsname!("style"));
          self.style_attribute = style.map(|attr| {
              ServoArc::new(guard.wrap(parse_style_attribute(
@@ -1367,7 +1547,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/element.rs b/src/node/element.rs
                  url_extra_data,
                  None,
                  QuirksMode::NoQuirks,
-@@ -1203,4 +1203,31 @@
+@@ -1203,4 +1206,31 @@
          assert_eq!(data.scroll_offset, 0.0);
          assert_eq!(bubbled, -50.0);
      }
@@ -1399,7 +1579,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/element.rs b/src/node/element.rs
 +    });
 +    declarations.collect::<Vec<_>>().join(";").into()
  }
-diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/node.rs b/src/node/node.rs
 --- a/src/node/node.rs
 +++ b/src/node/node.rs
 @@ -4,7 +4,8 @@
@@ -1833,10 +2013,10 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
                          union(&mut line_rect, x0, y0, x1, y1);
                      }
                      PositionedLayoutItem::InlineBox(inline_box) => {
-diff -ruN -x .cargo-ok -x *.orig a/src/node/serialize.rs b/src/node/serialize.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/serialize.rs b/src/node/serialize.rs
 --- a/src/node/serialize.rs
 +++ b/src/node/serialize.rs
-@@ -169,9 +169,122 @@
+@@ -169,9 +169,137 @@
              skip_root_background: true,
          };
          self.write_outer_html_in_style(&mut output, opts, 0);
@@ -1894,7 +2074,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/serialize.rs b/src/node/serialize.rs
 +    /// element in a `<symbol>` inherits from the `<use>` instead.
 +    fn svg_paint_declarations(&self, is_root: bool, resolve_current_color: bool) -> String {
 +        use style::properties::{ComputedValues, LonghandId};
-+        const PROPERTIES: [LonghandId; 10] = [
++        const PROPERTIES: [LonghandId; 25] = [
 +            LonghandId::Fill,
 +            LonghandId::FillOpacity,
 +            LonghandId::FillRule,
@@ -1905,6 +2085,21 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/serialize.rs b/src/node/serialize.rs
 +            LonghandId::StrokeLinejoin,
 +            LonghandId::StrokeDasharray,
 +            LonghandId::StrokeDashoffset,
++            LonghandId::StrokeMiterlimit,
++            LonghandId::StopColor,
++            LonghandId::StopOpacity,
++            LonghandId::FloodColor,
++            LonghandId::FloodOpacity,
++            LonghandId::LightingColor,
++            LonghandId::ClipRule,
++            LonghandId::PaintOrder,
++            LonghandId::ShapeRendering,
++            LonghandId::TextAnchor,
++            LonghandId::VectorEffect,
++            LonghandId::ColorInterpolationFilters,
++            LonghandId::FontSize,
++            LonghandId::FontWeight,
++            LonghandId::FontStyle,
 +        ];
 +        let value = |style: &ComputedValues, property: LonghandId| {
 +            let mut value = String::new();
@@ -1959,7 +2154,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/serialize.rs b/src/node/serialize.rs
      fn write_outer_html_in_style(&self, writer: &mut String, opts: SerializeOpts, nesting: usize) {
          const INDENT: &str = "  ";
          let style = opts.style;
-@@ -246,6 +359,37 @@
+@@ -246,6 +374,37 @@
                      }
                  }
  
@@ -1997,7 +2192,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/serialize.rs b/src/node/serialize.rs
                  let mut declared_prefixes = Vec::new();
                  for attr in data.attrs() {
                      if opts.skip_root_transform
-@@ -273,22 +417,28 @@
+@@ -273,22 +432,28 @@
                      } else {
                          encode_quoted_attribute_to_string(&attr.value, writer);
                      }
@@ -2035,7 +2230,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/serialize.rs b/src/node/serialize.rs
                  }
                  if !has_children {
                      writer.push_str(" /");
-diff -ruN -x .cargo-ok -x *.orig a/src/node/text.rs b/src/node/text.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/text.rs b/src/node/text.rs
 --- a/src/node/text.rs
 +++ b/src/node/text.rs
 @@ -34,6 +34,8 @@
@@ -2090,10 +2285,18 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/text.rs b/src/node/text.rs
      }
  
      /// Returns the CSS-pixel offset that centers a single line in the content box.
-diff -ruN -x .cargo-ok -x *.orig a/src/resolve.rs b/src/resolve.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/resolve.rs b/src/resolve.rs
 --- a/src/resolve.rs
 +++ b/src/resolve.rs
-@@ -114,6 +114,8 @@
+@@ -5,6 +5,7 @@
+ use std::cell::RefCell;
+ 
+ use debug_timer::debug_timer;
++use style::{data::ElementData as StyloElementData, invalidation::element::restyle_hints::RestyleHint};
+ use kurbo::{Affine, Rect};
+ use parley::LayoutContext;
+ 
+@@ -114,6 +115,8 @@
              timer.record_time("mark_all");
          }
  
@@ -2102,7 +2305,85 @@ diff -ruN -x .cargo-ok -x *.orig a/src/resolve.rs b/src/resolve.rs
          // Propagate damage flags (from mutation and restyles) up and down the tree
          self.propagate_damage_flags(root_node_id);
          timer.record_time("damage");
-diff -ruN -x .cargo-ok -x *.orig a/src/stylo/dom.rs b/src/stylo/dom.rs
+@@ -158,6 +161,15 @@
+         self.clear_damage_and_dirty_flags(doc_node_id);
+         timer.record_time("c_damage");
+ 
++        // Container queries depend on the layout that was just made. A container inside
++        // another can need one more pass each. The limit stops sizes that never settle.
++        if self.container_passes < 8 && self.container_sizes_changed() {
++            self.container_passes += 1;
++            self.resolve_at_frame_time();
++            self.container_passes -= 1;
++            return;
++        }
++
+         // Re-resolve the hover node from the pointer position against the fresh
+         // layout. This must run *after* the damage/dirty flags are cleared
+         // above, so that the restyle hint and ancestor `dirty_descendants`
+@@ -196,6 +208,61 @@
+         timer.record_time("subdocs");
+ 
+         timer.print_times(&format!("Resolve({}): ", self.id()));
++    }
++
++    /// Make the styles of a subtree new, as if it had just been inserted.
++    fn forget_styles(&mut self, id: NodeId) {
++        let node = &mut self.nodes[id];
++        if node.try_stylo_element_data_mut().and_then(|data| data.get_mut()).is_none() {
++            return;
++        }
++        let mut data = StyloElementData { damage: ALL_DAMAGE, ..Default::default() };
++        data.hint = RestyleHint::restyle_subtree();
++        *node.stylo_element_data_mut().ensure_init_mut() = data;
++        node.mark_ancestors_dirty();
++        node.set_dirty_descendants();
++        node.mark_damaged();
++        for child in node.children.clone() {
++            self.forget_styles(child);
++        }
++    }
++
++    /// Record the sizes that container queries see. Elements in a container whose size changed
++    /// get new styles, and the result is `true`.
++    fn container_sizes_changed(&mut self) -> bool {
++        let mut changed = false;
++        let mut containers = std::mem::take(&mut self.containers);
++        containers.retain(|&id| {
++            let Some(node) = self.nodes.get_mut(id) else {
++                return false;
++            };
++            let is_container = node.primary_styles().is_some_and(|style| {
++                style.get_box().container_type.is_size_container_type()
++            });
++            if !is_container {
++                node.layout_data_mut().container_size = None;
++                return false;
++            }
++            let layout = node.final_layout();
++            let size = layout.content_box_size();
++            let old = node.layout_data_mut().container_size.replace(size);
++            if old != Some(size) {
++                let children = node.children.clone();
++                for child in children {
++                    // Styles made before the size was known are not a state to animate from.
++                    if old.is_none() {
++                        self.forget_styles(child);
++                    } else {
++                        self.nodes[child].set_restyle_hint(RestyleHint::restyle_subtree());
++                    }
++                    changed = true;
++                }
++                self.nodes[id].set_restyle_hint(RestyleHint::RESTYLE_SELF);
++            }
++            true
++        });
++        self.containers = containers;
++        changed
+     }
+ 
+     fn resolve_transforms(&mut self, node_id: NodeId, resolve_all: bool) -> Rect {
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/dom.rs b/src/stylo/dom.rs
 --- a/src/stylo/dom.rs
 +++ b/src/stylo/dom.rs
 @@ -291,7 +291,9 @@
@@ -2116,7 +2397,29 @@ diff -ruN -x .cargo-ok -x *.orig a/src/stylo/dom.rs b/src/stylo/dom.rs
              NonTSPseudoClass::Fullscreen => false,
              NonTSPseudoClass::Hover => self.element_state().contains(ElementState::HOVER),
              NonTSPseudoClass::Indeterminate => false,
-diff -ruN -x .cargo-ok -x *.orig a/src/stylo/prefs.rs b/src/stylo/prefs.rs
+@@ -710,10 +712,18 @@
+ 
+     fn query_container_size(
+         &self,
+-        _display: &style::values::specified::Display,
++        display: &style::values::specified::Display,
+     ) -> euclid::default::Size2D<Option<app_units::Au>> {
+-        // FIXME: Implement container queries. For now this effectively disables them without panicking.
+-        Default::default()
++        if display.is_none() || display.is_contents() || display.is_inline_flow() {
++            return Default::default();
++        }
++        match self.layout_data().container_size {
++            Some(size) => euclid::default::Size2D::new(
++                Some(app_units::Au::from_f32_px(size.width)),
++                Some(app_units::Au::from_f32_px(size.height)),
++            ),
++            None => Default::default(),
++        }
+     }
+ 
+     fn each_custom_state<F>(&self, _callback: F)
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/prefs.rs b/src/stylo/prefs.rs
 --- a/src/stylo/prefs.rs
 +++ b/src/stylo/prefs.rs
 @@ -31,6 +31,7 @@
@@ -2127,7 +2430,60 @@ diff -ruN -x .cargo-ok -x *.orig a/src/stylo/prefs.rs b/src/stylo/prefs.rs
          style_config::set_pref!("layout.css.masking.enabled", true);
          style_config::set_pref!("layout.css.math-properties.enabled", true);
          style_config::set_pref!("layout.css.motion-path.enabled", true);
-diff -ruN -x .cargo-ok -x *.orig a/src/traversal.rs b/src/traversal.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/traversal.rs b/src/stylo/traversal.rs
+--- a/src/stylo/traversal.rs
++++ b/src/stylo/traversal.rs
+@@ -74,6 +74,7 @@
+         let token = RecalcStyle::pre_traverse(root, &context);
+ 
+         let mut nodes_needing_style_image_flush = Vec::new();
++        let mut containers = Vec::new();
+         if token.should_traverse() {
+             // Style the elements, resolving their data
+             let mut traverser = RecalcStyle::new(context);
+@@ -89,6 +90,7 @@
+             style::driver::traverse_dom(&traverser, token, rayon_pool);
+             nodes_needing_style_image_flush =
+                 std::mem::take(traverser.nodes_needing_style_image_flush.get_mut().unwrap());
++            containers = std::mem::take(traverser.containers.get_mut().unwrap());
+             // A subtree that becomes `display: none` skips the out-of-flow pass.
+             // Clear its hoisted lists so rounding won't visit boxes from the
+             // last visible layout that have lost their styles or been removed.
+@@ -98,6 +100,7 @@
+         }
+         self.pending_style_image_nodes
+             .extend(nodes_needing_style_image_flush);
++        self.containers.extend(containers);
+ 
+         for opaque in self.snapshots.keys() {
+             let id = NodeId::from_u64(opaque.id() as u64);
+@@ -197,6 +200,7 @@
+     /// dedicated storage on the node (see `flush_image_layers_from_style`)
+     /// because their style changed during this traversal.
+     nodes_needing_style_image_flush: Mutex<Vec<NodeId>>,
++    containers: Mutex<Vec<NodeId>>,
+     newly_hidden_nodes: Mutex<Vec<NodeId>>,
+ }
+ 
+@@ -205,6 +209,7 @@
+         RecalcStyle {
+             context,
+             nodes_needing_style_image_flush: Mutex::new(Vec::new()),
++            containers: Mutex::new(Vec::new()),
+             newly_hidden_nodes: Mutex::new(Vec::new()),
+         }
+     }
+@@ -236,6 +241,9 @@
+             );
+             if let Some(style) = data.styles.get_primary() {
+                 el.record_out_of_flow(style);
++                if style.get_box().container_type.is_size_container_type() {
++                    self.containers.lock().unwrap().push(el.id);
++                }
+             }
+ 
+             if !data.damage.is_empty() {
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/traversal.rs b/src/traversal.rs
 --- a/src/traversal.rs
 +++ b/src/traversal.rs
 @@ -107,16 +107,17 @@

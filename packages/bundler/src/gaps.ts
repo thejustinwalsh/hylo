@@ -6,6 +6,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import postcss from "postcss";
 import ts from "typescript";
+import { atRules, declarations, pseudoElements } from "./css-gaps.ts";
 import { soundGaps } from "./sounds.ts";
 import { missingApis, missingMethods } from "./missing-apis.ts";
 
@@ -40,99 +41,6 @@ const reporter =
       advice,
     });
 
-const declarations: readonly (readonly [RegExp, RegExp, string, string])[] = [
-  [
-    /^grid-template(-columns|-rows)?$|^grid$/,
-    /\bsubgrid\b/,
-    "subgrid",
-    "The element gets tracks of its own. Repeat the parent's track sizes.",
-  ],
-  [
-    /^container(-type|-name)?$/,
-    /^(?!none$|normal$)/,
-    "container queries",
-    "Rules in @container never apply. Use @media, or a class.",
-  ],
-  [
-    /./,
-    /\d(cqw|cqh|cqi|cqb|cqmin|cqmax)\b/,
-    "container query units",
-    "They measure the window. Use %, vw or vh.",
-  ],
-  [
-    /^(-webkit-)?transform$|^rotate$/,
-    /\b(rotate[xy]|rotate3d|matrix3d|perspective)\(|^[xy]\s+-?[\d.]/i,
-    "3D transforms",
-    "The element is drawn flat. Use a 2D transform such as scaleX().",
-  ],
-  [
-    /^(-webkit-)?border-image(-source)?$/,
-    /^(?!none$|initial$|unset$)/,
-    "border-image",
-    "The image is not drawn. Use a background on a wrapper.",
-  ],
-  [
-    /^background-blend-mode$/,
-    /^(?!normal$)/,
-    "background-blend-mode",
-    "The layers are not blended. Put them in separate elements with mix-blend-mode.",
-  ],
-  [
-    /^background(-attachment)?$/,
-    /\bfixed\b/,
-    "fixed backgrounds",
-    "The background moves with its element. Put it on a fixed element.",
-  ],
-  [
-    /^-webkit-text-stroke(-width)?$/,
-    /^(?!0(px)?$)/,
-    "-webkit-text-stroke",
-    "The outline is not drawn. Use text-shadow.",
-  ],
-  [
-    /^writing-mode$/,
-    /^(vertical|sideways)-/,
-    "vertical text",
-    "The text stays horizontal. Rotate the element.",
-  ],
-  [
-    /^(-webkit-)?(backdrop-)?filter$/,
-    /\burl\(/,
-    "a filter from an SVG",
-    "The filter does nothing. Use CSS filter functions.",
-  ],
-  [
-    /^offset-path$/,
-    /^(?!none$)/,
-    "offset-path",
-    "The element does not move along the path. Animate its transform.",
-  ],
-  [
-    /^(background|background-image|content|list-style|list-style-image|cursor)$/,
-    /\bimage-set\(/,
-    "image-set()",
-    "The image is not drawn. Use url().",
-  ],
-  [
-    /^cursor$/,
-    /\burl\([^)]*(\.(svg|cur|ani)\b|image\/svg)/,
-    "a cursor from an SVG, CUR or ANI file",
-    "The pointer has the shape that follows the image. Use a PNG file.",
-  ],
-  [
-    /^(anchor-name|position-anchor|position-area)$/,
-    /^(?!none$|auto$)/,
-    "anchor positioning",
-    "The element is not placed. Use absolute positions in a common parent.",
-  ],
-];
-
-const pseudoElements: Record<string, string> = {
-  "first-letter": "The first letter looks like the rest. Wrap it in a span.",
-  "first-line": "The first line looks like the rest. Wrap it in a span.",
-  marker: "The marker keeps the color of the text. Draw it with ::before.",
-};
-
 /** Gaps of a style sheet. One that cannot be parsed, such as Sass with its own syntax, has none. */
 export function cssGaps(css: string, place: Place | string): Gap[] {
   const gaps: Gap[] = [];
@@ -156,10 +64,17 @@ export function cssGaps(css: string, place: Place | string): Gap[] {
       if (name === "content" && /\burl\(/.test(node.value) && !/:(before|after)\b/i.test(selector))
         report(line, column, "an image in content", replaced);
     } else if (node.type === "rule") {
-      for (const [, name] of node.selector.matchAll(/::?(first-letter|first-line|marker)\b/gi))
-        report(line, column, "::" + name!.toLowerCase(), pseudoElements[name!.toLowerCase()]!);
-    } else if (node.type === "atrule" && node.name.toLowerCase() === "container")
-      report(line, column, "container queries", declarations[1]![3]);
+      for (const [, name] of node.selector.matchAll(/::?([a-z-]+)/gi)) {
+        const part = /^view-transition-/i.test(name!) ? "view-transition" : name!.toLowerCase();
+        if (Object.hasOwn(pseudoElements, part))
+          report(line, column, "::" + part, pseudoElements[part]!);
+      }
+    } else if (node.type === "atrule") {
+      const name = node.name.toLowerCase();
+      if (Object.hasOwn(atRules, name)) report(line, column, ...atRules[name]!);
+      if (name === "container" && /scroll-state\(/.test(node.params))
+        report(line, column, "scroll-state queries", "Their rules never apply.");
+    }
   });
   return gaps;
 }
@@ -168,12 +83,15 @@ const replaced = "The element shows its own content. Use an img element, or ::be
 const notDrawn = "The app does not draw it.";
 const elements: Record<string, string> = {
   video: notDrawn + " Use an image, or draw the scene in the canvas.",
-  iframe: notDrawn + " Open the page with a link.",
+  iframe: "It shows a document without its scripts. Open the page with a link.",
 };
 const inputs: Record<string, string> = {
   color: notDrawn + " Use buttons.",
   date: notDrawn + " Use a text field.",
-  file: "It cannot choose a file.",
+  "datetime-local": notDrawn + " Use a text field.",
+  month: notDrawn + " Use a text field.",
+  time: notDrawn + " Use a text field.",
+  week: notDrawn + " Use a text field.",
 };
 
 function elementGap(
@@ -245,6 +163,8 @@ export function htmlGaps(source: string, place: Place | string): Gap[] {
       reporter(at, gaps)(1, 1, "contenteditable", "Nobody can type in it. Use a text area.");
     if (name === "a" && attribute("download") !== undefined)
       reporter(at, gaps)(1, 1, "a link that saves a file", "The app cannot save the file.");
+    if (name === "form" && attribute("method")?.toLowerCase() === "post")
+      reporter(at, gaps)(1, 1, "a form with POST", "Nothing is sent. Send its data with fetch.");
     const gap = elementGap(name, attribute);
     if (gap) reporter(at, gaps)(1, 1, ...gap);
     const style = attribute("style");

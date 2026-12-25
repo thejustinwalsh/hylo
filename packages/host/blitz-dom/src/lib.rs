@@ -22,6 +22,7 @@ use blitz_dom::{ NodeData,
 use blitz_html::{HtmlDocument, HtmlProvider};
 use blitz_paint::paint_scene;
 use blitz_traits::{
+    navigation::{NavigationOptions, NavigationProvider},
     net::{Bytes, NetHandler, NetProvider, Request, Url},
     shell::{ColorScheme, Viewport},
     time::Timestamp,
@@ -36,12 +37,16 @@ use parley_web::{Affinity, TextEditorDriver};
 use style_dom::ElementState;
 
 mod backdrop;
+#[macro_use]
+mod api;
+mod cssom;
 mod events;
 mod filters;
 mod renderer;
+mod style_settings;
 #[cfg(feature = "shared-gpu")]
 mod shared;
-use blitz_traits::events::BlitzPointerId;
+use blitz_traits::events::{BlitzDataTransferArc, BlitzPointerId};
 use events::{Listener, Shell};
 use backdrop::{Backdrop, Layer};
 use filters::Filters;
@@ -172,6 +177,9 @@ pub struct Dom {
     text: String,
     listener: Option<Listener>,
     shell: Arc<Shell>,
+    links: Arc<Links>,
+    /// What the player drags over the page.
+    drag: Option<BlitzDataTransferArc>,
     /// Whether the player last used the keyboard, so that focus shows.
     keyboard: bool,
     hole: Hole,
@@ -191,6 +199,21 @@ unsafe fn str_arg<'a>(ptr: *const u8, len: usize) -> &'a str {
     }
     // SAFETY: the caller passes a live buffer of `len` bytes for this call.
     std::str::from_utf8(unsafe { std::slice::from_raw_parts(ptr, len) }).unwrap_or("")
+}
+
+/// Paths that each end with a zero byte.
+fn file_paths(text: &str) -> Vec<PathBuf> {
+    text.split_terminator('\0').map(PathBuf::from).collect()
+}
+
+/// The links that pages in an `<iframe>` follow. JavaScript follows those of the page itself.
+#[derive(Default)]
+struct Links(Mutex<Option<String>>);
+
+impl NavigationProvider for Links {
+    fn navigate_to(&self, options: NavigationOptions) {
+        *self.0.lock().unwrap() = Some(options.url.to_string());
+    }
 }
 
 /// The byte offset of an offset in UTF-16 units.
@@ -257,7 +280,7 @@ impl Dom {
         let mut hit = self.doc.hit(x, y).map(|hit| hit.node_id);
         while let Some(id) = hit {
             let Some(node) = self.doc.get_node(id) else { return 0 };
-            if node.is_element() && !node.is_anonymous() {
+            if node.is_element() && !node.is_anonymous() && !events::is_part(node) {
                 return self.hold(id);
             }
             hit = node.parent;
@@ -363,15 +386,14 @@ pub unsafe extern "C" fn dom_new(
         .ok()
         .and_then(|url| url.to_file_path().ok())
         .and_then(|page| page.parent()?.canonicalize().ok());
-    // Selectors that Blitz can match but leaves off.
-    style_config::set_pref!("layout.css.has-selector.enabled", true);
-    style_config::set_pref!("layout.css.nth-child-of.enabled", true);
-    style_config::set_pref!("layout.css.at-scope.enabled", true);
+    style_settings::switch_on();
     let shell = Arc::new(Shell::default());
+    let links = Arc::new(Links::default());
     let loaded = Arc::new(AtomicBool::new(false));
     let config = DocumentConfig {
         shell_provider: Some(shell.clone()),
-        viewport: Some(Viewport::new(width, height, scale, ColorScheme::Dark)),
+        navigation_provider: Some(links.clone()),
+        viewport: Some(Viewport::new(width, height, scale, ColorScheme::Light)),
         html_parser_provider: Some(Arc::new(HtmlProvider)),
         net_provider: Some(Arc::new(PageFiles { root, loaded: loaded.clone() })),
         base_url: (!base.is_empty()).then(|| base.to_owned()),
@@ -398,6 +420,8 @@ pub unsafe extern "C" fn dom_new(
         text: String::new(),
         listener: None,
         shell,
+        links,
+        drag: None,
         keyboard: true,
         hole: Hole::default(),
     }))
@@ -438,23 +462,6 @@ pub unsafe extern "C" fn image_free(pixels: *mut u8, len: usize) {
     drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(pixels, len)) });
 }
 
-// Every function below requires a live pointer from `dom_new` and readable
-// string arguments. Unknown handles are ignored.
-macro_rules! api {
-    ($($(#[$meta:meta])* fn $name:ident($dom:ident $(, $arg:ident: $ty:ty)*) $(-> $ret:ty)? $body:block)*) => {$(
-        $(#[$meta])*
-        ///
-        /// # Safety
-        /// See the note above the `api` macro.
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name(dom: *mut Dom $(, $arg: $ty)*) $(-> $ret)? {
-            #[allow(unused_variables)]
-            let $dom = unsafe { &mut *dom };
-            $body
-        }
-    )*};
-}
-
 api! {
     fn dom_release(dom, handle: u32) {
         if let Some(node) = dom.nodes.remove(&handle) {
@@ -463,11 +470,12 @@ api! {
         }
     }
 
-    fn dom_resize(dom, width: u32, height: u32, scale: f32) {
+    fn dom_resize(dom, width: u32, height: u32, scale: f32, dark: bool) {
         dom.size = (width, height);
         dom.scale = scale;
         dom.layers.clear();
-        dom.doc.set_viewport(Viewport::new(width, height, scale, ColorScheme::Dark));
+        let scheme = if dark { ColorScheme::Dark } else { ColorScheme::Light };
+        dom.doc.set_viewport(Viewport::new(width, height, scale, scheme));
         if let Some(renderer) = &mut dom.renderer {
             renderer.resize(width, height);
         }
@@ -660,6 +668,8 @@ api! {
     fn dom_query_first(dom, scope: u32, selector: *const u8, len: usize) -> u32 {
         let scope = dom.node(scope).unwrap_or(dom.doc.root_node().id);
         match dom.doc.query_selector_in(scope, unsafe { str_arg(selector, len) }) {
+            // Nothing follows a part of a file input that the page could mean instead.
+            Ok(Some(found)) if dom.doc.get_node(found).is_some_and(events::is_part) => 0,
             Ok(found) => found.map_or(0, |node| dom.hold(node)),
             Err(_) => u32::MAX,
         }
@@ -679,7 +689,9 @@ api! {
     /// Skips what is not an element with `elements`.
     fn dom_near(dom, handle: u32, place: u32, elements: bool) -> u32 {
         let Some(node) = dom.node(handle).and_then(|node| dom.doc.get_node(node)) else { return 0 };
-        let fits = |node: &&blitz_dom::Node| !elements || node.is_element();
+        let fits = |node: &&blitz_dom::Node| {
+            (!elements || node.is_element()) && !events::is_part(node)
+        };
         let child = |id: &NodeId| dom.doc.get_node(*id);
         let found = match place {
             0 => node.children.iter().filter_map(child).find(fits),
@@ -699,7 +711,8 @@ api! {
     /// Write up to `capacity` child handles and return the child count.
     fn dom_children(dom, handle: u32, out: *mut u32, capacity: usize) -> usize {
         let Some(node) = dom.node(handle) else { return 0 };
-        let children = dom.doc.mutate().child_ids(node);
+        let mut children = dom.doc.mutate().child_ids(node);
+        children.retain(|child| dom.doc.get_node(*child).is_none_or(|child| !events::is_part(child)));
         if children.len() <= capacity {
             for (index, child) in children.iter().enumerate() {
                 let child = dom.hold(*child);
@@ -717,6 +730,8 @@ api! {
         let Ok(found) = dom.doc.query_selector_all_in(scope, unsafe { str_arg(selector, len) }) else {
             return usize::MAX;
         };
+        let mut found = found;
+        found.retain(|node| dom.doc.get_node(*node).is_none_or(|node| !events::is_part(node)));
         for (index, node) in found.iter().take(capacity).enumerate() {
             let handle = dom.hold(*node);
             // SAFETY: the caller supplies `capacity` words.
@@ -776,10 +791,15 @@ api! {
         unsafe { std::slice::from_raw_parts_mut(out, 6) }.copy_from_slice(&values);
     }
 
-    fn dom_scroll_to(dom, handle: u32, x: f64, y: f64) {
+    /// `behavior` is 0 for what the style says, 1 for at once and 2 for smooth.
+    fn dom_scroll_to(dom, handle: u32, x: f64, y: f64, behavior: u32) {
         dom.layout();
         let Some(node) = dom.node(handle) else { return };
-        dom.doc.scroll_to(node, x, y, ScrollBehavior::Instant);
+        dom.doc.scroll_to(node, x, y, match behavior {
+            0 => ScrollBehavior::Auto,
+            1 => ScrollBehavior::Instant,
+            _ => ScrollBehavior::Smooth,
+        });
         dom.touch();
     }
 
@@ -995,6 +1015,68 @@ api! {
     }
 
     /// The text that the player copied since the last call, or null.
+    /// The files of a file input. A zero byte ends each path.
+    fn dom_set_files(dom, handle: u32, paths: *const u8, len: usize) {
+        let Some(node) = dom.node(handle) else { return };
+        dom.doc.set_files(node, file_paths(unsafe { str_arg(paths, len) }));
+        dom.touch();
+    }
+
+    /// Give the controls of a form the values of the page's HTML.
+    fn dom_reset(dom, handle: u32) {
+        let Some(node) = dom.node(handle) else { return };
+        dom.layout();
+        dom.doc.reset_form(node);
+        dom.touch();
+    }
+
+    fn dom_css_supports(dom, condition: *const u8, len: usize) -> bool {
+        dom.doc.css_supports_condition(unsafe { str_arg(condition, len) })
+    }
+
+    /// `CSS.registerProperty()`. Returns 0, or why it failed.
+    fn dom_register_property(
+        dom, name: *const u8, name_len: usize, syntax: *const u8, syntax_len: usize,
+        inherits: bool, initial: *const u8, initial_len: usize, has_initial: bool
+    ) -> u32 {
+        let (name, syntax) = unsafe { (str_arg(name, name_len), str_arg(syntax, syntax_len)) };
+        let initial = has_initial.then(|| unsafe { str_arg(initial, initial_len) });
+        let result = dom.doc.register_custom_property(name, syntax, inherits, initial);
+        dom.touch();
+        result as u32
+    }
+
+    /// Whether a media query matches, and in `len` and the result the query as CSS writes it.
+    fn dom_media(dom, query: *const u8, query_len: usize, matches: *mut u32, len: *mut usize) -> *const u8 {
+        let query = blitz_dom::parse_media_query(unsafe { str_arg(query, query_len) });
+        // SAFETY: the caller supplies a word.
+        unsafe { *matches = query.matches(&mut dom.doc).into() };
+        dom.return_text(query.css_text(), len)
+    }
+
+    /// Write the 16 numbers of a CSS transform. Returns 0 for no transform, 1 for one in
+    /// three dimensions and 2 for one in two.
+    fn dom_matrix(dom, text: *const u8, len: usize, out: *mut f64) -> u32 {
+        let Some((matrix, flat)) = blitz_dom::parse_transform_matrix(unsafe { str_arg(text, len) }) else {
+            return 0;
+        };
+        // SAFETY: the caller supplies 16 numbers.
+        unsafe { std::ptr::copy_nonoverlapping(matrix.as_ptr(), out, 16) };
+        1 + u32::from(flat)
+    }
+
+    /// The title that the page has set since the last call, or null.
+    fn dom_title(dom, len: *mut usize) -> *const u8 {
+        let title = dom.shell.title.lock().unwrap().take();
+        title.map_or(std::ptr::null(), |title| dom.return_text(title, len))
+    }
+
+    /// The address that a page in an `<iframe>` has asked for since the last call, or null.
+    fn dom_navigation(dom, len: *mut usize) -> *const u8 {
+        let address = dom.links.0.lock().unwrap().take();
+        address.map_or(std::ptr::null(), |address| dom.return_text(address, len))
+    }
+
     fn dom_copied(dom, len: *mut usize) -> *const u8 {
         let copied = dom.shell.copied.lock().unwrap().take();
         match copied {

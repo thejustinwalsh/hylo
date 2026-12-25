@@ -9,7 +9,8 @@ import {
   DomText,
   NodeList,
 } from "./dom.ts";
-import { CssSheet } from "./style-sheets.ts";
+import { CSSStyleDeclaration } from "./style-declaration.ts";
+import { sheetClasses } from "./style-sheets.ts";
 import { Range, Selection } from "./selection.ts";
 import { NodeFilter } from "./tree-walker.ts";
 
@@ -77,7 +78,8 @@ export function nodeClasses(): Record<string, unknown> {
     Selection,
     NodeList,
     HTMLCollection: NodeList,
-    CSSStyleSheet: CssSheet,
+    ...sheetClasses,
+    CSSStyleDeclaration,
     Document: DomDocument,
     HTMLDocument: DomDocument,
     SVGSVGElement: nodeClass(
@@ -164,21 +166,21 @@ export function cssFunctions(document: DomDocument) {
         })
         .join("");
     },
-    /** Lets the style engine judge an `@supports` rule. */
     supports(...query: [string, string?]): boolean {
       const [property, value] = query;
-      const condition = value === undefined ? property : `(${property}: ${value})`;
-      if (/[{}]/.test(condition)) return false;
-      const style = document.createElement("style");
-      const probe = document.createElement("hylo-probe");
-      const wrapped = /^\s*(\(|not\b|selector\()/i.test(condition) ? condition : `(${condition})`;
-      style.textContent = `hylo-probe{display:none}@supports ${wrapped}{hylo-probe{display:block}}`;
-      document.head.append(style);
-      document.body.append(probe);
-      const found = document.computed(probe, "display") === "block";
-      style.remove();
-      probe.remove();
-      return found;
+      if (value === undefined) return document.supportsCss(property);
+      // An `!important` is no part of a value.
+      return !/[!;{}]/.test(value) && document.supportsCss(`(${property}: ${value})`);
+    },
+    registerProperty(rule: { name: string; syntax?: string; inherits: boolean; initialValue?: string }) {
+      const { name, syntax = "*", inherits, initialValue } = rule;
+      const problem = document.registerProperty(name, syntax, Boolean(inherits), initialValue);
+      const reasons: Record<number, [string, string]> = {
+        2: [`The name '${name}' is already registered.`, "InvalidModificationError"],
+        4: ["An initial value must be provided if the syntax is not '*'", "SyntaxError"],
+      };
+      if (problem)
+        throw new DOMException(...(reasons[problem] ?? [`'${name}' cannot have this syntax or value.`, "SyntaxError"]));
     },
   };
 }
@@ -218,6 +220,13 @@ export class DOMPoint {
     public z = 0,
     public w = 1,
   ) {}
+  matrixTransform(matrix: { transformPoint(point: DOMPoint): object }) {
+    return matrix.transformPoint(this);
+  }
+  toJSON() {
+    const { x, y, z, w } = this;
+    return { x, y, z, w };
+  }
   static fromPoint({ x = 0, y = 0, z = 0, w = 1 } = {}) {
     return new DOMPoint(x, y, z, w);
   }
