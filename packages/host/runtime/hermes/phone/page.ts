@@ -83,7 +83,7 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
   if (options.goesOn) console.error = error;
   rewriteScripts();
   const { document, window } = globalThis as unknown as {
-    document: DomDocument & { dispatchEvent(event: object): void };
+    document: DomDocument;
     window: Window & { dispatchEvent(event: object): void };
   };
   openTouches(document, window as never);
@@ -109,14 +109,25 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
     // Libraries look for the name to see whether there is a touch screen.
     target.ontouchstart = null;
   }
-  Object.assign(navigator, { maxTouchPoints: 5 });
+  const { orientation } = screen as unknown as {
+    orientation: { type: string; angle: number; dispatchEvent(event: object): void };
+  };
+  const turn = () => {
+    const wide = innerWidth > innerHeight;
+    const type = wide ? "landscape-primary" : "portrait-primary";
+    if (type === orientation.type) return false;
+    Object.assign(orientation, { type, angle: wide ? 90 : 0 });
+    return true;
+  };
+  turn();
+  window.addEventListener("resize", () => {
+    if (turn()) orientation.dispatchEvent(new Event("change"));
+  });
 
   // The order of the HTML standard, for a page that is kept.
   const show = (visible: boolean) => {
-    Object.assign(document, { hidden: !visible, visibilityState: visible ? "visible" : "hidden" });
-    const event = new Event("visibilitychange", { bubbles: true });
-    document.dispatchEvent(event);
-    window.dispatchEvent(event);
+    document.hidden = !visible;
+    document.notify("visibilitychange");
   };
   const tell = (type: string, fields = {}) =>
     window.dispatchEvent(Object.assign(new Event(type), fields));
@@ -125,7 +136,7 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
   on("hide", () => {
     hyloWorkers?.pause(true);
     cancelTouches();
-    document.hasFocus = () => false;
+    document.focused = false;
     tell("blur");
     tell("pagehide", { persisted: true });
     show(false);
@@ -134,7 +145,7 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
     hyloWorkers?.pause(false);
     show(true);
     tell("pageshow", { persisted: true });
-    document.hasFocus = () => true;
+    document.focused = true;
     tell("focus");
   });
   return page;

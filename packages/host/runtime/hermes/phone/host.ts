@@ -42,6 +42,18 @@ export const createHost: typeof create = (options) => {
     return adapter;
   };
   let paused = false;
+  // page.ts compares these with the document. Its own part tells the page when the app leaves.
+  Object.defineProperties(host.window, {
+    state: { get: () => ({ hidden: paused, focused: !paused, fullscreen: false }) },
+    // The app already has the whole screen, and there is no pointer to show or to hold.
+    setFullscreen: { value() {} },
+    setCursor: { value() {} },
+    lockPointer: {
+      value(on: boolean) {
+        if (on) throw new DOMException("A phone has no pointer to lock", "NotSupportedError");
+      },
+    },
+  });
   /** Tell the page when the app has left or is back. */
   const follow = () => {
     const now = phone.hylo_phone_paused() !== 0;

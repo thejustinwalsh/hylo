@@ -20,6 +20,11 @@ static bool paused;
 static bool pump_ends;
 static int failures;
 
+#ifdef __APPLE__
+/** webgpu/shaders.m has the one of macOS. A mouse on an iPad scrolls as far as in browsers. */
+void hylo_wheel_pixels(float *x, float *y) { *x *= 100, *y *= 100; }
+#endif
+
 /** The window of a phone cannot be transparent. The desktop fades its splash with it. */
 bool hylo_phone_window_opacity(SDL_Window *target, float opacity) {
   (void)target, (void)opacity;
