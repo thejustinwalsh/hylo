@@ -75,6 +75,13 @@ function keyName(code: string, keycode: number): string {
   return code.replace(/^(Control|Shift|Alt|Meta)(Left|Right)$/, "$1").replace("NumpadEnter", "Enter");
 }
 
+export const modifiersFromSdl = (modifiers: number) => ({
+  shiftKey: (modifiers & 0x0003) !== 0,
+  ctrlKey: (modifiers & 0x00c0) !== 0,
+  altKey: (modifiers & 0x0300) !== 0,
+  metaKey: (modifiers & 0x0c00) !== 0,
+});
+
 export function keyFromSdl(
   scancode: number,
   keycode: number,
@@ -86,10 +93,7 @@ export function keyFromSdl(
   return {
     key: keyName(code, keycode) || "Unidentified",
     code,
-    shiftKey: (modifiers & 0x0003) !== 0,
-    ctrlKey: (modifiers & 0x00c0) !== 0,
-    altKey: (modifiers & 0x0300) !== 0,
-    metaKey: (modifiers & 0x0c00) !== 0,
+    ...modifiersFromSdl(modifiers),
     down,
     repeat,
   };

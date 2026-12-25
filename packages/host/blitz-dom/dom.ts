@@ -899,6 +899,16 @@ export class DomElement extends DomNode {
     const opacity = options.opacityProperty || options.checkOpacity ? 2 : 0;
     return native.dom_visible(this.ownerDocument.pointer, this.handle, visibility | opacity);
   }
+  /** Fill the window, and the window the screen. */
+  requestFullscreen(): Promise<void> {
+    if (!this.isConnected) return Promise.reject(new TypeError("Element is not connected"));
+    return this.ownerDocument.showFullscreen(this);
+  }
+  /** Get how far the pointer moves, without a place where it stops. */
+  requestPointerLock(): Promise<void> {
+    if (!this.isConnected) return Promise.reject(new TypeError("Element is not connected"));
+    return this.ownerDocument.lockPointer(this);
+  }
   getClientRects() {
     const box = this.getBoundingClientRect();
     return this.checkVisibility() ? [box] : [];
@@ -1209,6 +1219,8 @@ type PointerFields = Modifiers & {
   buttons: number;
   /** Left out for a mouse. */
   pointerType?: string;
+  movementX?: number;
+  movementY?: number;
 };
 type WheelFields = Modifiers & {
   clientX: number;
@@ -1507,6 +1519,13 @@ export class DomDocument {
   /** The player moved, pressed or lifted the pointer. */
   pointerInput(kind: (typeof pointerKinds)[number], fields: PointerFields): void {
     const { clientX: x, clientY: y, button, buttons } = fields;
+    if (this.pointerLockElement) {
+      const names = kind === "down" || kind === "up" ? ["pointer" + kind, "mouse" + kind] : [];
+      if (kind === "move") names.push("pointermove", "mousemove");
+      if (kind === "up" && button !== 2) names.push(button === 0 ? "click" : "auxclick");
+      return this.#sendLocked(names, fields);
+    }
+    this.#at = { x, y };
     if (this.#list && !this.#list.select.isConnected) this.#closeList();
     if (this.#list) {
       const inside = this.#list.pointer(kind, x, y);
@@ -1541,6 +1560,7 @@ export class DomDocument {
   }
   wheelInput(fields: WheelFields): void {
     const { clientX, clientY, deltaX, deltaY } = fields;
+    if (this.pointerLockElement) return this.#sendLocked(["wheel"], fields);
     const under = this.#list && this.elementFromPoint(clientX, clientY);
     if (this.#list && !(under && this.#list.has(under))) return;
     const [bits, now] = [modifierBits(fields), performance.now()];
@@ -1551,6 +1571,12 @@ export class DomDocument {
   /** `typed` is the text that the system gave for the key, when it gave any. */
   keyInput(down: boolean, fields: KeyFields, typed = ""): void {
     const { key, code, repeat } = fields;
+    // As in browsers, Escape is for the window first.
+    if (down && key === "Escape" && (this.pointerLockElement || this.fullscreenElement)) {
+      void this.lockPointer(null);
+      void this.showFullscreen(null);
+      return;
+    }
     if (down && this.#list?.select.isConnected) return this.#list.key(key);
     const [bits, now] = [modifierBits(fields), performance.now()];
     this.#drive(fields, () =>
@@ -1598,6 +1624,8 @@ export class DomDocument {
       }
     }
     if (this.#toggles.size) this.#sendToggles();
+    if (this.pointerLockElement?.isConnected === false) void this.lockPointer(null);
+    if (this.fullscreenElement?.isConnected === false) void this.showFullscreen(null);
     this.#drive({}, () => native.dom_flush(this.pointer));
   }
   get activeElement(): DomElement {
@@ -1617,10 +1645,14 @@ export class DomDocument {
   });
   /** Paint page images from the bytes that the page fetched, not from its folder. */
   inlineImages = false;
-  readonly visibilityState = "visible";
-  readonly hidden = false;
+  get visibilityState() {
+    return this.hidden ? "hidden" : "visible";
+  }
+  hidden = false;
+  /** Whether the window has the keyboard. */
+  focused = true;
   readonly readyState = "complete";
-  hasFocus = () => true;
+  hasFocus = () => this.focused;
   get title(): string {
     return this.querySelector("title")?.textContent ?? "";
   }
@@ -1738,8 +1770,63 @@ export class DomDocument {
   readonly characterSet = "UTF-8";
   readonly compatMode = "CSS1Compat";
   readonly referrer = "";
-  readonly fullscreenElement = null;
-  readonly pointerLockElement = null;
+  /** What the page asks of the window, when there is one. */
+  shell?: { setFullscreen(on: boolean): void; lockPointer(on: boolean): void };
+  readonly fullscreenEnabled = true;
+  fullscreenElement: DomElement | null = null;
+  pointerLockElement: DomElement | null = null;
+  #lockedAt = { x: 0, y: 0 };
+  /** Send an event of the document itself. */
+  notify(type: string): void {
+    const event = makeEvent(type) as DomEvent;
+    Object.defineProperty(event, "target", { value: this, configurable: true });
+    this.bubble(event);
+  }
+  async showFullscreen(element: DomElement | null): Promise<void> {
+    const before = this.fullscreenElement;
+    if (before === element) return;
+    this.shell?.setFullscreen(!!element);
+    before?.removeAttribute("hylo-fullscreen");
+    element?.setAttribute("hylo-fullscreen", "");
+    this.fullscreenElement = element;
+    // The page's code runs on before it hears of the change.
+    await Promise.resolve();
+    (element ?? before)!.send(makeEvent("fullscreenchange"));
+  }
+  exitFullscreen = async (): Promise<void> => {
+    if (!this.fullscreenElement) throw new TypeError("Document not active");
+    await this.showFullscreen(null);
+  };
+  async lockPointer(element: DomElement | null): Promise<void> {
+    if (this.pointerLockElement === element) return;
+    if (!this.pointerLockElement) this.#lockedAt = { x: this.#at.x, y: this.#at.y };
+    this.shell?.lockPointer(!!element);
+    this.pointerLockElement = element;
+    await Promise.resolve();
+    this.notify("pointerlockchange");
+  }
+  exitPointerLock = (): void => void this.lockPointer(null);
+  /** A locked pointer has no place, so its events go to one element. */
+  #sendLocked(types: string[], fields: object): void {
+    const target = this.pointerLockElement!;
+    const { x: clientX, y: clientY } = this.#lockedAt;
+    this.#drive({ isPrimary: true, ...fields, clientX, clientY }, () => {
+      for (const type of types) target.send(makeEvent(type, this.#fields(type, target, 0, "")));
+    });
+  }
+  /** Where the pointer was last. */
+  #at = { x: 0, y: 0 };
+  /** The CSS name of the pointer's shape. */
+  get cursor(): string {
+    return this.read((len) => native.dom_cursor(this.pointer, len)) ?? "default";
+  }
+  /** The pointer left the window. A pressed one stays with the page. */
+  pointerLeft(): void {
+    if (this.#pressed || this.pointerLockElement) return;
+    this.#drive({ clientX: this.#at.x, clientY: this.#at.y, button: 0, buttons: 0, isPrimary: true }, () =>
+      native.dom_pointer(this.pointer, 0, -1, -1, 0, 0, 0, performance.now()),
+    );
+  }
   get URL() {
     return this.baseURI;
   }

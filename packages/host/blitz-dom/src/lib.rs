@@ -476,6 +476,12 @@ api! {
         dom.return_text(tag, len)
     }
 
+    /// The CSS name of the pointer's shape at its place, or `none`.
+    fn dom_cursor(dom, len: *mut usize) -> *const u8 {
+        let name = dom.doc.get_cursor().map_or("none", |cursor| cursor.name());
+        dom.return_text(name.into(), len)
+    }
+
     /// `textContent`: replace the children of an element, or the data of a text node.
     fn dom_set_text(dom, handle: u32, text: *const u8, len: usize) {
         let Some(node) = dom.node(handle) else { return };

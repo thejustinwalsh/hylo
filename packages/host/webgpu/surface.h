@@ -16,4 +16,10 @@ bool hylo_surface_prepare(void);
 WGPUSurface hylo_surface_create(WGPUInstance instance, SDL_Window *window, void **view);
 void hylo_surface_destroy_view(void *view);
 
+#ifdef __APPLE__
+// shaders.m: the distance of the system's current wheel event, in pixels. It
+// leaves the values as they are when there is no such event.
+void hylo_wheel_pixels(float *x, float *y);
+#endif
+
 #endif

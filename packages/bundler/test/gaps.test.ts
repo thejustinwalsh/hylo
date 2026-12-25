@@ -49,7 +49,7 @@ it("finds elements, and the styles and scripts of a page", () => {
 it("finds browser APIs in a script", () => {
   const code = `import { WebGLRenderer } from "three";
 const key: IDBFactory = window.indexedDB;
-element.requestFullscreen();
+element.attachShadow();
 canvas.getContext("webgl2");
 row.innerHTML = \`<div>
   <video src="\${n}"></video></div>\`;
@@ -57,7 +57,7 @@ navigator.share({ text: "a" });`;
   expect(found(scriptGaps(code, "a.ts")).sort()).toEqual([
     "1:10 WebGLRenderer",
     "2:25 indexedDB",
-    "3:9 requestFullscreen()",
+    "3:9 attachShadow()",
     "4:19 a webgl2 context",
     "6:3 <video>",
     "7:1 navigator.share",

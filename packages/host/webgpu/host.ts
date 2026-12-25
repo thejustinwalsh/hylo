@@ -3,13 +3,13 @@ import type { NativeDevice as Device, NativeAdapter as Adapter } from "./types/w
 import {
   makeEventTarget,
   makeRaf,
-  pointerFromState,
   type CanvasModule,
   type Optional,
   type Platform,
   type Session,
 } from "ubrowser/core";
 import { configureNativeLibraries, platform as native } from "./host-paths.ts";
+import { Gamepads } from "./gamepads.ts";
 import { NativeWindow, type Metrics } from "./native-window.ts";
 import { SurfaceContext } from "./surface-context.ts";
 
@@ -182,7 +182,18 @@ export function createHost(
     };
     const optional: Optional = {
       input: {
-        pointer: pointerFromState(() => nativeWindow.pointer()),
+        pointer: {
+          drain(emit) {
+            for (const { kind, dx, dy, ...at } of nativeWindow.pointerEvents()) {
+              const event = { ...at, pointerId: 1, pointerType: "mouse" as const };
+              if (kind === "wheel") emit.wheel({ ...at, deltaX: dx, deltaY: dy, deltaMode: 0 });
+              else if (kind === "leave") emit.leave?.();
+              else if (kind === "move") emit.move({ ...event, button: -1, movementX: dx, movementY: dy });
+              else if (kind) emit[kind](event);
+            }
+          },
+        },
+        gamepad: new Gamepads(nativeWindow),
         keyboard: {
           drain(emit) {
             for (const event of nativeWindow.keys()) {

@@ -22,6 +22,12 @@ if [[ "${1:-}" == --compare-css || "${1:-}" == --compare-dom || "${1:-}" == --co
   entry="${1#--compare-}-support.ts"
   shift
 fi
+# Check the pointer, the gamepads and the window's state.
+if [[ "${1:-}" == --check-window ]]; then
+  entry=window-support.ts
+  sdl="$(otool -L "$webgpu/.reports/libhylo_webgpu_window.dylib" | awk '/SDL3/ { print $1 }')"
+  set -- "$sdl"
+fi
 if [[ "${1:-}" == --dev ]]; then
   entry=dev.ts
   shift

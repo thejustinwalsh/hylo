@@ -13,6 +13,10 @@
 // Keys received between two frames. Later keys are dropped when it is full.
 #define KEY_QUEUE 64
 #define KEY_TEXT 60
+// Pointer events between two frames. Moves in a row count as one.
+#define POINTER_QUEUE 64
+// The web has four places for gamepads.
+#define GAMEPADS 4
 // Marks a key of a scripted run, for which the system gives no text.
 #define PUSHED_KEY 0xffff
 
@@ -21,6 +25,17 @@ typedef struct {
     SDL_KeyboardEvent key;
     char text[KEY_TEXT + 1];
 } HyloKey;
+
+enum { POINTER_MOVE = 1, POINTER_DOWN, POINTER_UP, POINTER_WHEEL, POINTER_LEAVE };
+
+typedef struct {
+    uint32_t kind;
+    float x, y;
+    float dx, dy; // how far the pointer moved, or the page scrolls
+    uint32_t button;
+    uint32_t buttons;
+    SDL_Keymod modifiers;
+} HyloPointer;
 
 typedef struct {
     SDL_Window *window;
@@ -38,6 +53,13 @@ typedef struct {
     HyloKey keys[KEY_QUEUE];
     uint32_t key_head;
     uint32_t key_count;
+    HyloPointer pointers[POINTER_QUEUE];
+    uint32_t pointer_head;
+    uint32_t pointer_count;
+    uint32_t held; // MouseEvent.buttons
+    SDL_Cursor *cursors[SDL_SYSTEM_CURSOR_COUNT];
+    bool gamepads_on;
+    SDL_Gamepad *gamepads[GAMEPADS];
     char *clipboard;
     SDL_Keymod pushed; // the modifiers that a scripted run holds
 } HyloWindow;
@@ -66,10 +88,30 @@ void hylo_window_close(HyloWindow *host) {
     hylo_surface_destroy_view(host->view);
     if (host->window) SDL_DestroyWindow(host->window);
     SDL_free(host->clipboard);
+    for (int i = 0; i < SDL_SYSTEM_CURSOR_COUNT; ++i) SDL_DestroyCursor(host->cursors[i]);
+    for (int i = 0; i < GAMEPADS; ++i) SDL_CloseGamepad(host->gamepads[i]);
+    if (host->gamepads_on) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+#ifdef __APPLE__
+    SDL_SetEventFilter(NULL, NULL);
+#endif
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     active = false;
     free(host);
 }
+
+#ifdef __APPLE__
+// SDL gives a wheel's notches and a trackpad's pixels in one unit. Take both in
+// pixels from the system's event while it is there.
+static bool measure_wheel(void *unused, SDL_Event *event) {
+    (void)unused;
+    if (event->type == SDL_EVENT_MOUSE_WHEEL) hylo_wheel_pixels(&event->wheel.x, &event->wheel.y);
+    return true;
+}
+#define WHEEL_PIXELS 1.f
+#else
+// How far a notch scrolls in browsers.
+#define WHEEL_PIXELS 100.f
+#endif
 
 HyloWindow *hylo_window_create(WGPUInstance instance, const char *title, int32_t width, int32_t height, bool hidden, bool background) {
     if (active || !instance || !title || width <= 0 || height <= 0) {
@@ -89,6 +131,9 @@ HyloWindow *hylo_window_create(WGPUInstance instance, const char *title, int32_t
         return NULL;
     }
     active = true;
+#ifdef __APPLE__
+    SDL_SetEventFilter(measure_wheel, NULL);
+#endif
     host->instance = instance;
     host->window = SDL_CreateWindow(title, width, height,
         hylo_surface_window_flags() | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
@@ -135,6 +180,62 @@ static void add_text(HyloWindow *host, const char *text) {
     }
 }
 
+static uint32_t held_buttons(SDL_MouseButtonFlags held) {
+    return ((held & SDL_BUTTON_LMASK) ? 1u : 0u) | ((held & SDL_BUTTON_RMASK) ? 2u : 0u) |
+           ((held & SDL_BUTTON_MMASK) ? 4u : 0u) | ((held & SDL_BUTTON_X1MASK) ? 8u : 0u) |
+           ((held & SDL_BUTTON_X2MASK) ? 16u : 0u);
+}
+
+static void add_pointer(HyloWindow *host, HyloPointer event) {
+    event.modifiers = SDL_GetModState();
+    if (host->pointer_count) {
+        HyloPointer *last = &host->pointers[(host->pointer_head + host->pointer_count - 1) % POINTER_QUEUE];
+        const bool adds = event.kind == POINTER_MOVE || event.kind == POINTER_WHEEL;
+        if (adds && last->kind == event.kind && last->modifiers == event.modifiers) {
+            event.dx += last->dx;
+            event.dy += last->dy;
+            *last = event;
+            return;
+        }
+    }
+    if (host->pointer_count == POINTER_QUEUE) return;
+    host->pointers[(host->pointer_head + host->pointer_count++) % POINTER_QUEUE] = event;
+}
+
+static void take_pointer(HyloWindow *host, const SDL_Event *event) {
+    // SDL counts left, middle and right from 1, as browsers do from 0.
+    if (event->type == SDL_EVENT_MOUSE_MOTION) {
+        host->held = held_buttons(event->motion.state);
+        add_pointer(host, (HyloPointer){.kind = POINTER_MOVE, .x = event->motion.x, .y = event->motion.y,
+                                        .dx = event->motion.xrel, .dy = event->motion.yrel, .buttons = host->held});
+    } else if (event->type == SDL_EVENT_MOUSE_WHEEL) {
+        add_pointer(host, (HyloPointer){.kind = POINTER_WHEEL, .x = event->wheel.mouse_x, .y = event->wheel.mouse_y,
+                                        .dx = event->wheel.x * WHEEL_PIXELS, .dy = -event->wheel.y * WHEEL_PIXELS,
+                                        .buttons = host->held});
+    } else if (event->button.button >= SDL_BUTTON_LEFT && event->button.button <= SDL_BUTTON_X2) {
+        const uint32_t bit = held_buttons(SDL_BUTTON_MASK(event->button.button));
+        host->held = event->button.down ? host->held | bit : host->held & ~bit;
+        add_pointer(host, (HyloPointer){.kind = event->button.down ? POINTER_DOWN : POINTER_UP,
+                                        .x = event->button.x, .y = event->button.y,
+                                        .button = event->button.button - 1u, .buttons = host->held});
+    }
+}
+
+static void take_gamepad(HyloWindow *host, const SDL_GamepadDeviceEvent *event) {
+    for (int i = 0; i < GAMEPADS; ++i) {
+        SDL_Gamepad *pad = host->gamepads[i];
+        if (event->type == SDL_EVENT_GAMEPAD_REMOVED && pad && SDL_GetGamepadID(pad) == event->which) {
+            SDL_CloseGamepad(pad);
+            host->gamepads[i] = NULL;
+            return;
+        }
+        if (event->type == SDL_EVENT_GAMEPAD_ADDED && !pad) {
+            host->gamepads[i] = SDL_OpenGamepad(event->which);
+            return;
+        }
+    }
+}
+
 int32_t hylo_window_pump(HyloWindow *host) {
     if (!host) return -1;
     SDL_Event event;
@@ -149,6 +250,15 @@ int32_t hylo_window_pump(HyloWindow *host) {
             if (entry) entry->key = event.key;
         } else if (event.type == SDL_EVENT_TEXT_INPUT && event.text.windowID == id) {
             add_text(host, event.text.text);
+        } else if ((event.type == SDL_EVENT_MOUSE_MOTION && event.motion.windowID == id) ||
+                   ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
+                    event.button.windowID == id) ||
+                   (event.type == SDL_EVENT_MOUSE_WHEEL && event.wheel.windowID == id)) {
+            take_pointer(host, &event);
+        } else if (event.type == SDL_EVENT_WINDOW_MOUSE_LEAVE && event.window.windowID == id) {
+            add_pointer(host, (HyloPointer){.kind = POINTER_LEAVE, .buttons = host->held});
+        } else if (event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_GAMEPAD_REMOVED) {
+            take_gamepad(host, &event.gdevice);
         }
     }
     if (!read_metrics(host)) {
@@ -200,14 +310,104 @@ int32_t hylo_window_hidden(HyloWindow *host) {
     return (SDL_GetWindowFlags(host->window) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) != 0;
 }
 
-uint32_t hylo_window_pointer(HyloWindow *host, float *xy) {
-    if (!host || !xy) return 0;
-    SDL_MouseButtonFlags buttons = SDL_GetMouseState(&xy[0], &xy[1]);
-    return ((buttons & SDL_BUTTON_LMASK) ? 1u : 0u) |
-           ((buttons & SDL_BUTTON_RMASK) ? 2u : 0u) |
-           ((buttons & SDL_BUTTON_MMASK) ? 4u : 0u) |
-           ((buttons & SDL_BUTTON_X1MASK) ? 8u : 0u) |
-           ((buttons & SDL_BUTTON_X2MASK) ? 16u : 0u);
+// Take the oldest pointer event. `out` has 9 words: kind, x, y, two distances,
+// button, held buttons, modifiers, and 0.
+int32_t hylo_window_next_pointer(HyloWindow *host, float *out) {
+    if (!host || !out || !host->pointer_count) return 0;
+    const HyloPointer *event = &host->pointers[host->pointer_head];
+    host->pointer_head = (host->pointer_head + 1) % POINTER_QUEUE;
+    --host->pointer_count;
+    out[0] = (float)event->kind;
+    out[1] = event->x;
+    out[2] = event->y;
+    out[3] = event->dx;
+    out[4] = event->dy;
+    out[5] = (float)event->button;
+    out[6] = (float)event->buttons;
+    out[7] = (float)event->modifiers;
+    out[8] = 0;
+    return 1;
+}
+
+// 1: hidden or minimized, 2: has the keyboard, 4: fullscreen.
+uint32_t hylo_window_state(HyloWindow *host) {
+    if (!host) return 1;
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(host->window);
+    return ((flags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) ? 1u : 0u) |
+           ((flags & SDL_WINDOW_INPUT_FOCUS) ? 2u : 0u) |
+           ((flags & SDL_WINDOW_FULLSCREEN) ? 4u : 0u);
+}
+
+// The system may take a moment. hylo_window_state tells when it is done.
+int32_t hylo_window_set_fullscreen(HyloWindow *host, bool on) {
+    if (!host) return fail("fullscreen", "closed window");
+    return SDL_SetWindowFullscreen(host->window, on) ? 1 : fail("fullscreen", SDL_GetError());
+}
+
+// Hide the pointer and keep it in place. Its events still have the distances.
+int32_t hylo_window_lock_pointer(HyloWindow *host, bool on) {
+    if (!host) return fail("lock pointer", "closed window");
+    return SDL_SetWindowRelativeMouseMode(host->window, on) ? 1 : fail("lock pointer", SDL_GetError());
+}
+
+// `shape` is an SDL_SystemCursor, or -1 for no pointer.
+int32_t hylo_window_set_cursor(HyloWindow *host, int32_t shape) {
+    if (!host || shape >= SDL_SYSTEM_CURSOR_COUNT) return fail("cursor", "unknown shape");
+    if (shape < 0) return SDL_HideCursor() ? 1 : fail("cursor", SDL_GetError());
+    if (!host->cursors[shape]) host->cursors[shape] = SDL_CreateSystemCursor((SDL_SystemCursor)shape);
+    if (!host->cursors[shape] || !SDL_SetCursor(host->cursors[shape]) || !SDL_ShowCursor())
+        return fail("cursor", SDL_GetError());
+    return 1;
+}
+
+// Watch for gamepads. Those that are there already count as new.
+int32_t hylo_window_start_gamepads(HyloWindow *host) {
+    if (!host) return fail("gamepads", "closed window");
+    if (!host->gamepads_on && !SDL_InitSubSystem(SDL_INIT_GAMEPAD)) return fail("gamepads", SDL_GetError());
+    host->gamepads_on = true;
+    return 1;
+}
+
+// Write the buttons and axes in the order of the web's standard mapping: 17 values
+// from 0 to 1, then 4 from -1 to 1. Returns 0 when no gamepad has this place, else
+// a number that differs for each gamepad that was connected.
+uint32_t hylo_window_gamepad(HyloWindow *host, uint32_t index, float *out) {
+    static const SDL_GamepadButton buttons[] = {
+        SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH,
+        SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
+        SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID, // the triggers
+        SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_START,
+        SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK,
+        SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+        SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_GUIDE};
+    static const SDL_GamepadAxis axes[] = {SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY,
+                                           SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY};
+    if (!host || !out || index >= GAMEPADS || !host->gamepads[index]) return 0;
+    SDL_Gamepad *pad = host->gamepads[index];
+    for (int i = 0; i < 17; ++i)
+        out[i] = buttons[i] != SDL_GAMEPAD_BUTTON_INVALID && SDL_GetGamepadButton(pad, buttons[i]) ? 1.f : 0.f;
+    out[6] = SDL_max(0.f, SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) / 32767.f);
+    out[7] = SDL_max(0.f, SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) / 32767.f);
+    for (int i = 0; i < 4; ++i) out[17 + i] = SDL_max(-1.f, SDL_GetGamepadAxis(pad, axes[i]) / 32767.f);
+    return SDL_GetGamepadID(pad);
+}
+
+// The name as Chrome writes it. It stays valid until the next call.
+const char *hylo_window_gamepad_name(HyloWindow *host, uint32_t index) {
+    static char name[256];
+    if (!host || index >= GAMEPADS || !host->gamepads[index]) return "";
+    SDL_Gamepad *pad = host->gamepads[index];
+    const char *given = SDL_GetGamepadName(pad);
+    SDL_snprintf(name, sizeof(name), "%.180s (STANDARD GAMEPAD Vendor: %04x Product: %04x)",
+                 given ? given : "Gamepad", SDL_GetGamepadVendor(pad), SDL_GetGamepadProduct(pad));
+    return name;
+}
+
+// Strengths from 0 to 1. Returns 0 when the gamepad cannot shake.
+int32_t hylo_window_shake_gamepad(HyloWindow *host, uint32_t index, float strong, float weak, uint32_t millis) {
+    if (!host || index >= GAMEPADS || !host->gamepads[index]) return 0;
+    return SDL_RumbleGamepad(host->gamepads[index], (Uint16)(SDL_clamp(strong, 0.f, 1.f) * 65535),
+                             (Uint16)(SDL_clamp(weak, 0.f, 1.f) * 65535), millis);
 }
 
 // Take the oldest key and return 1: scancode, layout-dependent keycode, modifiers,

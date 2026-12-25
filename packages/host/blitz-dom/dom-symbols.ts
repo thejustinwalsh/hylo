@@ -15,6 +15,7 @@ export const domSymbols = {
   dom_remove_attribute: { args: ["ptr", "u32", "ptr", "usize"], returns: "void" },
   dom_get_attribute: { args: ["ptr", "u32", "ptr", "usize", "ptr"], returns: "ptr" },
   dom_tag: { args: ["ptr", "u32", "ptr"], returns: "ptr" },
+  dom_cursor: { args: ["ptr", "ptr"], returns: "ptr" },
   dom_set_text: { args: ["ptr", "u32", "ptr", "usize"], returns: "void" },
   dom_get_text: { args: ["ptr", "u32", "ptr"], returns: "ptr" },
   dom_set_inner_html: { args: ["ptr", "u32", "ptr", "usize"], returns: "void" },

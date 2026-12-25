@@ -35,6 +35,24 @@ try {
     throw new Error("The recording lacks a pipeline of the page");
   if (later.length !== 1 || !later[0]!.includes("0.0, 1.0, 0.0"))
     throw new Error("Wrong pipelines are marked as later: " + JSON.stringify(later));
+  // The window must follow the page while its canvas stays as it is.
+  const once = fileURLToPath(new URL("test/fixtures/draws-once", import.meta.url));
+  const still = spawnSync(
+    runner.command,
+    [
+      ...runner.arguments,
+      runner.script,
+      join(once, "index.html"),
+      "--offscreen",
+      "--play=" + join(once, "play.ts"),
+    ],
+    { env: runner.env, encoding: "utf8", timeout: 20_000 },
+  );
+  const report = JSON.parse(still.stdout?.trim().split("\n").at(-1) || "{}") as {
+    documentPaints?: number;
+  };
+  if (still.status !== 0 || (report.documentPaints ?? 0) < 3)
+    throw new Error("The page's text did not change: " + still.stdout + still.stderr);
   console.log(`1 of ${Object.keys(pipelines).length} pipelines is marked as later`);
 } finally {
   rmSync(folder, { recursive: true, force: true });

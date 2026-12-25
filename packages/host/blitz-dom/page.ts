@@ -3,16 +3,19 @@
 import { documentKeyboard, documentPointer } from "./input.ts";
 import {
   install,
+  makeEvent,
   makeEventTarget,
   pointerFromState,
   type UbEvent,
 } from "ubrowser/core";
 import { globals } from "../webgpu/binding.ts";
+import type { Gamepads } from "../webgpu/gamepads.ts";
 import { createHost } from "../webgpu/host.ts";
+import type { NativeDevice } from "../webgpu/types/wgpu-bun";
 import { openShaders } from "../webgpu/shader-cache.ts";
 import { audio } from "../webgpu/audio/provider.ts";
 import { quit } from "./quit.ts";
-import { DomDocument, DomElement, type DomEvent, getComputedStyle } from "./dom.ts";
+import { DomDocument, DomElement, DomText, type DomEvent, getComputedStyle } from "./dom.ts";
 import { cssFunctions, DOMPoint, DOMRect, navigatorFields, nodeClasses } from "./browser-basics.ts";
 import { createHistory, eventClasses, openCookies, openStorage } from "./browser-state.ts";
 import { patchWgpuBun } from "./gpu.ts";
@@ -23,7 +26,7 @@ import { Overlay } from "./overlay.ts";
 import { recordShaders } from "./record-shaders.ts";
 import type { Recorder } from "./record.ts";
 import { newOption } from "./select.ts";
-import { openSplash, type SplashReport } from "./splash.ts";
+import { finishPresents, openSplash, type SplashReport } from "./splash.ts";
 import { GPUPipelineError, installAsyncPipelines } from "../webgpu/async-pipelines.ts";
 import { recordPipelines, replayPipelines } from "./pipeline-recorder.ts";
 import { createScriptApi, type Script } from "../../../packages/bundler/src/script.ts";
@@ -71,6 +74,27 @@ export interface PageOptions {
   };
   createRecorder?: (metrics: { pixelWidth: number; pixelHeight: number }) => Recorder;
 }
+
+/** The color of the page behind its elements. */
+function pageColor(document: DomDocument): GPUColorDict {
+  for (const element of [document.documentElement, document.body]) {
+    const [r = 0, g = 0, b = 0, a = 1] = (
+      String(getComputedStyle(element).backgroundColor).match(/[\d.]+/g) ?? []
+    ).map(Number);
+    if (a) return { r: r / 255, g: g / 255, b: b / 255, a: 1 };
+  }
+  return { r: 1, g: 1, b: 1, a: 1 };
+}
+/** Whether there is something to see or to press in the page itself. */
+const hasContent = (document: DomDocument) =>
+  document
+    .query("body *:not(script, style, noscript, canvas)")
+    .some(
+      (element) =>
+        element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+        (/^(img|svg|button|input|select|textarea)$/.test(element.localName) ||
+          element.childNodes.some((node) => node instanceof DomText && node.textContent.trim())),
+    );
 
 /** Install the browser APIs. Then call `splash`, load the page's scripts and call `run`. */
 export function openPage(options: PageOptions) {
@@ -167,15 +191,21 @@ export function openPage(options: PageOptions) {
   let composed: GPUTexture | undefined;
   /** Whether the page drew this frame straight into the window. */
   let direct = false;
+  /** The canvas's last picture, for a change of the document while the page draws nothing. */
+  let kept: GPUTexture | undefined;
+  /** A device of the host. It draws the document until the page's canvas has a picture. */
+  let own: NativeDevice | undefined;
+  let leaving = false;
   const textureOf = (old: GPUTexture | undefined, width: number, height: number) => {
     if (old?.width === width && old.height === height) return old;
     old?.destroy();
-    return (host.device as unknown as GPUDevice).createTexture({
+    return ((own ?? host.device) as unknown as GPUDevice).createTexture({
       size: { width, height },
       format: host.gpu.getPreferredCanvasFormat() as GPUTextureFormat,
       usage:
         globals.GPUTextureUsage.RENDER_ATTACHMENT |
         globals.GPUTextureUsage.COPY_SRC |
+        GPUTextureUsage.COPY_DST |
         globals.GPUTextureUsage.TEXTURE_BINDING,
     });
   };
@@ -196,11 +226,11 @@ export function openPage(options: PageOptions) {
             globals.GPUTextureUsage.COPY_SRC,
           alphaMode: "opaque",
         };
-        if (onscreen) host.context.configure(surface);
+        if (onscreen && !own) host.context.configure(surface);
       },
       unconfigure() {
         surface = undefined;
-        if (onscreen) host.context.unconfigure();
+        if (onscreen && !own) host.context.unconfigure();
       },
       getCurrentTexture() {
         rendered = true;
@@ -211,9 +241,14 @@ export function openPage(options: PageOptions) {
         const height = Math.max(1, Math.floor(canvas.height));
         const { pixelWidth, pixelHeight } = host.metrics;
         const fits = width === pixelWidth && height === pixelHeight;
-        direct = onscreen && fits && host.context.prepareFrame();
+        direct = onscreen && !own && fits && host.context.prepareFrame();
         if (direct) return host.context.getCurrentTexture();
-        return (spare = textureOf(spare, width, height));
+        // The page's own device draws to it, also while the host's shows the document.
+        const shown = own;
+        own = undefined;
+        spare = textureOf(spare, width, height);
+        own = shown;
+        return spare;
       },
     };
   }
@@ -229,12 +264,12 @@ export function openPage(options: PageOptions) {
     // A press on a loading screen, before the first picture, does not count.
     const pointer = document.pointerInput.bind(document);
     document.pointerInput = (kind, fields) => {
-      if (kind === "down" && overlay) pipelines.pressed();
+      if (kind === "down" && overlay && !own) pipelines.pressed();
       pointer(kind, fields);
     };
     const key = document.keyInput.bind(document);
     document.keyInput = (down, fields, typed) => {
-      if (down && overlay) pipelines.pressed();
+      if (down && overlay && !own) pipelines.pressed();
       key(down, fields, typed);
     };
   }
@@ -349,15 +384,22 @@ export function openPage(options: PageOptions) {
   };
   let overlay: Overlay | undefined;
   let recorder: Recorder | undefined;
+  const openOverlay = () => {
+    const made = new Overlay(host.device!, host.gpu.getPreferredCanvasFormat());
+    if (pipelines) made.makeAll();
+    return made;
+  };
   canvas.present = () => {
     document.flush();
     checkSizes(document, scale());
-    if (!rendered) return;
-    rendered = false;
-    if (!overlay) {
-      overlay = new Overlay(host.device!, host.gpu.getPreferredCanvasFormat());
-      if (pipelines) overlay.makeAll();
+    if (!rendered) return presentDocument();
+    if (own) {
+      rendered = false;
+      if (!leaving) void leaveOwnDevice();
+      return;
     }
+    rendered = false;
+    overlay ??= openOverlay();
     const drawable = onscreen && host.context.prepareFrame();
     type Target = ReturnType<typeof host.context.getCurrentTexture>;
     let texture = drawable ? host.context.getCurrentTexture() : (spare as unknown as Target);
@@ -373,12 +415,66 @@ export function openPage(options: PageOptions) {
         )) as unknown as Target;
       if (drawable || !fits) overlay.stretch(spare, texture as unknown as GPUTexture);
     }
+    if (direct) {
+      kept = textureOf(kept, texture.width, texture.height);
+      overlay.copy(texture as unknown as GPUTexture, kept);
+    }
     if (overlay.draw(document, start, texture)) frames.painted++;
     frames.paint += performance.now() - start;
     recorder?.capture(host.device!, texture);
     if (drawable) host.context.presentFrame();
     frames.count++;
   };
+
+  /** Draw a change of the document over the canvas's last picture. */
+  function presentDocument() {
+    const device = own ?? host.device;
+    if (!device || leaving || (!own && !spare && !kept)) return;
+    overlay ??= openOverlay();
+    const start = performance.now();
+    const layers = document.paint(start);
+    if (!layers) return;
+    const { pixelWidth, pixelHeight } = host.metrics;
+    let drawable = onscreen && host.context.prepareFrame();
+    let texture = drawable ? host.context.getCurrentTexture() : undefined;
+    if (texture && (texture.width !== pixelWidth || texture.height !== pixelHeight)) {
+      // It was taken before the window got another size.
+      host.context.discardFrame();
+      drawable = host.context.prepareFrame();
+      texture = drawable ? host.context.getCurrentTexture() : undefined;
+    }
+    texture ??= (composed = textureOf(composed, pixelWidth, pixelHeight)) as unknown as typeof texture;
+    const picture = own ? undefined : direct ? kept : spare;
+    if (picture) overlay.stretch(picture, texture as unknown as GPUTexture);
+    const changed = overlay.draw(document, start, texture!, !picture && pageColor(document), layers);
+    if (changed) frames.painted++;
+    frames.paint += performance.now() - start;
+    recorder?.capture(device, texture!);
+    if (drawable) host.context.presentFrame();
+    frames.count++;
+  }
+
+  /** Show the document before the page's canvas has a picture. */
+  async function enterOwnDevice() {
+    own = await host.requestSplashDevice();
+    overlay = new Overlay(own, host.gpu.getPreferredCanvasFormat());
+  }
+  /** The page's canvas has its first picture, so its device gets the window. */
+  async function leaveOwnDevice() {
+    leaving = true;
+    // A frame that still waits in the queue of one device could come after the other's.
+    if (onscreen) await finishPresents(own!);
+    if (onscreen) host.context.unconfigure();
+    composed?.destroy();
+    composed = undefined;
+    own!.destroy();
+    own = undefined;
+    overlay = undefined;
+    leaving = false;
+    // The next device needs every layer again.
+    document.resize(host.metrics.pixelWidth, host.metrics.pixelHeight, scale());
+    if (onscreen && surface) host.context.configure(surface);
+  }
 
   type Pointer = { clientX: number; clientY: number; buttons: number };
   const scripted: { pointer?: Pointer } = {};
@@ -387,6 +483,37 @@ export function openPage(options: PageOptions) {
       () => scripted.pointer ?? { clientX: 0, clientY: 0, buttons: 0 },
     );
   }
+  if (!offscreen)
+    document.shell = {
+      setFullscreen: (on) => host.window.setFullscreen(on),
+      lockPointer: (on) => host.window.lockPointer(on),
+    };
+  // To look for gamepads takes time, so it waits until the page wants them.
+  const { window: pageWindow } = host.platform;
+  const listen = pageWindow.addEventListener;
+  pageWindow.addEventListener = (type, ...rest) => {
+    if (type.startsWith("gamepad")) (host.optional.input!.gamepad as Gamepads).start();
+    listen(type, ...rest);
+  };
+  let wasFullscreen = false;
+  /** Tell the page when the player leaves the window or comes back. */
+  const watchWindow = () => {
+    if (offscreen) return;
+    const { hidden, focused, fullscreen } = host.window.state;
+    if (hidden !== document.hidden) {
+      document.hidden = hidden;
+      document.notify("visibilitychange");
+    }
+    if (focused !== document.focused) {
+      document.focused = focused;
+      if (!focused) void document.lockPointer(null);
+      pageWindow.dispatchEvent(makeEvent(focused ? "focus" : "blur", {}, pageWindow));
+    }
+    // The system has its own ways to leave fullscreen.
+    if (wasFullscreen && !fullscreen) void document.showFullscreen(null);
+    wasFullscreen = fullscreen;
+    host.window.setCursor(document.cursor);
+  };
   const input = host.optional.input!;
   input.pointer = documentPointer(document, input.pointer!);
   // A run without a window leaves the player's clipboard alone.
@@ -501,7 +628,9 @@ export function openPage(options: PageOptions) {
     loading = false;
     await ticking;
     const limit = performance.now() + 30_000;
+    const started = performance.now();
     let drawn = 0;
+    let drawnAt = 0;
     while (!errors.length && performance.now() < limit) {
       const count = frames.count;
       const { step, time } = await frame(0, () => {
@@ -510,7 +639,17 @@ export function openPage(options: PageOptions) {
         return { step, time: performance.now() - before };
       });
       if (step === "closed") exit(0);
-      if (frames.count > count) drawn++;
+      if (frames.count > count) {
+        drawn++;
+        drawnAt = performance.now();
+      }
+      // Some pages draw only when something changes.
+      if (drawn && performance.now() - drawnAt > 500) break;
+      // As in browsers, a page can show itself before it has a canvas, as for a menu.
+      if (!drawn && !surface && performance.now() - started > 1000 && hasContent(document)) {
+        await enterOwnDevice();
+        break;
+      }
       // The first frames also upload textures and geometry. Give up on a page that stays slow.
       if (drawn > 1 && (time < 40 || drawn > 20)) break;
       await splash?.tick();
@@ -526,7 +665,15 @@ export function openPage(options: PageOptions) {
     if (offscreen) return;
     host.setVisible(true);
     onscreen = true;
-    if (surface) host.context.configure(surface);
+    if (own)
+      host.context.configure({
+        device: own,
+        format: host.gpu.getPreferredCanvasFormat() as "bgra8unorm",
+        usage: globals.GPUTextureUsage.RENDER_ATTACHMENT | globals.GPUTextureUsage.COPY_SRC,
+      });
+    else if (surface) host.context.configure(surface);
+    // The window has no picture yet, and the page may not draw another.
+    document.resize(host.metrics.pixelWidth, host.metrics.pixelHeight, scale());
   }
 
   async function run() {
@@ -564,6 +711,7 @@ export function openPage(options: PageOptions) {
         const before = performance.now();
         const paintBefore = frames.paint;
         const step = host.step(session, before);
+        if (step !== "closed") watchWindow();
         return { before, step, time: performance.now() - before, paint: frames.paint - paintBefore };
       });
       if (step === "closed") break;

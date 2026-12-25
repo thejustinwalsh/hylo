@@ -24,7 +24,6 @@ export const missingApis: Readonly<Record<string, string>> = {
   VideoEncoder: missing,
   ImageDecoder: missing + " Use createImageBitmap or an Image.",
   visualViewport: missing + " Use innerWidth and innerHeight.",
-  "navigator.getGamepads": missing + " Gamepads don't work.",
   "navigator.vibrate": missing,
   "navigator.serviceWorker": missing + " The app's files are already on the disk.",
   "navigator.share": missing,
@@ -36,8 +35,6 @@ export const missingApis: Readonly<Record<string, string>> = {
   "navigator.sendBeacon": missing + " Use fetch.",
   "navigator.requestMIDIAccess": missing,
   "navigator.xr": missing,
-  "document.exitFullscreen": missing,
-  "document.exitPointerLock": missing + " The pointer cannot be locked.",
   "document.createTreeWalker": missing + " Use querySelectorAll.",
   "document.createRange": missing,
   "document.elementsFromPoint": missing + " Use the target of a pointer event.",
@@ -49,8 +46,6 @@ export const missingApis: Readonly<Record<string, string>> = {
 
 /** Methods of elements that no other common object has. */
 export const missingMethods: Readonly<Record<string, string>> = {
-  requestPointerLock: missing + " The pointer cannot be locked.",
-  requestFullscreen: missing,
   attachShadow: missing + " Use ordinary elements.",
   transferControlToOffscreen: missing + " Draw on the canvas in the page.",
 };
