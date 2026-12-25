@@ -45,6 +45,20 @@ The [package guide](docs/optimizer-package.md) contains the Bun, Vite and direct
 
 The native compiler is experimental and has documented wrong results and crashes. Its checked CLI compares a single integer result with Node. The [native guide](native/README.md#known-wrong-results-and-crashes) records known failures. Shader baking supports a subset of fragment graphs. μBrowser relies on the host for rendering and other platform services.
 
+### iPhone, iPad and Android
+
+`hylo build --target ios` and `--target android` are experimental. The games run in the [Hermes](https://github.com/meta/hermes) engine, compiled ahead of time for iOS, and `hylo dev --target ios` or `android` shows changes at once. They were tested in the iOS Simulator and the Android emulator only. No real phone has run them yet.
+
+The prebuilt parts of a phone app are not in a package yet, so a build needs a checkout of this repository with Xcode or the Android SDK. A build for the desktop needs none of this. The [phone guide](packages/bundler/native/hermes/PLAN.md) has the details, the measurements and the full list of what is missing.
+
+Known gaps on phones, which `hylo build` names when your code uses them:
+
+- `Intl` classes, and locales or most options in `toLocaleString` and similar methods
+- `SharedArrayBuffer` and `Atomics`
+- `location.reload()`
+
+`WebSocket`, `EventSource` and `XMLHttpRequest` throw an error that says so. `fetch` works, with `https:` addresses only.
+
 ## Build from source
 
 Install Bun 1.3.14 and Node 26.9.0.

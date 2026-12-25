@@ -1,7 +1,7 @@
 // What Hermes cannot parse in a page's scripts. The pinned Hermes takes the rest of the language,
 // except for async generators and `using`. They become ordinary functions here, and nothing else
 // changes: async functions stay as they are, because the engine runs its own ones faster.
-import { transformSync } from "esbuild";
+import { createRequire } from "node:module";
 
 const unknown =
   /\basync\s*(?:function\b\s*)?\*|\busing\s+[\p{ID_Start}$_][\p{ID_Continue}$]*\s*(?:=|of\b)/u;
@@ -13,6 +13,9 @@ export function lowerForHermes(
 ): { code: string; map: object } | undefined {
   // The words can also be in a text or a comment. Then esbuild finds nothing to do.
   if (!unknown.test(code)) return;
+  // Only here, so that a build for the desktop does not load it.
+  const require = createRequire(import.meta.url);
+  const { transformSync } = require("esbuild") as typeof import("esbuild");
   const inline = map
     ? "\n//# sourceMappingURL=data:application/json;base64," +
       Buffer.from(JSON.stringify(map)).toString("base64")
