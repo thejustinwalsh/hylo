@@ -51,7 +51,13 @@ export async function runApp({ scripts, worker, id, ...page }: AppPage): Promise
   });
   if (worker)
     installWorkers({ href: baseUrl, base: baseUrl, module: (href) => worker(href, baseUrl) });
-  Object.assign(globalThis, { window: globalThis, self: globalThis });
+  Object.assign(globalThis, {
+    window: globalThis,
+    self: globalThis,
+    parent: globalThis,
+    top: globalThis,
+    frames: globalThis,
+  });
   Object.assign(globalThis.window, builtins);
   await splash();
   await scripts();

@@ -79,7 +79,14 @@ async function open(page: DevPage): Promise<void> {
       return file;
     },
   });
-  Object.assign(globalThis, { window: globalThis, self: globalThis, WebSocket: DevSocket });
+  Object.assign(globalThis, {
+    window: globalThis,
+    self: globalThis,
+    parent: globalThis,
+    top: globalThis,
+    frames: globalThis,
+    WebSocket: DevSocket,
+  });
   Object.assign(globalThis.window, builtins);
   installWorkers({ href: page.base, base: page.base, module: workerOf(page.base) });
   const failed = (error: unknown) => void trace(text(error)).then(showError, () => {});
