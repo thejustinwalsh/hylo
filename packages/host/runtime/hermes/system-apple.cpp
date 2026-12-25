@@ -1,6 +1,9 @@
 #include "system.h"
 #include <CoreFoundation/CoreFoundation.h>
+#include <cstdlib>
 #include <cstring>
+
+extern "C" char *hylo_compact_number(double value, const char *locale, int least, int most, int digits);
 
 namespace {
 std::string utf8(CFStringRef text) {
@@ -14,11 +17,11 @@ std::string utf8(CFStringRef text) {
 }  // namespace
 
 std::string hyloLocale() {
-  CFLocaleRef locale = CFLocaleCopyCurrent();
-  CFStringRef name = CFLocaleCreateCanonicalLanguageIdentifierFromString(nullptr, CFLocaleGetIdentifier(locale));
-  std::string result = utf8(name);
-  if (name) CFRelease(name);
-  CFRelease(locale);
+  // The current locale would only have a language that the app says it is translated to.
+  CFArrayRef list = CFLocaleCopyPreferredLanguages();
+  std::string result;
+  if (CFArrayGetCount(list)) result = utf8(static_cast<CFStringRef>(CFArrayGetValueAtIndex(list, 0)));
+  CFRelease(list);
   // The identifier can end with the user's settings, as in en-US@calendar=buddhist.
   result = result.substr(0, result.find('@'));
   for (char &letter : result)
@@ -26,23 +29,10 @@ std::string hyloLocale() {
   return result.empty() ? "en-US" : result;
 }
 
-std::string hyloFormatNumber(double value, int leastDigits, int mostDigits, bool grouping) {
-  CFLocaleRef locale = CFLocaleCopyCurrent();
-  CFNumberFormatterRef formatter = CFNumberFormatterCreate(nullptr, locale, kCFNumberFormatterDecimalStyle);
-  auto set = [&](CFStringRef key, int number) {
-    CFNumberRef boxed = CFNumberCreate(nullptr, kCFNumberIntType, &number);
-    CFNumberFormatterSetProperty(formatter, key, boxed);
-    CFRelease(boxed);
-  };
-  set(kCFNumberFormatterMinFractionDigits, leastDigits);
-  set(kCFNumberFormatterMaxFractionDigits, mostDigits);
-  set(kCFNumberFormatterRoundingMode, kCFNumberFormatterRoundHalfUp);
-  CFNumberFormatterSetProperty(formatter, kCFNumberFormatterUseGroupingSeparator, grouping ? kCFBooleanTrue : kCFBooleanFalse);
-  CFStringRef text = CFNumberFormatterCreateStringWithValue(nullptr, formatter, kCFNumberDoubleType, &value);
-  std::string result = utf8(text);
-  if (text) CFRelease(text);
-  CFRelease(formatter);
-  CFRelease(locale);
+std::string hyloCompactNumber(double value, const std::string &locale, int least, int most, int digits) {
+  char *text = hylo_compact_number(value, locale.c_str(), least, most, digits);
+  std::string result = text ? text : "";
+  free(text);
   return result;
 }
 

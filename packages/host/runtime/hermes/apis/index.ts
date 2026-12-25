@@ -11,10 +11,10 @@ import * as events from "./events.ts";
 import { fetch, Headers, Request, Response } from "./fetch.ts";
 import { FormData } from "./form-data.ts";
 import { createImageBitmap, Image } from "./images.ts";
+import { intl } from "./intl.ts";
 import "./language.ts";
 import { missing } from "./missing.ts";
 import "./network.ts";
-import { toLocaleString } from "./numbers.ts";
 import { reportRejection, reportUncaught } from "./report.ts";
 import * as streams from "./streams.ts";
 import * as timers from "./timers.ts";
@@ -111,6 +111,7 @@ const apis: Record<string, unknown> = {
   },
   WebAssembly: makeWasm(),
   self: globalThis,
+  Intl: intl,
   ...missing,
 };
 // The bundler renames a class whose name is also a global one.
@@ -119,11 +120,6 @@ for (const [name, value] of Object.entries(apis))
     Object.defineProperty(value, "name", { value: name, configurable: true });
 for (const name of Object.keys(apis))
   Object.defineProperty(own, name, { value: apis[name], configurable: true, writable: true });
-Object.defineProperty(Number.prototype, "toLocaleString", {
-  value: toLocaleString,
-  configurable: true,
-  writable: true,
-});
 
 interface RejectionTracker {
   enablePromiseRejectionTracker(options: {

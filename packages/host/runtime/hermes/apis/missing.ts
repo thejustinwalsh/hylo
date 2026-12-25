@@ -21,20 +21,6 @@ const fail = (name: string, reason: string) =>
 export const missing: Record<string, unknown> = {};
 for (const [name, reason] of Object.entries(reasons)) missing[name] = fail(name, reason);
 
-missing.Intl = Object.fromEntries(
-  [
-    "Collator",
-    "DateTimeFormat",
-    "DisplayNames",
-    "ListFormat",
-    "Locale",
-    "NumberFormat",
-    "PluralRules",
-    "RelativeTimeFormat",
-    "Segmenter",
-  ].map((name) => [name, fail("Intl." + name, "Format the text in the program.")]),
-);
-
 // Hermes' array buffers cannot change their size, and it has no property that says so.
 if (!("resizable" in ArrayBuffer.prototype))
   Object.defineProperty(ArrayBuffer.prototype, "resizable", {

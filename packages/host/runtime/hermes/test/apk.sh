@@ -17,11 +17,10 @@ export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Con
 export PATH="$JAVA_HOME/bin:$PATH"
 apk="$to/apk/$1"
 libraries="$apk/lib/arm64-v8a"
-mkdir -p "$apk/assets" "$apk/classes" "$libraries"
-javac -nowarn -source 11 -target 11 -cp "$platform:$gpu/sdl/classes.jar" -d "$apk/classes" \
-  "$here/android/TestActivity.java" "$here"/../android/*.java 2>&1 | grep -v "^warning\|^[0-9]* warning" || true
-"$tools/d8" --min-api 26 --lib "$platform" --output "$apk" "$gpu/sdl/classes.jar" \
-  "$apk"/classes/dev/hylo/hermes/test/*.class "$apk"/classes/dev/hylo/app/*.class
+mkdir -p "$apk/assets" "$libraries"
+"$here/../android/compile.sh" "${HERMES:-$root/.reports/hermes-859a8cef}/source" "$gpu/sdl/classes.jar" "$to/java" \
+  "$here/android/TestActivity.java"
+cp "$to/java/classes.dex" "$apk/"
 strip=$(ls -d "$sdk"/ndk/28.*/toolchains/llvm/prebuilt/*/bin/llvm-strip | head -1)
 "$strip" -o "$libraries/libmain.so" "$to/lib$1.so"
 one=${HYLO_ONE_WGPU-1}

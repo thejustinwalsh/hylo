@@ -18,7 +18,8 @@ export interface Native {
   dataFolder(): string;
   random(bytes: ArrayBuffer): void;
   locale(): string;
-  formatNumber(value: number, leastDigits: number, mostDigits: number, grouping: boolean): string;
+  /** A short form such as 1.2M, on Apple's systems. Elsewhere it is "", and Hermes has it. */
+  compactNumber(value: number, locale: string, least: number, most: number, digits: number): string;
   address(bytes: ArrayBufferView | ArrayBuffer, offset?: number): number;
   detach(buffer: ArrayBuffer): void;
   /** FNV-1a with 64 bits, as 16 digits. */

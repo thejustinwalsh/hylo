@@ -57,11 +57,9 @@ const refusals: [string, () => unknown][] = [
   ["fetch of another scheme", () => fetch("ftp://example.com/")],
   ["new WebSocket", () => new WebSocket("ws://example.com/")],
   ["new Worker", () => new Worker("a.js")],
-  ["new Intl.NumberFormat", () => new Intl.NumberFormat("en")],
   ["fetch outside the app", () => fetch("file:///etc/hosts")],
   ["fetch outside the app with escapes", () => fetch(files + "/..%2f..%2fbundle.ts")],
   ["too many random bytes", () => crypto.getRandomValues(new Uint8Array(65537))],
-  ["a currency", () => (1).toLocaleString("en-US", { style: "currency", currency: "EUR" })],
 ];
 for (const [name, run] of refusals) {
   let message = "";
