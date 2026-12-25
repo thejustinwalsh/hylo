@@ -1,15 +1,13 @@
 // Runs in the pinned Bun: compiles a built page and the native host into one
 // executable. build.ts passes the options as JSON.
 import { rmSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inlinePage } from "../../host/blitz-dom/inline-page.ts";
-import { textKey } from "../../host/workers/text-key.ts";
-import { webScript } from "../../host/workers/web-script.ts";
 import type { WindowsDetails } from "./build.ts";
-import { classicScript } from "./classic-script.ts";
 import type { WorkerEntry } from "./workers.ts";
 import { platformOf } from "./platforms.ts";
+import { appScript, stageWorkers } from "./worker-stage.ts";
 
 const hostFile = (path: string) => fileURLToPath(new URL("../../host/" + path, import.meta.url));
 // wgpu-bun does not export these modules by name, so the entry imports them by path.
@@ -57,61 +55,13 @@ const specifier = (path: string) => {
   if (isAbsolute(from)) return JSON.stringify(from);
   return JSON.stringify(from.startsWith(".") ? from : "./" + from);
 };
-// Bun starts a worker from an entry point of the executable. Each one here installs
-// a browser's worker scope before the game's script, which can start other workers.
 const stage = dirname(entry);
 const hostWorkers = (name: string) => specifier(hostFile("workers/" + name));
 const usesWorkers = workers.length > 0 || interpret;
-const modules: Record<string, string> = {};
-const texts: Record<string, string> = {};
-for (const [index, { file, type, text }] of workers.entries()) {
-  const path = join(dirname(page), file);
-  const fill = text?.fill ? await Bun.file(join(dirname(page), text.fill)).text() : "";
-  if (text) texts[`${text.site}:${textKey(fill)}`] = `./worker-${index}.ts`;
-  else modules[file] = `./worker-${index}.ts`;
-  if (type === "classic")
-    await Bun.write(path + ".cjs", classicScript(await Bun.file(path).text()));
-}
-const generated: Record<string, string> = usesWorkers
-  ? {
-      "worker-table.ts": `
-import { textKey } from ${hostWorkers("text-key.ts")};
-const modules: Record<string, string> = ${JSON.stringify(modules)};
-const texts: Record<string, string> = ${JSON.stringify(texts)};
-/** The addresses of Blobs whose text the build compiled. */
-const blobs = new Map<string, string>();
-// The build put a call of this around the address of each such Blob.
-(globalThis as any).hyloWorkerText = (href: string, site: number, gap: unknown) => {
-  const file = texts[site + ":" + textKey(String(gap))];
-  if (file) blobs.set(href, file);
-  return href;
-};
-/** The entry point for a script at \`href\`, in an app whose page is at \`base\`. */
-export function moduleOf(href: string, base: string): string | undefined {
-  const folder = new URL(".", base).href;
-  const path = href.startsWith(folder) ? decodeURI(href.slice(folder.length).replace(/[?#].*$/, "")) : "";
-  const file = blobs.get(href) ?? (Object.hasOwn(modules, path) ? modules[path] : ${interpret ? '"./worker-text.ts"' : "undefined"});
-  return file && new URL(file, import.meta.url).href;
-}`,
-      "worker-scope.ts": `
-import { start } from ${hostWorkers("scope.ts")};
-import { installWorkers } from ${hostWorkers("worker.ts")};
-import { moduleOf } from "./worker-table.ts";
-installWorkers({ href: start.href, base: start.base, module: (href) => moduleOf(href, start.base) });`,
-      ...Object.fromEntries(
-        workers.map(({ file, type }, index) => [
-          `worker-${index}.ts`,
-          `import "./worker-scope.ts";\nimport ${specifier(join(dirname(page), type === "classic" ? file + ".cjs" : file))};`,
-        ]),
-      ),
-      ...(interpret && {
-        "worker-text.ts": `import "./worker-scope.ts";\nimport ${hostWorkers("run-text.ts")};`,
-      }),
-    }
-  : {};
-const workerEntries = Object.keys(generated)
-  .filter((name) => /^worker-(?:\d+|text)\.ts$/.test(name))
-  .map((name) => join(stage, name));
+// Bun starts a worker from an entry point of the executable.
+const workerEntries = usesWorkers
+  ? stageWorkers({ workers, page: dirname(page), stage, target: "bun", interpret })
+  : [];
 const source = `
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -210,14 +160,13 @@ const unreachable = [
   "test",
 ].filter((name) => name !== "interpreter" || (aot && !interpret));
 await Bun.write(entry, source);
-for (const [name, text] of Object.entries(generated)) await Bun.write(join(stage, name), text);
 try {
   const result = await Bun.build({
     // Bun compiles a WebAssembly file that is an entry point, and finds the code again
     // from the bytes, wherever the game reads them. It interprets any other, slowly.
     entrypoints: [
       entry,
-      ...workerEntries,
+      ...workerEntries.map((name) => join(stage, name + ".ts")),
       ...(aot ? wasm.map((file) => join(dirname(page), file)) : []),
     ],
     // The workers are found beside the entry.
@@ -235,13 +184,7 @@ try {
               .replaceAll("\\", "/")
               .replace(/\.cjs$/, "");
             if (name.startsWith("..") || isAbsolute(name)) return undefined;
-            const code = await Bun.file(path).text();
-            // A worker's address is its own script's, and its modules are beside it.
-            const own = `new URL(typeof document === "undefined" ? ${JSON.stringify(basename(name))} : ${JSON.stringify(name)}, globalThis.location.href).href`;
-            return {
-              loader: "js",
-              contents: webScript(code).replace(/\bimport\.meta\.url\b/g, () => `(${own})`),
-            };
+            return { loader: "js", contents: appScript(await Bun.file(path).text(), name) };
           });
         },
       },
@@ -328,5 +271,6 @@ export class AudioWorklet {
   if (!result.success) process.exitCode = 1;
 } finally {
   rmSync(entry, { force: true });
-  for (const name of Object.keys(generated)) rmSync(join(stage, name), { force: true });
+  for (const name of [...workerEntries, "worker-table", "worker-scope"])
+    rmSync(join(stage, name + ".ts"), { force: true });
 }

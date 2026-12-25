@@ -1,0 +1,104 @@
+// The files that join a page's workers to an app, for each target. A worker's own
+// module puts a browser's worker scope on the thread, and then runs the script. The
+// table finds that module for an address, or for a text that the build compiled.
+import { readFileSync, writeFileSync } from "node:fs";
+import { basename, isAbsolute, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+import { textKey } from "../../host/workers/text-key.ts";
+import { webScript } from "../../host/workers/web-script.ts";
+import { classicScript } from "./classic-script.ts";
+import type { WorkerEntry } from "./workers.ts";
+
+export interface StageOptions {
+  readonly workers: readonly WorkerEntry[];
+  /** The folder of the built page. */
+  readonly page: string;
+  /** Where the files go. */
+  readonly stage: string;
+  /** Bun starts a worker from the address of its module, and Hermes from the unit's name. */
+  readonly target: "bun" | "hermes";
+  /** The app can run a worker whose text only exists at run time. */
+  readonly interpret: boolean;
+}
+
+/** Writes them. The result has the names of the workers' modules, without `.ts`. */
+export function stageWorkers({ workers, page, stage, target, interpret }: StageOptions): string[] {
+  const specifier = (path: string) => {
+    // On Windows a file on another drive has no relative path.
+    const from = relative(stage, path).replaceAll("\\", "/");
+    return JSON.stringify(isAbsolute(from) || from.startsWith(".") ? from : "./" + from);
+  };
+  const host = (name: string) =>
+    specifier(fileURLToPath(new URL("../../host/workers/" + name, import.meta.url)));
+  const write = (name: string, code: string) => writeFileSync(join(stage, name + ".ts"), code);
+  const modules: Record<string, string> = {};
+  const texts: Record<string, string> = {};
+  const names: string[] = [];
+  const add = (name: string, script: string) => {
+    names.push(name);
+    write(name, `import "./worker-scope.ts";\nimport ${script};`);
+  };
+  for (const [index, { file, type, text }] of workers.entries()) {
+    const path = join(page, file);
+    const name = `worker-${index}`;
+    if (text) {
+      const fill = text.fill ? readFileSync(join(page, text.fill), "utf8") : "";
+      texts[`${text.site}:${textKey(fill)}`] = name;
+    } else modules[file] = name;
+    if (type === "classic") writeFileSync(path + ".cjs", classicScript(readFileSync(path, "utf8")));
+    add(name, specifier(type === "classic" ? path + ".cjs" : path));
+  }
+  if (interpret) add("worker-text", host("run-text.ts"));
+  write(
+    "worker-table",
+    `import { textKey } from ${host("text-key.ts")};
+const modules: Record<string, string> = ${JSON.stringify(modules)};
+const texts: Record<string, string> = ${JSON.stringify(texts)};
+/** The addresses of Blobs whose text the build compiled. */
+const blobs = new Map<string, string>();
+// The build put a call of this around the address of each such Blob.
+(globalThis as any).hyloWorkerText = (href: string, site: number, gap: unknown) => {
+  const name = texts[site + ":" + textKey(String(gap))];
+  if (name) blobs.set(href, name);
+  return href;
+};
+/** The module for a script at \`href\`, in an app whose page is at \`base\`. */
+export function moduleOf(href: string, base: string): string | undefined {
+  const folder = new URL(".", base).href;
+  const path = href.startsWith(folder) ? decodeURI(href.slice(folder.length).replace(/[?#].*$/, "")) : "";
+  const name = blobs.get(href) ?? (Object.hasOwn(modules, path) ? modules[path] : ${interpret ? '"worker-text"' : "undefined"});
+  return name && ${target === "bun" ? "new URL(`./${name}.ts`, import.meta.url).href" : "name"};
+}`,
+  );
+  write(
+    "worker-scope",
+    `import { start } from ${host("scope.ts")};
+import { installWorkers } from ${host("worker.ts")};
+import { moduleOf } from "./worker-table.ts";
+installWorkers({ href: start.href, base: start.base, module: (href) => moduleOf(href, start.base) });`,
+  );
+  return names;
+}
+
+/**
+ * A script of the page for an app. There its own address is inside the program, but the
+ * game names its files and workers from the address that the script has on the web.
+ */
+export function appScript(code: string, name: string): string {
+  // A worker's address is its own script's, and its modules are beside it.
+  const own = `new URL(typeof document === "undefined" ? ${JSON.stringify(basename(name))} : ${JSON.stringify(name)}, globalThis.location.href).href`;
+  let text = webScript(code);
+  if (!text.includes("import.meta.url")) return text;
+  const places: number[] = [];
+  const visit = (node: ts.Node): void => {
+    // The words can also be in a string, as in Vite's inline workers.
+    if (ts.isPropertyAccessExpression(node) && node.getText() === "import.meta.url")
+      places.push(node.getStart());
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(name, text, ts.ScriptTarget.ESNext, true));
+  for (const at of places.reverse())
+    text = `${text.slice(0, at)}(${own})${text.slice(at + "import.meta.url".length)}`;
+  return text;
+}

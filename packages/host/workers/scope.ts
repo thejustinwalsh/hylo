@@ -1,11 +1,11 @@
 // The first import of every worker: what a browser's worker has and Bun's lacks.
 // See https://github.com/oven-sh/bun/issues/49114.
-import { workerData } from "node:worker_threads";
 import "./embind.ts";
 import { builtins } from "./builtins.ts";
+import { end, given, onUncaught } from "./platform.ts";
 import { FAULT, reportFault, resolve, type WorkerFault, type WorkerStart } from "./worker.ts";
 
-export const start = workerData as WorkerStart;
+export const start = given as WorkerStart;
 const location = new URL(start.href);
 
 function faultOf(error: unknown): WorkerFault {
@@ -19,7 +19,7 @@ function faultOf(error: unknown): WorkerFault {
     colno: Number(colno ?? 0),
   };
 }
-/** Bun ends a worker at its first uncaught error. A browser reports it and goes on. */
+/** A browser reports an uncaught error and goes on. */
 export function report(error: unknown): void {
   const fault = faultOf(error);
   // Bun calls onerror with the event, where a browser gives it these arguments.
@@ -37,8 +37,7 @@ export function report(error: unknown): void {
   if (onerror) Object.assign(globalThis, { onerror });
   if (handled !== true) postMessage({ [FAULT]: fault });
 }
-process.on("uncaughtException", report);
-process.on("unhandledRejection", (reason) => console.error("Uncaught (in promise)", reason));
+onUncaught(report);
 
 let closing = false;
 addEventListener("message", (event) => {
@@ -78,7 +77,7 @@ class DedicatedWorkerGlobalScope extends WorkerGlobalScope {}
 /** The task that calls it still ends, and its messages arrive. */
 function close(): void {
   closing = true;
-  setImmediate(() => process.exit(0));
+  end();
 }
 const network = fetch;
 const address = <T>(input: T): T | string =>

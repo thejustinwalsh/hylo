@@ -30,7 +30,7 @@ async function ktx2() {
 const cases = {
   "Draco, WebAssembly": () => draco("wasm"),
   "Draco, JavaScript": () => draco("js"),
-  ...((await fetch("texture.ktx2")).ok && { KTX2: ktx2 }),
+  ...(import.meta.env.VITE_KTX2 && { KTX2: ktx2 }),
 };
 for (const [name, run] of Object.entries(cases))
   console.log(`worker: ${name}: ${JSON.stringify(await run().catch(String))}`);
