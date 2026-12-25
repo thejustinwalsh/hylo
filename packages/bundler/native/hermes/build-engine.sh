@@ -4,6 +4,8 @@
 #   build-engine.sh <source folder> <output folder> macos|ios-sim|ios|android...
 # HERMES_JIT=1 includes the JIT, except on iOS, which does not allow one.
 # HERMES_DEV=1 is for development: it has the debugger, and symbols beside the optimizations.
+# HERMES_LLVM=1 builds the targets with the LLVM 22 of llvm.sh, and HERMES_LTO=1 writes bitcode for
+# link-time optimization (-flto=thin). Then <output folder>/llvm is there, and target.sh links the same way.
 # The compilers are always built, for the Mac.
 # JOBS is the number of compiler processes, 3 without it.
 set -eu
@@ -24,6 +26,18 @@ options="-G Ninja -DCMAKE_BUILD_TYPE=$type -DHERMES_ENABLE_DEBUGGER=$debugger -D
 defines="-DJSI_UNSTABLE"
 [ "$debugger" = OFF ] || defines="$defines -DHERMES_ENABLE_DEBUGGER"
 echo "$defines" >"$out/defines"
+rm -f "$out/llvm"
+if [ "${HERMES_LLVM:-0}${HERMES_LTO:-0}" != 00 ]; then
+  "$root/packages/bundler/native/hermes/llvm.sh"
+  [ "${HERMES_LTO:-0}" = 0 ] && echo >"$out/llvm" || echo "-flto=thin" >"$out/llvm"
+fi
+# compilers <target>: CMake's options for them. Without the llvm file they are the system's.
+compilers() {
+  [ -f "$out/llvm" ] || return 0
+  tools="$root/.reports/llvm"
+  echo "-DCMAKE_C_COMPILER=$tools/$1-clang -DCMAKE_CXX_COMPILER=$tools/$1-clang++ -DCMAKE_ASM_COMPILER=$tools/$1-clang
+    -DCMAKE_AR=$tools/ar -DCMAKE_RANLIB=$tools/ranlib -DCMAKE_C_FLAGS=$(cat "$out/llvm") -DCMAKE_CXX_FLAGS=$(cat "$out/llvm")"
+}
 build() { # folder, targets
   folder=$1
   shift
@@ -38,18 +52,26 @@ for target in "$@"; do
   mkdir -p "$out/$target"
   folder="$out/build-$target"
   case "$target" in
-    macos) folder="$out/configured" ;;
+    macos)
+      if [ -f "$out/llvm" ]; then
+        cmake -S "$source" -B "$folder" $options -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 $(compilers macos) \
+          "-DIMPORT_HOST_COMPILERS=$out/configured/ImportHostCompilers.cmake"
+      else
+        folder="$out/configured"
+      fi ;;
     ios-sim | ios)
       sdk=iphoneos
       [ "$target" = ios ] || sdk=iphonesimulator
       cmake -S "$source" -B "$folder" $options -DHERMESVM_ALLOW_JIT=0 -DCMAKE_SYSTEM_NAME=iOS "-DCMAKE_OSX_SYSROOT=$sdk" \
-        -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DHERMES_ENABLE_TOOLS=OFF \
+        -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DHERMES_ENABLE_TOOLS=OFF $(compilers "$target") \
         "-DIMPORT_HOST_COMPILERS=$out/configured/ImportHostCompilers.cmake" ;;
     android)
       ndk="${ANDROID_NDK_HOME:-$HOME/Library/Android/sdk/ndk/28.2.13676358}"
+      system="-DCMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26"
+      # The NDK's file for CMake insists on the NDK's clang.
+      [ ! -f "$out/llvm" ] || system="-DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 -DCMAKE_POSITION_INDEPENDENT_CODE=ON $(compilers android)"
       # HERMES_UNICODE_LITE: without Java, Android has no ICU to call.
-      cmake -S "$source" -B "$folder" $options "-DCMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake" \
-        -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DHERMES_ENABLE_TOOLS=OFF \
+      cmake -S "$source" -B "$folder" $options $system -DHERMES_ENABLE_TOOLS=OFF \
         -DHERMES_IS_ANDROID=OFF -DHERMES_UNICODE_LITE=ON \
         "-DIMPORT_HOST_COMPILERS=$out/configured/ImportHostCompilers.cmake" ;;
     *) echo "unknown target $target" >&2; exit 1 ;;
@@ -60,10 +82,13 @@ for target in "$@"; do
   # JIT's assembler.
   libraries=$(find "$folder" -name 'libhermesvm_a.a' -o -name 'libjsi.a' -o -name 'libboost_context.a' -o -name 'libasmjit.a')
   if [ "$target" = android ]; then
-    bin=$(ls -d "$ndk"/toolchains/llvm/prebuilt/*/bin | head -1)
+    ar=$(ls "$ndk"/toolchains/llvm/prebuilt/*/bin/llvm-ar | head -1)
+    [ ! -f "$out/llvm" ] || ar="$root/.reports/llvm/ar"
     { echo "create $out/$target/libhermes.a"
       for library in $libraries; do echo "addlib $library"; done
-      echo save; echo end; } | "$bin/llvm-ar" -M
+      echo save; echo end; } | "$ar" -M
+  elif [ -f "$out/llvm" ]; then
+    "$root/.reports/llvm/libtool" -static -no_warning_for_no_symbols -o "$out/$target/libhermes.a" $libraries
   else
     xcrun libtool -static -no_warning_for_no_symbols -o "$out/$target/libhermes.a" $libraries
   fi

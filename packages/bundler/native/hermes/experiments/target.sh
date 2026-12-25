@@ -28,6 +28,14 @@ target() {
       link="-Wl,--gc-sections -static-libstdc++ -llog"
       strip="$ndk/llvm-strip" ;;
   esac
+  # An engine of HERMES_LLVM or HERMES_LTO needs the same compiler for everything.
+  lto=
+  if [ -f "$h/llvm" ]; then
+    lto=$(cat "$h/llvm")
+    cc="$root/.reports/llvm/$1-clang $lto" cxx="$root/.reports/llvm/$1-clang++ $lto"
+    [ "$1" != android ] || cc="$cc -fPIC" cxx="$cxx -fPIC"
+    [ "$1" != android ] || [ -z "$lto" ] || link="$link -Wl,--lto-O3 -Wl,--thinlto-jobs=${JOBS:-3}"
+  fi
   include="-I$h/$1 -I$h/source/include -I$h/source/public -I$h/source/API -I$h/source/API/jsi
     -I$h/source/external/llvh/include -I$h/source/external/llvh/gen/include
     -I$h/configured/external/llvh/include"

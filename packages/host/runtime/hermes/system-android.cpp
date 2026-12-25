@@ -1,17 +1,10 @@
 #include "system.h"
 #include <android/asset_manager_jni.h>
 #include <jni.h>
-#include <functional>
 #include <stdexcept>
 #ifdef HYLO_SDL
 #include <SDL3/SDL.h>
 #endif
-
-// Hermes frees native state on a thread that attaches to the Java VM through
-// fbjni, so fbjni needs the VM first.
-namespace facebook::jni {
-jint initialize(JavaVM *, std::function<void()> &&) noexcept;
-}
 
 namespace {
 JavaVM *vm;
@@ -54,7 +47,7 @@ jobject activity() {
 
 extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *machine, void *) {
   vm = machine;
-  return facebook::jni::initialize(machine, [] {});
+  return JNI_VERSION_1_6;
 }
 
 std::string hyloLocale() {

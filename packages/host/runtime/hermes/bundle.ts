@@ -4,6 +4,7 @@
 // and `/name.ts=file` gives another file for every import that ends with /name.ts.
 // HYLO_FOR=phone also takes the page's modules in phone/: touches, the safe area
 // and the app's way to the background and back.
+// With HYLO_MAP=1 there is also <output>.map, a source map, for test/profile/.
 // With HYLO_FOR=bun it only finds the packages, for the same program in Bun.
 import { existsSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -51,6 +52,7 @@ const { outputs } = await Bun.build({
   entrypoints: [resolve(entry)],
   target: forBun ? "bun" : "browser",
   format: "esm",
+  sourcemap: process.env.HYLO_MAP ? "external" : "none",
   external: forBun ? ["bun:*", "node:*"] : [],
   // wgpu-bun looks for its npm package only when no name is given.
   define: forBun
@@ -103,6 +105,7 @@ const { outputs } = await Bun.build({
   ],
 });
 const code = await outputs[0]!.text();
+if (process.env.HYLO_MAP) await Bun.write(output + ".map", await outputs[0]!.sourcemap!.text());
 if (forBun) await Bun.write(output, code);
 else {
   const module = /^(import|export)\b.*/m.exec(code);

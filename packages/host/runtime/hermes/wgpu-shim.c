@@ -5,6 +5,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <webgpu.h>
+#include "gpu-queue.h"
+
+void hylo_buffer_map(WGPUBuffer);
 
 enum { SHIM_ABI = 3, WGPU_GENERATION = 29 };
 
@@ -44,14 +47,17 @@ uint64_t wgpu_bun_shim_adapter_request_device(WGPUAdapter adapter,
 }
 uint64_t wgpu_bun_shim_buffer_map_async(WGPUBuffer buffer, uint64_t mode, uint64_t offset,
     uint64_t size, const WGPUBufferMapCallbackInfo *info) {
+  hylo_buffer_map(buffer);
   return wgpuBufferMapAsync(buffer, mode, offset, size, *info).id;
 }
 uint64_t wgpu_bun_shim_device_pop_error_scope(WGPUDevice device,
     const WGPUPopErrorScopeCallbackInfo *info) {
+  hylo_queue_flush();
   return wgpuDevicePopErrorScope(device, *info).id;
 }
 uint64_t wgpu_bun_shim_queue_on_submitted_work_done(WGPUQueue queue,
     const WGPUQueueWorkDoneCallbackInfo *info) {
+  hylo_queue_flush();
   return wgpuQueueOnSubmittedWorkDone(queue, *info).id;
 }
 void wgpu_bun_shim_adapter_info_free_members(const WGPUAdapterInfo *info) {

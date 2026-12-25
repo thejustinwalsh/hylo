@@ -4,6 +4,7 @@
 # HYLO_KEEP=1 keeps the data of the last run. The screenshot is taken when the app
 # has printed HYLO_SHOT, or else the text. It fails if the app was not in front
 # before and after, or if the picture shows the launcher.
+# HYLO_ENV has environment variables for the app: NAME=value,NAME=value.
 # With HYLO_STAY=1 the app stays open, and nothing is printed.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -48,7 +49,7 @@ fi
 # Android explains the full screen once to each user, in front of the first app that has it.
 "$adb" shell settings put secure immersive_mode_confirmations confirmed
 "$adb" logcat -c
-"$adb" shell am start -n $app/.TestActivity >/dev/null
+"$adb" shell am start -n $app/.TestActivity ${HYLO_ENV:+--es env "$HYLO_ENV"} >/dev/null
 bad=
 if [ -n "${3:-}" ]; then
   wait_for "${HYLO_SHOT:-$2}"

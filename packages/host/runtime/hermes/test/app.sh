@@ -5,11 +5,13 @@
 # On Android the program is lib<name>.so, for apk.sh.
 # HYLO_TEST_C is a C++ file that is linked too, and <file>.ts has its functions.
 # HYLO_TEST_LINK is what the linker gets for a library, and HYLO_TEST_TABLES the file with its functions.
-# HYLO_TEST_FLAGS are more flags for the C++ files, as -DHYLO_MEASURE.
+# HYLO_TEST_FLAGS are more flags for the C++ files, as -DHYLO_MEASURE, which also links
+# the profiler of profile/.
 # HERMES is another engine, of build-engine.sh, and HYLO_APPS the folder for its programs
 # in place of .reports/hermes-apis.
 # HYLO_WASM are WebAssembly files that become machine code in the program (wasm-build.ts).
 # wasm-find.ts finds those of a page.
+# HYLO_NO_GPU=1 links WebGPU functions that do nothing (profile/no-gpu.c), in place of wgpu-native.
 # HYLO_FAST=1 compiles the script with the fast paths of experiments/lower.
 # With HYLO_BYTECODE=1 the program is bytecode in <name>.hbc, which builds fast.
 set -eu
@@ -36,10 +38,11 @@ new="$to/externs-new"
 more=${HYLO_TEST_C:-}
 tables=${HYLO_TEST_TABLES:-${more:+"${more%.*}.ts"}}
 "$bun" "$here/print-externs.ts" "$wgpu" "$new" ${tables:+"$tables"}
-if ! cmp -s "$new/externs.js" "$to/externs.js" || [ ! "$to/externs.o" -nt "$library" ]; then
+if ! cmp -s "$new/externs.js" "$to/externs.js" || [ ! "$to/externs.o" -nt "$library" ] ||
+  [ ! "$to/externs.o" -nt "$here/gpu-queue.h" ]; then
   cp "$new/externs.js" "$new/externs.h" "$to/"
   unit externs "$to/externs.js" "$to" -typed -strict
-  $cc $flags -I"$to" -fno-strict-aliasing -c "$to/externs.c" -o "$to/externs.o"
+  $cc $flags -DHYLO_QUEUE_NAMES -include "$here/gpu-queue.h" -I"$to" -fno-strict-aliasing -c "$to/externs.c" -o "$to/externs.o"
 fi
 units='U(externs)'
 app=
@@ -67,8 +70,8 @@ if [ "$1" != macos ]; then
   window="-DHYLO_PHONE_NAMES -include $here/window-phone.h"
 fi
 $cc $flags $window -c "$here/../../webgpu/window.c" -o "$to/window.o"
-for file in image.c wgpu-shim.c ../../webgpu/surface.c; do
-  $cc $flags -c "$here/$file" -o "$to/$(basename "$file" .c).o"
+for file in image.c wgpu-shim.c gpu-queue.c ../../webgpu/surface.c; do
+  $cc $flags ${HYLO_TEST_FLAGS:-} -c "$here/$file" -o "$to/$(basename "$file" .c).o"
 done
 $cc $flags "-DUNITS=$units" ${fast:+-DHYLO_INSTALL=hylo_fast_install} -c "$here/main.c" -o "$to/$program-main.o"
 $cxx $flags -std=c++20 -fno-rtti -c "$here/vm.cpp" -o "$to/vm.o"
@@ -81,6 +84,10 @@ if [ -n "$more" ]; then
   app="$app $to/more.o"
 fi
 [ -z "${HYLO_WASM:-}" ] || "$here/wasm/tools.sh"
+case "${HYLO_TEST_FLAGS:-}" in *HYLO_MEASURE*)
+  $cxx $cflags -std=c++20 -c "$here/test/profile/sampler.cpp" -o "$to/sampler.o"
+  app="$app $to/sampler.o" ;;
+esac
 for file in ${HYLO_WASM:-}; do
   modules="$root/.reports/wasm-c"
   wabt="$root/.reports/wabt"
@@ -98,13 +105,21 @@ for file in ${HYLO_WASM:-}; do
   fi
   app="$app $to/$name.o"
 done
-objects="$to/$program-main.o $app $to/externs.o $to/image.o $to/wgpu-shim.o $to/window.o
+webgpu="$gpu/lib/libwgpu_native.a"
+if [ -n "${HYLO_NO_GPU:-}" ]; then
+  webgpu=
+  for file in no-gpu no-gpu-rest; do
+    $cc $flags -c "$here/test/profile/$file.c" -o "$to/$file.o"
+    webgpu="$webgpu $to/$file.o"
+  done
+fi
+objects="$to/$program-main.o $app $to/externs.o $to/image.o $to/wgpu-shim.o $to/gpu-queue.o $to/window.o
   $to/surface.o $to/vm.o $to/wasm.o $to/native.o $to/system.o $to/ada.o"
 if [ "$1" = android ]; then
   # Phones with 16 KB pages need the alignment. The linker drops what neither
   # SDL_main nor JNI_OnLoad reaches.
   printf '{ global: SDL_main; JNI_OnLoad; local: *; };\n' >"$to/exports"
-  $cxx $objects "$library" "$gpu/lib/libwgpu_native.a" -L"$gpu/lib" -lSDL3 -L"$dom" -lhylo_blitz_dom -lhylo_audio ${HYLO_TEST_LINK:-} \
+  $cxx $objects "$library" $webgpu -L"$gpu/lib" -lSDL3 -L"$dom" -lhylo_blitz_dom -lhylo_audio ${HYLO_TEST_LINK:-} \
     $link -shared -Wl,-soname,libmain.so -Wl,-z,max-page-size=16384 -Wl,-z,defs \
     "-Wl,--version-script=$to/exports" -landroid -lvulkan -lm -ldl -o "$to/lib$program.so"
   exit
@@ -112,6 +127,6 @@ fi
 kit=UIKit sound="-framework AVFAudio"
 [ "$1" != macos ] || kit=AppKit sound=
 $cxx $objects "$library" ${HYLO_TEST_LINK:-} \
-  "$dom/libhylo_blitz_dom.dylib" "$dom/libhylo_audio.dylib" "$gpu/lib/libwgpu_native.a" \
+  "$dom/libhylo_blitz_dom.dylib" "$dom/libhylo_audio.dylib" $webgpu \
   $link -F"$gpu" -framework SDL3 -framework Metal -framework QuartzCore -framework CoreGraphics \
   -framework $kit $sound -Wl,-rpath,@executable_path/Frameworks "-Wl,-rpath,$gpu" "-Wl,-rpath,$dom" -o "$to/$program"

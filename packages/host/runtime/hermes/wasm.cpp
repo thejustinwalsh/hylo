@@ -214,6 +214,10 @@ bool allocate(wasm_rt_memory_t &memory, Memory &info, uint64_t size) {
 #endif
   uint8_t *data;
   while (!(data = reserve(room)) && room > least) room = std::max(room / 2, least);
+  if (!data) { // Android has room for some 60. Memories that nothing uses may still hold it.
+    info.record->state->runtime->collect("WebAssembly memory");
+    data = reserve(room);
+  }
   if (!data) return false;
   if (!commit(data, size)) {
     munmap(data, room);
