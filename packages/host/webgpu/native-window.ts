@@ -44,6 +44,8 @@ export class NativeWindow {
       height: number;
       offscreen?: boolean;
       hidden?: boolean;
+      /** A PNG file for the window's icon. */
+      icon?: string;
     },
   ) {
     const title = Buffer.from(options.title + "\0");
@@ -58,6 +60,8 @@ export class NativeWindow {
       ),
     );
     check(this.#window);
+    if (options.icon && !native.hylo_window_set_icon(this.handle, ptr(Buffer.from(options.icon + "\0"))))
+      console.warn(String(native.hylo_window_error()));
   }
 
   get handle(): Pointer {

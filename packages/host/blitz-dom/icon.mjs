@@ -1,6 +1,6 @@
 // Draws an app icon in every size that a system wants: an .iconset folder for
-// macOS, or an .ico file for Windows.
-// Usage: node icon.mjs <image> <folder.iconset | file.ico> <background color> [--finished]
+// macOS, an .ico file for Windows, or a .png file for Linux.
+// Usage: node icon.mjs <image> <folder.iconset | file.ico | file.png> <background color> [--finished]
 // A favicon goes on the rounded tile that macOS icons have. --finished keeps an
 // image that was made as an app icon as it is.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -19,9 +19,12 @@ const type = types[extname(image).toLowerCase()];
 if (!type) throw new Error(image + " is not an SVG, PNG, JPEG, WebP or ICO image");
 const windows = extname(target) === ".ico";
 // The name and size of each image.
+const png = extname(target) === ".png";
 const sizes = windows
   ? [16, 20, 24, 32, 40, 48, 64, 128, 256].map((size) => [String(size), size])
-  : [16, 32, 128, 256, 512].flatMap((points) => [
+  : png
+    ? [["256", 256]]
+    : [16, 32, 128, 256, 512].flatMap((points) => [
       [`icon_${points}x${points}.png`, points],
       [`icon_${points}x${points}@2x.png`, points * 2],
     ]);
@@ -83,6 +86,7 @@ try {
   );
   const images = Object.entries(icons).map(([name, data]) => [name, Buffer.from(data, "base64")]);
   if (windows) writeFileSync(target, ico(images.map(([size, png]) => [Number(size), png])));
+  else if (png) writeFileSync(target, images[0][1]);
   else {
     mkdirSync(target, { recursive: true });
     for (const [name, png] of images) writeFileSync(join(target, name), png);
