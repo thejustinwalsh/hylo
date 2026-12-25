@@ -1,7 +1,15 @@
 diff -ru a/src/render.rs b/src/render.rs
---- a/src/render.rs	2026-12-24 23:33:50
-+++ b/src/render.rs	2026-12-24 23:33:50
-@@ -669,41 +669,43 @@
+--- a/src/render.rs
++++ b/src/render.rs
+@@ -434,6 +434,7 @@
+                         scale: self.scale,
+                         brush_override: Some(Color::BLACK),
+                         hint: self.visual_zoom == 1.0,
++                        ellipsis_width: ellipsis_width(node, self.scale),
+                     },
+                     node.id,
+                     &mut self.draw_text_context.borrow_mut(),
+@@ -669,41 +670,43 @@
                  // Save it so that the mask can be drawn untransformed by scroll offsets.
                  let unscrolled_transform = cx.transform;
  
@@ -68,7 +76,7 @@ diff -ru a/src/render.rs b/src/render.rs
                      |scene| {
                          if paints_own_box {
                              cx.draw_background(scene);
-@@ -741,6 +743,8 @@
+@@ -741,6 +744,8 @@
                                  };
  
                                  cx.transform = self.scrolled_transform(node, cx.transform);
@@ -77,7 +85,15 @@ diff -ru a/src/render.rs b/src/render.rs
                                  cx.draw_image(scene);
                                  #[cfg(feature = "svg")]
                                  cx.draw_svg(scene);
-@@ -1147,16 +1151,23 @@
+@@ -1083,6 +1088,7 @@
+                     scale: self.scale,
+                     brush_override: None,
+                     hint: self.visual_zoom == 1.0,
++                    ellipsis_width: ellipsis_width(self.node, self.scale),
+                 },
+                 self.node.id,
+                 &mut draw_text_context,
+@@ -1147,17 +1153,25 @@
                  };
              }
  
@@ -102,9 +118,19 @@ diff -ru a/src/render.rs b/src/render.rs
 -                    brush_override: None,
 +                    brush_override: color,
                      hint: self.visual_zoom == 1.0,
++                    ellipsis_width: None,
                  },
                  self.node.id,
-@@ -1225,7 +1236,7 @@
+                 &mut draw_text_context,
+@@ -1218,6 +1232,7 @@
+                     scale: self.scale,
+                     brush_override: None,
+                     hint: self.visual_zoom == 1.0,
++                    ellipsis_width: None,
+                 },
+                 self.node.id,
+                 &mut draw_text_context,
+@@ -1225,7 +1240,7 @@
          }
      }
  
@@ -113,7 +139,7 @@ diff -ru a/src/render.rs b/src/render.rs
          &self,
          scene: &mut impl PaintScene,
          parent_style_transform: Affine,
-@@ -1248,7 +1259,14 @@
+@@ -1248,7 +1263,14 @@
                  );
              }
          }
@@ -128,3 +154,243 @@ diff -ru a/src/render.rs b/src/render.rs
          // Regular children
          if let Some(children) = &*self.node.paint_children.borrow() {
              for child_id in children {
+@@ -1617,4 +1639,20 @@
+         }
+         _ => frame.padding_box_shape(),
+     }
++}
++
++/// The width of a node's content in device pixels, if text that does not fit ends in an ellipsis.
++fn ellipsis_width(node: &Node, scale: f64) -> Option<f64> {
++    let styles = node.primary_styles()?;
++    if styles.clone_overflow_x() == style::values::computed::Overflow::Visible
++        || !matches!(
++            styles.get_text().text_overflow.second,
++            style::values::specified::text::TextOverflowSide::Ellipsis
++        )
++    {
++        return None;
++    }
++    let layout = node.final_layout();
++    let edges = layout.padding.left + layout.padding.right + layout.border.left + layout.border.right;
++    Some((layout.size.width - edges) as f64 * scale)
+ }
+diff -ru a/src/text/parley.rs b/src/text/parley.rs
+--- a/src/text/parley.rs
++++ b/src/text/parley.rs
+@@ -4,6 +4,7 @@
+ use kurbo::{Affine, Rect};
+ use parley::{Affinity, Cursor, GlyphRun, Layout, Line, PositionedLayoutItem, Selection};
+ use peniko::Fill;
++use skrifa::MetadataProvider as _;
+ use std::sync::Arc;
+ 
+ use crate::color::{Color, ToColorColor as _};
+@@ -98,8 +99,69 @@
+     pub scale: f64,
+     pub brush_override: Option<Color>,
+     pub hint: bool,
++    /// The width of the lines, if text that does not fit ends in an ellipsis.
++    pub ellipsis_width: Option<f64>,
+ }
+ 
++/// Where a line that does not fit ends, and the dots that follow.
++pub(crate) struct Ellipsis<'a> {
++    /// Glyphs that reach past this are not drawn.
++    pub limit: f32,
++    /// The run whose font has the dots.
++    run: GlyphRun<'a, TextBrush>,
++    glyph: skrifa::GlyphId,
++    advance: f32,
++    count: usize,
++}
++
++impl<'a> Ellipsis<'a> {
++    fn new(line: &Line<'a, TextBrush>, width: f32) -> Option<Self> {
++        let metrics = line.metrics();
++        if metrics.advance - metrics.hanging_advance <= width + 0.5 {
++            return None;
++        }
++        let run = glyph_runs(line).next()?;
++        let font = run.run().font();
++        let font_ref = skrifa::FontRef::from_index(font.data.as_ref(), font.index).ok()?;
++        let charmap = font_ref.charmap();
++        let (glyph, count) = match charmap.map('\u{2026}') {
++            Some(glyph) => (glyph, 1),
++            None => (charmap.map('.')?, 3),
++        };
++        let coords: &[skrifa::instance::NormalizedCoord] =
++            bytemuck::cast_slice(run.run().normalized_coords());
++        let advance = font_ref
++            .glyph_metrics(skrifa::instance::Size::new(run.run().font_size()), coords)
++            .advance_width(glyph)?;
++        let room = width - advance * count as f32;
++        // The first glyph always stays.
++        let mut limit = None;
++        for glyph in glyph_runs(line).flat_map(|run| run.positioned_glyphs().collect::<Vec<_>>()) {
++            let end = glyph.x + glyph.advance;
++            if limit.is_some() && end > room {
++                break;
++            }
++            limit = Some(end);
++        }
++        Some(Self {
++            limit: limit?,
++            run,
++            glyph,
++            advance,
++            count,
++        })
++    }
++
++    pub fn draw(&self, scene: &mut impl PaintScene, color: Color, transform: Affine, hint: bool) {
++        let glyphs = (0..self.count).map(|index| anyrender::Glyph {
++            id: self.glyph.to_u32(),
++            x: self.limit + self.advance * index as f32,
++            y: self.run.baseline(),
++        });
++        draw_glyphs(scene, &self.run, glyphs, color, transform, hint);
++    }
++}
++
+ pub(crate) fn stroke_text<'a>(
+     scene: &mut impl PaintScene,
+     lines: impl Iterator<Item = Line<'a, TextBrush>>,
+@@ -113,6 +175,7 @@
+         scale,
+         brush_override,
+         hint,
++        ellipsis_width,
+     } = options;
+     let DrawTextContext {
+         stack,
+@@ -141,6 +204,8 @@
+         deco_boxes.clear();
+         run_records.clear();
+         let mut line_has_shadows = false;
++        let ellipsis = ellipsis_width.and_then(|width| Ellipsis::new(&line, width as f32));
++        let limit = ellipsis.as_ref().map_or(f32::INFINITY, |ellipsis| ellipsis.limit);
+         // The underline of the text an input method is composing on this line, spanning its runs.
+         let mut composing: Option<LineDecoration> = None;
+ 
+@@ -217,10 +282,10 @@
+             };
+             let run_node_id = style.brush.id;
+             let run_x0 = glyph_run.offset() as f64;
+-            let run_x1 = run_x0 + glyph_run.advance() as f64;
++            let run_x1 = (run_x0 + glyph_run.advance() as f64).min(limit as f64);
+ 
+             for entry in stack.iter() {
+-                if entry.decoration.is_none() {
++                if entry.decoration.is_none() || run_x0 >= limit as f64 {
+                     continue;
+                 }
+                 let idx = match deco_boxes.iter().position(|d| d.node_id == entry.node_id) {
+@@ -277,13 +342,22 @@
+                 transform,
+                 options,
+                 inline_root_id,
++                ellipsis.as_ref(),
+             );
+         }
+ 
+         // Pass 3: the glyphs themselves.
+         for (glyph_run, record) in glyph_runs(&line).zip(run_records.iter()) {
+-            draw_glyph_run(scene, &glyph_run, record.fill_color, transform, hint);
++            draw_glyph_run(scene, &glyph_run, record.fill_color, transform, hint, limit);
+         }
++        // The dots have the style of the block, not of the text that they follow.
++        if let Some(ellipsis) = ellipsis {
++            let color = brush_override.or_else(|| {
++                let styles = doc.get_node(inline_root_id)?.primary_styles()?;
++                Some(styles.clone_color().as_srgb_color())
++            });
++            ellipsis.draw(scene, color.unwrap_or(Color::BLACK), transform, hint);
++        }
+ 
+         // Pass 4: decorations, on top of the glyphs.
+         flush_line_decorations(
+@@ -321,14 +395,35 @@
+     })
+ }
+ 
+-/// Draw a glyph run's glyphs in a single colour.
++/// Draw a glyph run's glyphs in a single colour, up to the horizontal position `limit`.
+ pub(crate) fn draw_glyph_run(
+     scene: &mut impl PaintScene,
+     glyph_run: &GlyphRun<'_, TextBrush>,
+     color: Color,
+     transform: Affine,
+     hint: bool,
++    limit: f32,
+ ) {
++    let glyphs = glyph_run
++        .positioned_glyphs()
++        .take_while(|glyph| limit == f32::INFINITY || glyph.x + glyph.advance <= limit)
++        .map(|glyph| anyrender::Glyph {
++            id: glyph.id as _,
++            x: glyph.x,
++            y: glyph.y,
++        });
++    draw_glyphs(scene, glyph_run, glyphs, color, transform, hint);
++}
++
++/// Draw glyphs with the font of a run.
++fn draw_glyphs(
++    scene: &mut impl PaintScene,
++    glyph_run: &GlyphRun<'_, TextBrush>,
++    glyphs: impl Iterator<Item = anyrender::Glyph> + Clone,
++    color: Color,
++    transform: Affine,
++    hint: bool,
++) {
+     let run = glyph_run.run();
+     let font_size = run.font_size();
+     // Zero-size text is invisible, but hinting can give its glyphs ink. Fully
+@@ -367,11 +462,7 @@
+         1.0,
+         transform,
+         glyph_xform,
+-        glyph_run.positioned_glyphs().map(|glyph| anyrender::Glyph {
+-            id: glyph.id as _,
+-            x: glyph.x,
+-            y: glyph.y,
+-        }),
++        glyphs,
+         AntiAliasing::Enabled,
+     );
+ }
+diff -ru a/src/text_decorations.rs b/src/text_decorations.rs
+--- a/src/text_decorations.rs
++++ b/src/text_decorations.rs
+@@ -14,7 +14,7 @@
+ use style::values::generics::text::{GenericTextDecorationInset, GenericTextDecorationLength};
+ 
+ use crate::color::{Color, ToColorColor as _};
+-use crate::text::{RunRecord, TextPaintOptions, draw_glyph_run, glyph_run_rect, glyph_runs};
++use crate::text::{Ellipsis, RunRecord, TextPaintOptions, draw_glyph_run, glyph_run_rect, glyph_runs};
+ 
+ /// Per-font-face cache of the OS/2 `usWinAscent / unitsPerEm` ratio, keyed by the font
+ /// blob's unique id and face index. `None` is cached for fonts without a usable OS/2 or
+@@ -680,7 +680,9 @@
+     transform: Affine,
+     options: TextPaintOptions,
+     inline_root_id: NodeId,
++    ellipsis: Option<&Ellipsis<'_>>,
+ ) {
++    let limit = ellipsis.map_or(f32::INFINITY, |ellipsis| ellipsis.limit);
+     let line_metrics = line.metrics();
+     let line_baseline = line_metrics.baseline;
+     let line_height = (line_metrics.block_max_coord - line_metrics.block_min_coord) as f64;
+@@ -751,7 +753,10 @@
+ 
+             let shadow_transform = transform * Affine::translate(shadow.offset);
+             for run in batch() {
+-                draw_glyph_run(scene, &run, shadow.color, shadow_transform, options.hint);
++                draw_glyph_run(scene, &run, shadow.color, shadow_transform, options.hint, limit);
++            }
++            if let Some(ellipsis) = ellipsis.filter(|_| end == run_records.len()) {
++                ellipsis.draw(scene, shadow.color, shadow_transform, options.hint);
+             }
+             if has_decorations {
+                 flush_line_decorations(
