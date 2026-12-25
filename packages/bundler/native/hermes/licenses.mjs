@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } fr
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { linkedCrates, report } from "../licenses.mjs";
+import { crateSources, linkedCrates, report, withoutFile } from "../licenses.mjs";
 
 const targets = {
   "ios-sim": "aarch64-apple-ios-sim",
@@ -88,11 +88,6 @@ const licenseOf = (name) => {
 
 const { repository } = JSON.parse(read(join(root, "packages/bundler/package.json")));
 const home = (repository.url ?? repository).replace(/^git\+|\.git$/g, "");
-const mpl = crates
-  .filter((crate) => crate.license === "MPL-2.0")
-  .flatMap(textsOf)
-  .find((text) => text.includes("Mozilla Public License Version 2.0"));
-if (!mpl) throw new Error("No crate has the text of the MPL 2.0");
 const parts = [
   [`Hylo (${home})`, read(join(root, "LICENSE"))],
   ["\u00b5Browser", read(join(root, "packages/ubrowser/LICENSE"))],
@@ -139,31 +134,17 @@ const parts = [
     read(join(fetched, "wabt/simde/COPYING")),
   ],
 ];
-// Some crates only name their license.
-const bare = crates.filter((crate) => crate.license && !textsOf(crate).length);
 const notices = read(join(host, "NOTICES.md"));
 const mit = /## The MIT License\n\n([^]*?)\n\n## /.exec(notices)?.[1];
 if (!mit) throw new Error("NOTICES.md has no MIT license");
-const byName = bare.map(
-  ({ name, version, license, authors }) =>
-    `${name} ${version} (${license})${authors.length ? ", by " + authors.join(", ") : ""}`,
-);
-const other = bare.filter(({ license }) => !/MIT|Apache-2\.0|MPL-2\.0/.test(license));
-if (other.length)
-  throw new Error("No license text for " + other.map((crate) => crate.name).join(", "));
 const line = "#".repeat(78);
 const text =
   "This app contains the software below. Each part comes with its own license.\n" +
   parts.map(([name, license]) => `\n${line}\n${name}\n${line}\n\n${license.trim()}\n`).join("") +
   `\n${line}\nRust crates\n${line}\n\n` +
-  "The source of each crate is at https://crates.io/crates/<name>/<version>. Hylo changes some of\n" +
-  "them. Its patches are in the folders packages/host/blitz-dom and packages/host/one-wgpu of its\n" +
-  "own source.\n\n" +
+  crateSources +
   report(crates, textsOf, "The native library") +
-  `\n${"=".repeat(78)}\nCrates without a license file of their own\n${"=".repeat(78)}\n\n` +
-  `${byName.join("\n")}\n\nThe MIT License:\n\n${mit}\n\n` +
-  `The Apache License 2.0:\n\n${licenseOf("cpal").trim()}\n\n` +
-  `The Mozilla Public License 2.0:\n\n${mpl.trim()}\n`;
+  withoutFile(crates, textsOf, mit);
 if (missing.length) throw new Error("No license found for " + missing.join(", "));
 if (!existsSync(dirname(output))) throw new Error("No folder for " + output);
 writeFileSync(output, text);

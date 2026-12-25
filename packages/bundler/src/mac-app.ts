@@ -122,6 +122,7 @@ export function makeMacApp(target: string, app: MacApp, options: AppOptions): st
   for (const [from, to] of [
     ["resources", "web"],
     ["shaders", "shaders"],
+    ["licenses.txt", "licenses.txt"],
   ] as const)
     if (existsSync(join(app.folder, from))) renameSync(join(app.folder, from), join(resources, to));
 

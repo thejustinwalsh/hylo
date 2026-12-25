@@ -64,10 +64,14 @@ fetch() {
 
 fetch "$SDL_URL" "$SDL_SHA256" "$work/sdl.tar.gz"
 fetch "https://registry.npmjs.org/@wgpu-bun/$key/-/$key-$WGPU_VERSION.tgz" "${!checksum}" "$work/wgpu.tgz"
-rm -rf "$work/sdl-source" "$work/wgpu"
-mkdir -p "$work/sdl-source" "$work/wgpu"
+# Linux builds the audio binding from it. Everywhere, licenses.mjs reads which crates are in it.
+fetch "https://github.com/ircam-ismm/node-web-audio-api/archive/$AUDIO_SOURCE_COMMIT.tar.gz" \
+  "$AUDIO_SOURCE_SHA256" "$work/audio-source.tar.gz"
+rm -rf "$work/sdl-source" "$work/wgpu" "$work/audio-source"
+mkdir -p "$work/sdl-source" "$work/wgpu" "$work/audio-source"
 tar ${tar_options[@]+"${tar_options[@]}"} -xzf "$work/sdl.tar.gz" -C "$work/sdl-source" --strip-components 1
 tar ${tar_options[@]+"${tar_options[@]}"} -xzf "$work/wgpu.tgz" -C "$work/wgpu" --strip-components 1
+tar ${tar_options[@]+"${tar_options[@]}"} -xzf "$work/audio-source.tar.gz" -C "$work/audio-source" --strip-components 1
 
 if [[ $system == darwin ]]; then
   export MACOSX_DEPLOYMENT_TARGET="$MACOS_MINIMUM"
@@ -130,12 +134,9 @@ case $system in
     # this container has, so build both from their sources.
     fetch "https://github.com/argon-chat/wgpu/archive/$WGPU_SOURCE_COMMIT.tar.gz" \
       "$WGPU_SOURCE_SHA256" "$work/wgpu-source.tar.gz"
-    fetch "https://github.com/ircam-ismm/node-web-audio-api/archive/$AUDIO_SOURCE_COMMIT.tar.gz" \
-      "$AUDIO_SOURCE_SHA256" "$work/audio-source.tar.gz"
-    rm -rf "$work/wgpu-source" "$work/audio-source"
-    mkdir -p "$work/wgpu-source" "$work/audio-source"
+    rm -rf "$work/wgpu-source"
+    mkdir -p "$work/wgpu-source"
     tar -xzf "$work/wgpu-source.tar.gz" -C "$work/wgpu-source" --strip-components 1
-    tar -xzf "$work/audio-source.tar.gz" -C "$work/audio-source" --strip-components 1
     CARGO_TARGET_DIR="$work/shim-target" cargo build --release --locked --jobs "$jobs" \
       --manifest-path "$work/wgpu-source/shim/Cargo.toml"
     # The project has no lock file. Ours pins every crate.

@@ -1,6 +1,6 @@
 // Runs in the pinned Bun: compiles a built page and the native host into one
 // executable. build.ts passes the options as JSON.
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inlinePage } from "../../host/blitz-dom/inline-page.ts";
@@ -16,6 +16,7 @@ const {
   page,
   entry,
   outfile,
+  inputs,
   play,
   explain,
   aot,
@@ -32,6 +33,8 @@ const {
   page: string;
   entry: string;
   outfile: string;
+  /** Gets the path of each file in the app, as JSON, for its licenses. */
+  inputs: string;
   play?: string;
   explain?: "trim" | "allocations";
   /** Compile ahead of time, or keep Bun's usual runtime. */
@@ -190,6 +193,7 @@ try {
     root: stage,
     target: "bun",
     minify: !debug,
+    metafile: true,
     ...(debug && { sourcemap: "inline" }),
     plugins: [
       {
@@ -283,6 +287,10 @@ export class AudioWorklet {
     if (!/TS10008[12]:/.test(text)) console.error(text);
   }
   if (!result.success) process.exitCode = 1;
+  else {
+    if (!result.metafile) throw new Error("Bun did not say which files are in the app");
+    writeFileSync(inputs, JSON.stringify(Object.keys(result.metafile.inputs)));
+  }
 } finally {
   rmSync(entry, { force: true });
 }

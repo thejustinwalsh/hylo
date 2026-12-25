@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { findNativeFiles } from "../src/native-files.ts";
 import { platformOf, platformPackageName, platforms, versions } from "../src/platforms.ts";
 // @ts-expect-error plain JavaScript without types
-import { linkedCrates, report } from "../native/licenses.mjs";
+import { linkedCrates, report, withoutFile } from "../native/licenses.mjs";
 // @ts-expect-error plain JavaScript without types
 import {
   elfSignature,
@@ -309,6 +309,21 @@ Load command 14
 });
 
 describe("licenses", () => {
+  it("gives the text of a license that a crate only names", () => {
+    const texts: Record<string, string[]> = {
+      cpal: ["  Apache License\n  Version 2.0, January 2004"],
+      style: ["Mozilla Public License Version 2.0\n===="],
+    };
+    const of = (name: string, license: string) => ({ name, version: "1.0.0", license });
+    const crates = [of("cpal", "Apache-2.0"), of("style", "MPL-2.0"), of("bare", "MIT")];
+    const textsOf = ({ name }: { name: string }) => texts[name] ?? [];
+    const text = withoutFile(crates, textsOf, "Permission is granted");
+    expect(text).toContain("bare 1.0.0 (MIT)");
+    expect(text).toContain("Permission is granted");
+    expect(text).not.toContain("cpal 1.0.0");
+    expect(() => withoutFile([...crates, of("odd", "GPL-3.0")], textsOf, "")).toThrow("odd");
+  });
+
   const crate = (name: string, kind = "lib", license = "MIT") => ({
     id: name,
     name,

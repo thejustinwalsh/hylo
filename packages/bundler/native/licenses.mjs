@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// Writes THIRD-PARTY-LICENSES.txt for a platform package: the license of every
-// Rust crate that is linked into the Blitz DOM library for that system. When the
-// built package has a wgpu-native of its own, that is the library with Blitz in it.
+// Writes THIRD-PARTY-LICENSES.txt for a platform package: the licenses of uBrowser and Bun, and of
+// every Rust crate in the Blitz DOM library and in the audio binding for that system. When the
+// built package has a wgpu-native of its own, that is the library with Blitz in it. `hylo build`
+// puts the file into each app, with the licenses that only it can know.
 // Usage: node licenses.mjs <key> [output file]
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { librariesIn } from "../src/native-files.ts";
@@ -18,6 +19,12 @@ const targets = {
   "linux-arm64": "aarch64-unknown-linux-gnu",
   "win32-x64": "x86_64-pc-windows-msvc",
 };
+
+/** Where the source of the crates is, which the MPL asks for. */
+export const crateSources =
+  "The source of each crate is at https://crates.io/crates/<name>/<version>. Hylo changes some of\n" +
+  "them. Its patches are in the folders packages/host/blitz-dom and packages/host/one-wgpu of its\n" +
+  "own source.\n\n";
 
 /** The crates that end up in the library: not build scripts, macros or tests. */
 export function linkedCrates(metadata) {
@@ -58,6 +65,33 @@ export function report(crates, textsOf, library = "The Blitz DOM library") {
   for (const { text, crates: users } of texts.values())
     lines.push("", "=".repeat(78), [...new Set(users)].join(", "), "=".repeat(78), "", text);
   return lines.join("\n") + "\n";
+}
+
+/**
+ * The crates that only name their license, with the text of each license that they name. `mit` is
+ * the text of the MIT license without a copyright line. The others come from crates that have them.
+ */
+export function withoutFile(crates, textsOf, mit) {
+  const bare = crates.filter((crate) => crate.license && !textsOf(crate).length);
+  const other = bare.filter(({ license }) => !/MIT|Apache-2\.0|MPL-2\.0/.test(license));
+  if (other.length)
+    throw new Error("No license text for " + other.map((crate) => crate.name).join(", "));
+  const find = (name, pattern) => {
+    const text = crates.flatMap(textsOf).find((each) => pattern.test(each));
+    if (!text) throw new Error("No crate has the text of the " + name);
+    return text.replace(/\r\n/g, "\n").trim();
+  };
+  const names = bare.map(
+    ({ name, version, license, authors = [] }) =>
+      `${name} ${version} (${license})${authors.length ? ", by " + authors.join(", ") : ""}`,
+  );
+  const rule = "=".repeat(78);
+  return (
+    `\n${rule}\nCrates without a license file of their own\n${rule}\n\n${names.join("\n")}\n\n` +
+    `The MIT License:\n\n${mit}\n\n` +
+    `The Apache License 2.0:\n\n${find("Apache License 2.0", /^\s*Apache License\s+Version 2\.0/)}\n\n` +
+    `The Mozilla Public License 2.0:\n\n${find("MPL 2.0", /^\s*Mozilla Public License Version 2\.0/)}\n`
+  );
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -104,24 +138,40 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     });
   };
   const crates = cratesOf(manifest);
-  let text = report(crates, textsOf);
-  if (key.startsWith("linux-")) {
-    // build.sh builds these two from their sources, which it leaves in its work folder.
-    const work = process.env.HYLO_NATIVE_WORK ?? join(here, "../../../.reports/native", key);
-    const rule = "\n" + "#".repeat(78) + "\n";
-    const audio = cratesOf(join(work, "audio-source/Cargo.toml"));
-    crates.push(...audio);
-    text +=
-      rule +
-      "libwgpu_bun_shim.so is built from the shim of wgpu-bun (https://github.com/argon-chat/wgpu).\n\n" +
-      readFileSync(join(work, "wgpu-source/LICENSE"), "utf8") +
-      rule +
-      "The audio binding is built from node-web-audio-api (https://github.com/ircam-ismm/node-web-audio-api).\n\n" +
+  // build.sh leaves the sources in its work folder. On macOS and Windows the audio binding is the
+  // published one, whose own list of crates is not known, so this is the list of our lock file.
+  const work = process.env.HYLO_NATIVE_WORK ?? join(here, "../../../.reports/native", key);
+  const linux = key.startsWith("linux-");
+  copyFileSync(join(here, "audio/Cargo.lock"), join(work, "audio-source/Cargo.lock"));
+  const audio = cratesOf(join(work, "audio-source/Cargo.toml"));
+  const read = (path) => readFileSync(join(here, path), "utf8");
+  const mit = read("../../../LICENSE")
+    .replace(/^[^]*?(?=Permission is hereby)/, "")
+    .trim();
+  const { dependencies } = JSON.parse(read(`../platforms/${key}/package.json`));
+  const bun = dependencies[platform.bun.package];
+  const rule = "#".repeat(78);
+  const section = (title, text) => `${rule}\n${title}\n${rule}\n\n${text.trim()}\n\n`;
+  const text =
+    section("\u00b5Browser", read("../../ubrowser/LICENSE")) +
+    section(`Bun ${bun} (https://github.com/oven-sh/bun)`, read(`licenses/bun-${bun}.md`)) +
+    (linux
+      ? section(
+          "The shim of wgpu-bun (https://github.com/argon-chat/wgpu)",
+          readFileSync(join(work, "wgpu-source/LICENSE"), "utf8"),
+        )
+      : "") +
+    section("Rust crates", crateSources + report(crates, textsOf)) +
+    section(
+      "Rust crates of node-web-audio-api (https://github.com/ircam-ismm/node-web-audio-api)",
       readFileSync(join(work, "audio-source/LICENSE"), "utf8") +
-      rule +
-      report(audio, textsOf, "The audio binding");
-  }
+        "\n\n" +
+        report(audio, textsOf, "The audio binding"),
+    ) +
+    withoutFile([...crates, ...audio], textsOf, mit);
   if (missing.length) throw new Error("No license found for " + missing.join(", "));
   writeFileSync(output, text);
-  console.log(`${output}: ${crates.length} crates of ${crate}`);
+  console.log(
+    `${output}: ${crates.length} crates of ${crate}, ${audio.length} of the audio binding`,
+  );
 }
