@@ -20,6 +20,11 @@ export function orderTyped(events: Input[]): { ready: Input[]; rest: Input[] } {
     if (isKey(item)) continue;
     const keys = events.slice(from, index);
     from = index + 1;
+    // An input method composes this text, and no key has typed it.
+    if ("caret" in item) {
+      ready.push(...keys, item);
+      continue;
+    }
     const pressed = keys.filter(prints);
     if (pressed.map(({ key }) => key).join("") === item.text)
       for (const key of keys) ready.push(key, ...(prints(key) ? [{ text: key.key }] : []));
