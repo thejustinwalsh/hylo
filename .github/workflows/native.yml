@@ -182,3 +182,44 @@ jobs:
       - uses: ./.github/actions/test-game
         with:
           key: ${{ matrix.key }}
+
+  runtime-game:
+    # An optional smoke test, only when someone starts the workflow by hand: the
+    # test game on Mesa's software Vulkan driver inside the Steam Runtime 4
+    # container. It never fails the workflow. The required check for the Steam
+    # Runtime 3 is in the package job, which loads every library there.
+    if: github.event_name == 'workflow_dispatch'
+    needs: [main, package]
+    name: game in Steam Runtime 4 on ${{ matrix.key }}
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: true
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { key: linux-x64, runner: ubuntu-24.04 }
+          - { key: linux-arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.9.0
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/tarballs
+          merge-multiple: true
+      - name: Build a copy of the test game that runs on a software driver
+        run: |
+          node packages/bundler/native/e2e/run.mjs prepare --tarballs "$RUNNER_TEMP/tarballs" --work "$RUNNER_TEMP/game" --manager npm
+          cd "$RUNNER_TEMP/game"
+          command -v google-chrome >/dev/null || npx --no-install hylo browser --with-deps
+          # The runner has no display, so the build does not run the app.
+          npx --no-install hylo build . --name game --play play.ts --no-aot --shader-seconds 0
+      - name: Run it in the container
+        run: |
+          HYLO_STEAM_RUNTIME=4 bash packages/bundler/native/test-linux.sh "$RUNNER_TEMP/game/dist-native" game \
+            "$(ls "$RUNNER_TEMP"/game/node_modules/@oven/bun-*/bin/bun | head -1)"

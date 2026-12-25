@@ -5,8 +5,10 @@
 #
 # build-linux.sh builds this image and runs build.sh in it.
 
-# The images are pinned by digest. To update, read the digest of the `latest` tag
-# of steamrt/sniper/sdk (x64) and steamrt/sniper/sdk/arm64 from the registry.
+# linux-image.sh pins the images by digest, and also those of the Steam Runtime 4
+# for test-linux.sh. To update, read the digest of the `latest` tag of
+# steamrt/sniper/sdk, steamrt/sniper/sdk/arm64, steamrt/steamrt4/sdk and
+# steamrt/steamrt4/sdk/arm64 from the registry.
 ARG BASE=registry.gitlab.steamos.cloud/steamrt/sniper/sdk@sha256:ee829e4437aa6470b1c094ce52b99f4723ac4b32ccd0c8e13e8750a9949d728c
 FROM ${BASE}
 
