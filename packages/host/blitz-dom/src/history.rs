@@ -31,6 +31,7 @@ impl State {
 enum Kind {
     Typing,
     Deleting,
+    Composing,
     Other,
 }
 
@@ -38,7 +39,8 @@ impl Kind {
     fn of(input: BlitzInputType) -> Self {
         use BlitzInputType::*;
         match input {
-            InsertText | InsertCompositionText | InsertLineBreak | InsertParagraph => Self::Typing,
+            InsertCompositionText => Self::Composing,
+            InsertText | InsertLineBreak | InsertParagraph => Self::Typing,
             DeleteContentBackward | DeleteContentForward => Self::Deleting,
             _ => Self::Other,
         }
@@ -65,6 +67,9 @@ pub struct History {
     fields: Vec<(NodeId, Field)>,
     /// The field and its state before the edit that runs now.
     pending: Option<(NodeId, Kind, State)>,
+    /// The field in which an input method composes, its state before that, and the text that
+    /// was selected. The field shows what is composed, without an edit.
+    composing: Option<(NodeId, State, String)>,
 }
 
 impl History {
@@ -74,7 +79,44 @@ impl History {
 
     /// Before an edit.
     pub fn start(&mut self, node: NodeId, field: &TextInputData, input: BlitzInputType) {
-        self.pending = Some((node, Kind::of(input), State::of(field)));
+        let before = match self.composing.take_if(|(id, ..)| *id == node) {
+            Some((_, before, _)) => before,
+            None => State::of(field),
+        };
+        self.pending = Some((node, Kind::of(input), before));
+    }
+
+    /// Before an input method shows text in a field.
+    pub fn compose(&mut self, node: NodeId, field: &TextInputData) {
+        if !self.is_composing(node) {
+            let selected = field.editor.selected_text().unwrap_or_default().into();
+            self.composing = Some((node, State::of(field), selected));
+        }
+    }
+
+    pub fn is_composing(&self, node: NodeId) -> bool {
+        self.composing.as_ref().is_some_and(|(id, ..)| *id == node)
+    }
+
+    /// The text that a composition replaces.
+    pub fn replaced(&self, node: NodeId) -> &str {
+        match &self.composing {
+            Some((id, _, selected)) if *id == node => selected,
+            _ => "",
+        }
+    }
+
+    /// After a composition without a final text, which can have replaced the selected text.
+    pub fn give_up(&mut self, node: NodeId, now: &TextInputData, lives: impl Fn(NodeId) -> bool) {
+        if let Some((_, before, _)) = self.composing.take_if(|(id, ..)| *id == node) {
+            self.pending = Some((node, Kind::Composing, before));
+            self.finish(node, now, lives);
+        }
+    }
+
+    /// After a script has changed the text of a field.
+    pub fn forget_composition(&mut self, node: NodeId) {
+        self.composing.take_if(|(id, ..)| *id == node);
     }
 
     /// After an edit. `lives` tells whether a field is still in the document.
@@ -92,13 +134,16 @@ impl History {
         }
         let Some(field) = self.field(node) else { return };
         field.redo.clear();
-        let open = std::mem::replace(&mut field.open, true) && kind != Kind::Other;
+        // A composition can continue a step, and ends it.
+        let open = std::mem::replace(&mut field.open, kind != Kind::Composing) && kind != Kind::Other;
         match field.undo.last_mut() {
             // As in Chrome, what is typed after a deletion belongs to it, but not the reverse.
             Some(last)
                 if open
                     && last.after == before
-                    && (last.kind == kind || last.kind == Kind::Deleting) =>
+                    && (last.kind == kind
+                        || last.kind == Kind::Deleting
+                        || (last.kind == Kind::Typing && kind == Kind::Composing)) =>
             {
                 if APPLE && kind == Kind::Deleting {
                     last.before.anchor = last.before.anchor.min(after.focus);

@@ -183,6 +183,11 @@ impl EventHandler for Handler {
         {
             dom.history.finish(event.target, field, |node| dom.doc.get_node(node).is_some());
         }
+        if matches!(event.data, DomEventData::CompositionEnd(_))
+            && let Some(field) = field_of(&dom.doc, event.target)
+        {
+            dom.history.give_up(event.target, field, |node| dom.doc.get_node(node).is_some());
+        }
         match &event.data {
             // The page's own code reports these.
             DomEventData::Load | DomEventData::Error => return,
@@ -193,8 +198,8 @@ impl EventHandler for Handler {
                     input.data.as_deref().unwrap_or_default()
                 );
             }
-            DomEventData::CompositionStart(input)
-            | DomEventData::CompositionUpdate(input)
+            DomEventData::CompositionStart(_) => detail = dom.history.replaced(event.target).into(),
+            DomEventData::CompositionUpdate(input)
             | DomEventData::CompositionEnd(input) => detail = input.data.to_string(),
             DomEventData::Paste(paste) => {
                 detail = paste.clipboard_data().get_data("text/plain").unwrap_or_default().into();
@@ -290,7 +295,8 @@ unsafe fn step(dom: *mut Dom, node: NodeId, handle: u32, redo: bool, listener: L
         if !dom.is_text_field(node) {
             return false;
         }
-        if !dom.history.has(node, redo)
+        if dom.history.is_composing(node)
+            || !dom.history.has(node, redo)
             || !dom.limit(node, &mut None, BlitzInputType::DeleteContentBackward)
         {
             return true;
@@ -587,6 +593,15 @@ pub unsafe extern "C" fn dom_compose(
     millis: f64,
 ) {
     let text = unsafe { str_arg(text, len) }.to_owned();
+    if !text.is_empty() {
+        // SAFETY: the caller passes a live document, and this borrow ends here.
+        let dom = unsafe { &mut *dom };
+        if let Some(node) = dom.focused()
+            && let Some(field) = field_of(&dom.doc, node)
+        {
+            dom.history.compose(node, field);
+        }
+    }
     let caret = (start >= 0).then_some((start as usize, end.max(start) as usize));
     let data = UiEventData::Ime(match start {
         -2 => BlitzImeEvent::Disabled,
