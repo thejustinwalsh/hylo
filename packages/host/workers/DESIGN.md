@@ -45,7 +45,7 @@ The third row does not look for three.js. [worker-text.ts](../../bundler/src/wor
 | `SharedArrayBuffer`                     | Yes  | No     |                                                                   |
 | `Blob`, `File`                          | Yes  | Yes    | Hermes copies the bytes                                           |
 | WebAssembly memory                      | Throws | Throws | As in a browser                                                 |
-| `ImageBitmap`                           | No   | No     | Needs: pixels that can move as a buffer, and a class on the other side that takes them. Small |
+| `ImageBitmap`, `ImageData`              | Yes  | No     | A transferred bitmap moves its pixels without a copy, unless another image has them too. [image-messages.ts](image-messages.ts) |
 | `ReadableStream`, `WritableStream`, `TransformStream` | No | No | Needs: a port that carries the chunks, as the standard describes. Hermes has no streams at all |
 | `OffscreenCanvas`                       | No   | No     | See below                                                         |
 
