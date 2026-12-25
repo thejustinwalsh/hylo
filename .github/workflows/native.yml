@@ -89,9 +89,9 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            .reports/native/${{ matrix.key }}/blitz-target
+            .reports/native/${{ matrix.key }}/one-target
             .reports/native/cargo-registry
-          key: native-${{ matrix.key }}-${{ hashFiles('packages/host/blitz-dom/Cargo.lock', 'packages/host/blitz-dom/*.patch', 'packages/bundler/native/versions.sh', 'packages/bundler/native/linux-builder.Dockerfile') }}
+          key: one-${{ matrix.key }}-${{ hashFiles('packages/host/one-wgpu/Cargo.lock', 'packages/host/one-wgpu/*.patch', 'packages/host/one-wgpu/fetch.sh', 'packages/host/blitz-dom/*.patch', 'packages/bundler/native/versions.sh', 'packages/bundler/native/linux-builder.Dockerfile') }}
       - name: Install the pinned Rust
         if: runner.os != 'Linux'
         env:
