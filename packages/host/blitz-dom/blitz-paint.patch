@@ -36,7 +36,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/lib.rs b/src/lib.rs
 diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/form_controls.rs b/src/render/form_controls.rs
 --- a/src/render/form_controls.rs
 +++ b/src/render/form_controls.rs
-@@ -1,166 +1,149 @@
+@@ -1,166 +1,169 @@
  use super::ElementCx;
  use crate::color::{Color, ToColorColor as _};
  use anyrender::{AntiAliasing, PaintScene};
@@ -44,12 +44,15 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/form_controls.rs b/src/r
 -use blitz_dom::local_name;
 -use kurbo::{Affine, BezPath, Cap, Circle, Join, Point, RoundedRect, Stroke, Vec2};
 +use blitz_dom::{CopyStyleGetters, local_name};
++use blitz_traits::shell::ColorScheme;
 +use kurbo::{BezPath, Circle, Rect, RoundedRect, Shape as _};
  use peniko::Fill;
 +use style::values::generics::color::ColorOrAuto;
 +use style::values::specified::box_::Appearance;
++use style::values::specified::color::ColorSchemeFlags;
  
 +const GRAY: Color = Color::from_rgb8(118, 118, 118);
++const DARK: Color = Color::from_rgb8(59, 59, 59);
 +const DISABLED: Color = Color::from_rgba8(118, 118, 118, 77);
 +
  impl ElementCx<'_, '_> {
@@ -84,14 +87,19 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/form_controls.rs b/src/r
 -            Color::from_rgba8(209, 209, 209, 255)
 +        // The style engine has no `accent-color`. A caret color means nothing here, so it
 +        // carries the accent.
++        let dark = self.is_dark();
 +        let accent = match &self.style.get_inherited_ui().caret_color.0 {
++            _ if disabled && dark => Color::from_rgb8(117, 117, 117),
 +            _ if disabled => DISABLED,
 +            ColorOrAuto::Color(color) => color
 +                .resolve_to_absolute(&self.style.clone_color())
 +                .as_srgb_color(),
++            ColorOrAuto::Auto if dark => Color::from_rgb8(153, 200, 255),
 +            ColorOrAuto::Auto => Color::from_rgb8(0, 117, 255),
 +        };
-+        let empty = if disabled {
++        let empty = if dark {
++            DARK
++        } else if disabled {
 +            Color::from_rgba8(245, 245, 245, 174)
          } else {
 -            self.style.clone_color().as_srgb_color()
@@ -100,8 +108,9 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/form_controls.rs b/src/r
 +        // On a light accent, a white mark would be hard to see.
 +        let is_light = !disabled && 1.05 / (luminance(accent) + 0.05) < 3.0;
 +        let mark = match (disabled, is_light) {
++            (true, _) if dark => DARK,
 +            (true, _) => Color::from_rgba8(255, 255, 255, 153),
-+            (_, true) => Color::from_rgb8(59, 59, 59),
++            (_, true) => DARK,
 +            _ => Color::WHITE,
 +        };
  
@@ -125,7 +134,9 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/form_controls.rs b/src/r
 +        let line = self.scale;
 +        let edge = match (checked || (mixed && !is_radio), disabled) {
 +            (true, _) => accent,
++            (_, true) if dark => Color::from_rgb8(98, 98, 98),
 +            (_, true) => DISABLED,
++            _ if dark => Color::from_rgb8(133, 133, 133),
 +            _ => GRAY,
 +        };
  
@@ -252,13 +263,15 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/form_controls.rs b/src/r
 -            &frame,
 -            AntiAliasing::Enabled,
 -        );
-+    fn has_attribute(&self, name: &str) -> bool {
-+        self.element
-+            .attrs()
-+            .iter()
-+            .any(|attr| &*attr.name.local == name)
++    /// Whether the element uses the dark colors of `color-scheme`.
++    fn is_dark(&self) -> bool {
++        let flags = self.style.get_inherited_ui().color_scheme.raw_bits();
++        let has = |flag: ColorSchemeFlags| flags & flag.bits() != 0;
++        has(ColorSchemeFlags::DARK)
++            && (!has(ColorSchemeFlags::LIGHT)
++                || self.context.dom.viewport().color_scheme == ColorScheme::Dark)
      }
- }
+-}
  
 -fn draw_radio_button(
 -    scene: &mut impl PaintScene,
@@ -314,7 +327,14 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/form_controls.rs b/src/r
 -            &gap,
 -            AntiAliasing::Enabled,
 -        );
--    }
++    fn has_attribute(&self, name: &str) -> bool {
++        self.element
++            .attrs()
++            .iter()
++            .any(|attr| &*attr.name.local == name)
+     }
++}
++
 +/// The relative luminance of WCAG 2.
 +fn luminance(color: Color) -> f32 {
 +    let [r, g, b] = [0, 1, 2].map(|i| {

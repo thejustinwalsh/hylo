@@ -18,10 +18,11 @@ const levels = Array.from({ length: 8 }, (_, i) => {
   return `hylo-backdrop[hylo-level="${i + 1}"] { z-index: ${z} !important } dialog[hylo-modal="${i + 1}"], [hylo-popover="${i + 1}"] { z-index: ${z + 1} !important }`;
 }).join("\n");
 const parts = `
-:where(:root) { color-scheme: light }
+:where(:root) { color-scheme: light; color: light-dark(#000, #fff) }
 :where(:root:has(meta[name="color-scheme" i][content*="dark" i])) { color-scheme: dark }
+:where(:root:has(meta[name="color-scheme" i][content*="dark" i][content*="light" i])) { color-scheme: light dark }
 :where(progress, ${range}) {
-  --hylo-inset: 25%; --hylo-bar: #efefef; --hylo-edge: 1px; --hylo-round: 99px; --hylo-value: var(--hylo-accent, #0075ff);
+  --hylo-inset: 25%; --hylo-bar: light-dark(#efefef, #3b3b3b); --hylo-edge: 1px; --hylo-line: light-dark(rgb(0 0 0 / 0.25), #858585); --hylo-round: 99px; --hylo-value: var(--hylo-accent, light-dark(#0075ff, #99c8ff));
   display: inline-block; position: relative; box-sizing: border-box; text-indent: -9999px;
 }
 :where(progress) {
@@ -35,10 +36,10 @@ const parts = `
   --hylo-top: 50%; --hylo-shift: -50%;
   width: 129px; height: 16px; margin: 2px; padding: 0; border: 0; background: none;
 }
-:where(${range}:disabled) { --hylo-value: #cbcbcb; --hylo-bar: #fafafa }
+:where(${range}:disabled) { --hylo-value: light-dark(#cbcbcb, #757575); --hylo-bar: light-dark(#fafafa, #363636); --hylo-line: light-dark(rgb(0 0 0 / 0.25), #626262) }
 :where(progress)::before {
   content: ""; position: absolute; box-sizing: border-box; inset: var(--hylo-inset) 0;
-  background: var(--hylo-bar); border: var(--hylo-edge) solid rgb(0 0 0 / 0.25); border-radius: var(--hylo-round);
+  background: var(--hylo-bar); border: var(--hylo-edge) solid var(--hylo-line); border-radius: var(--hylo-round);
 }
 :where(progress)::after {
   content: ""; position: absolute; box-sizing: border-box; inset: var(--hylo-inset) auto var(--hylo-inset) 0;
@@ -48,7 +49,7 @@ const parts = `
 }
 :where(${range})::before {
   content: ""; position: absolute; box-sizing: border-box; left: var(--hylo-edge); right: var(--hylo-edge); top: 50%; translate: 0 -50%;
-  height: 8px; background: var(--hylo-fill); border: var(--hylo-edge) solid rgb(0 0 0 / 0.25); border-radius: 99px;
+  height: 8px; background: var(--hylo-fill); border: var(--hylo-edge) solid var(--hylo-line); border-radius: 99px;
 }
 :where(${range})::after {
   content: ""; position: absolute; box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%;
@@ -62,8 +63,8 @@ input:is([type=checkbox i], [type=radio i]) { caret-color: var(--hylo-accent, au
   z-index: 2147483647 !important;
 }
 :where(meter) {
-  --hylo-gauge: #efefef; --hylo-edge: 1px; --hylo-round: 99px;
-  --hylo-good: #107c10; --hylo-fair: #ffb900; --hylo-poor: #d83b01; --hylo-level: var(--hylo-good);
+  --hylo-gauge: light-dark(#efefef, #3b3b3b); --hylo-edge: 1px; --hylo-round: 99px;
+  --hylo-good: light-dark(#107c10, #74b374); --hylo-fair: #ffb900; --hylo-poor: #d83b01; --hylo-level: var(--hylo-good);
   --hylo-low: attr(min type(<number>), 0); --hylo-high: attr(max type(<number>), 1);
   --hylo-ratio: clamp(0, (attr(value type(<number>), 0) - var(--hylo-low)) / (var(--hylo-high) - var(--hylo-low)), 1);
   display: inline-block; position: relative; box-sizing: border-box; text-indent: -9999px;
@@ -73,7 +74,7 @@ input:is([type=checkbox i], [type=radio i]) { caret-color: var(--hylo-accent, au
 :where(meter[hylo-level="3"]) { --hylo-level: var(--hylo-poor) }
 :where(meter)::before {
   content: ""; position: absolute; box-sizing: border-box; inset: 25% 0;
-  background: var(--hylo-gauge); border: var(--hylo-edge) solid rgb(0 0 0 / 0.2); border-radius: var(--hylo-round);
+  background: var(--hylo-gauge); border: var(--hylo-edge) solid light-dark(rgb(0 0 0 / 0.2), #858585); border-radius: var(--hylo-round);
 }
 :where(meter)::after {
   content: ""; position: absolute; box-sizing: border-box; inset: calc(25% + var(--hylo-edge)) auto calc(25% + var(--hylo-edge)) var(--hylo-edge);
@@ -83,14 +84,14 @@ input:is([type=checkbox i], [type=radio i]) { caret-color: var(--hylo-accent, au
 }
 :where(select) {
   --hylo-mark: 7px; --hylo-room: 17px; --hylo-pad: 4px; --hylo-line: 1px;
-  display: inline-grid; position: relative; align-items: center; overflow: hidden; white-space: pre; cursor: default;
-  font: 13.3333px Arial, sans-serif; color: #000; background: #fff; border: 1px solid #767676; border-radius: 1px;
+  display: inline-grid; position: relative; align-items: center; align-content: center; overflow: hidden; white-space: pre; cursor: default;
+  font: 13.3333px Arial, sans-serif; color: light-dark(#000, #fff); background: light-dark(#fff, #3b3b3b); border: 1px solid light-dark(#767676, #858585); border-radius: 1px;
 }
-:where(select:disabled) { opacity: 0.7; color: gray; background: rgb(255 255 255 / 0.65); border-color: rgb(118 118 118 / 0.3) }
+:where(select:disabled) { opacity: 0.7; color: light-dark(gray, #aaa); background: light-dark(rgb(255 255 255 / 0.65), #3b3b3b); border-color: rgb(118 118 118 / 0.3) }
 :where(select option:not([hidden])) { display: block }
 select optgroup { display: contents !important }
 select option {
-  grid-area: 1 / 1 !important; visibility: hidden !important; pointer-events: none !important; box-sizing: content-box !important;
+  grid-area: 1 / 1 !important; height: auto !important; visibility: hidden !important; pointer-events: none !important; box-sizing: content-box !important;
   min-height: 1.125em !important; margin: 0 !important; padding: var(--hylo-line) var(--hylo-room) var(--hylo-line) var(--hylo-pad) !important;
   border: 0 !important; font: inherit !important; color: inherit !important; background: none !important;
 }
@@ -106,10 +107,10 @@ select option[hylo-shown] { visibility: inherit !important }
 }
 :where(hylo-file-button) {
   display: inline-block; box-sizing: border-box; margin-inline-end: 4px; padding: 1px 6px; text-align: center; font: inherit;
-  color: #000; background: #efefef; border: 1px solid #767676; border-radius: 3px;
+  color: light-dark(#000, #fff); background: light-dark(#efefef, #6b6b6b); border: 1px solid light-dark(#767676, #858585); border-radius: 3px;
 }
-:where(input:disabled > hylo-file-button) { color: rgb(16 16 16 / 0.3); background: rgb(239 239 239 / 0.3); border-color: rgb(118 118 118 / 0.3) }
-:where(input:disabled:has(> hylo-file-label)) { color: rgb(84 84 84) }
+:where(input:disabled > hylo-file-button) { color: light-dark(rgb(16 16 16 / 0.3), rgb(255 255 255 / 0.3)); background: light-dark(rgb(239 239 239 / 0.3), rgb(19 1 1 / 0.3)); border-color: rgb(118 118 118 / 0.3) }
+:where(input:disabled:has(> hylo-file-label)) { color: light-dark(rgb(84 84 84), #aaa) }
 [inert] { pointer-events: none !important }
 :where(dialog[hylo-modal]) {
   position: fixed; inset-block: 0; overflow: auto; visibility: visible; pointer-events: auto;
