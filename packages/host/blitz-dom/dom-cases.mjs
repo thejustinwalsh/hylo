@@ -129,6 +129,8 @@ export const cases = Object.entries({
     'main.innerHTML = "<svg><path/></svg>"; const svg = main.firstChild; return [svg.namespaceURI, svg.firstChild.namespaceURI, one.namespaceURI, svg instanceof SVGElement, svg instanceof HTMLElement]',
   DOMRect:
     "const r = new DOMRect(10, 20, -5, 6); return [r.left, r.right, r.top, r.bottom, JSON.stringify(r)]",
+  "a node before itself":
+    'const node = main.firstElementChild; main.insertBefore(node, node); const parts = [...main.children].map((e) => e.id); let error; try { node.insertBefore(main, null) } catch (e) { error = e.name } let other; try { node.insertBefore(document.createElement("i"), main) } catch (e) { other = e.name } return [parts, error, other]',
   title: 'const before = document.title; document.title = "New"; return [before, document.title]',
   "event options":
     'let seen; one.addEventListener("keydown", (e) => (seen = [e.key, e.shiftKey, e instanceof KeyboardEvent, e.target.id])); one.dispatchEvent(new KeyboardEvent("keydown", { key: "a", shiftKey: true })); return seen',

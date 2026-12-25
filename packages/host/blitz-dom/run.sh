@@ -22,6 +22,10 @@ if [[ "${1:-}" == --compare-css || "${1:-}" == --compare-dom || "${1:-}" == --co
   entry="${1#--compare-}-support.ts"
   shift
 fi
+if [[ "${1:-}" == --compare-canvas ]]; then
+  shift
+  exec node "$here/canvas-support.mjs" "$@"
+fi
 # Change a page in random order.
 if [[ "${1:-}" == --check-mutations ]]; then
   entry=mutation-support.ts

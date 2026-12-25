@@ -1,4 +1,5 @@
 // Standard WebGPU behavior that wgpu-bun 29.1.0 is missing and three.js uses.
+import { makeEvent, makeEventTarget } from "ubrowser/core";
 import { globals } from "../webgpu/binding.ts";
 import { type DrawingLookup, type Pixels, sourcePixels } from "./images.ts";
 
@@ -95,7 +96,88 @@ function uploadSource(source: unknown, find: DrawingLookup): Pixels {
   );
 }
 
-export function patchWgpuBun(find: DrawingLookup): void {
+type ErrorHandler = ((event: object) => void) | null;
+interface PatchedDevice {
+  onuncapturederror: ErrorHandler;
+  addEventListener: ReturnType<typeof makeEventTarget>["addEventListener"];
+}
+
+/**
+ * An error that no error scope catches goes to the listeners of the device, then to its
+ * handler, and then to `uncaught`, unless the page prevents that.
+ */
+function patchErrors(
+  device: Record<string, Method>,
+  report: (error: unknown) => void,
+  uncaught: (device: object, message: string) => boolean,
+) {
+  const targets = new WeakMap<object, ReturnType<typeof makeEventTarget>>();
+  const targetOf = (own: object) => {
+    let target = targets.get(own);
+    if (!target) targets.set(own, (target = makeEventTarget(report)));
+    return target;
+  };
+  type Listen = PatchedDevice["addEventListener"];
+  const handle = device.handleUncapturedError!;
+  Object.assign(device, {
+    addEventListener(this: object, ...args: Parameters<Listen>) {
+      targetOf(this).addEventListener(...args);
+    },
+    removeEventListener(this: object, ...args: Parameters<Listen>) {
+      targetOf(this).removeEventListener(...args);
+    },
+    dispatchEvent(this: object, event: { type: string }) {
+      return targetOf(this).dispatchEvent(event as never);
+    },
+    handleUncapturedError(this: PatchedDevice, ...args: never[]) {
+      const page = this.onuncapturederror;
+      // The original gives its event to the handler, or logs the error without one.
+      const own = ({ error }: { error: { message: string } }) => {
+        this.onuncapturederror = page;
+        const event = makeEvent(
+          "uncapturederror",
+          {
+            error,
+            defaultPrevented: false,
+            preventDefault() {
+              event.defaultPrevented = true;
+            },
+          },
+          this,
+        ) as { defaultPrevented: boolean } & ReturnType<typeof makeEvent>;
+        targetOf(this).dispatchEvent(event);
+        try {
+          page?.call(this, event);
+        } catch (thrown) {
+          report(thrown);
+        }
+        if (!event.defaultPrevented && !uncaught(this, error.message) && !page)
+          console.error("Uncaught WebGPU error: " + error.message);
+      };
+      this.onuncapturederror = own as unknown as ErrorHandler;
+      try {
+        handle.apply(this, args);
+      } finally {
+        if (this.onuncapturederror === (own as unknown as ErrorHandler))
+          this.onuncapturederror = page;
+      }
+    },
+  });
+}
+
+/** wgpu ends the app for a usage it does not know. For none it gives an error, as browsers do. */
+function knownUsage(kind: string, usage: number, known: number): number {
+  if (!(usage & ~known)) return usage;
+  console.warn(`A ${kind} has the unknown usage 0x${(usage & ~known).toString(16)}`);
+  return 0;
+}
+
+export function patchWgpuBun(
+  find: DrawingLookup,
+  report: (error: unknown) => void,
+  /** Returns whether it has shown the error. */
+  uncaught: (device: object, message: string) => boolean,
+): void {
   const prototype = (name: string) =>
     (globals as unknown as Record<string, { prototype: Record<string, Method> }>)[name]!.prototype;
   const device = prototype("GPUDevice");
@@ -108,6 +190,14 @@ export function patchWgpuBun(find: DrawingLookup): void {
       return around((...args) => original.apply(this, args as never[]), descriptor);
     };
   };
+  patchErrors(device, report, uncaught);
+  wrap("createBuffer", (next, descriptor) =>
+    next({ ...descriptor, usage: knownUsage("buffer", descriptor.usage, 0x3ff) }),
+  );
+  // TRANSIENT_ATTACHMENT, 0x20, only saves memory, and wgpu does not have it.
+  wrap("createTexture", (next, descriptor) =>
+    next({ ...descriptor, usage: knownUsage("texture", descriptor.usage & ~0x20, 0x1f) }),
+  );
   wrap("createShaderModule", (next, descriptor) => {
     const module = next(descriptor) as object;
     sources.set(module, descriptor.code);

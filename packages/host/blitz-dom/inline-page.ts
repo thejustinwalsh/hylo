@@ -2,6 +2,13 @@ import { readFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { transformNativeCss } from "../dom-composition/native-css.mjs";
 
+/** A page without styles still needs the rules that `transformNativeCss` adds, as for a dialog. */
+export function withBaseStyles(html: string): string {
+  if (/<style\b/i.test(html)) return html;
+  const start = /^\s*(?:<!doctype[^>]*>\s*)?(?:<html\b[^>]*>\s*)?(?:<head\b[^>]*>)?/i.exec(html)![0];
+  return `${start}<style>${transformNativeCss("").css}</style>${html.slice(start.length)}`;
+}
+
 /**
  * Reads a built page, inlines its stylesheets and takes out its module scripts.
  * Blitz has no network provider here, and the runtime loads the scripts itself.
@@ -43,5 +50,5 @@ export function inlinePage(path: string) {
       /(<style\b[^>]*>)([^]*?)<\/style>/gi,
       (_, open, css) => `${open}${transformNativeCss(css).css}</style>`,
     );
-  return { html, scripts, title: /<title>([^<]*)/i.exec(source)?.[1]?.trim() || "Hylo" };
+  return { html: withBaseStyles(html), scripts, title: /<title>([^<]*)/i.exec(source)?.[1]?.trim() || "Hylo" };
 }

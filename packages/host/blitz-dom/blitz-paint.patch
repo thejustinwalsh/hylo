@@ -1,4 +1,19 @@
-diff -ru a/src/render/form_controls.rs b/src/render/form_controls.rs
+diff -ru -x .cargo-ok -x *.orig a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -123,8 +123,9 @@
+     use blitz_dom::node::{CustomWidgetStatus, ProxyRenderContext};
+ 
+     let node = doc.get_node_mut(node_id)?;
+-    let width = (node.final_layout().size.width as f64 * scale) as u32;
+-    let height = (node.final_layout().size.height as f64 * scale) as u32;
++    // The widget is drawn at the origin of the content box, so it gets the size of that box.
++    let width = (node.final_layout().content_box_width() as f64 * scale) as u32;
++    let height = (node.final_layout().content_box_height() as f64 * scale) as u32;
+ 
+     if width == 0 || height == 0 {
+         return None;
+diff -ru -x .cargo-ok -x *.orig a/src/render/form_controls.rs b/src/render/form_controls.rs
 --- a/src/render/form_controls.rs
 +++ b/src/render/form_controls.rs
 @@ -1,166 +1,149 @@
@@ -292,7 +307,7 @@ diff -ru a/src/render/form_controls.rs b/src/render/form_controls.rs
 +    });
 +    0.2126 * r + 0.7152 * g + 0.0722 * b
  }
-diff -ru a/src/render.rs b/src/render.rs
+diff -ru -x .cargo-ok -x *.orig a/src/render.rs b/src/render.rs
 --- a/src/render.rs
 +++ b/src/render.rs
 @@ -434,6 +434,8 @@
@@ -500,7 +515,7 @@ diff -ru a/src/render.rs b/src/render.rs
 +    let edges = layout.padding.left + layout.padding.right + layout.border.left + layout.border.right;
 +    (layout.size.width - edges) as f64 * scale
  }
-diff -ru a/src/text/parley.rs b/src/text/parley.rs
+diff -ru -x .cargo-ok -x *.orig a/src/text/parley.rs b/src/text/parley.rs
 --- a/src/text/parley.rs
 +++ b/src/text/parley.rs
 @@ -4,6 +4,7 @@
@@ -706,7 +721,7 @@ diff -ru a/src/text/parley.rs b/src/text/parley.rs
          AntiAliasing::Enabled,
      );
  }
-diff -ru a/src/text_decorations.rs b/src/text_decorations.rs
+diff -ru -x .cargo-ok -x *.orig a/src/text_decorations.rs b/src/text_decorations.rs
 --- a/src/text_decorations.rs
 +++ b/src/text_decorations.rs
 @@ -14,7 +14,7 @@

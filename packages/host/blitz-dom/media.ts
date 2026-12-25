@@ -21,8 +21,6 @@ export function setMeasurements(read: () => Uint8Array | undefined): void {
  * here only records what the game draws, to find the image the build saved.
  */
 export class CanvasElement extends DomElement {
-  width = 300;
-  height = 150;
   #context?: object;
   #traced?: object;
 
@@ -32,6 +30,22 @@ export class CanvasElement extends DomElement {
     private readonly createContext: (canvas: CanvasElement) => object,
   ) {
     super(document, handle);
+  }
+  get width() {
+    return this.#size("width", 300);
+  }
+  set width(value: number) {
+    this.setAttribute("width", Math.trunc(value) || 0);
+  }
+  get height() {
+    return this.#size("height", 150);
+  }
+  set height(value: number) {
+    this.setAttribute("height", Math.trunc(value) || 0);
+  }
+  #size(name: string, initial: number) {
+    const size = parseInt(this.getAttribute(name) ?? "", 10);
+    return size >= 0 ? size : initial;
   }
   getContext(type: string): object | null {
     if (type === "webgpu" && !this.#traced) return (this.#context ??= this.createContext(this));
