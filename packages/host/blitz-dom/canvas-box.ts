@@ -11,6 +11,8 @@ export interface CanvasBox {
   bottom: number;
   /** The whole picture. */
   picture: { left: number; top: number; width: number; height: number };
+  /** The part of the canvas's own box that the picture covers, when it leaves some free. */
+  hole?: { left: number; top: number; right: number; bottom: number };
   /** For `image-rendering: pixelated`. */
   sharp: boolean;
 }
@@ -56,7 +58,7 @@ export function canvasBox(
     width,
     height,
   };
-  const box = {
+  const box: CanvasBox = {
     left: Math.max(left, Math.round(picture.left), 0),
     top: Math.max(top, Math.round(picture.top), 0),
     right: Math.min(right, Math.round(picture.left + width), window.width),
@@ -64,6 +66,14 @@ export function canvasBox(
     picture,
     sharp: /pixelated|crisp-edges/.test(style.imageRendering ?? ""),
   };
+  const [x, y] = [Math.round(picture.left) - left, Math.round(picture.top) - top];
+  const hole = {
+    left: Math.max(x, 0),
+    top: Math.max(y, 0),
+    right: Math.max(Math.min(Math.round(x + width), across), 0),
+    bottom: Math.max(Math.min(Math.round(y + height), down), 0),
+  };
+  if (hole.left || hole.top || hole.right < across || hole.bottom < down) box.hole = hole;
   // A box can be a part of a pixel smaller than the window.
   const near = (a: number, b: number) => Math.abs(a - b) <= 1;
   const whole =

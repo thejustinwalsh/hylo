@@ -42,6 +42,8 @@ const cases = [
   ["a small canvas in a box", "left:100px;top:60px;width:400px;height:200px"],
   ["over the whole window, pixelated", "inset:0;width:100%;height:100%;image-rendering:pixelated"],
   ["contain, with a border and padding", "left:100px;top:60px;width:400px;height:300px;object-fit:contain;border:10px solid red;padding:5px 20px"],
+  ["contain, with a background of its own", "left:100px;top:60px;width:400px;height:300px;object-fit:contain;background:linear-gradient(90deg,blue,white);padding:10px"],
+  ["contain, over the whole window", "inset:0;width:100%;height:100%;object-fit:contain;background:#208040", 'width="300" height="300"'],
   ["cover, partly outside the window", "left:-100px;top:60px;width:400px;height:300px;object-fit:cover;image-rendering:pixelated"],
   ["none, at a corner", "left:100px;top:60px;width:400px;height:300px;object-fit:none;object-position:100% 0"],
   ["the size of its attributes", "left:100px;top:60px", 'width="320" height="80"'],

@@ -7,7 +7,7 @@
 //! Strings are UTF-8 pointer and length pairs. A returned string stays valid in
 //! the document's scratch buffer until the next call.
 
-use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
+use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}, time::Duration};
 
 use anyrender::{AntiAliasing, PaintScene, RenderContext, Scene};
 use blitz_dom::{ NodeData,
@@ -48,7 +48,11 @@ use style::values::computed::Image;
 /// A canvas whose pixels are presented underneath the document. It erases what
 /// was painted before it, so the host sees the game exactly where the canvas is
 /// in paint order and the elements after it stay on top.
-struct Cutout;
+///
+/// With `object-fit` the picture can be smaller than the canvas, whose background then
+/// shows beside it. The hole is that part of the content box: left, top, right, bottom.
+struct Cutout(Hole);
+type Hole = Arc<Mutex<Option<[f64; 4]>>>;
 
 impl Widget for Cutout {
     fn handles_events(&self) -> bool {
@@ -62,7 +66,9 @@ impl Widget for Cutout {
         height: u32,
         _: f64,
     ) -> Scene {
-        let area = Rect::new(0., 0., f64::from(width), f64::from(height));
+        let whole = Rect::new(0., 0., f64::from(width), f64::from(height));
+        let hole = *self.0.lock().unwrap();
+        let area = hole.map_or(whole, |[left, top, right, bottom]| Rect::new(left, top, right, bottom));
         let mut scene = Scene::new();
         scene.push_layer(
             Fill::NonZero,
@@ -158,6 +164,7 @@ pub struct Dom {
     shell: Arc<Shell>,
     /// Whether the player last used the keyboard, so that focus shows.
     keyboard: bool,
+    hole: Hole,
 }
 
 fn html_name(name: &str) -> QualName {
@@ -190,6 +197,22 @@ impl Dom {
 
     fn node(&self, handle: u32) -> Option<NodeId> {
         self.nodes.get(&handle).copied()
+    }
+
+    /// Whether an element is in the page and not hidden. Blitz keeps the last layout of one
+    /// that is, or whose parent is.
+    fn has_box(&self, handle: u32) -> bool {
+        let mut at = self.node(handle);
+        while let Some(node) = at.and_then(|id| self.doc.get_node(id)) {
+            if node.id == self.doc.root_node().id {
+                return true;
+            }
+            if node.primary_styles().is_some_and(|style| style.get_box().display.is_none()) {
+                return false;
+            }
+            at = node.parent;
+        }
+        false
     }
 
     fn element_at(&mut self, x: f32, y: f32) -> u32 {
@@ -329,6 +352,7 @@ pub unsafe extern "C" fn dom_new(
         listener: None,
         shell,
         keyboard: true,
+        hole: Hole::default(),
     }))
 }
 
@@ -686,6 +710,11 @@ api! {
     /// shows it: left, top, width, height, width, height.
     fn dom_scroll(dom, handle: u32, out: *mut f64) {
         dom.layout();
+        if !dom.has_box(handle) {
+            // SAFETY: the caller supplies six values.
+            unsafe { std::slice::from_raw_parts_mut(out, 6) }.fill(0.);
+            return;
+        }
         let Some(node) = dom.node(handle).and_then(|node| dom.doc.get_node(node)) else { return };
         let offset = node.scroll_offset();
         let values = [
@@ -752,6 +781,11 @@ api! {
     /// Border box in CSS pixels, after flushing style and layout.
     fn dom_rect(dom, handle: u32, out: *mut f64) {
         dom.layout();
+        if !dom.has_box(handle) {
+            // SAFETY: the caller supplies four doubles.
+            unsafe { std::slice::from_raw_parts_mut(out, 4) }.fill(0.);
+            return;
+        }
         let rect = dom.node(handle).and_then(|node| dom.doc.get_client_bounding_rect(node));
         let mut rect = rect.map_or([0.; 4], |r| [r.x, r.y, r.width, r.height]);
         // Blitz takes off the scroll of the page, but not that of the elements around this one.
@@ -876,8 +910,17 @@ api! {
     /// Present this canvas's pixels underneath the document.
     fn dom_cutout(dom, handle: u32) {
         let Some(node) = dom.node(handle) else { return };
-        dom.doc.mutate().set_custom_widget(node, Box::new(Cutout));
+        dom.doc.mutate().set_custom_widget(node, Box::new(Cutout(dom.hole.clone())));
         dom.touch();
+    }
+
+    /// The part of the canvas's content box that its picture covers, in pixels. All of it
+    /// when the right edge is negative.
+    fn dom_hole(dom, left: f64, top: f64, right: f64, bottom: f64) {
+        let hole = (right >= 0.).then_some([left, top, right, bottom]);
+        if std::mem::replace(&mut *dom.hole.lock().unwrap(), hole) != hole {
+            dom.touch();
+        }
     }
 
     /// Paint the document. Returns its number of layers, or 0 when all of their

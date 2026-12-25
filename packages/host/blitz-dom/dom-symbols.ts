@@ -62,6 +62,7 @@ export const domSymbols = {
   dom_select: { args: ["ptr", "u32", "u32", "u32"], returns: "void" },
   dom_checked: { args: ["ptr", "u32"], returns: "i32" },
   dom_set_checked: { args: ["ptr", "u32", "bool"], returns: "void" },
+  dom_hole: { args: ["ptr", "f64", "f64", "f64", "f64"], returns: "void" },
   dom_cutout: { args: ["ptr", "u32"], returns: "void" },
   image_decode: { args: ["ptr", "usize", "ptr"], returns: "ptr" },
   image_free: { args: ["ptr", "usize"], returns: "void" },
