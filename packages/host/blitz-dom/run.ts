@@ -46,6 +46,7 @@ const { run } = openPage({
     return existsSync(file) ? readFileSync(file) : undefined;
   },
   offscreen: args.includes("--offscreen"),
+  stopOnError: true,
   seconds: Number(option("seconds") ?? Infinity),
   play: playPath ? (await import(resolve(playPath))).default : undefined,
   recordPipelines: pipelinePath && resolve(pipelinePath),

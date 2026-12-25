@@ -318,11 +318,13 @@ export class DomNode {
     for (const [listener, once] of [...(this.#listeners.get(event.type) ?? [])]) {
       if (stopped()) return;
       if (once) this.removeEventListener(event.type, listener);
-      if (typeof listener === "function") listener.call(this, event);
-      else listener.handleEvent(event);
+      this.ownerDocument.guard(() => {
+        if (typeof listener === "function") listener.call(this, event);
+        else listener.handleEvent(event);
+      });
     }
     const handler = (this as Record<string, unknown>)["on" + event.type];
-    if (typeof handler === "function") handler.call(this, event);
+    if (typeof handler === "function") this.ownerDocument.guard(() => handler.call(this, event));
   }
   /** Bubble from this node to the window. A click also has its default action. */
   dispatchEvent(event: DomEvent): boolean {
@@ -1485,6 +1487,16 @@ export class DomDocument {
   /** Of the window, in CSS pixels. */
   height: number;
   width: number;
+  /** Gets the errors of the page's listeners. Without it, they reach the caller. */
+  report?: (error: unknown) => void;
+  guard(work: () => void): void {
+    try {
+      work();
+    } catch (error) {
+      if (!this.report) throw error;
+      this.report(error);
+    }
+  }
   readonly animations = new Animations(this);
   readonly timeline = { get currentTime() { return performance.now(); } };
   getAnimations = () => this.animations.all();

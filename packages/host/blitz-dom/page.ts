@@ -51,6 +51,8 @@ export interface PageOptions {
   /** The file of `localStorage`. Without it, the items are gone when the app quits. */
   storage?: string;
   seconds?: number;
+  /** End the run at the first error, for tests and recordings. A browser goes on, and so does a game. */
+  stopOnError?: boolean;
   /**
    * The folder of precompiled Metal shaders. With `record`, the run writes
    * what it compiled there instead, for the build to pack.
@@ -109,6 +111,7 @@ export function openPage(options: PageOptions) {
     height: 800,
     offscreen,
     hidden: true,
+    report: (error) => report(error),
   });
   const gpu = host.globals as typeof host.globals & Record<string, unknown>;
   // Written out by name so that Bun can trim the runtime.
@@ -274,13 +277,14 @@ export function openPage(options: PageOptions) {
       key(down, fields, typed);
     };
   }
-  const events = makeEventTarget();
+  const events = makeEventTarget((error) => report(error));
+  document.report = (error) => report(error);
   host.platform.document = Object.assign(document, events) as never;
   document.bubble = (event) => {
     event.currentTarget = document;
     events.dispatchEvent(event);
     const handler = (document as unknown as Record<string, unknown>)["on" + event.type];
-    if (typeof handler === "function") handler.call(document, event);
+    if (typeof handler === "function") document.guard(() => handler.call(document, event));
     if (event.cancelBubble) return;
     event.currentTarget = host.platform.window;
     host.platform.window.dispatchEvent(event);
@@ -371,19 +375,35 @@ export function openPage(options: PageOptions) {
   const frames = { count: 0, painted: 0, paint: 0, script: 0 };
   const gameTimes: number[] = [];
   const errors: string[] = [];
+  let lastError: string | undefined;
+  /** A game can log an error in each frame for hours, so keep only the first ones. */
+  const note = (message: string) => {
+    lastError = message;
+    if (errors.length < 100) errors.push(message);
+  };
   // Libraries such as three.js log a failure and carry on without drawing.
   const logError = console.error;
   console.error = (...values: unknown[]) => {
     // String(value) could call any method, which stops Bun from trimming.
     const message = values.map((v) => (typeof v === "string" ? v : Bun.inspect(v))).join(" ");
     // wgpu-bun announces its adapter on stderr.
-    if (!message.startsWith("wgpu-bun: device on ")) errors.push(message);
+    if (!message.startsWith("wgpu-bun: device on ")) note(message);
     logError(...values);
   };
   const fail = (message: string) => {
-    // A loop can repeat its error in each frame. Show it once while someone edits.
-    if (options.dev && errors.at(-1) !== message) logError(message);
-    errors.push(message);
+    // A loop can repeat its error in each frame. Show it once.
+    if (!options.stopOnError && lastError !== message) logError(message);
+    note(message);
+  };
+  let reporting = false;
+  /** An uncaught error of the page. Its `error` listeners hear of it first. */
+  const report = (error: unknown) => {
+    // One of them can fail too.
+    if (reporting) return fail(Bun.inspect(error));
+    reporting = true;
+    const message = error instanceof Error ? error.message : String(error);
+    host.platform.window.dispatchEvent(makeEvent("error", { error, message }, host.platform.window));
+    reporting = false;
   };
   let overlay: Overlay | undefined;
   let recorder: Recorder | undefined;
@@ -581,7 +601,10 @@ export function openPage(options: PageOptions) {
   addEventListener("resize", () =>
     document.resize(host.metrics.pixelWidth, host.metrics.pixelHeight, scale()),
   );
-  addEventListener("error", (event) => fail(String((event as ErrorEvent).message)));
+  addEventListener("error", (event) => {
+    const { error, message } = event as ErrorEvent;
+    fail(error instanceof Error ? Bun.inspect(error) : String(message));
+  });
 
   let splash: Awaited<ReturnType<typeof openSplash>> | undefined;
   let splashReport: SplashReport | undefined;
@@ -634,7 +657,9 @@ export function openPage(options: PageOptions) {
     const started = performance.now();
     let drawn = 0;
     let drawnAt = 0;
-    while (!errors.length && performance.now() < limit) {
+    while (performance.now() < limit) {
+      // After an error, a page that has drawn nothing may never draw.
+      if (errors.length && (options.stopOnError || (!drawn && performance.now() - started > 5000))) break;
       const count = frames.count;
       const { step, time } = await frame(0, () => {
         const before = performance.now();
@@ -708,8 +733,7 @@ export function openPage(options: PageOptions) {
     let wait = 0;
     let due = started;
     while (!done && performance.now() - started < seconds * 1000) {
-      // While someone edits the game, an error is not the end of the session.
-      if (errors.length && !options.dev) break;
+      if (errors.length && options.stopOnError) break;
       const { before, step, time, paint } = await frame(wait, () => {
         const before = performance.now();
         const paintBefore = frames.paint;
@@ -791,5 +815,14 @@ export function openPage(options: PageOptions) {
     document.close();
     return report;
   }
-  return { splash: showSplash, run };
+  /** Run a script of the page. As in browsers, the others run after one that fails. */
+  async function load(script: () => Promise<unknown>) {
+    try {
+      await script();
+    } catch (error) {
+      if (options.stopOnError) throw error;
+      fail(Bun.inspect(error));
+    }
+  }
+  return { splash: showSplash, load, run };
 }

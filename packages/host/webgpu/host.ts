@@ -26,6 +26,8 @@ export function createHost(
     hidden?: boolean;
     /** A PNG file for the window's icon. */
     icon?: string;
+    /** Gets the errors of frame callbacks and window listeners. Without it, they end the frame. */
+    report?: (error: unknown) => void;
   } = { title: "Hylo WebGPU", width: 320, height: 240 },
 ) {
   configureNativeLibraries();
@@ -115,14 +117,14 @@ export function createHost(
       }
     }
     const doc: Platform["document"] = {
-      ...makeEventTarget(),
+      ...makeEventTarget(options.report),
       body: {},
       createElement: () => unsupported("DOM element creation"),
       createElementNS: () => unsupported("DOM element creation"),
     };
     const requests: string[] = [];
     const canvas: CanvasModule & { ownerDocument: typeof doc; getRootNode(): typeof doc } = {
-      ...makeEventTarget(),
+      ...makeEventTarget(options.report),
       ownerDocument: doc,
       getRootNode: () => doc,
       width: metrics.pixelWidth,
@@ -153,9 +155,9 @@ export function createHost(
     };
     const navigator = { userAgent: "Hylo Bun host", platform: process.platform, gpu };
     const platform: Platform = {
-      raf: makeRaf(),
+      raf: makeRaf(options.report),
       window: {
-        ...makeEventTarget(),
+        ...makeEventTarget(options.report),
         get innerWidth() {
           return metrics.width;
         },

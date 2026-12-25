@@ -94,6 +94,8 @@ const pipelines = process.argv.find((arg) => arg.startsWith("--hylo-record-pipel
 const replay = process.argv.find((arg) => arg.startsWith("--hylo-replay-pipelines="));
 const recording = record || pipelines;
 const data = process.argv.find((arg) => arg.startsWith("--hylo-data="));
+// A player keeps the game after an error, as in a browser. A check must fail.
+const stopOnError = Boolean(seconds || recording || replay || ${!!play});
 const packed =
   !recording && !process.argv.includes("--hylo-no-shaders") && existsSync(join(shaders, "pipelines.json"));
 const page = openPage({
@@ -109,6 +111,7 @@ const page = openPage({
     }
   },
   offscreen: process.argv.includes("--hylo-offscreen"),
+  stopOnError,
   // A test or a recording must not read or change the player's data.
   storage: data
     ? join(data.slice(12), "local-storage.json")
@@ -131,10 +134,10 @@ const page = openPage({
 ${usesWorkers ? "installWorkers({ href: baseUrl, base: baseUrl, module: (href) => moduleOf(href, baseUrl) });" : ""}
 Object.assign(globalThis.window, builtins);
 await page.splash();
-${scripts.map((script) => `await import(${specifier(script)});`).join("\n")}
+${scripts.map((script) => `await page.load(() => import(${specifier(script)}));`).join("\n")}
 const report = await page.run();
 if (seconds || record || pipelines || ${!!play}) console.log(JSON.stringify(report));
-quit(report.errors.length ? 1 : 0);
+quit(stopOnError && report.errors.length ? 1 : 0);
 `;
 // Parts of Bun that a web page has no name for. Bun cannot prove that they are
 // unused, because the host loads native libraries, so remove them by name. A
