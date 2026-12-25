@@ -516,6 +516,16 @@ describe("a build in a container", () => {
     expect(forwarded(["build", "--title=A b"])).toEqual(["--title=A b"]);
   });
 
+  it("keeps a folder that no build made", async () => {
+    const { buildInContainer } = await import("../src/container.ts");
+    const root = mkdtempSync(join(tmpdir(), "hylo-output-"));
+    folders.push(root);
+    writeFileSync(join(root, "game.ts"), "");
+    const build = { root, target: "linux-x64", out: root, arguments: [] } as const;
+    expect(() => buildInContainer(build)).toThrow(root);
+    expect(readFileSync(join(root, "game.ts"), "utf8")).toBe("");
+  });
+
   it("installs by the game's lock file and builds for the target's CPU", async () => {
     const { containerCommands } = await import("../src/container.ts");
     const commands = containerCommands(

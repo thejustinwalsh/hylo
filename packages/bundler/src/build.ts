@@ -16,6 +16,7 @@ import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { DecisionRecord } from "@hylo/core";
 import { hylo } from "@hylo/plugin-vite";
+import { checkOutput } from "./output.ts";
 import { describeGaps, gameGaps, type Gap } from "./gaps.ts";
 import { transformNativeCss } from "../../host/dom-composition/native-css.mjs";
 import {
@@ -437,16 +438,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
   const name = options.name ?? basename(root);
   if (!/^[\w.-]+$/.test(name)) throw new Error("The name can use letters, digits, ., _ and -");
   const out = resolve(options.out ?? join(root, "dist-native"));
-  // Replace only a folder that an earlier build made.
-  if (
-    existsSync(out) &&
-    readdirSync(out).length &&
-    !existsSync(join(out, "lib", platform.libraries.dom)) &&
-    !readdirSync(out).some((entry) =>
-      existsSync(join(out, entry, "Contents/Frameworks", platform.libraries.dom)),
-    )
-  )
-    throw new Error(out + " is not a native build. Choose another output folder.");
+  checkOutput(out, platform);
   // Read these first, so that a damaged file fails before the long steps.
   const recorded = readRecordings(join(root, RECORDINGS_FOLDER));
   const splash = options.splash === false ? null : readSplash(root, options.splash);
