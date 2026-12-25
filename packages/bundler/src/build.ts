@@ -107,6 +107,11 @@ export interface BuildOptions {
   readonly debug?: boolean;
   /** Keep the page clear of a phone's camera cutout, also when it has viewport-fit=cover. */
   readonly safeArea?: boolean;
+  /**
+   * Whether a phone app may use the network. The default is true, which gives an Android app the
+   * INTERNET permission. With false, a fetch of another address fails.
+   */
+  readonly network?: boolean;
 }
 
 /** What Bun writes into a Windows executable. */
@@ -523,6 +528,7 @@ async function buildForPhone(
     target: options.target,
     debug: !!options.debug,
     safeArea: !!options.safeArea,
+    network: options.network !== false,
     name,
     root,
     app: options.app || {},

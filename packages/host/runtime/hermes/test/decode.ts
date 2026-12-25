@@ -54,7 +54,7 @@ check("an abort during a fetch", (await aborted) === "AbortError");
 
 // What is not in Hylo on Hermes.
 const refusals: [string, () => unknown][] = [
-  ["fetch of the network", () => fetch("https://example.com/")],
+  ["fetch of another scheme", () => fetch("ftp://example.com/")],
   ["new WebSocket", () => new WebSocket("ws://example.com/")],
   ["new Worker", () => new Worker("a.js")],
   ["new Intl.NumberFormat", () => new Intl.NumberFormat("en")],
@@ -70,7 +70,7 @@ for (const [name, run] of refusals) {
   } catch (error) {
     message = (error as Error).message;
   }
-  check(name + " is refused", /Hermes|outside|at most/.test(message), message);
+  check(name + " is refused", /Hermes|outside|at most|cannot get/.test(message), message);
 }
 console.log(failed ? `${failed} FAILED` : "all passed");
 export {};

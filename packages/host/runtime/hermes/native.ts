@@ -31,6 +31,24 @@ export interface Native {
   urlParse(url: string, base: string | undefined): UrlParts | null;
   urlSet(href: string, part: string, value: string): UrlParts | null;
   decodeImage(file: ArrayBuffer): [width: number, height: number, rgba: ArrayBuffer];
+  /** The network (net-js.h). A request has a number. */
+  readonly net: {
+    /** Only in the program for tests, where http: works. */
+    readonly plain?: boolean;
+    /** Why the app may not use the network, or "". */
+    refusal(): string;
+    open(
+      url: string,
+      method: string,
+      headers: string[],
+      body: ArrayBuffer | undefined,
+    ): [id: number, keeper: object];
+    abort(id: number): void;
+    changed(): number | undefined;
+    take(
+      id: number,
+    ): [status: number, text: string, headers: string[]] | ArrayBuffer | string | null | undefined;
+  };
   /** Only in the dev variant (dev-channel.h). */
   readonly dev?: {
     connect(port: number): string | undefined;
@@ -58,6 +76,9 @@ export type UrlParts = readonly [
   hash: string,
 ];
 
+declare global {
+  var hyloTurn: (() => number) | undefined;
+}
 declare const globalThis: {
   hyloHermes: Native;
   hyloTurn?: () => number;
