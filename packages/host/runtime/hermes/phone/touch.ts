@@ -349,6 +349,7 @@ function cancelPointer(contact: Contact): void {
 }
 function up(contact: Contact): void {
   if (!contact.cancelled) {
+    page!.document.activate();
     capture(contact, 0);
     firePointer("pointerup", contact, contact.captured ?? elementAt(contact));
     endPointer(contact);

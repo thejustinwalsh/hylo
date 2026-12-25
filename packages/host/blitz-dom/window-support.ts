@@ -247,6 +247,14 @@ button(down, 1, 50, 50);
 button(up, 1, 50, 50);
 drain();
 same("a press", [document.takeActivation(), document.takeActivation()], [true, false]);
+const finger = (kind: "down" | "up" | "cancel") => {
+  const flags = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+  const buttons = kind === "down" ? 1 : 0;
+  document.pointerInput(kind, { clientX: 10, clientY: 10, button: 0, buttons, pointerType: "touch", ...flags });
+  return document.takeActivation();
+};
+same("a tap counts at its end", [finger("down"), finger("up")], [false, true]);
+same("a finger that scrolls does not count", [finger("down"), finger("cancel")], [false, false]);
 
 document.close();
 host.close();
