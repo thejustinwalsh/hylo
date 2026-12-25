@@ -13,6 +13,7 @@ import { FormData } from "./form-data.ts";
 import { createImageBitmap, Image } from "./images.ts";
 import "./language.ts";
 import { missing } from "./missing.ts";
+import "./network.ts";
 import { toLocaleString } from "./numbers.ts";
 import { reportRejection, reportUncaught } from "./report.ts";
 import * as streams from "./streams.ts";
@@ -106,7 +107,7 @@ const apis: Record<string, unknown> = {
     language: native.locale(),
     languages: [native.locale()],
     hardwareConcurrency: native.parallelism(),
-    onLine: false,
+    onLine: !native.net.refusal(),
   },
   WebAssembly: makeWasm(),
   self: globalThis,

@@ -70,7 +70,7 @@ if [ "$system" = android ]; then
   export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
   mkdir -p "$work/classes"
   PATH="$JAVA_HOME/bin:$PATH" javac -nowarn -source 11 -target 11 -cp "$sdk/platforms/android-36/android.jar:$gpu/sdl/classes.jar" \
-    -d "$work/classes" "$host/android/HyloActivity.java" 2>/dev/null
+    -d "$work/classes" "$host"/android/*.java 2>/dev/null
   PATH="$JAVA_HOME/bin:$PATH" "$sdk/build-tools/36.0.0/d8" --release --min-api 26 --lib "$sdk/platforms/android-36/android.jar" \
     --output "$new/program" "$gpu/sdl/classes.jar" "$work"/classes/dev/hylo/app/*.class
 else

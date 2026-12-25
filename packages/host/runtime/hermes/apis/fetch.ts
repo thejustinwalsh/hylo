@@ -1,5 +1,5 @@
 // Headers, Request, Response, and a fetch that reads the app's own files,
-// blob: and data: addresses. A body is bytes in memory, or a stream of them.
+// blob: and data: addresses. network.ts gets the others. A body is bytes in memory, or a stream of them.
 import { native } from "../native.ts";
 import { Blob, blobAt, bytesOf } from "./blob.ts";
 import { AbortSignal, DOMException, onAbort } from "./events.ts";
@@ -236,7 +236,7 @@ interface ResponseInit {
   statusText?: string;
   headers?: unknown;
 }
-const extra = new WeakMap<Response, { type: string; url: string }>();
+const extra = new WeakMap<Response, { type: string; url: string; redirected: boolean }>();
 const redirects = [301, 302, 303, 307, 308];
 export class Response extends Body {
   readonly status: number;
@@ -264,7 +264,7 @@ export class Response extends Body {
     return extra.get(this)?.url ?? "";
   }
   get redirected(): boolean {
-    return false;
+    return extra.get(this)?.redirected ?? false;
   }
   clone(): Response {
     if (this.bodyUsed) throw new TypeError("The body was already read");
@@ -278,7 +278,7 @@ export class Response extends Body {
     const type = copy.headers.has("content-type");
     const response = body ? new Response(body, copy) : copy;
     if (!type) response.headers.delete("content-type");
-    return make(response, this.type, this.url, this.status);
+    return make(response, this.type, this.url, this.status, this.redirected);
   }
   static error(): Response {
     const response = make(new Response(), "error", "", 0);
@@ -308,8 +308,14 @@ const pick = (init?: ResponseInit) => ({
   ...(init?.status !== undefined && { status: init.status }),
   ...(init?.statusText !== undefined && { statusText: init.statusText }),
 });
-function make(response: Response, type: string, url: string, status = response.status): Response {
-  extra.set(response, { type, url });
+function make(
+  response: Response,
+  type: string,
+  url: string,
+  status = response.status,
+  redirected = false,
+): Response {
+  extra.set(response, { type, url, redirected });
   if (status !== response.status) Object.defineProperty(response, "status", { value: status });
   return response;
 }
@@ -471,14 +477,24 @@ function read(request: Request): Response {
     if (!blob) throw new TypeError(`fetch: ${url.href} was revoked or never made`);
     return new Response(blob);
   }
-  throw new TypeError(
-    `fetch: Hylo on Hermes has no network yet and cannot get ${url.href}. Put the file in the app.`,
-  );
+  throw new TypeError(`fetch: ${url.href} has a scheme that an app cannot get.`);
+}
+let remote: (request: Request) => Promise<Response>;
+/** Who gets http: and https: addresses. */
+export function setRemote(get: typeof remote): void {
+  remote = get;
+}
+/** The response of a server. */
+export function answered(response: Response, url: string, redirected: boolean): Response {
+  lock(response.headers);
+  return make(response, "basic", url.split("#")[0]!, response.status, redirected);
 }
 export async function fetch(input: unknown, init?: RequestInit): Promise<Response> {
   const request = new Request(input, init);
   request.signal.throwIfAborted();
-  const response = (await network?.(request)) ?? read(request);
+  const given = await network?.(request);
+  if (!given && /^https?:/.test(request.url)) return remote(request);
+  const response = given ?? read(request);
   request.signal.throwIfAborted();
   // The result comes in a later turn, so an abort can still arrive.
   await new Promise<void>((resolve, reject) => {

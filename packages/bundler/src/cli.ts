@@ -20,7 +20,7 @@ const usage = `Usage: hylo dev [folder] [--target ios|android] [--device name]
        hylo build [folder] [--out folder] [--name name] [--title title] [--optimize none|game|all] [--explain trim|allocations] [--shader-seconds N] [--metallib] [--splash file|none] [--no-scene-precache] [--aot | --no-aot]
                   [--no-app] [--app-id id] [--app-version version] [--icon file]
                   [--category type] [--info-plist file] [--entitlements file] [--sign identity] [--profile file]
-                  [--target ios|android|linux-x64|linux-arm64] [--dev] [--safe-area]
+                  [--target ios|android|linux-x64|linux-arm64] [--dev] [--safe-area] [--no-network]
        hylo record [folder] [--scripts] [--play script]... [--seconds N] [--check | --replace]
        hylo splash [folder] [--splash file] [--shot out.png]
        hylo check [folder]
@@ -69,6 +69,8 @@ key's in HYLO_KEY_PASSWORD when it is another one, and the key's name in HYLO_KE
 Without --sign a release has no signature, and a phone does not install it. The build never looks for a key by itself.
 A release for a phone has no compiler for JavaScript, so eval and new Function throw there.
 --safe-area keeps the page clear of the camera cutout, also when it has viewport-fit=cover.
+A phone app gets files and data from https addresses with fetch, so an Android app has the INTERNET permission.
+--no-network makes an app without it, on both systems, where such a fetch fails.
 --dev makes a debug variant: readable code with source maps, and an app id that ends with .dev, so that it can be
 installed beside the release. On Android it is signed with a key for tests. A Linux build with --target stops with an
 error, because its container makes releases only.
@@ -125,6 +127,7 @@ try {
       device: { type: "string" },
       profile: { type: "string" },
       "safe-area": { type: "boolean" },
+      "no-network": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -201,6 +204,7 @@ try {
         throw new Error("--profile is for --target ios. See hylo --help.");
     } else if (values.profile !== undefined) throw new Error("--profile is for --target ios.");
     else if (values["safe-area"]) throw new Error("--safe-area is for --target ios and android.");
+    else if (values["no-network"]) throw new Error("--no-network is for --target ios and android.");
     if (target !== undefined && !isPhone(target)) {
       if (!(target in containerTargets))
         throw new Error(
@@ -266,6 +270,7 @@ try {
           ...(isPhone(target) && { target }),
           ...(values.dev && { debug: true }),
           ...(values["safe-area"] && { safeArea: true }),
+          ...(values["no-network"] && { network: false }),
           ...((values.aot || values["no-aot"]) && { aot: !values["no-aot"] }),
         }),
       ),

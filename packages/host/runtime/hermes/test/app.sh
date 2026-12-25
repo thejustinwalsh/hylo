@@ -151,6 +151,7 @@ $cxx $flags -std=c++20 -fno-rtti -c "$here/vm.cpp" -o "$to/vm.o"
 $cxx $flags -std=c++20 -fno-rtti -c "$here/wasm.cpp" -o "$to/wasm.o"
 $cxx $flags ${HYLO_TEST_FLAGS:-} -std=c++20 -c "$native" -o "$to/native.o"
 $cxx $flags -std=c++20 -c "$here/system-$system.cpp" -o "$to/system.o"
+$cxx $flags -std=c++20 $arc -c "$here"/net-$system.* -o "$to/net.o"
 [ -f "$to/ada.o" ] || $cxx $flags -std=c++20 -c "$out/vendor/ada.cpp" -o "$to/ada.o"
 if [ -n "$more" ]; then
   $cxx $flags -std=c++20 -c "$more" -o "$to/more.o"
@@ -196,7 +197,7 @@ if [ -n "${HYLO_RUST:-}" ]; then
   audio=-laaudio
 fi
 objects="$to/$program-main.o $app $to/externs.o $to/image.o $to/wgpu-shim.o $to/gpu-queue.o $to/window.o
-  $to/surface.o $to/vm.o $to/wasm.o $to/native.o $to/system.o $to/ada.o"
+  $to/surface.o $to/vm.o $to/wasm.o $to/native.o $to/system.o $to/net.o $to/ada.o"
 kit() { # libraries, flags
   [ -n "${HYLO_KIT:-}" ] || return 0
   printf '%s\n' $objects >"$to/kit-objects"

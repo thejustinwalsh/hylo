@@ -2,6 +2,7 @@
 // the JavaScript half cannot do. It gives one object, `hyloHermes`.
 #include "native.h"
 #include "ada.h"
+#include "net.h"
 #include "system.h"
 #include <hermes/hermes.h>
 #include <jsi/instrumentation.h>
@@ -10,11 +11,16 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -174,6 +180,8 @@ void add(Runtime &rt, jsi::Object &object, const char *name, unsigned count, Hos
 #include "dev-channel.h"
 #include "dev-inspector.h"
 #endif
+
+#include "net-js.h"
 
 void install(Runtime &rt) {
   jsi::Object native(rt);
@@ -347,6 +355,7 @@ void install(Runtime &rt) {
   native.setProperty(rt, "system", "macos");
 #endif
   native.setProperty(rt, "address", rt.global().getProperty(rt, "hyloAddress"));
+  installNet(rt, native);
 #ifdef HYLO_DEV
   installDev(rt, native);
 #endif
@@ -370,8 +379,7 @@ void loop(Runtime &rt) {
     double wait = run.call(rt).asNumber();
     rt.drainMicrotasks();
     if (wait < 0) return;
-    if (wait > 0)
-      std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(std::min(wait, 1000.0)));
+    if (wait > 0) bell()->wait(std::min(wait, 1000.0));
   }
 }
 

@@ -51,6 +51,8 @@ struct Port {
 };
 struct Thread {
   std::condition_variable woken;
+  /** Something from the network arrived. */
+  bool rung = false;
   std::map<uint32_t, std::shared_ptr<Port>> ports;
   /** One entry for each message that can be delivered, in the order of arrival. */
   std::deque<std::shared_ptr<Port>> ready;
@@ -164,6 +166,13 @@ void *enter(void *argument) {
 void installWorkers(Runtime &rt) {
   // The program's own thread has none yet.
   if (!self) self = std::make_shared<Thread>();
+  bell()->also = [thread = std::weak_ptr(self)] {
+    auto own = thread.lock();
+    if (!own) return;
+    std::lock_guard guard(lock);
+    own->rung = true;
+    own->woken.notify_one();
+  };
   jsi::Object native(rt);
   native.setProperty(rt, "data", text(rt, self->data));
   native.setProperty(rt, "port", static_cast<double>(self->parentPort));
@@ -257,7 +266,8 @@ void installWorkers(Runtime &rt) {
   add(rt, native, "wait", 1, [](Runtime &, const Value *args, size_t) {
     std::unique_lock guard(lock);
     self->woken.wait_for(guard, std::chrono::duration<double, std::milli>(args[0].asNumber()),
-                         [] { return self->ended || !self->ready.empty(); });
+                         [] { return self->ended || self->rung || !self->ready.empty(); });
+    self->rung = false;
     resumed.wait(guard, [] { return !paused || !self->parentPort || self->ended; });
     return Value(!self->ended);
   });

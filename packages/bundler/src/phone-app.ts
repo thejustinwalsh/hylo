@@ -60,6 +60,8 @@ export interface PhoneOptions {
   readonly target: PhoneTarget;
   readonly debug: boolean;
   readonly safeArea: boolean;
+  /** Whether the app may use the network. */
+  readonly network: boolean;
   readonly name: string;
   readonly title?: string;
   readonly root: string;
@@ -473,6 +475,7 @@ export function buildDevApp(options: {
     live: true,
     debug: true,
     safeArea: false,
+    network: true,
     dist,
     stage,
     out,
@@ -708,6 +711,8 @@ function makeIosApp(build: Packing): string {
         (each) => "UIInterfaceOrientation" + each,
       ),
       UIApplicationSupportsIndirectInputEvents: true,
+      // iOS has no permission for the network. net-apple.mm reads this.
+      ...(!build.network && { HyloNetwork: false }),
       ...drawn,
       ...app.ios?.infoPlist,
     }),
@@ -753,8 +758,7 @@ export function versionCode(version: string): number {
 
 export function androidManifest(
   app: Pick<Packing, "id" | "label" | "debug"> & {
-    /** It connects to `hylo dev`, and Android asks for a permission even for that. */
-    readonly live: boolean;
+    readonly network: boolean;
     readonly version: string;
     readonly orientation: PhoneScripts["orientation"];
     readonly icon: boolean;
@@ -769,7 +773,7 @@ export function androidManifest(
     android:versionCode="${versionCode(app.version)}" android:versionName="${app.version}">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
   <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" />
-${app.live ? '  <uses-permission android:name="android.permission.INTERNET" />\n' : ""}  <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+${app.network ? '  <uses-permission android:name="android.permission.INTERNET" />\n' : ""}  <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
   <application android:label="${xml(app.label)}"${app.icon ? ' android:icon="@mipmap/icon"' : ""}
       android:appCategory="game" android:hasCode="true" android:extractNativeLibs="false"
       android:allowNativeHeapPointerTagging="false"${app.debug ? ' android:debuggable="true"' : ""}>
@@ -839,7 +843,7 @@ function makeApk(build: Packing): string {
     manifest,
     androidManifest({
       ...build,
-      live: !!build.live,
+      network: build.network,
       version,
       orientation: page.orientation,
       icon: !!icon,
@@ -867,6 +871,11 @@ function makeApk(build: Packing): string {
     execFileSync("zip", ["-q", ...args], { cwd: folder, stdio: ["ignore", "ignore", "inherit"] });
   zip("base.apk", "classes.dex");
   zip("-0", "base.apk", "lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libSDL3.so");
+  if (build.network)
+    notes.push(
+      "with Android's INTERNET permission, for fetch from https addresses. --no-network " +
+        "(network: false) leaves it out",
+    );
   const { keystore } = app.android ?? {};
   const alias = keyAlias(app);
   const signed = keystore !== undefined || debug;
