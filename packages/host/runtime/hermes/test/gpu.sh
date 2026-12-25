@@ -13,9 +13,15 @@ packages="wgpu-bun=${HYLO_WGPU_BUN:?} three=${HYLO_THREE:?}"
 HYLO_FOR=bun "$bun" "$here/../bundle.ts" "$here/cube.ts" "$out/cube.bun.js" $packages
 "$bun" "$here/../bundle.ts" "$here/cube.ts" "$out/cube.js" $packages
 "$bun" "$out/cube.bun.js" >"$out/cube.bun.txt"
+HYLO_FOR=bun "$bun" "$here/../bundle.ts" "$here/queue.ts" "$out/queue.bun.js" $packages
+"$bun" "$here/../bundle.ts" "$here/queue.ts" "$out/queue.js" $packages
+"$bun" "$out/queue.bun.js" >"$out/queue.bun.txt"
 if [ "$1" = macos ]; then
   HYLO_BYTECODE=1 "$here/app.sh" macos ffi "$out/ffi.js"
   "$out/macos/ffi" "$out/macos/ffi.hbc"
+  # The writes and submits that gpu-queue.c collects.
+  HYLO_BYTECODE=1 "$here/app.sh" macos queue "$out/queue.js"
+  "$out/macos/queue" "$out/macos/queue.hbc" | diff "$out/queue.bun.txt" - && echo "the queue is as in Bun"
   HYLO_BYTECODE=1 "$here/app.sh" macos cube "$out/cube.js"
   "$out/macos/cube" "$out/macos/cube.hbc" >"$out/cube.$1.txt"
 else

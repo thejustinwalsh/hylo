@@ -17,6 +17,12 @@ public class TestActivity extends dev.hylo.app.HyloActivity {
           OsConstants.O_WRONLY | OsConstants.O_CREAT | OsConstants.O_TRUNC, 0600);
       Os.dup2(file, 1);
       Os.dup2(file, 2);
+      // apk-run.sh's HYLO_ENV: NAME=value, with commas between.
+      String all = getIntent().getStringExtra("env");
+      for (String one : all == null ? new String[0] : all.split(",")) {
+        String[] parts = one.split("=", 2);
+        Os.setenv(parts[0], parts[1], true);
+      }
     } catch (Exception error) {
       throw new RuntimeException(error);
     }

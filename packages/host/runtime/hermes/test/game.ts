@@ -79,6 +79,7 @@ const { run } = openPage({
       capture(device: NativeDevice, texture: NativeTexture) {
         clock += 1000 / 60;
         frame++;
+        page.hyloFrame?.(frame); // For profile/sampler.cpp.
         // Milliseconds from the program's start to the first drawn frame.
         if (frame === 1) startMs = Math.round(realNow());
         play[frame]?.();
@@ -132,7 +133,7 @@ console.log("game:", JSON.stringify(snapshot));
 console.log("text:", hud);
 const { target, presented, fps, frameMs, gameMs, errors } = report;
 if (live) console.log(JSON.stringify({ target, presented, fps, frameMs, gameMs, startMs }));
-if (fixed) console.log("TIMES " + JSON.stringify(times));
+if (live) console.log("TIMES " + JSON.stringify(times));
 slowest.sort((a, b) => b.ms - a.ms);
 for (const { frame, from, ms } of slowest.slice(0, 12))
   console.log(`slow: frame ${frame} at ${from} ms took ${ms.toFixed(1)} ms`);

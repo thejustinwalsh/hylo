@@ -358,7 +358,11 @@ void loop(Runtime &rt) {
 // variable HYLO_PROFILE is a file for a trace of the bytecode, 2,000 samples a
 // second. The variables HYLO_GC_INIT and HYLO_GC_MAX are heap sizes in MB, and
 // HYLO_GC_OCCUPANCY is OccupancyTarget. HYLO_JIT turns the JIT on when the engine has
-// it, for functions that were called as many times as it says.
+// it, for functions that were called as many times as it says. HYLO_SAMPLE and
+// HYLO_SAMPLES are for test/profile/sampler.cpp.
+extern "C" void hylo_sampler_start(void);
+extern "C" void hylo_sampler_frame(int number);
+extern "C" void hylo_sampler_end(void);
 struct Collection {
   double end, pause;
   std::string kind, cause;
@@ -424,6 +428,17 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
     hylo_install_wasm(hermes->getVMRuntimeUnsafe());
     if (install_more) install_more(hermes->getVMRuntimeUnsafe());
     install(rt);
+#ifdef HYLO_MEASURE
+    rt.global().setProperty(
+        rt, "hyloFrame",
+        jsi::Function::createFromHostFunction(
+            rt, jsi::PropNameID::forAscii(rt, "hyloFrame"), 1,
+            [](Runtime &, const Value &, const Value *args, size_t) {
+              hylo_sampler_frame(static_cast<int>(args[0].getNumber()));
+              return Value();
+            }));
+    hylo_sampler_start();
+#endif
     for (int index = 0; index < count; ++index) {
       hermes->evaluateSHUnit(units[index]);
       rt.drainMicrotasks();
@@ -446,6 +461,7 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
     code = 1;
   }
 #ifdef HYLO_MEASURE
+  hylo_sampler_end();
   if (auto trace = getenv("HYLO_PROFILE")) {
     profiler->disableSamplingProfiler();
     profiler->dumpSampledTraceToFile(trace);

@@ -40,7 +40,7 @@ run() { # name, script, where its modules are
     HYLO_FOR=$each "$bun" "$here/../bundle.ts" "$here/$script" "$out/$name.$each.part" \
       "three=$three" "@dimforge/rapier3d-compat=$rapier" >/dev/null
     folder="file://$files"
-    [ "$each-$system" != hermes-android ] || folder=files
+    [ "$each-$system" != hermes-android ] || folder=file:///android_asset
     { echo "globalThis.testFiles = '$folder';"; cat "$out/$name.$each.part"; } >"$out/$name.$each.js"
   done
   HYLO_WASM=$("$bun" "$here/../wasm-find.ts" "$out/found" "$@" 2>/dev/null)
