@@ -9,7 +9,7 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../../.." && pwd)
-to="$root/.reports/hermes-apis/android"
+to="${HYLO_APPS:-$root/.reports/hermes-apis}/android"
 bun=${HYLO_BUN:-$root/.reports/hermes-apis/bun}
 adb="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
 : "${ANDROID_SERIAL:?the device}"
