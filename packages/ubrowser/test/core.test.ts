@@ -38,6 +38,19 @@ describe("makeEventTarget", () => {
 });
 
 describe("makeRaf", () => {
+  test("reports an error and runs the other callbacks", () => {
+    const errors: unknown[] = [];
+    const raf = makeRaf((error) => errors.push(error));
+    let ran = 0;
+    raf.requestAnimationFrame(() => {
+      throw "first";
+    });
+    raf.requestAnimationFrame(() => ran++);
+    raf.drain(0);
+    expect(errors).toEqual(["first"]);
+    expect(ran).toBe(1);
+  });
+
   test("queues callbacks and drain runs them with the timestamp", () => {
     const raf = makeRaf();
     const seen: number[] = [];

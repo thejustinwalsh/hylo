@@ -133,7 +133,7 @@ export class ResizeObserver {
         ],
       });
     }
-    if (entries.length) this.#callback(entries, this);
+    if (entries.length) entries[0]!.target.ownerDocument.guard(() => this.#callback(entries, this));
   }
 }
 

@@ -127,6 +127,8 @@ Bun bundles the page with the version of Bun that runs the script, and the pinne
 
 The host rewrites each stylesheet for Blitz and puts the files that it names inside it. It saves web fonts and 2D canvas drawings in `hylo` in Vite's cache folder. A drawing that is not there yet closes the app while `bake.mjs` draws the page in Chrome, and then the app opens again. The dev app has no splash screen, no shader recordings and no source maps in its errors.
 
+`node packages/bundler/verify-errors.ts` checks that a game goes on after an error, as in a browser. A run with `--hylo-seconds`, a recording or a play script stops at the first error and exits with 1.
+
 `node packages/bundler/verify-dev.ts` edits a small game while it runs. Set `HYLO_DEV_OFFSCREEN=1` to open no window.
 
 ## Runtime size

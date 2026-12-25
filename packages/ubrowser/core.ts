@@ -328,7 +328,8 @@ export function override<M extends object>(module: M, overrides: Overrides<M>): 
 }
 
 // Spread one target into each host window, document and canvas.
-export function makeEventTarget(): EventDispatch {
+// With `report`, an error in a listener goes there, and the next listener runs as in a browser.
+export function makeEventTarget(report?: (error: unknown) => void): EventDispatch {
   const listeners = new Map<string, Map<EventListenerLike, boolean>>();
   const target: EventDispatch = {
     addEventListener(type, listener, options) {
@@ -357,8 +358,13 @@ export function makeEventTarget(): EventDispatch {
         for (const [listener, once] of snapshot) {
           if (!group.has(listener)) continue;
           if (once) target.removeEventListener(event.type, listener);
-          if (typeof listener === "function") listener.call(event.target, event);
-          else (listener as { handleEvent(event: UbEvent): void }).handleEvent(event);
+          try {
+            if (typeof listener === "function") listener.call(event.target, event);
+            else (listener as { handleEvent(event: UbEvent): void }).handleEvent(event);
+          } catch (error) {
+            if (!report) throw error;
+            report(error);
+          }
         }
       }
       return true;
@@ -872,7 +878,8 @@ export function install(
 // requestAnimationFrame returns a stable id so cancelAnimationFrame can drop a pending callback
 // (three.js cancels its loop id on dispose). drain() snapshots the queue first, so a callback that
 // re-queues itself (the render loop) lands in the next frame, not this drain.
-export function makeRaf(): RafModule {
+// With `report`, an error in a callback goes there, and the others run as in a browser.
+export function makeRaf(report?: (error: unknown) => void): RafModule {
   let nextId = 1;
   const pending = new Map<number, FrameCallback>();
   return {
@@ -890,7 +897,12 @@ export function makeRaf(): RafModule {
       for (const id of due) {
         const cb = pending.get(id);
         pending.delete(id);
-        cb?.(now);
+        try {
+          cb?.(now);
+        } catch (error) {
+          if (!report) throw error;
+          report(error);
+        }
       }
     },
   };
