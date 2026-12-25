@@ -19,7 +19,7 @@ import { isPhone, phoneTools } from "./phone-tools.ts";
 const usage = `Usage: hylo dev [folder] [--target ios|android] [--device name]
        hylo build [folder] [--out folder] [--name name] [--title title] [--optimize none|game|all] [--explain trim|allocations] [--shader-seconds N] [--metallib] [--splash file|none] [--no-scene-precache] [--aot | --no-aot]
                   [--no-app] [--app-id id] [--app-version version] [--icon file]
-                  [--category type] [--info-plist file] [--entitlements file] [--sign identity]
+                  [--category type] [--info-plist file] [--entitlements file] [--sign identity] [--profile file]
                   [--target ios|android|linux-x64|linux-arm64] [--dev] [--safe-area]
        hylo record [folder] [--scripts] [--play script]... [--seconds N] [--check | --replace]
        hylo splash [folder] [--splash file] [--shot out.png]
@@ -54,7 +54,10 @@ On a Linux machine without a GPU the build does not run the app, and packs the r
 --target builds a Linux app from any system, in a Docker container of that CPU. It needs the docker command, and
 works with a remote Docker through DOCKER_HOST. Run it in the game's folder and give paths from there.
 The container has no GPU, so the app is not run: the shaders come from the recordings in hylo-shaders/.
---target ios makes <name>.app for the iOS Simulator, not yet for a real iPhone. Needs Xcode.
+--target ios makes <name>.app for the iOS Simulator. Needs Xcode.
+With --profile and --sign it makes the app for a real iPhone or iPad. --profile is the .mobileprovision file from your
+Apple developer account, and --sign the full name of a certificate that it allows. Without --sign the app has no
+signature, and no device installs it.
 --target android makes <name>.apk for phones with arm64 and Android 8 or newer. Needs the Android SDK and Java, and
 the NDK when the game has WebAssembly.
 Both take the shaders from the recordings in hylo-shaders/. Both need a Mac with Apple silicon.
@@ -120,6 +123,7 @@ try {
       target: { type: "string" },
       dev: { type: "boolean" },
       device: { type: "string" },
+      profile: { type: "string" },
       "safe-area": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
@@ -193,7 +197,10 @@ try {
       if (other) throw new Error(`--${other} is not for --target ${target}. See hylo --help.`);
       if (target === "android" && values["info-plist"] !== undefined)
         throw new Error("--info-plist is not for --target android. See hylo --help.");
-    } else if (values["safe-area"]) throw new Error("--safe-area is for --target ios and android.");
+      if (target === "android" && values.profile !== undefined)
+        throw new Error("--profile is for --target ios. See hylo --help.");
+    } else if (values.profile !== undefined) throw new Error("--profile is for --target ios.");
+    else if (values["safe-area"]) throw new Error("--safe-area is for --target ios and android.");
     if (target !== undefined && !isPhone(target)) {
       if (!(target in containerTargets))
         throw new Error(
@@ -230,6 +237,7 @@ try {
         ios: {
           ...(infoPlist && { infoPlist }),
           ...(values.sign !== undefined && { identity: values.sign }),
+          ...(values.profile !== undefined && { profile: resolve(values.profile) }),
         },
       }),
       ...(target === "android" &&

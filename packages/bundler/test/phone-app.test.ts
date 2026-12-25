@@ -94,7 +94,7 @@ test("signing needs a keystore that exists, and its password", () => {
   }
   expect(
     message(() => checkPhone({ ...phone, target: "ios", app: { ios: { identity: "Someone" } } })),
-  ).toContain("only for the simulator");
+  ).toContain("also needs --profile");
 });
 
 test("the app id fits the system, and a debug build has its own", () => {

@@ -38,7 +38,15 @@ export interface AppOptions {
   readonly ios?: {
     /** More entries for Info.plist. They replace the ones that the build writes. */
     readonly infoPlist?: { readonly [key: string]: PlistValue };
-    /** The certificate to sign with. Not supported yet: builds are for the simulator. */
+    /**
+     * The provisioning profile, a .mobileprovision file. With it the app is for iPhones and
+     * iPads, and without it for the simulator.
+     */
+    readonly profile?: string;
+    /**
+     * The full name of the certificate to sign with, or its SHA-1 fingerprint. It needs the
+     * profile. Without it an app for a device has no signature.
+     */
     readonly identity?: string;
   };
   /** Settings of the Android app. */

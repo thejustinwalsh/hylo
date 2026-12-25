@@ -478,6 +478,9 @@ export function fromRoot(root: string, options: Omit<BuildOptions, "root">): Bui
       app: {
         ...options.app,
         ...(options.app.icon && { icon: path(options.app.icon) }),
+        ...(options.app.ios?.profile && {
+          ios: { ...options.app.ios, profile: path(options.app.ios.profile) },
+        }),
         ...(options.app.android?.keystore && {
           android: { ...options.app.android, keystore: path(options.app.android.keystore) },
         }),

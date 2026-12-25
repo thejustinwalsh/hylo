@@ -1,10 +1,19 @@
 #!/bin/sh
-# libraries.sh ios-sim|macos|android: fetches SDL3 and wgpu-native into .reports/gpu.
+# libraries.sh ios|ios-sim|macos|android: fetches SDL3 and wgpu-native into .reports/gpu.
 set -eu
 root=$(cd "$(dirname "$0")/../../../../../.." && pwd)
 downloads="$root/.reports/tmp"
 out="$root/.reports/gpu/$1"
 mkdir -p "$out" "$downloads"
+# An app for a real iPhone has wgpu in the Rust library, and SDL from sdl-static.sh. It needs
+# only the headers, which are the same for each system.
+if [ "$1" = ios ]; then
+  [ -d "$out/include/webgpu" ] && exit
+  "$0" ios-sim
+  mkdir -p "$out/include"
+  cp -R "$root/.reports/gpu/ios-sim/include/webgpu" "$out/include/"
+  exit
+fi
 case "$1" in
   android)
     archive=wgpu-android-aarch64-release.zip

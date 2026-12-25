@@ -1,5 +1,5 @@
 #!/bin/sh
-# app.sh macos|ios-sim|android <name> <script of bundle.ts>: links the script with the
+# app.sh macos|ios|ios-sim|android <name> <script of bundle.ts>: links the script with the
 # host's window library, wgpu-native and SDL3 into .reports/hermes-apis/<target>/<name>.
 # dom-library.sh and audio-library.sh build the two Rust libraries.
 # On Android the program is lib<name>.so, for apk.sh. In the simulator it is one executable
@@ -35,7 +35,7 @@ target "$1"
 [ "$1" = macos ] || export HYLO_ONE_WGPU="${HYLO_ONE_WGPU-1}"
 target_system "$1"
 "$root/packages/bundler/native/hermes/experiments/surface/libraries.sh" "$1"
-[ "$1" != ios-sim ] || "$here/test/sdl-static.sh" "$1"
+case $1 in ios | ios-sim) "$here/test/sdl-static.sh" "$1" ;; esac
 to="${HYLO_APPS:-$out}/$1"
 case "$to" in /*) ;; *) to="$root/$to" ;; esac
 gpu="$root/.reports/gpu/$1"
