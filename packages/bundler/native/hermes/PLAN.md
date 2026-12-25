@@ -168,7 +168,17 @@ In that build on iOS a frame of play is (static code, load average 8 to 10):
 | Everything else               | 0.3            | 8.5                      |
 | **Whole frame**               | **16.7**       | **130**                  |
 
-The main thread is busy for 5 to 6 ms of the 16.7, and for 15 to 16 ms in the slowest 1%. START takes 102 ms without the sampler, but about a second the first time after an installation, when the system has no compiled shaders. That is the largest hitch left.
+The main thread is busy for 5 to 6 ms of the 16.7, and for 15 to 16 ms in the slowest 1%. START takes 102 ms without the sampler.
+
+**The first START after an installation.** The system has no compiled shaders then, and the driver compiles them in the frame that needs them. The desktop app avoids this: it makes the recorded pipelines behind the splash page. The phone tests passed neither the recordings nor the splash page to the host. Now they do. match-3d as bytecode on the iOS Simulator, installed anew for each of the first two rows (**measured**, frame work in ms, load average 5 to 7):
+
+|                                       | Pipelines on START | START      | First frame |
+| ------------------------------------- | ------------------ | ---------- | ----------- |
+| New installation, nothing made before | 503                | 640        | 1,650       |
+| New installation, recorded pipelines  | 4                  | 151 to 156 | 232 to 244  |
+| Second and third start, the same app  | not measured       | 144 to 146 | 221 to 223  |
+
+So on iOS the driver's part of the freeze is gone, and the rest is the work of three.js. The price is a longer splash page on the first start: 3.3 s to make 54 pipelines, and 0.2 s on later starts. The recordings have every pipeline that the game made in this run. [pipeline-log.ts](../../../host/runtime/hermes/test/pipeline-log.ts) lists those that they lack: two of `blitz-dom/overlay.ts`, which the host makes for the first frame.
 
 The ten most expensive functions of a typical frame are all in three.js or in how Hermes finds properties for it:
 
@@ -743,6 +753,12 @@ A script that Bun's or Vite's build fills with copies of Node's modules also fai
 
 **Touch.** SDL's fingers become `pointerover` to `pointerleave`, `touchstart` to `touchcancel`, pointer capture, and after a tap the mouse events and `click`. A drag scrolls when `touch-action` allows it, and then the page gets `pointercancel`. [touch-run.ts](../../../host/runtime/hermes/test/touch-run.ts) moves fingers on the emulator's touch screen and in Chrome with its touch emulation, and compares each event with its fields: 13 cases, one with two fingers and five at the edges of the screen, all the same. The edges were checked with the three-button bar and with gesture navigation. Two differences are left out of the comparison. Chrome puts `pointercancel` at 0, 0, and its `click` has `isPrimary: false`. A real phone's Chrome also holds back the first small moves of a finger. The preset does not.
 
+**Text fields.** Blitz edits the text, as on the desktop, and [keyboard.ts](../../../host/runtime/hermes/phone/keyboard.ts) opens the system's keyboard for the field that has the focus. `inputmode` and `type` choose its kind. The page moves up when the keyboard would cover the field, and back when it closes. A tap on the field opens the keyboard again after the player closed it.
+
+- The 44 input cases of `blitz-dom` give the same result as Chrome on Hermes on macOS ([input.sh](../../../host/runtime/hermes/test/input.sh)).
+- [fields.ts](../../../host/runtime/hermes/test/fields.ts) was used with the system's touches and on-screen keys on the emulator and in the iOS Simulator. A tap places the caret, two taps select the word with one `dblclick`, and a drag neither types nor clicks.
+- Not tested: input methods that compose text, such as Japanese, the keyboard's suggestions, and a paste from the system's menu.
+
 **Full screen.** The status and navigation bars are hidden, as in most games. A swipe from the top or the bottom shows them over the page for a few seconds, and the page keeps its size. They are hidden again after a return from the background, after the notification shade and after another app's dialog, which [bars.sh](../../../host/runtime/hermes/test/bars.sh) checks. An app that wants the bars asks for them with `"display": "standalone"` in its web app manifest. `minimal-ui` and `browser` do the same. `fullscreen`, a manifest without `display` and no manifest mean hidden. [manifest.ts](../../../host/runtime/hermes/phone/manifest.ts) reads it in the build, so the bundler has to call `displayOf` and give the result to `openPage`. `matchMedia("(display-mode: …)")` agrees with it.
 
 - Android explains the full screen once to each user, in front of the first app that has it. The tests turn this notice off on the emulator.
@@ -750,6 +766,8 @@ A script that Bun's or Vite's build fills with copies of Node's modules also fai
 - An app with bars starts without them on Android and shows them when its page has loaded.
 
 **Safe area.** The camera cutout is a safe area, and hidden bars are not. With `viewport-fit=cover` the page goes under the cutout, and `env(safe-area-inset-*)` says how far. Without it the page is clear of the cutout, and the page's `theme-color` fills the area beside it. When the bars are visible, the status bar never covers the page, and the navigation bar counts as an inset. Android's simulated tall cutout gave a top inset of 48 points with `cover`, and a page that starts 48 points lower without it. Stylo parses `env()` but always gives 0 there, so `phone/page.ts` turns it into CSS variables. A setting of Stylo's device would be better, and needs a function in `src/lib.rs`.
+
+A page can ask for `viewport-fit=cover` and then forget the inset at the top, as match-3d does: its score lies under the iPhone's cutout. The build should say so, and [safe-area.ts](../../../host/runtime/hermes/phone/safe-area.ts) has the test, `safeAreaWarning(html, scripts)`. `openPage` has the option `safeArea: true`, which keeps such a page clear of the cutout without a change to the game. Proposal for the bundler: `native({ safeArea: true })` and `--safe-area`, both off by default, and the warning in `hylo build` and `hylo check`.
 
 **Background.** The page gets `blur`, `pagehide` and `visibilitychange`, `localStorage` is written, and the surface is released. The program then waits inside SDL. After the return it makes a new surface, and the page gets `visibilitychange`, `pageshow` and `focus`. Three things were wrong at first, and only runs on Android showed them:
 
@@ -776,7 +794,7 @@ Three things were wrong in the first run. SDL's Metal view is in the window only
 ### What is left
 
 - The network and workers in the preset.
-- Text input, momentum after a drag that scrolls, and a menu after a long press.
+- Momentum after a drag that scrolls, and a menu after a long press.
 - Some symbols have no glyph on Android: match-3d's "⟳" and "⤓" are boxes, because Blitz finds no fallback font for them.
 - A run on a real iPhone and a real Android phone.
 - On iOS, the "⟳" on match-3d's rotate button is another symbol, with six lines.

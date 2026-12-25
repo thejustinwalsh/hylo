@@ -5,6 +5,7 @@ import { readTexture } from "../../../webgpu/binding.ts";
 import type { Recording } from "../../../../bundler/src/recordings.ts";
 import type { NativeDevice, NativeTexture } from "../../../webgpu/types/wgpu-bun";
 import { openPage } from "../../../blitz-dom/page.ts";
+import { logPipelines } from "./pipeline-log.ts";
 import { provideWgpuInternals } from "../../../webgpu/wgpu-internals.ts";
 import { Arena } from "wgpu-bun/src/desc/build.ts";
 import {
@@ -15,6 +16,9 @@ import {
 interface Setup {
   precache?: Recording;
   splash?: string;
+  /** Print the pipelines that the page makes, and which of them are in this recording. */
+  log?: boolean;
+  recorded?: Recording;
   html: string;
   /** The folder's files, by name. */
   drawings: Record<string, string>;
@@ -130,6 +134,8 @@ Object.assign(globalThis, { window: globalThis, self: globalThis });
 delete page.AudioContext;
 delete page.webkitAudioContext;
 await splash();
+if (live) console.log(`the splash page's work was done after ${Math.round(realNow())} ms`);
+if (page.gameSetup.log) logPipelines(() => frame, page.gameSetup.recorded);
 // @ts-expect-error bundle.ts gets the page's script by this name.
 await import("game");
 console.log("the game's script ran");
