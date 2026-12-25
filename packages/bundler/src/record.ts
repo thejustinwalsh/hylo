@@ -97,19 +97,23 @@ export async function record(options: RecordOptions): Promise<{ ok: boolean; add
       const fresh = newPipelines(session, known);
       const count = Object.keys(fresh.pipelines).length;
       const total = Object.keys(session.pipelines).length;
-      if (!count) {
+      const missing = Object.keys(fresh.pipelines).filter(
+        (key) => !Object.hasOwn(known.pipelines, key),
+      ).length;
+      // One that is only needed earlier than recorded is ready all the same.
+      if (!count || (options.check && !missing)) {
         console.log(`${label}: ${total} pipelines, all recorded already`);
         continue;
       }
-      added += count;
+      added += missing;
       if (options.check) {
         ok = false;
-        console.error(`${label}: ${count} of ${total} pipelines are not recorded`);
+        console.error(`${label}: ${missing} of ${total} pipelines are not recorded`);
       } else {
         const file = writeRecording(folder, fresh);
         written.add(file);
         const path = relative(process.cwd(), file);
-        console.log(`${label}: ${total} pipelines, ${count} new in ${path}`);
+        console.log(`${label}: ${total} pipelines, ${missing} new in ${path}`);
       }
       known = mergeRecordings([known, fresh]);
     }
