@@ -28,19 +28,4 @@ public class TestActivity extends dev.hylo.app.HyloActivity {
     }
     super.onCreate(state);
   }
-
-  @Override
-  protected String[] getLibraries() {
-    return new String[] {"SDL3", "main"};
-  }
-
-  @Override
-  protected String[] getArguments() {
-    try {
-      getAssets().openFd("app.hbc").close();
-      return new String[] {"/android_asset/app.hbc"};
-    } catch (java.io.IOException none) {
-      return new String[] {};
-    }
-  }
 }

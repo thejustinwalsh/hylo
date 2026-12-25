@@ -60,6 +60,22 @@ public class HyloActivity extends SDLActivity {
   }
 
   @Override
+  protected String[] getLibraries() {
+    return new String[] {"SDL3", "main"};
+  }
+
+  /** The program is bytecode in the assets, or inside the library. */
+  @Override
+  protected String[] getArguments() {
+    try {
+      getAssets().openFd("app.hbc").close();
+      return new String[] {"/android_asset/app.hbc"};
+    } catch (java.io.IOException none) {
+      return new String[] {};
+    }
+  }
+
+  @Override
   protected SDLSurface createSDLSurface(Context context) {
     return new PageSurface(context);
   }

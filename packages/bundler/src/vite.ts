@@ -9,6 +9,10 @@ export interface NativeOptions extends Omit<BuildOptions, "root"> {
   dev?: boolean;
 }
 
+/** `vite build --mode development` makes the debug variant, unless the options say it. */
+const variant = (options: Omit<BuildOptions, "root">, mode: string) =>
+  mode === "development" && options.debug === undefined ? { ...options, debug: true } : options;
+
 /** The parts of a Vite plugin used here, so that it fits any version of Vite. */
 export interface NativePlugin {
   name: string;
@@ -24,6 +28,7 @@ interface ViteConfig {
   readonly root: string;
   readonly base: string;
   readonly cacheDir: string;
+  readonly mode: string;
   readonly plugins: readonly { readonly name: string }[];
   readonly build: { readonly ssr?: unknown; readonly watch?: unknown };
 }
@@ -62,6 +67,7 @@ export function native({ dev = true, ...options }: NativeOptions = {}): NativePl
   let root = "";
   let cache = "";
   let base = "/";
+  let mode = "";
   let first = true;
   let skip = false;
   let bundled = false;
@@ -72,7 +78,7 @@ export function native({ dev = true, ...options }: NativeOptions = {}): NativePl
     apply: (_, { command }) =>
       command === "build" ? !process.env[PAGE_BUILD] : dev && !process.env.VITEST,
     configResolved(config) {
-      ({ root, base } = config);
+      ({ root, base, mode } = config);
       cache = resolve(config.cacheDir, "hylo");
       // `hylo dev` adds the plugin to a config that can have it already.
       first = config.plugins.find(({ name }) => name === plugin.name) === plugin;
@@ -115,9 +121,9 @@ export function native({ dev = true, ...options }: NativeOptions = {}): NativePl
         const { build, describe, fromRoot, unsupported } = (await load(
           "./build.ts",
         )) as typeof import("./build.ts");
-        const reason = unsupported();
+        const reason = options.target ? undefined : unsupported();
         if (reason) return console.warn(`hylo: only the web build was made. ${reason}`);
-        console.log(describe(await build(fromRoot(root, options))));
+        console.log(describe(await build(fromRoot(root, variant(options, mode)))));
       },
     },
   };

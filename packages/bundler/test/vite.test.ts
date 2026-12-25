@@ -32,14 +32,23 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-const run = (plugin = native(), options: BuildOptions = {}) =>
+const run = (plugin = native(), options: BuildOptions = {}, mode = "production") =>
   viteBuild({
+    mode,
     root,
     configFile: false,
     logLevel: "silent",
     plugins: [plugin as never],
     build: options,
   });
+
+test("development mode builds the debug variant for the plugin's target", async () => {
+  unsupported.mockReturnValue("this system has no desktop build");
+  await run(native({ target: "android" }), {}, "development");
+  expect(build).toHaveBeenLastCalledWith({ root, target: "android", debug: true });
+  await run(native({ target: "android" }));
+  expect(build).toHaveBeenLastCalledWith({ root, target: "android" });
+});
 
 test("one build makes the web page and the app", async () => {
   await run();

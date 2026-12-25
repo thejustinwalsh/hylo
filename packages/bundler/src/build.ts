@@ -40,6 +40,8 @@ import { readSplash } from "./splash.ts";
 import { appIcon, appId, appVersion, NO_ICON } from "./app-info.ts";
 import { makeMacApp, type AppOptions } from "./mac-app.ts";
 import { copyLibraries, hardwareAdapter, hostFolder, nativeFiles } from "./native-app.ts";
+import { buildPhone, checkPhone } from "./phone-app.ts";
+import { isPhone, type PhoneTarget } from "./phone-tools.ts";
 import { PAGE_BUILD } from "./vite.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
 import { stageWorkers, writeAddresses } from "./worker-stage.ts";
@@ -94,6 +96,15 @@ export interface BuildOptions {
    * driver then stops it. Pass false for an app that runs on that driver.
    */
   readonly aot?: boolean;
+  /** Build for a phone. The default is the system that the build runs on. */
+  readonly target?: PhoneTarget;
+  /**
+   * Make a debug variant: readable code with source maps, tools for debugging, and an app id
+   * that ends with ".dev". The default is a release.
+   */
+  readonly debug?: boolean;
+  /** Keep the page clear of a phone's camera cutout, also when it has viewport-fit=cover. */
+  readonly safeArea?: boolean;
 }
 
 /** What Bun writes into a Windows executable. */
@@ -106,7 +117,7 @@ export interface WindowsDetails {
 }
 
 export interface BuildResult {
-  /** The macOS app bundle, when the build made one. */
+  /** The macOS or iOS app bundle or the Android package, when the build made one. */
   readonly app?: string;
   /** What to know about the app's icon, id and signature. */
   readonly notes?: readonly string[];
@@ -125,6 +136,8 @@ export interface BuildResult {
   readonly optimizations: Readonly<Record<string, number>>;
   /** The packed shaders, or why there are none. */
   readonly shaders: ShaderSummary | string;
+  /** The number of recorded pipelines that a phone app prepares as it starts. */
+  readonly prepared?: number;
 }
 
 /** Run the app off screen and pack the shaders that it compiles into its folder. */
@@ -404,6 +417,23 @@ function* files(directory: string): Generator<string> {
   }
 }
 
+/** The code and the page's own styles are in the executable. The rest stay
+ *  files, with the styles that the game links to when it loads a module. */
+function copyFiles(dist: string, into: string, inApp: ReadonlySet<string>): void {
+  for (const file of files(dist)) {
+    const path = relative(dist, file);
+    if (path.endsWith(".css")) {
+      const target = join(into, path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, transformNativeCss(readFileSync(file, "utf8")).css);
+    }
+    // A script that is in no module of the page can be a library that the game fetches.
+    const compiled = /\.(?:m?js|cjs)$/.test(path) && inApp.has(path.replaceAll("\\", "/"));
+    if (!compiled && !/\.(?:css|map)$|^index\.html$/.test(path))
+      cpSync(file, join(into, path), { recursive: true });
+  }
+}
+
 /** Why this system cannot build an app, or undefined when it can. */
 export function unsupported(): string | undefined {
   try {
@@ -423,12 +453,89 @@ export function fromRoot(root: string, options: Omit<BuildOptions, "root">): Bui
     ...(options.out && { out: path(options.out) }),
     ...(options.play && { play: path(options.play) }),
     ...(options.splash && { splash: path(options.splash) }),
-    ...(typeof options.app === "object" &&
-      options.app.icon && { app: { ...options.app, icon: path(options.app.icon) } }),
+    ...(typeof options.app === "object" && {
+      app: {
+        ...options.app,
+        ...(options.app.icon && { icon: path(options.app.icon) }),
+        ...(options.app.android?.keystore && {
+          android: { ...options.app.android, keystore: path(options.app.android.keystore) },
+        }),
+      },
+    }),
   };
 }
 
+/** The build for a phone: the same page, in an app that phone-app.ts makes. */
+async function buildForPhone(
+  options: BuildOptions & { readonly target: PhoneTarget },
+  bundle?: PageBundler,
+): Promise<BuildResult> {
+  const root = resolve(options.root);
+  const name = options.name ?? basename(root);
+  if (!/^[\w.-]+$/.test(name)) throw new Error("The name can use letters, digits, ., _ and -");
+  const out = resolve(options.out ?? join(root, "dist-native"));
+  const phone = {
+    target: options.target,
+    debug: !!options.debug,
+    safeArea: !!options.safeArea,
+    name,
+    root,
+    app: options.app || {},
+    ...(options.title !== undefined && { title: options.title }),
+  };
+  const tools = checkPhone(phone);
+  checkOutput(out);
+  const { recording } = readRecordings(join(root, RECORDINGS_FOLDER));
+  const splash = options.splash === false ? null : readSplash(root, options.splash);
+  mkdirSync(join(out, ".."), { recursive: true });
+  const stage = mkdtempSync(out + ".tmp-");
+  try {
+    const dist = join(stage, "dist");
+    const { scripts, ...page } = await buildPage(
+      root,
+      dist,
+      options.optimize ?? "none",
+      options.precacheScenes ?? true,
+      bundle,
+    );
+    const made = join(stage, "app");
+    const result = buildPhone({
+      ...phone,
+      tools,
+      dist,
+      stage,
+      out: made,
+      scripts,
+      splash,
+      workers: page.workers,
+      recorded: recording,
+      copyFiles: (into, compiled) => copyFiles(dist, into, compiled),
+    });
+    rmSync(out, { recursive: true, force: true });
+    moveFolder(made, out);
+    const app = join(out, relative(made, result.app));
+    let bytes = 0;
+    const isApp = statSync(app).isDirectory();
+    for (const file of isApp ? files(app) : [app]) bytes += statSync(file).size;
+    return {
+      ...page,
+      // The notes say what a phone app does with these.
+      workers: { ...page.workers, dynamic: [] },
+      app,
+      executable: app,
+      executableBytes: statSync(isApp ? join(app, name) : app).size,
+      bytes,
+      notes: result.notes,
+      shaders: `no recordings in ${RECORDINGS_FOLDER}/, which \`hylo record\` makes`,
+      prepared: result.pipelines,
+    };
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+
 export async function build(options: BuildOptions, bundle?: PageBundler): Promise<BuildResult> {
+  if (isPhone(options.target)) return buildForPhone({ ...options, target: options.target }, bundle);
   // Fails here, with the reason, on a system that has no native files.
   const native = nativeFiles();
   const { platform } = native;
@@ -516,20 +623,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
     );
 
     const inApp = new Set([...scripts, ...entries.flatMap(({ file }) => [file, file + ".cjs"])]);
-    // The code and the page's own styles are in the executable. The rest stay
-    // files, with the styles that the game links to when it loads a module.
-    for (const file of files(dist)) {
-      const path = relative(dist, file);
-      if (path.endsWith(".css")) {
-        const target = join(app, "resources", path);
-        mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, transformNativeCss(readFileSync(file, "utf8")).css);
-      }
-      // A script that is in no module of the page can be a library that the game fetches.
-      const compiled = /\.(?:m?js|cjs)$/.test(path) && inApp.has(path.replaceAll("\\", "/"));
-      if (!compiled && !/\.(?:css|map)$|^index\.html$/.test(path))
-        cpSync(file, join(app, "resources", path), { recursive: true });
-    }
+    copyFiles(dist, join(app, "resources"), inApp);
     const seconds = options.shaderSeconds ?? 4;
     // An app that is compiled ahead of time stops on Linux's software Vulkan
     // driver, so the recording run needs a GPU there.
@@ -608,9 +702,11 @@ export function describe(result: BuildResult): string {
         `The app has Bun's interpreter for it, about 9 MB, and that code is slower`,
     );
   lines.push(
-    typeof result.shaders === "string"
-      ? `shaders: none, so the app compiles them as it runs (${result.shaders})`
-      : describeShaders(result.shaders),
+    result.prepared
+      ? `shaders: the app prepares ${result.prepared} recorded pipelines as it starts`
+      : typeof result.shaders === "string"
+        ? `shaders: none, so the app compiles them as it runs (${result.shaders})`
+        : describeShaders(result.shaders),
   );
   if (typeof result.fonts === "string")
     lines.push(`warning: the web fonts are not in the app: ${result.fonts}`);

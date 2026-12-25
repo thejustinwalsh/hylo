@@ -1,0 +1,117 @@
+// Runs in the pinned Bun: makes the scripts of a phone app from a built page. phone-app.ts
+// passes the options as JSON, and gets what it needs to know about the page as JSON.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { inlinePage } from "../../host/blitz-dom/inline-page.ts";
+import { displayOf, orientationOf, shortNameOf } from "../../host/runtime/hermes/phone/manifest.ts";
+import { safeAreaWarning } from "../../host/runtime/hermes/phone/safe-area.ts";
+import { findWasm } from "../../host/runtime/hermes/wasm-find.ts";
+import { webScript } from "../../host/workers/web-script.ts";
+import type { PhoneScripts, PhoneScriptsOptions } from "./phone-app.ts";
+
+const options = JSON.parse(process.argv[2]!) as PhoneScriptsOptions;
+const { page, stage, id, splash, workers, kit } = options;
+const host = (path: string) => fileURLToPath(new URL("../../host/" + path, import.meta.url));
+const threads = host("workers/hermes");
+const specifier = (path: string) => {
+  const from = relative(stage, path);
+  return JSON.stringify(from.startsWith(".") ? from : "./" + from);
+};
+
+for (const file of options.code) writeFileSync(file, webScript(readFileSync(file, "utf8")));
+const { html, scripts, title: own } = inlinePage(page);
+const title = options.title ?? own;
+const packages = {
+  "event-target-shim": join(kit, "event-target-shim.mjs"),
+  "wgpu-bun": dirname(dirname(Bun.resolveSync("wgpu-bun", host("webgpu")))),
+  "node-web-audio-api": dirname(
+    Bun.resolveSync("node-web-audio-api/package.json", dirname(fileURLToPath(import.meta.url))),
+  ),
+};
+
+/** Bundles one entry for Hermes, and returns the script. */
+async function bundle(name: string, phone: boolean, more: Record<string, string>) {
+  const out = join(stage, name + ".js");
+  const child = Bun.spawnSync(
+    [
+      process.execPath,
+      host("runtime/hermes/bundle.ts"),
+      join(stage, name + "-entry.ts"),
+      out,
+      ...Object.entries({ ...packages, ...more }).map(([from, to]) => `${from}=${to}`),
+    ],
+    {
+      env: { ...process.env, HYLO_FOR: phone ? "phone" : "hermes", HYLO_MAP: "1" },
+      stdout: "inherit",
+      stderr: "inherit",
+    },
+  );
+  if (!child.success) throw new Error(`The bundle of ${name} failed`);
+  return out;
+}
+
+const threadModules = {
+  "/platform.ts": join(threads, "platform.ts"),
+  "/report.ts": join(threads, "report.ts"),
+};
+mkdirSync(stage, { recursive: true });
+const display = displayOf(page);
+writeFileSync(
+  join(stage, "app-entry.ts"),
+  `import { runApp } from ${specifier(host("runtime/hermes/phone/run-app.ts"))};
+${workers.length ? 'import { moduleOf } from "./worker-table.ts";' : ""}
+await runApp({
+  title: ${JSON.stringify(title)},
+  html: ${JSON.stringify(html)},
+  id: ${JSON.stringify(id)},
+  display: ${JSON.stringify(display)},
+  safeArea: ${!!options.safeArea},
+  ${splash === null ? "" : `splash: ${JSON.stringify(splash)},`}
+  ${workers.length ? "worker: moduleOf," : ""}
+  async scripts() {
+    ${scripts.map((script) => `await import(${specifier(script)});`).join("\n    ")}
+  },
+});
+`,
+);
+await bundle("app", true, threadModules);
+for (const name of workers) {
+  writeFileSync(
+    join(stage, name + "-entry.ts"),
+    `import ${specifier(join(threads, "ready.ts"))};\nimport "./${name}.ts";\n`,
+  );
+  const file = await bundle(name, false, threadModules);
+  // The bundle is an async function. Messages start when it is done.
+  const code = readFileSync(file, "utf8");
+  const end = "\n})();\n";
+  if (!code.endsWith(end)) throw new Error("bundle.ts has another end now");
+  writeFileSync(
+    file,
+    code.slice(0, -end.length) + "\n})().then(() => hyloWorkerReady(), hyloWorkerReady);\n",
+  );
+}
+
+const wasm: PhoneScripts["wasm"] = [];
+for (const [hash, { bytes, from }] of findWasm([resolve(dirname(page))])) {
+  const file = join(stage, hash + ".wasm");
+  writeFileSync(file, bytes);
+  wasm.push({ file, from: relative(dirname(page), from) });
+}
+const css = /background(?:-color)?\s*:\s*(#[\da-f]{6}|#[\da-f]{3})\b/i;
+const theme = (text: string) =>
+  /<meta\b(?=[^>]*\bname\s*=\s*["']?theme-color)[^>]*\bcontent\s*=\s*["']?\s*(#[\da-f]{6}|#[\da-f]{3})\b/i.exec(
+    text,
+  )?.[1];
+const result: PhoneScripts = {
+  label: options.title ?? shortNameOf(page) ?? null,
+  orientation: orientationOf(page),
+  background: theme(splash ?? "") ?? theme(html) ?? css.exec(splash ?? html)?.[1] ?? "#000000",
+  wasm,
+  warning:
+    safeAreaWarning(
+      html,
+      scripts.map((script) => readFileSync(script, "utf8")),
+    ) || null,
+};
+console.log(JSON.stringify(result));

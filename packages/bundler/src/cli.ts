@@ -14,12 +14,13 @@ import { readPlist } from "./mac-app.ts";
 import { installBrowser } from "./native-app.ts";
 import { record } from "./record.ts";
 import { previewSplash, readSplash } from "./splash.ts";
+import { isPhone } from "./phone-tools.ts";
 
 const usage = `Usage: hylo dev [folder]
        hylo build [folder] [--out folder] [--name name] [--title title] [--optimize none|game|all] [--explain trim|allocations] [--shader-seconds N] [--metallib] [--splash file|none] [--no-scene-precache] [--aot | --no-aot]
                   [--no-app] [--app-id id] [--app-version version] [--icon file]
                   [--category type] [--info-plist file] [--entitlements file] [--sign identity]
-                  [--target linux-x64|linux-arm64]
+                  [--target ios|android|linux-x64|linux-arm64] [--dev] [--safe-area]
        hylo record [folder] [--scripts] [--play script]... [--seconds N] [--check | --replace]
        hylo splash [folder] [--splash file] [--shot out.png]
        hylo check [folder]
@@ -48,6 +49,17 @@ On a Linux machine without a GPU the build does not run the app, and packs the r
 --target builds a Linux app from any system, in a Docker container of that CPU. It needs the docker command, and
 works with a remote Docker through DOCKER_HOST. Run it in the game's folder and give paths from there.
 The container has no GPU, so the app is not run: the shaders come from the recordings in hylo-shaders/.
+--target ios makes an app for the iOS Simulator, <name>.app, and needs Xcode. It cannot make one for a real iPhone yet.
+--target android makes <name>.apk for phones with arm64 and Android 8 or newer. It needs the Android SDK and Java, and
+the NDK when the game has WebAssembly. Both need a Mac with Apple silicon, and the shaders come from hylo-shaders/ too.
+For a phone, --app-id, --app-version, --icon, --title, --name, --out, --optimize, --splash and --no-scene-precache work as
+described here, and --info-plist adds to the iOS app's Info.plist. The page's web app manifest gives the orientation, and
+"display" says whether the system's bars show.
+On Android --sign is your keystore file, with its password in HYLO_KEYSTORE_PASSWORD. Without it a release has no
+signature, and a phone does not install it. The build never looks for a certificate or a key by itself.
+--safe-area keeps the page clear of the camera cutout, also when it has viewport-fit=cover.
+--dev makes a debug variant for any target except Linux from another system: readable code with source maps, and an app
+id that ends with .dev, so that it can be installed beside the release. On Android it is signed with a key for tests.
 --explain prints which parts of the runtime are kept, or where objects are allocated.
 
 hylo record opens the game to play, and keeps the shaders and pipelines it uses in hylo-shaders/.
@@ -97,6 +109,8 @@ try {
       aot: { type: "boolean" },
       "no-aot": { type: "boolean" },
       target: { type: "string" },
+      dev: { type: "boolean" },
+      "safe-area": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -141,16 +155,39 @@ try {
     )
       throw new Error(usage);
     if (seconds !== undefined && !(Number(seconds) >= 0)) throw new Error(usage);
-    if (values.target !== undefined) {
-      if (!(values.target in containerTargets))
-        throw new Error("--target is linux-x64 or linux-arm64. Other systems build on themselves.");
+    const { target } = values;
+    if (isPhone(target)) {
+      const other = (
+        [
+          "aot",
+          "no-aot",
+          "category",
+          "entitlements",
+          "explain",
+          "metallib",
+          "no-app",
+          "play",
+          "shader-seconds",
+        ] as const
+      ).find((name) => values[name] !== undefined);
+      if (other) throw new Error(`--${other} is not for --target ${target}. See hylo --help.`);
+      if (target === "android" && values["info-plist"] !== undefined)
+        throw new Error("--info-plist is not for --target android. See hylo --help.");
+    } else if (values["safe-area"]) throw new Error("--safe-area is for --target ios and android.");
+    if (target !== undefined && !isPhone(target)) {
+      if (!(target in containerTargets))
+        throw new Error(
+          "--target is ios, android, linux-x64 or linux-arm64. Other systems build on themselves.",
+        );
+      if (values.dev)
+        throw new Error("--dev does not work with a Linux build from another system.");
       buildInContainer({
         root,
-        target: values.target as ContainerTarget,
+        target: target as ContainerTarget,
         out: out ?? "dist-native",
         arguments: forwarded(process.argv.slice(2)),
       });
-      console.log(`${resolve(out ?? "dist-native")} has the app for ${values.target}`);
+      console.log(`${resolve(out ?? "dist-native")} has the app for ${target}`);
       process.exit(0);
     }
     // Other systems make no bundle and have no plutil.
@@ -168,7 +205,15 @@ try {
       ...(values["app-id"] !== undefined && { id: values["app-id"] }),
       ...(values["app-version"] !== undefined && { version: values["app-version"] }),
       ...(values.icon !== undefined && { icon: values.icon }),
-      ...(Object.keys(macos).length && { macos }),
+      ...(target === undefined && Object.keys(macos).length && { macos }),
+      ...(target === "ios" && {
+        ios: {
+          ...(infoPlist && { infoPlist }),
+          ...(values.sign !== undefined && { identity: values.sign }),
+        },
+      }),
+      ...(target === "android" &&
+        values.sign !== undefined && { android: { keystore: resolve(values.sign) } }),
     };
     if (optimize !== "none" && optimize !== "game" && optimize !== "all") throw new Error(usage);
     if (explain !== undefined && explain !== "trim" && explain !== "allocations")
@@ -190,6 +235,9 @@ try {
             splash: values.splash === "none" ? false : values.splash,
           }),
           ...(values["no-scene-precache"] && { precacheScenes: false }),
+          ...(isPhone(target) && { target }),
+          ...(values.dev && { debug: true }),
+          ...(values["safe-area"] && { safeArea: true }),
           ...((values.aot || values["no-aot"]) && { aot: !values["no-aot"] }),
         }),
       ),

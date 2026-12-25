@@ -412,6 +412,10 @@ void printCollections() {
 #ifdef HYLO_MEASURE
       .withEnableJIT(jitThreshold() > 0)
       .withJITThreshold(jitThreshold())
+#elif defined(__ANDROID__)
+      // For functions that were called 32 times. An engine without the JIT ignores it.
+      .withEnableJIT(true)
+      .withJITThreshold(32)
 #endif
       // Without it, a closure in a loop sees the last value of a let or a const.
       .withES6BlockScoping(true);

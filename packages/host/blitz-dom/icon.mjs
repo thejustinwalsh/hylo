@@ -2,12 +2,15 @@
 // macOS, an .ico file for Windows, or a .png file for Linux.
 // Usage: node icon.mjs <image> <folder.iconset | file.ico | file.png> <background color> [--finished]
 // A favicon goes on the rounded tile that macOS icons have. --finished keeps an
-// image that was made as an app icon as it is.
+// image that was made as an app icon as it is. --phone makes a PNG file of 1024 pixels without
+// transparent parts, because a phone cuts the shape itself.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { openChrome } from "./chrome.mjs";
 
-const [image, target, background, finished] = process.argv.slice(2);
+const [image, target, background, ...flags] = process.argv.slice(2);
+const finished = flags.includes("--finished");
+const phone = flags.includes("--phone");
 const types = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
@@ -23,7 +26,7 @@ const png = extname(target) === ".png";
 const sizes = windows
   ? [16, 20, 24, 32, 40, 48, 64, 128, 256].map((size) => [String(size), size])
   : png
-    ? [["256", 256]]
+    ? [phone ? ["1024", 1024] : ["256", 256]]
     : [16, 32, 128, 256, 512].flatMap((points) => [
       [`icon_${points}x${points}.png`, points],
       [`icon_${points}x${points}@2x.png`, points * 2],
@@ -32,7 +35,7 @@ const browser = await openChrome("draw the app's icon");
 try {
   const tab = await browser.newPage();
   const icons = await tab.evaluate(
-    async ({ url, background, finished, sizes }) => {
+    async ({ url, background, finished, phone, sizes }) => {
       const art = new Image();
       art.src = url;
       await art.decode();
@@ -61,6 +64,12 @@ try {
       const icons = {};
       for (const [name, size] of sizes) {
           const canvas = draw(size, (context) => {
+            if (phone) {
+              context.fillStyle = background;
+              context.fillRect(0, 0, size, size);
+              const space = finished || tile ? 0 : size * 0.15;
+              return place(context, space, space, size - 2 * space);
+            }
             if (finished) return place(context, 0, 0, size);
             // Apple's grid: a tile of 824 in a square of 1024, with corners of 185.
             const unit = size / 1024;
@@ -80,7 +89,8 @@ try {
     {
       url: `data:${type};base64,${readFileSync(image, "base64")}`,
       background,
-      finished: !!finished,
+      finished,
+      phone,
       sizes,
     },
   );
