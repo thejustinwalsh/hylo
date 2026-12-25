@@ -896,7 +896,9 @@ Three things were wrong in the first run. SDL's Metal view is in the window only
 
 - The network in the preset.
 - Momentum after a drag that scrolls, and a menu after a long press.
-- Some symbols have no glyph on Android: match-3d's "⟳" and "⤓" are boxes, because Blitz finds no fallback font for them.
+- **Symbols that the page's fonts lack.** match-3d's "⟳" and "⤓" were boxes on Android, and "⟳" was a striped box on iOS. Both systems have them, in Noto Sans Symbols and Apple Symbols. But fontique, which finds Blitz's fonts, looks for another font by script, and a symbol has the script of the text around it. iOS's `.LastResort` font also claims every character and draws only the striped box. A patch of fontique for phones adds all fonts of the system after the script's own, those with many symbols first, and leaves `.LastResort` out. Then the text layout takes the first font that has the character. Both buttons are right on both phones, and also "∑ ⇄ ⌘ ⚙" and Japanese, Korean, Arabic and Hindi text ([fonts.ts](../../../host/runtime/hermes/test/fonts.ts), seen in screenshots). A line with a character that no font has takes 0.05 to 0.11 ms for a layout instead of 0.014 (**measured**, once on each). The patch waits for the owner of `blitz-dom/patch-crates.sh`.
+- **Characters that no phone has:** the build can compare the characters of the page with a list of those that the fonts of Android 8 and iOS 16 have, and warn. For the rest it can add a subset of an open font such as Noto Sans Symbols 2 (OFL, with its notice). The game needs none.
+- **Emoji are missing on iOS,** though not on Android. Apple stores them there in a format of its own, `emjc`, where the Mac has PNG. Core Text can draw them into a picture for Blitz. That is not written.
 - A run on a real iPhone and a real Android phone.
 - On iOS, the "⟳" on match-3d's rotate button is another symbol, with six lines.
 
