@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <webgpu.h>
 
 /** Before the window exists: lay the page out under everything, as with
  *  viewport-fit=cover, or inside the safe area. Without `bars` the system's bars are
@@ -11,6 +12,8 @@
 void hylo_phone_fit(bool cover, uint32_t color, bool bars);
 /** Fill the screen with 0xRRGGBB until SDL's window opens, which is with the first picture. */
 void hylo_phone_open(uint32_t color);
+/** A surface on the view that an earlier surface had. */
+WGPUSurface hylo_phone_surface_again(WGPUInstance instance, SDL_Window *window, void **view);
 /** Put the view of a new surface at the page's place. */
 void hylo_phone_place(SDL_Window *window, void *view);
 bool hylo_phone_size(SDL_Window *window, void *view, int *width, int *height, bool pixels);

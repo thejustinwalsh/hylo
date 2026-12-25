@@ -10,6 +10,7 @@ void hylo_queue_flush(void);
 #define wgpuDevicePoll hylo_device_poll
 #define wgpuDevicePushErrorScope hylo_device_push_error_scope
 #define wgpuInstanceProcessEvents hylo_instance_process_events
+#define wgpuInstanceRelease hylo_instance_release
 #define wgpuTextureDestroy hylo_texture_destroy
 #define wgpuBufferDestroy hylo_buffer_destroy
 #define wgpuBufferGetMappedRange hylo_buffer_get_mapped_range

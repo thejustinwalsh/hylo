@@ -27,6 +27,8 @@ typedef SHUnit *(*HyloUnit)(void);
  * fetch reads. `install` may be NULL. It gets Hermes' vm::Runtime before the first
  * unit runs, for the fast paths of static code. Returns the exit code.
  */
+/** Whether the page asked to start again: call hylo_start once more. */
+int hylo_restarts(void);
 int hylo_start(const HyloUnit *units, int count, const char *script, const char *files,
                void (*install)(void *vmRuntime));
 

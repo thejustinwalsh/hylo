@@ -39,5 +39,8 @@ int main(int argc, char **argv) {
   snprintf(path, sizeof path, "%sapp.hbc", SDL_GetBasePath());
   if (!bytecode && SDL_GetPathInfo(path, NULL)) bytecode = path;
 #endif
-  return hylo_start(units, sizeof units / sizeof *units, bytecode, files, INSTALL);
+  int code;
+  do code = hylo_start(units, sizeof units / sizeof *units, bytecode, files, INSTALL);
+  while (hylo_restarts());
+  return code;
 }

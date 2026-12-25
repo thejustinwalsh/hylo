@@ -1,6 +1,7 @@
 // window-phone-system.h for Android. HyloActivity.java places SDL's view, so the
 // window is the page. SDL's sizes are in pixels here.
 #include "window-phone-system.h"
+#include "../../webgpu/surface.h"
 #include <android/choreographer.h>
 #include <android/looper.h>
 #include <jni.h>
@@ -25,6 +26,9 @@ void hylo_phone_fit(bool cover, uint32_t color, bool bars) {
   (*env)->PopLocalFrame(env, NULL);
 }
 
+WGPUSurface hylo_phone_surface_again(WGPUInstance instance, SDL_Window *window, void **view) {
+  return hylo_surface_create(instance, window, view);
+}
 void hylo_phone_place(SDL_Window *window, void *view) { (void)window, (void)view; }
 
 void hylo_phone_draws(bool draws) {

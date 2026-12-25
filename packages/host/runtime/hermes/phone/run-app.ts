@@ -6,6 +6,7 @@ import {
   packRenderPipelineDescriptor,
 } from "wgpu-bun/src/desc/pipeline.ts";
 import type { Recording } from "../../../../bundler/src/recordings.ts";
+import type { Resume } from "../../../blitz-dom/page.ts";
 import { provideWgpuInternals } from "../../../webgpu/wgpu-internals.ts";
 import { builtins } from "../../../workers/builtins.ts";
 import { installWorkers } from "../../../workers/worker.ts";
@@ -48,6 +49,8 @@ export async function runApp({ scripts, worker, id, ...page }: AppPage): Promise
     baseUrl,
     storage: dataFolder(id) + "/local-storage.json",
     precache: recorded && (JSON.parse(new TextDecoder().decode(recorded)) as Recording),
+    restart: [],
+    ...(native.resume && { resume: JSON.parse(native.resume) as Resume }),
     drawing: (name) => file("web/hylo-canvas/" + name),
   });
   if (worker)

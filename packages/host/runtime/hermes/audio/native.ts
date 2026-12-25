@@ -4,6 +4,7 @@
 // package asks for.
 import { ptr } from "bun:ffi";
 import { openLibrary } from "../../hermes.ts";
+import { native, onEnd } from "../native.ts";
 import { audioSymbols } from "./symbols.ts";
 
 const c = openLibrary("the audio library", audioSymbols);
@@ -22,8 +23,18 @@ function check<T>(result: T): NonNullable<T> {
 const unsupported = (what: string) =>
   new Error(`NotSupportedError - Hylo on Hermes has no ${what}`);
 
-// C memory goes when its object does.
-const kept = new FinalizationRegistry<() => void>((free) => free());
+// C memory goes when its object does, or with the page.
+const frees = new Set<() => void>();
+const registry = new FinalizationRegistry<() => void>((free) => {
+  frees.delete(free);
+  free();
+});
+const kept = {
+  register(owner: object, free: () => void): void {
+    frees.add(free);
+    registry.register(owner, free);
+  },
+};
 
 // Events.
 
@@ -33,7 +44,8 @@ const waiting = new Map<
 >();
 const listeners = new Map<number, () => void>();
 const live = new Set<NapiAudioContext>();
-let nextId = 1;
+// An event of the last page can still come.
+let nextId = 1 + native.page * 2 ** 32;
 let timer: number | undefined;
 const idOut = new Float64Array(1);
 
@@ -763,6 +775,12 @@ class NapiAudioContext extends NapiContext {
     throw new Error("diagnostic feature not activated");
   }
 }
+
+onEnd(() => {
+  for (const context of live)
+    if (context.state !== "closed") c.hylo_audio_do(context.handle, 2, 0, nextId++);
+  for (const free of frees) free();
+});
 
 let paused: NapiAudioContext[] = [];
 /** Stops every context that plays, or starts the same ones again. */
