@@ -959,6 +959,12 @@ Chrome's DevTools attach through `chrome://inspect`: breakpoints, variables, ste
 
 Blitz reads images and fonts of the document itself, from a path, and there is no path into an APK. The app unpacks those files once for each version ([document-files.ts](../../../host/runtime/hermes/phone/document-files.ts)). Textures and sounds that the game loads stay in the APK.
 
+### A game that stands still
+
+Without a frame request from the page and without a change of its document, the app draws nothing. Then it uses 4% of a core on iOS and 2% on Android (**measured** in the simulator and the emulator, load average about 10). A menu over the paused game is drawn over the game's last picture. While only that menu fades, the app uses 24% and 64%, about as much as in play (27% and 43%), because each step paints the document again.
+
+To have that last picture, the host copies the whole picture of the game in every frame. The cost on a phone's memory is not measured. That needs a real phone.
+
 ### Limits
 
 - **A rejected promise is reported up to 2 s late.** Hermes waits, in case a handler is added.
