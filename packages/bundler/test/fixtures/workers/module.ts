@@ -1,4 +1,4 @@
-import { twice } from "./shared.ts";
+import { progress, twice } from "./shared.ts";
 import data from "./data.bin?url";
 
 self.onmessage = ({ data: message }: MessageEvent) => {
@@ -20,6 +20,7 @@ self.onmessage = ({ data: message }: MessageEvent) => {
       document: typeof document,
       window: typeof window,
     });
+  else if (message === "progress") self.postMessage(progress());
   else if (message === "asset") {
     void fetch(data)
       .then((response) => response.text())

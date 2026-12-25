@@ -1,6 +1,7 @@
 // The first import of every worker: what a browser's worker has and Bun's lacks.
 // See https://github.com/oven-sh/bun/issues/49114.
 import "./embind.ts";
+import { ProgressEvent } from "../webgpu/progress-event.ts";
 import { builtins } from "./builtins.ts";
 import { end, given, onUncaught } from "./platform.ts";
 import { FAULT, reportFault, resolve, type WorkerFault, type WorkerStart } from "./worker.ts";
@@ -88,6 +89,7 @@ const apis = {
   close,
   importScripts,
   reportError: report,
+  ProgressEvent,
   WorkerGlobalScope,
   DedicatedWorkerGlobalScope,
   fetch: (input: string | URL | Request, init?: RequestInit) => network(address(input), init),
