@@ -90,6 +90,28 @@ if (!navigator.userAgent.includes("Chrome")) {
   if (present.length) throw new Error("The app has " + present.join(", "));
   console.log("missing APIs checked");
 }
+// Each kind of image reaches the GPU with its own pixels.
+const png = await new Promise((resolve) => {
+  const image = new Image(20, 30);
+  image.onload = () => resolve(image);
+  image.src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+});
+if (png.width !== 20 || png.naturalWidth !== 1) throw new Error("The image is " + png.width + " wide");
+const data = new ImageData(new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 255]), 1);
+const { device } = window.__renderer.backend;
+const colours = [];
+for (const source of [png, await createImageBitmap(png), await createImageBitmap(data, 0, 1, 1, 1)]) {
+  const texture = device.createTexture({ size: [1, 1], format: "rgba8unorm", usage: 0x17 });
+  device.queue.copyExternalImageToTexture({ source }, { texture }, [1, 1]);
+  const buffer = device.createBuffer({ size: 256, usage: 9 });
+  const encoder = device.createCommandEncoder();
+  encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: 256 }, [1, 1]);
+  device.queue.submit([encoder.finish()]);
+  await buffer.mapAsync(1);
+  colours.push([...new Uint8Array(buffer.getMappedRange(), 0, 4)].join());
+}
+if (colours.join(" ") !== "255,0,0,255 255,0,0,255 4,5,6,255") throw new Error("The images are " + colours.join(" "));
+console.log("images uploaded");
 console.log("panel styled");
 // The native library calls the listener.
 const field = document.createElement("input");
@@ -115,6 +137,7 @@ document.cookie = "kept=yes; max-age=1000";
       join(game, "main.js"),
       `window.__label = (canvas) =>
   scene.add(new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas) })));
+window.__renderer = renderer;
 await import("./panel/panel.js");
 `,
     );
@@ -154,6 +177,7 @@ await import("./panel/panel.js");
     if (!output.includes("missing APIs checked")) throw new Error("The APIs were not checked");
     if (!output.includes("field focused")) throw new Error("The app got no focus event");
     if (!output.includes("sound played")) throw new Error("The app played no sound");
+    if (!output.includes("images uploaded")) throw new Error("No image reached the GPU");
     if (!output.includes("panel styled")) throw new Error("The game's lazy styles did not load");
     if (!report.presented) throw new Error("The app drew no frame");
     console.log(

@@ -1,7 +1,6 @@
 // Standard WebGPU behavior that wgpu-bun 29.1.0 is missing and three.js uses.
 import { globals } from "../webgpu/binding.ts";
-import { decodeImage } from "./dom.ts";
-import { CanvasElement, ImageElement } from "./media.ts";
+import { type DrawingLookup, type Pixels, sourcePixels } from "./images.ts";
 
 type Stage = { module: object; entryPoint?: string };
 type Method = (this: object, ...args: never[]) => unknown;
@@ -88,20 +87,12 @@ export function imagePixels(
   return pixels;
 }
 
-type DrawingLookup = (key: string) => Uint8Array | undefined;
-type Pixels = { width: number; height: number; data: Uint8Array };
-
 function uploadSource(source: unknown, find: DrawingLookup): Pixels {
-  if (source instanceof ImageElement && source.data) return source as Pixels;
-  const drawing = source instanceof CanvasElement ? source.drawing : undefined;
-  if (!drawing) throw new TypeError("copyExternalImageToTexture needs a loaded image or 2D canvas");
-  const png = find(drawing + ".png");
-  if (!png)
-    throw new Error(
-      `2D canvas ${drawing} was not baked. Run bake.mjs on this build. ` +
-        "Drawings that change between runs need an image or a shader instead.",
-    );
-  return decodeImage(png);
+  const pixels = sourcePixels(source, find);
+  if (pixels) return pixels;
+  throw new TypeError(
+    "copyExternalImageToTexture needs a loaded image, ImageBitmap, ImageData or 2D canvas",
+  );
 }
 
 export function patchWgpuBun(find: DrawingLookup): void {

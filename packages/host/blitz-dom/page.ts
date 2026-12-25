@@ -21,7 +21,8 @@ import { createHistory, eventClasses, openCookies, openStorage } from "./browser
 import { patchWgpuBun } from "./gpu.ts";
 import { KeyframeEffect, ScriptAnimation } from "./animate.ts";
 import { AudioElement, newAudio, setAudioContext, supportMediaElements } from "./audio-element.ts";
-import { CanvasElement, ImageElement, setMeasurements } from "./media.ts";
+import { bitmapFactory, ImageBitmap, ImageData } from "./images.ts";
+import { CanvasElement, ImageElement, newImage, setMeasurements } from "./media.ts";
 import { checkSizes, MutationObserver, ResizeObserver } from "./observers.ts";
 import { Overlay } from "./overlay.ts";
 import { recordShaders } from "./record-shaders.ts";
@@ -318,6 +319,13 @@ export function openPage(options: PageOptions) {
     orientation: { angle: 0, type: "landscape-primary", ...makeEventTarget() },
   };
   const root = () => document.documentElement;
+  // `install` makes these global.
+  host.platform.images = {
+    Image: function (width?: number, height?: number) {
+      return newImage(document, width, height);
+    } as never,
+    createImageBitmap: bitmapFactory(options.drawing) as never,
+  };
   const pageApis = {
     ...nodeClasses(),
     CSS: cssFunctions(document),
@@ -358,6 +366,8 @@ export function openPage(options: PageOptions) {
     Animation: ScriptAnimation,
     KeyframeEffect,
     HTMLImageElement: ImageElement,
+    ImageBitmap,
+    ImageData,
     HTMLMediaElement: AudioElement,
     HTMLAudioElement: AudioElement,
     Audio: function (url?: string) {

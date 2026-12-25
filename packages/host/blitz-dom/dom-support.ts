@@ -4,23 +4,40 @@ import { cssFunctions, DOMPoint, DOMRect, nodeClasses } from "./browser-basics.t
 import { eventClasses, openCookies } from "./browser-state.ts";
 // @ts-expect-error the cases are plain JavaScript, which Node also runs
 import { cases, page } from "./dom-cases.mjs";
-import { DomDocument, getComputedStyle } from "./dom.ts";
+import { DomDocument, DomElement, getComputedStyle } from "./dom.ts";
+import { ImageElement, newImage } from "./media.ts";
+import { bitmapFactory, ImageBitmap, ImageData, sourcePixels } from "./images.ts";
 
 const chrome = Bun.spawnSync(["node", new URL("dom-browser.mjs", import.meta.url).pathname], {
   stderr: "inherit",
 });
 const expected = JSON.parse(chrome.stdout.toString()) as string[];
-Object.assign(globalThis, eventClasses, nodeClasses(), {
+Object.assign(globalThis, eventClasses, { location: new URL("http://page.test/") }, nodeClasses(), {
   Animation: ScriptAnimation,
   DOMPoint,
   DOMRect,
   getComputedStyle,
+  ImageBitmap,
+  ImageData,
+  createImageBitmap: bitmapFactory(() => undefined),
+  pixels: (source: unknown) => [...sourcePixels(source, () => undefined)!.data],
   KeyframeEffect,
 });
 let failed = 0;
 for (const [index, [name, code]] of (cases as [string, string][]).entries()) {
-  const document = new DomDocument(page, { pixelWidth: 400, pixelHeight: 300, scale: 1 });
-  Object.assign(globalThis, { CSS: cssFunctions(document) });
+  const document = new DomDocument(
+    page,
+    { pixelWidth: 400, pixelHeight: 300, scale: 1 },
+    (owner, handle, tag) =>
+      tag === "img" ? new ImageElement(owner, handle) : new DomElement(owner, handle),
+  );
+  Object.assign(globalThis, {
+    CSS: cssFunctions(document),
+    HTMLImageElement: ImageElement,
+    Image: function (width?: number, height?: number) {
+      return newImage(document, width, height);
+    },
+  });
   const cookies = openCookies();
   Object.defineProperty(document, "cookie", { get: cookies.read, set: cookies.write });
   const frames = setInterval(() => {
