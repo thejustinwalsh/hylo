@@ -13,6 +13,11 @@ export interface PipelineRecord {
   readonly layout: "auto" | Json[];
   /** The WebGPU descriptor without labels. Each `module` is a key of `modules`. */
   readonly descriptor: { [key: string]: Json };
+  /**
+   * The page first made it after the player's first press, so its first picture
+   * does not need it. Not a part of the key.
+   */
+  readonly later?: true;
 }
 
 export interface Recording {
@@ -70,6 +75,8 @@ export function parseRecording(text: string, name: string): Recording {
   for (const [key, record] of Object.entries(value.pipelines)) {
     if (pipelineKey(record) !== key)
       throw new Error(`${name}: pipeline ${key.slice(0, 12)} does not match its hash`);
+    if (record.later !== undefined && record.later !== true)
+      throw new Error(`${name}: pipeline ${key.slice(0, 12)} has a wrong "later" mark`);
     for (const module of modulesOf(record))
       if (!Object.hasOwn(value.modules, module))
         throw new Error(`${name}: pipeline ${key.slice(0, 12)} has no shader`);
@@ -77,22 +84,33 @@ export function parseRecording(text: string, name: string): Recording {
   return value;
 }
 
-/** The pipelines of `recording` that `known` does not have, with the shaders they need. */
+/** Whether `record` says that a pipeline is needed earlier than `known` says. */
+const isEarlier = (record: PipelineRecord, known: PipelineRecord) => !!known.later && !record.later;
+
+/**
+ * The pipelines of `recording` that `known` does not have or marks as `later`
+ * when they are not, with the shaders they need.
+ */
 export function newPipelines(recording: Recording, known: Recording): Recording {
   const result = emptyRecording();
   for (const [key, record] of Object.entries(recording.pipelines)) {
-    if (Object.hasOwn(known.pipelines, key)) continue;
+    const old = Object.hasOwn(known.pipelines, key) ? known.pipelines[key] : undefined;
+    if (old && !isEarlier(record, old)) continue;
     result.pipelines[key] = record;
     for (const module of modulesOf(record)) result.modules[module] = recording.modules[module]!;
   }
   return result;
 }
 
+/** A pipeline stays `later` only if every recording that has it says so. */
 export function mergeRecordings(recordings: readonly Recording[]): Recording {
   const result = emptyRecording();
   for (const { modules, pipelines } of recordings) {
     for (const [key, code] of Object.entries(modules)) result.modules[key] ??= code;
-    for (const [key, record] of Object.entries(pipelines)) result.pipelines[key] ??= record;
+    for (const [key, record] of Object.entries(pipelines)) {
+      const old = result.pipelines[key];
+      if (!old || isEarlier(record, old)) result.pipelines[key] = record;
+    }
   }
   return result;
 }

@@ -220,6 +220,19 @@ export function openPage(options: PageOptions) {
     const layer = document.layer.bind(document);
     document.layer = (index, pixels) => trace.time("documentPaint", () => layer(index, pixels));
   }
+  if (pipelines) {
+    // Before the page hears of the press, which can make pipelines at once.
+    const pointer = document.pointerInput.bind(document);
+    document.pointerInput = (kind, fields) => {
+      if (kind === "down") pipelines.pressed();
+      pointer(kind, fields);
+    };
+    const key = document.keyInput.bind(document);
+    document.keyInput = (down, fields, typed) => {
+      if (down) pipelines.pressed();
+      key(down, fields, typed);
+    };
+  }
   const events = makeEventTarget();
   host.platform.document = Object.assign(document, events) as never;
   document.bubble = (event) => {

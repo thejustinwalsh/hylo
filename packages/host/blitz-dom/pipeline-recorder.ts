@@ -15,6 +15,8 @@ type Method = (this: object, descriptor: never) => unknown;
 type Fields = Record<string, unknown>;
 
 export interface PipelineRecorder {
+  /** The player pressed something. Mark what the page makes for the first time from now on. */
+  pressed(): void;
   /** Write the file if there is something new. A crash then loses little. */
   save(): void;
   counts(): { pipelines: number; skipped: number };
@@ -30,6 +32,7 @@ export function recordPipelines(file: string): PipelineRecorder {
   const pipelineLayouts = new WeakMap<object, Json[]>();
   let skipped = 0;
   let changed = true;
+  let later: true | undefined;
 
   const createShaderModule = device.createShaderModule!;
   device.createShaderModule = function (descriptor: never) {
@@ -72,7 +75,7 @@ export function recordPipelines(file: string): PipelineRecorder {
     const entry: PipelineRecord = { kind, layout: groups, descriptor };
     const key = pipelineKey(entry);
     if (Object.hasOwn(recording.pipelines, key)) return;
-    recording.pipelines[key] = entry;
+    recording.pipelines[key] = later ? { ...entry, later } : entry;
     for (const code of used) recording.modules[hash(code)] = code;
     changed = true;
   };
@@ -90,6 +93,9 @@ export function recordPipelines(file: string): PipelineRecorder {
   };
 
   return {
+    pressed() {
+      later = true;
+    },
     save() {
       if (!changed) return;
       changed = false;
