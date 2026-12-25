@@ -21,6 +21,8 @@ void hylo_phone_surface_configure(WGPUSurface surface, const WGPUSurfaceConfigur
 void hylo_phone_surface_unconfigure(WGPUSurface surface);
 void hylo_phone_surface_texture(WGPUSurface surface, WGPUSurfaceTexture *texture);
 WGPUStatus hylo_phone_surface_present(WGPUSurface surface);
+SDL_Thread *hylo_phone_run_job(SDL_PropertiesID options);
+void hylo_phone_detach(SDL_Thread *thread);
 
 #ifdef HYLO_PHONE_NAMES
 #define SDL_SetWindowOpacity hylo_phone_window_opacity
@@ -30,6 +32,9 @@ WGPUStatus hylo_phone_surface_present(WGPUSurface surface);
 #define SDL_GetWindowFlags hylo_phone_window_flags
 #define SDL_GetWindowSize hylo_phone_window_size
 #define SDL_GetWindowSizeInPixels hylo_phone_window_pixels
+#undef SDL_CreateThreadWithProperties
+#define SDL_CreateThreadWithProperties hylo_phone_run_job
+#define SDL_DetachThread hylo_phone_detach
 #define hylo_surface_create hylo_phone_surface_create
 #define wgpuSurfaceRelease hylo_phone_surface_release
 #define wgpuSurfaceGetCapabilities hylo_phone_surface_capabilities

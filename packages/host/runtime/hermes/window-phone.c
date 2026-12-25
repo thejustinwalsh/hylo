@@ -321,3 +321,73 @@ void hylo_phone_leave(void) {
 }
 /** What covers the page: top, right, bottom and left, in points. */
 void hylo_phone_safe_area(float *out) { hylo_phone_insets(window, out); }
+
+// window.c starts a thread for each pipeline that it makes away from the page. Here a few
+// threads stay and take the jobs in turn, because a driver may keep memory for each thread
+// that ever called it: the Android emulator's keeps 4.7 MB. There are as many as async-pipelines.ts
+// has jobs at once.
+typedef struct Job {
+    SDL_ThreadFunction run;
+    void *data;
+    struct Job *next;
+} Job;
+
+static SDL_Mutex *jobs_lock;
+static SDL_Condition *jobs_wanted;
+static Job *first_job;
+static int threads, idle_threads, waiting_jobs;
+
+static int run_jobs(void *unused) {
+    (void)unused;
+    SDL_LockMutex(jobs_lock);
+    for (;;) {
+        idle_threads++;
+        while (!first_job) SDL_WaitCondition(jobs_wanted, jobs_lock);
+        idle_threads--;
+        Job *job = first_job;
+        first_job = job->next;
+        waiting_jobs--;
+        SDL_UnlockMutex(jobs_lock);
+        job->run(job->data);
+        free(job);
+        SDL_LockMutex(jobs_lock);
+    }
+    return 0;
+}
+
+/// Called on the thread of the page. Without a thread it gives null, and window.c does the job itself.
+SDL_Thread *hylo_phone_run_job(SDL_PropertiesID options) {
+    if (!jobs_lock) jobs_lock = SDL_CreateMutex();
+    if (!jobs_wanted) jobs_wanted = SDL_CreateCondition();
+    Job *job = calloc(1, sizeof(*job));
+    if (!jobs_lock || !jobs_wanted || !job) return free(job), NULL;
+    job->run = (SDL_ThreadFunction)SDL_GetPointerProperty(
+        options, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, NULL);
+    job->data = SDL_GetPointerProperty(options, SDL_PROP_THREAD_CREATE_USERDATA_POINTER, NULL);
+    SDL_LockMutex(jobs_lock);
+    int most = SDL_max(2, SDL_GetNumLogicalCPUCores() - 2);
+    bool taken = idle_threads > waiting_jobs || threads >= most;
+    if (!taken) {
+        // The same name and stack, with our loop in place of the job.
+        SDL_SetPointerProperty(options, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, (void *)run_jobs);
+        SDL_Thread *thread = SDL_CreateThreadWithProperties(options);
+        if (thread) SDL_DetachThread(thread), threads++;
+        // One that is busy can take the job later.
+        taken = threads > 0;
+    }
+    if (taken) {
+        Job **last = &first_job;
+        while (*last) last = &(*last)->next;
+        *last = job;
+        waiting_jobs++;
+        SDL_SignalCondition(jobs_wanted);
+    }
+    SDL_UnlockMutex(jobs_lock);
+    if (!taken) return free(job), NULL;
+    return (SDL_Thread *)&first_job;
+}
+
+/// The threads are detached already.
+void hylo_phone_detach(SDL_Thread *thread) {
+    (void)thread;
+}
