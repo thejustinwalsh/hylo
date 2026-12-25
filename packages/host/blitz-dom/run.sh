@@ -26,6 +26,11 @@ if [[ "${1:-}" == --compare-canvas ]]; then
   shift
   exec node "$here/canvas-support.mjs" "$@"
 fi
+# Check that everything that Blitz offers is connected.
+if [[ "${1:-}" == --check-api ]]; then
+  entry=api-support.ts
+  shift
+fi
 # Change a page in random order.
 if [[ "${1:-}" == --check-mutations ]]; then
   entry=mutation-support.ts

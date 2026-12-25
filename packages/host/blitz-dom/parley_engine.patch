@@ -1,4 +1,37 @@
-diff -ruN -x .cargo-ok -x *.orig a/src/shape/shaped_text.rs b/src/shape/shaped_text.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -78,7 +78,7 @@
+ 
+ [dependencies.icu_segmenter]
+ version = "~2.4.0"
+-features = ["compiled_data"]
++features = ["compiled_data", "lstm"]
+ default-features = false
+ 
+ [dependencies.linebender_resource_handle]
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/analysis.rs b/src/analysis.rs
+--- a/src/analysis.rs
++++ b/src/analysis.rs
+@@ -216,7 +216,7 @@
+         }
+         #[cfg(feature = "complex-scripts")]
+         {
+-            WordSegmenter::new_dictionary(WordBreakInvariantOptions::default()).static_to_owned()
++            WordSegmenter::new_lstm(WordBreakInvariantOptions::default()).static_to_owned()
+         }
+         #[cfg(not(feature = "complex-scripts"))]
+         {
+@@ -260,7 +260,7 @@
+ #[cfg(feature = "complex-scripts")]
+ #[inline(always)]
+ fn line_segmenter_impl(opt: LineBreakOptions<'_>) -> LineSegmenterBorrowed<'static> {
+-    LineSegmenter::new_dictionary(opt)
++    LineSegmenter::new_lstm(opt)
+ }
+ 
+ #[cfg(not(feature = "complex-scripts"))]
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/shape/shaped_text.rs b/src/shape/shaped_text.rs
 --- a/src/shape/shaped_text.rs
 +++ b/src/shape/shaped_text.rs
 @@ -321,7 +321,8 @@
@@ -11,7 +44,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/shape/shaped_text.rs b/src/shape/shaped_t
  
          // Push all characters.
          let characters_start = self.characters.len();
-diff -ruN -x .cargo-ok -x *.orig a/src/shape/shaper.rs b/src/shape/shaper.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/shape/shaper.rs b/src/shape/shaper.rs
 --- a/src/shape/shaper.rs
 +++ b/src/shape/shaper.rs
 @@ -153,7 +153,9 @@

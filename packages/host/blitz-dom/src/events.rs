@@ -10,12 +10,13 @@ use std::sync::{
 };
 
 use blitz_dom::{
-    DocGuard, DocGuardMut, Document, EventDriver, EventHandler, NodeId,
+    DocGuard, DocGuardMut, Document, EventDriver, EventHandler, Node, NodeId,
 };
 use blitz_traits::{
     SmolStr,
     events::{
-        BlitzImeEvent, BlitzInputType, BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId,
+        BlitzDataTransfer, BlitzDragDataStoreMode, BlitzDragEvent, BlitzDragOperation, BlitzImeEvent,
+        BlitzInputType, BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId,
         BlitzWheelDelta, BlitzWheelEvent, DomEvent, DomEventData, EventDispatchSource, EventState,
         KeyState, MouseEventButton, MouseEventButtons, Point, PointerCoords, UiEvent, UiEventData,
     },
@@ -25,7 +26,7 @@ use blitz_traits::{
 use style_dom::ElementState;
 use keyboard_types::{Code, Key, Location, Modifiers};
 
-use crate::{Dom, str_arg};
+use crate::{Dom, file_paths, str_arg};
 
 /// Receives the name of an event, the handle of its target, another handle or key
 /// code, and text. Returns whether the page prevented the default action.
@@ -35,6 +36,7 @@ pub type Listener = extern "C" fn(*const u8, usize, u32, u32, *const u8, usize) 
 #[derive(Default)]
 pub struct Shell {
     redraw: AtomicBool,
+    pub title: Mutex<Option<String>>,
     pub paste: AtomicBool,
     pub copied: Mutex<Option<String>>,
 }
@@ -42,6 +44,9 @@ pub struct Shell {
 impl ShellProvider for Shell {
     fn request_redraw(&self) {
         self.redraw.store(true, Ordering::Relaxed);
+    }
+    fn set_window_title(&self, title: String) {
+        *self.title.lock().unwrap() = Some(title);
     }
     fn request_clipboard_text(&self) -> Result<(), ClipboardError> {
         self.paste.store(true, Ordering::Relaxed);
@@ -51,6 +56,11 @@ impl ShellProvider for Shell {
         *self.copied.lock().unwrap() = Some(text);
         Ok(())
     }
+}
+
+/// Whether a node is a part of a file input, which the page does not see.
+pub fn is_part(node: &Node) -> bool {
+    node.element_data().is_some_and(|element| element.name.local.starts_with("hylo-file-"))
 }
 
 /// The document, borrowed again for each use. The listener changes the document
@@ -95,7 +105,7 @@ impl Dom {
     fn element_of(&mut self, mut node: Option<NodeId>) -> u32 {
         while let Some(id) = node {
             let Some(found) = self.doc.get_node(id) else { return 0 };
-            if found.is_element() && !found.is_anonymous() {
+            if found.is_element() && !found.is_anonymous() && !is_part(found) {
                 return self.hold(id);
             }
             node = found.parent;
@@ -493,6 +503,103 @@ pub unsafe extern "C" fn dom_text(
         UiEventData::Ime(BlitzImeEvent::Commit(text.into()))
     };
     unsafe { drive(dom, None, |driver| driver.handle_ui_event(UiEvent::new(data, time(millis)))) }
+}
+
+/// Show the text that an input method composes, with the caret or selection in it. The
+/// offsets count bytes, and -1 hides the caret.
+///
+/// # Safety
+/// `dom` must be live and `text` readable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dom_compose(
+    dom: *mut Dom,
+    text: *const u8,
+    len: usize,
+    start: i32,
+    end: i32,
+    millis: f64,
+) {
+    let text = unsafe { str_arg(text, len) }.to_owned();
+    let caret = (start >= 0).then_some((start as usize, end.max(start) as usize));
+    let data = UiEventData::Ime(match start {
+        -2 => BlitzImeEvent::Disabled,
+        _ => BlitzImeEvent::Preedit(text, caret),
+    });
+    unsafe { drive(dom, None, |driver| driver.handle_ui_event(UiEvent::new(data, time(millis)))) }
+}
+
+/// Tell the page that its window got or lost the keyboard.
+///
+/// # Safety
+/// `dom` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dom_window_focus(dom: *mut Dom, on: bool, millis: f64) {
+    let data = if on { UiEventData::WindowFocus } else { UiEventData::WindowBlur };
+    unsafe { drive(dom, None, |driver| driver.handle_ui_event(UiEvent::new(data, time(millis)))) }
+}
+
+const DROP_EFFECTS: [BlitzDragOperation; 4] = [
+    BlitzDragOperation::None,
+    BlitzDragOperation::Copy,
+    BlitzDragOperation::Move,
+    BlitzDragOperation::Link,
+];
+
+/// Something is dragged over the page (0), away from it (1) or dropped (2). A zero byte ends
+/// each path of the files. Returns what a drop would do: a place in `DROP_EFFECTS`.
+///
+/// # Safety
+/// `dom` must be live and `paths` readable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dom_drag(
+    dom: *mut Dom,
+    kind: u32,
+    x: f32,
+    y: f32,
+    mods: u32,
+    paths: *const u8,
+    len: usize,
+    millis: f64,
+) -> u32 {
+    let paths = file_paths(unsafe { str_arg(paths, len) });
+    let before = unsafe { &mut *dom }.drag.take();
+    let mut data = BlitzDataTransfer::new();
+    data.set_mode(BlitzDragDataStoreMode::Protected);
+    if let Some(before) = &before {
+        // The last `dragover` said whether a drop is welcome.
+        data.set_drop_effect(before.borrow().drop_effect());
+    }
+    paths.into_iter().for_each(|path| data.add_file(path));
+    let mut event = BlitzDragEvent::new(coords(x, y), data);
+    event.mods = modifiers(mods);
+    unsafe { &mut *dom }.drag = Some(event.data_transfer.clone());
+    let store = event.data_transfer.clone();
+    let data = match kind {
+        0 => UiEventData::DragOver(event),
+        1 => UiEventData::DragLeave(event),
+        _ => UiEventData::Drop(event),
+    };
+    unsafe { drive(dom, None, |driver| driver.handle_ui_event(UiEvent::new(data, time(millis)))) }
+    if kind != 0 {
+        unsafe { &mut *dom }.drag = None;
+    }
+    let effect = store.borrow().drop_effect();
+    DROP_EFFECTS.iter().position(|one| *one == effect).unwrap_or(0) as u32
+}
+
+/// `dropEffect` while the page handles an event of `dom_drag`. A place in `DROP_EFFECTS`
+/// changes it.
+///
+/// # Safety
+/// `dom` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dom_drop_effect(dom: *mut Dom, effect: u32) -> u32 {
+    let Some(drag) = &unsafe { &*dom }.drag else { return 0 };
+    if let Some(effect) = DROP_EFFECTS.get(effect as usize) {
+        drag.borrow_mut().set_drop_effect(*effect);
+    }
+    let effect = drag.borrow().drop_effect();
+    DROP_EFFECTS.iter().position(|one| *one == effect).unwrap_or(0) as u32
 }
 
 /// Click an element from the page's code.

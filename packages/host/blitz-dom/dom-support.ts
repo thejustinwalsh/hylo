@@ -5,6 +5,9 @@ import { eventClasses, openCookies } from "./browser-state.ts";
 // @ts-expect-error the cases are plain JavaScript, which Node also runs
 import { cases, page } from "./dom-cases.mjs";
 import { DomDocument, DomElement, getComputedStyle } from "./dom.ts";
+import { DataTransfer } from "./data-transfer.ts";
+import { matrixClass } from "./dom-matrix.ts";
+import { PageFormData } from "./forms.ts";
 import { FileReader } from "./file-reader.ts";
 import { IntersectionObserver } from "./intersection-observer.ts";
 import { ImageElement, newImage } from "./media.ts";
@@ -25,6 +28,8 @@ Object.assign(globalThis, eventClasses, { location: new URL("http://page.test/")
   createImageBitmap: bitmapFactory(() => undefined),
   pixels: (source: unknown) => [...sourcePixels(source, () => undefined)!.data],
   KeyframeEffect,
+  DataTransfer,
+  FormData: PageFormData,
   FileReader,
   IntersectionObserver,
 });
@@ -39,6 +44,10 @@ for (const [index, [name, code]] of (cases as [string, string][]).entries()) {
   Object.assign(globalThis, {
     CSS: cssFunctions(document),
     getSelection: document.getSelection,
+    matchMedia: document.mediaQueries.match,
+    DOMMatrix: matrixClass((value) => document.parseMatrix(value), DOMPoint),
+    scrollTo: (...to: [number, number]) => document.documentElement.scrollTo(...to),
+    resizeTo: (width: number, height: number) => document.resize(width, height, 1),
     HTMLImageElement: ImageElement,
     Image: function (width?: number, height?: number) {
       return newImage(document, width, height);

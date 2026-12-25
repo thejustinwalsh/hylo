@@ -1,3 +1,50 @@
+diff -ruN -x .cargo-ok -x *.orig -x target a/properties/shorthands.rs b/properties/shorthands.rs
+--- a/properties/shorthands.rs
++++ b/properties/shorthands.rs
+@@ -518,7 +518,6 @@
+     }
+ }
+ 
+-#[cfg(feature = "gecko")]
+ pub mod container {
+     use super::*;
+     pub use crate::properties::generated::shorthands::container::*;
+@@ -548,9 +547,9 @@
+             W: fmt::Write,
+         {
+             self.container_name.to_css(dest)?;
+-            if !self.container_type.is_normal() {
++            if let Some(container_type) = self.container_type.filter(|one| !one.is_normal()) {
+                 dest.write_str(" / ")?;
+-                self.container_type.to_css(dest)?;
++                container_type.to_css(dest)?;
+             }
+             Ok(())
+         }
+diff -ruN -x .cargo-ok -x *.orig -x target a/properties/shorthands.toml b/properties/shorthands.toml
+--- a/properties/shorthands.toml
++++ b/properties/shorthands.toml
+@@ -209,7 +209,6 @@
+ kind = "two_properties"
+ 
+ [container]
+-engine = "gecko"
+ sub_properties = ["container-name", "container-type"]
+ spec = "https://drafts.csswg.org/css-contain-3/#container-shorthand"
+ 
+diff -ruN -x .cargo-ok -x *.orig -x target a/queries/feature_expression.rs b/queries/feature_expression.rs
+--- a/queries/feature_expression.rs
++++ b/queries/feature_expression.rs
+@@ -52,7 +52,7 @@
+         use crate::stylesheets::container_rule::CONTAINER_FEATURES;
+ 
+         match *self {
+-            FeatureType::Media => &MEDIA_FEATURES,
++            FeatureType::Media => &MEDIA_FEATURES[..],
+             FeatureType::Container => &CONTAINER_FEATURES,
+         }
+     }
+diff -ruN -x .cargo-ok -x *.orig -x target a/servo/animation.rs b/servo/animation.rs
 --- a/servo/animation.rs
 +++ b/servo/animation.rs
 @@ -1294,6 +1294,8 @@
@@ -28,3 +75,184 @@
              }
          }
  
+diff -ruN -x .cargo-ok -x *.orig -x target a/servo/media_features.rs b/servo/media_features.rs
+--- a/servo/media_features.rs
++++ b/servo/media_features.rs
+@@ -198,8 +198,51 @@
+     Ratio::new(size.width.0 as f32, size.height.0 as f32)
+ }
+ 
+-/// A list with all the media features that Servo supports.
+-pub static MEDIA_FEATURES: [QueryFeatureDescription; 19] = [
++macro_rules! fixed_feature {
++    ($type:ident, $eval:ident, $value:expr, $none:expr, [$($name:ident),+]) => {
++        #[derive(Clone, Copy, Debug, FromPrimitive, Parse, PartialEq, ToCss)]
++        #[repr(u8)]
++        enum $type {
++            $($name),+
++        }
++
++        fn $eval(_: &Context, query_value: Option<$type>) -> bool {
++            query_value.map_or(!$none, |value| value == $value)
++        }
++    };
++}
++fixed_feature!(Update, eval_update, Update::Fast, false, [None, Slow, Fast]);
++fixed_feature!(OverflowBlock, eval_overflow_block, OverflowBlock::Scroll, false, [None, Scroll, Paged]);
++fixed_feature!(OverflowInline, eval_overflow_inline, OverflowInline::Scroll, false, [None, Scroll]);
++fixed_feature!(ColorGamut, eval_color_gamut, ColorGamut::Srgb, false, [Srgb, P3, Rec2020]);
++fixed_feature!(DynamicRange, eval_dynamic_range, DynamicRange::Standard, false, [Standard, High]);
++fixed_feature!(Scripting, eval_scripting, Scripting::Enabled, false, [None, InitialOnly, Enabled]);
++fixed_feature!(ForcedColors, eval_forced_colors, ForcedColors::None, true, [None, Active]);
++fixed_feature!(InvertedColors, eval_inverted_colors, InvertedColors::None, true, [None, Inverted]);
++// An app has a window of its own, without the browser's parts.
++fixed_feature!(
++    DisplayMode,
++    eval_display_mode,
++    DisplayMode::Standalone,
++    false,
++    [Browser, MinimalUi, Standalone, Fullscreen, PictureInPicture]
++);
++
++fn eval_color(_: &Context) -> i32 {
++    8
++}
++
++fn eval_none(_: &Context) -> i32 {
++    0
++}
++
++fn eval_grid(_: &Context) -> bool {
++    false
++}
++
++/// A list with all the media features that Servo supports. The names of some are not among
++/// the static atoms.
++pub static MEDIA_FEATURES: std::sync::LazyLock<Vec<QueryFeatureDescription>> = std::sync::LazyLock::new(|| vec![
+     feature!(
+         atom!("width"),
+         AllowsRanges::Yes,
+@@ -317,4 +360,88 @@
+         ),
+         FeatureFlags::empty(),
+     ),
+-];
++    feature!(
++        crate::Atom::from("update"),
++        AllowsRanges::No,
++        keyword_evaluator!(eval_update, Update),
++        FeatureFlags::empty(),
++    ),
++    feature!(
++        crate::Atom::from("overflow-block"),
++        AllowsRanges::No,
++        keyword_evaluator!(eval_overflow_block, OverflowBlock),
++        FeatureFlags::empty(),
++    ),
++    feature!(
++        crate::Atom::from("overflow-inline"),
++        AllowsRanges::No,
++        keyword_evaluator!(eval_overflow_inline, OverflowInline),
++        FeatureFlags::empty(),
++    ),
++    feature!(
++        crate::Atom::from("color-gamut"),
++        AllowsRanges::No,
++        keyword_evaluator!(eval_color_gamut, ColorGamut),
++        FeatureFlags::empty(),
++    ),
++    feature!(
++        crate::Atom::from("dynamic-range"),
++        AllowsRanges::No,
++        keyword_evaluator!(eval_dynamic_range, DynamicRange),
++        FeatureFlags::empty(),
++    ),
++    feature!(
++        crate::Atom::from("video-dynamic-range"),
++        AllowsRanges::No,
++        keyword_evaluator!(eval_dynamic_range, DynamicRange),
++        FeatureFlags::empty(),
++    ),
++    feature!(
++        crate::Atom::from("scripting"),
++        AllowsRanges::No,
++        keyword_evaluator!(eval_scripting, Scripting),
++        FeatureFlags::empty(),
++    ),
++    feature!(
++        crate::Atom::from("forced-colors"),
++        AllowsRanges::No,
++        keyword_evaluator!(eval_forced_colors, ForcedColors),
++        FeatureFlags::empty(),
++    ),
++    feature!(
++        crate::Atom::from("inverted-colors"),
++        AllowsRanges::No,
++        keyword_evaluator!(eval_inverted_colors, InvertedColors),
++        FeatureFlags::empty(),
++    ),
++    feature!(
++        crate::Atom::from("display-mode"),
++        AllowsRanges::No,
++        keyword_evaluator!(eval_display_mode, DisplayMode),
++        FeatureFlags::empty(),
++    ),
++    feature!(
++        crate::Atom::from("color"),
++        AllowsRanges::Yes,
++        Evaluator::Integer(eval_color),
++        FeatureFlags::empty(),
++    ),
++    feature!(
++        crate::Atom::from("color-index"),
++        AllowsRanges::Yes,
++        Evaluator::Integer(eval_none),
++        FeatureFlags::empty(),
++    ),
++    feature!(
++        crate::Atom::from("monochrome"),
++        AllowsRanges::Yes,
++        Evaluator::Integer(eval_none),
++        FeatureFlags::empty(),
++    ),
++    feature!(
++        crate::Atom::from("grid"),
++        AllowsRanges::No,
++        Evaluator::BoolInteger(eval_grid),
++        FeatureFlags::empty(),
++    ),
++]);
+diff -ruN -x .cargo-ok -x *.orig -x target a/stylesheets/rule_parser.rs b/stylesheets/rule_parser.rs
+--- a/stylesheets/rule_parser.rs
++++ b/stylesheets/rule_parser.rs
+@@ -283,7 +283,7 @@
+             "counter-style" if cfg!(feature = "gecko") => Self::CounterStyle,
+             "media" => Self::Media,
+             "custom-media" if crate::pref!("layout.css.custom-media.enabled") => Self::CustomMedia,
+-            "container" if cfg!(feature = "gecko") => Self::Container,
++            "container" if crate::pref!("layout.css.container-queries.enabled", gecko = true) => Self::Container,
+             "supports" => Self::Supports,
+             "keyframes" => Self::Keyframes(None),
+             "-webkit-keyframes" => Self::Keyframes(Some(VendorPrefix::WebKit)),
+diff -ruN -x .cargo-ok -x *.orig -x target a/values/specified/length.rs b/values/specified/length.rs
+--- a/values/specified/length.rs
++++ b/values/specified/length.rs
+@@ -186,12 +186,12 @@
+             "dvi" if !in_page_rule => Self::Dvi,
+             // Container query lengths. Inherit the limitation from viewport units since
+             // we may fall back to them.
+-            "cqw" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqw,
+-            "cqh" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqh,
+-            "cqi" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqi,
+-            "cqb" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqb,
+-            "cqmin" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqmin,
+-            "cqmax" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqmax,
++            "cqw" if !in_page_rule && crate::pref!("layout.css.container-queries.enabled", gecko = true) => Self::Cqw,
++            "cqh" if !in_page_rule && crate::pref!("layout.css.container-queries.enabled", gecko = true) => Self::Cqh,
++            "cqi" if !in_page_rule && crate::pref!("layout.css.container-queries.enabled", gecko = true) => Self::Cqi,
++            "cqb" if !in_page_rule && crate::pref!("layout.css.container-queries.enabled", gecko = true) => Self::Cqb,
++            "cqmin" if !in_page_rule && crate::pref!("layout.css.container-queries.enabled", gecko = true) => Self::Cqmin,
++            "cqmax" if !in_page_rule && crate::pref!("layout.css.container-queries.enabled", gecko = true) => Self::Cqmax,
+             _ => return Err(()),
+         })
+     }

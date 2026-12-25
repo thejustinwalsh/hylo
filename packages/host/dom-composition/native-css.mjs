@@ -1,4 +1,5 @@
 import postcss from "postcss";
+import { useStandardNames } from "./aliases.mjs";
 import { matchStates } from "./states.mjs";
 
 // Chrome and the HTML standard size these controls by their border box. Blitz's
@@ -99,6 +100,16 @@ select option[hylo-shown] { visibility: inherit !important }
   content: ""; position: absolute; right: 6px; top: 50%; width: var(--hylo-mark); height: var(--hylo-mark); box-sizing: border-box;
   border: solid currentcolor; border-width: 0 calc(var(--hylo-mark) * 2 / 7) calc(var(--hylo-mark) * 2 / 7) 0; transform: translateY(-75%) rotate(45deg);
 }
+:where(input[type=file i]) {
+  display: inline-block; box-sizing: border-box; width: 19em; height: auto; overflow: hidden; white-space: pre; cursor: default;
+  text-align: start; text-overflow: ellipsis; font: 13.3333px Arial, sans-serif; color: inherit; background: none; border: 0; padding: 0;
+}
+:where(hylo-file-button) {
+  display: inline-block; box-sizing: border-box; margin-inline-end: 4px; padding: 1px 6px; text-align: center; font: inherit;
+  color: #000; background: #efefef; border: 1px solid #767676; border-radius: 3px;
+}
+:where(input:disabled > hylo-file-button) { color: rgb(16 16 16 / 0.3); background: rgb(239 239 239 / 0.3); border-color: rgb(118 118 118 / 0.3) }
+:where(input:disabled:has(> hylo-file-label)) { color: rgb(84 84 84) }
 [inert] { pointer-events: none !important }
 :where(dialog[hylo-modal]) {
   position: fixed; inset-block: 0; overflow: auto; visibility: visible; pointer-events: auto;
@@ -164,6 +175,7 @@ const partName = new RegExp(`::(${Object.keys(partOf).join("|")})((?::[a-z-]+)*)
  */
 export function transformNativeCss(css) {
   const root = postcss.parse(css);
+  const names = useStandardNames(root);
   let clamps = 0;
   root.walkDecls(/^-webkit-line-clamp$/i, (clamp) => {
     const lines = clamp.value.trim();
@@ -198,10 +210,6 @@ export function transformNativeCss(css) {
   root.walkRules(/:/, (rule) => {
     const selector = matchStates(rule.selector);
     if (selector !== rule.selector) rule.selector = selector;
-  });
-  // The page's `showModal` puts the backdrop after the dialog.
-  root.walkRules(/::backdrop\b/i, (rule) => {
-    rule.selector = rule.selector.replace(/(^|[\s,>+~])?::backdrop\b/gi, (_, before) => (before === undefined ? "" : before + "*") + " + hylo-backdrop");
   });
   let styled = 0;
   root.walkRules((rule) => {
@@ -249,6 +257,7 @@ export function transformNativeCss(css) {
       "sized form controls by their border box",
       ...(clamps ? [`replaced ${clamps} -webkit-line-clamp with line-clamp`] : []),
       ...(options ? [`gave the colors of options in ${options} rules to the open list`] : []),
+      ...(names ? [`gave ${names} prefixed or old names their standard form`] : []),
       ...(styled ? [`moved the parts of bars and sliders in ${styled} rules`] : []),
     ],
   };

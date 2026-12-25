@@ -588,7 +588,6 @@ export class Animations {
   }
   /** Give Blitz what changed. */
   apply(): void {
-    this.document.styles.apply();
     if (!this.#changed.size) return;
     // Reading a style below comes back here.
     const changed = [...this.#changed];

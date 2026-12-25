@@ -33,6 +33,11 @@ import { Overlay } from "./overlay.ts";
 import { recordShaders } from "./record-shaders.ts";
 import type { Recorder } from "./record.ts";
 import { newOption } from "./select.ts";
+import { DataTransfer } from "./data-transfer.ts";
+import { matrixClass } from "./dom-matrix.ts";
+import { PageFormData } from "./forms.ts";
+import { MediaQueryList } from "./media-queries.ts";
+import { filesAt } from "./page-files.ts";
 import { finishPresents, openSplash, type SplashReport } from "./splash.ts";
 import { GPUPipelineError, installAsyncPipelines } from "../webgpu/async-pipelines.ts";
 import { recordPipelines, replayPipelines } from "./pipeline-recorder.ts";
@@ -395,6 +400,7 @@ export function openPage(options: PageOptions) {
     } as never,
     createImageBitmap: bitmapFactory(options.drawing) as never,
   };
+  const DOMMatrix = matrixClass((value) => document.parseMatrix(value), DOMPoint);
   const pageApis = {
     ...nodeClasses(),
     CSS: cssFunctions(document),
@@ -446,8 +452,13 @@ export function openPage(options: PageOptions) {
       setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 5 }), 1),
     cancelIdleCallback: (id: number) => clearTimeout(id),
     ...eventClasses,
-    // Desktop defaults. No query of the pointer or motion preference matches.
-    matchMedia: (media: string) => ({ media, matches: false, ...makeEventTarget() }),
+    matchMedia: document.mediaQueries.match,
+    MediaQueryList,
+    DOMMatrix,
+    DOMMatrixReadOnly: DOMMatrix,
+    WebKitCSSMatrix: DOMMatrix,
+    DataTransfer,
+    FormData: PageFormData,
     HTMLCanvasElement: CanvasElement,
     Animation: ScriptAnimation,
     KeyframeEffect,
@@ -616,7 +627,16 @@ export function openPage(options: PageOptions) {
     document.shell = {
       setFullscreen: (on) => host.window.setFullscreen(on),
       lockPointer: (on) => host.window.lockPointer(on),
+      chooseFiles({ types, many, folder }) {
+        host.window.chooseFiles(types, many, folder);
+        return new Promise((resolve) => {
+          chosen?.([]);
+          chosen = (paths) => resolve(filesAt(paths, folder));
+        });
+      },
     };
+  /** Gets the files from the dialog that is open. */
+  let chosen: ((paths: string[]) => void) | undefined;
   // To look for gamepads takes time, so it waits until the page wants them.
   const { window: pageWindow } = host.platform;
   const listen = pageWindow.addEventListener;
@@ -628,14 +648,26 @@ export function openPage(options: PageOptions) {
   /** Tell the page when the player leaves the window or comes back. */
   const watchWindow = () => {
     if (offscreen) return;
-    const { hidden, focused, fullscreen } = host.window.state;
+    const { hidden, focused, fullscreen, dark } = host.window.state;
+    if (dark !== document.dark) {
+      document.dark = dark;
+      document.resize(host.metrics.pixelWidth, host.metrics.pixelHeight, scale());
+    }
+    const paths = chosen && host.window.chosenFiles();
+    if (paths) {
+      chosen!(paths);
+      chosen = undefined;
+    }
+    for (const { kind, x: clientX, y: clientY, files } of host.window.drops())
+      document.dragInput(kind, { clientX, clientY }, filesAt(files));
+    const title = document.takeTitle();
+    if (title) host.window.setTitle(title);
     if (hidden !== document.hidden) {
       document.hidden = hidden;
       document.notify("visibilitychange");
     }
     if (focused !== document.focused) {
-      document.focused = focused;
-      if (!focused) void document.lockPointer(null);
+      document.windowFocused(focused);
       pageWindow.dispatchEvent(makeEvent(focused ? "focus" : "blur", {}, pageWindow));
     }
     // The system has its own ways to leave fullscreen.
@@ -713,7 +745,8 @@ export function openPage(options: PageOptions) {
   const navigation = createNavigation(options.resume?.href ?? options.baseUrl, {
     send,
     scroll(id) {
-      const target = id && document.getElementById(id);
+      const named = () => document.querySelectorAll("a[name]").find((link) => link.name === id);
+      const target = id && (document.getElementById(id) ?? named());
       if (target) target.scrollIntoView();
       else if (!id || id === "top") root().scrollTo(0, 0);
     },
@@ -738,6 +771,7 @@ export function openPage(options: PageOptions) {
     if (link.hasAttribute("download")) console.warn("The app cannot save the file of a link");
     else navigation.go(link.href);
   };
+  document.go = (url) => navigation.go(url);
   Object.assign(globalThis, { location, history, open });
   // Code can also hold the window in a variable.
   Object.assign(host.platform.window, pageApis, { history, open });

@@ -21,11 +21,21 @@ export function choiceOf(select: DomElement): number {
   const chosen = chosenOf(select);
   return chosen ? optionsOf(select).indexOf(chosen) : -1;
 }
+/** What the page's HTML chose in the selects that have changed. */
+const firsts = new WeakMap<DomElement, DomElement | undefined>();
 export function choose(select: DomElement, option: DomElement | null | undefined): void {
+  if (!firsts.has(select))
+    firsts.set(select, select.querySelectorAll("option[selected]").at(-1));
   for (const other of select.querySelectorAll("option[selected]"))
     if (other !== option) other.removeAttribute("selected");
   if (option && !option.hasAttribute("selected")) option.setAttribute("selected", "");
   if (select.hasAttribute(none) === Boolean(option)) select.toggleAttribute(none, !option);
+}
+export function resetChoice(select: DomElement): void {
+  if (!firsts.has(select)) return;
+  choose(select, firsts.get(select));
+  // Without a choice of the page, the select shows its first option.
+  select.removeAttribute(none);
 }
 /** Mark what CSS cannot tell: the options that closed selects show, and the levels of meters. */
 export function markControls(document: DomDocument): void {

@@ -21,11 +21,15 @@ three</textarea><input id="box" type="checkbox"><label id="label" for="box">Box<
 <dialog id="two">Two <button id="in2">In</button></dialog>
 <div id="pop" popover>Pop <button id="in">In</button></div><div id="pop2" popover>Second</div>
 <meter id="gauge" value="3" max="10" low="4" optimum="20"></meter>
+<form id="more-fields"><input id="file" name="file" type="file" style="position:absolute;left:0;top:440px;width:190px"><input type="hidden" name="secret" value="s"></form>
+<div id="card" draggable="true" style="position:absolute;left:210px;top:240px;width:60px;height:40px">Card</div>
+<div id="slot" style="position:absolute;left:300px;top:240px;width:60px;height:40px">Slot</div>
 <p id="prose" style="position:absolute;left:200px;top:470px;width:200px;margin:0;font:20px/24px monospace">one <b>two</b> three</p>`;
 
 // `select` is left out: Chrome sends it a moment later than Blitz.
 const types =
-  "pointerdown mousedown pointerup mouseup click auxclick dblclick contextmenu keydown keypress keyup beforeinput input change focusin focusout submit";
+  "pointerdown mousedown pointerup mouseup click auxclick dblclick contextmenu keydown keypress keyup beforeinput input change focusin focusout submit reset copy cut paste " +
+  "compositionstart compositionupdate compositionend dragstart dragenter dragover dragleave drop dragend";
 export const setup = `
 const $ = (id) => document.getElementById(id), log = (globalThis.eventLog = []);
 for (const type of "${types}".split(" "))
@@ -33,10 +37,21 @@ for (const type of "${types}".split(" "))
     const more = /^key/.test(type) ? [e.key, e.keyCode, e.charCode]
       : /input$/.test(type) ? [e.inputType, e.data ?? null]
       : /click$/.test(type) ? [e.detail] : [];
-    log.push([type, e.target.id, ...more].join(" "));
+    const entry = [type, e.target.id, ...more, ...(type.startsWith("composition") ? [e.data] : [])].join(" ");
+    // Chrome repeats this one while the pointer rests.
+    if (type !== "dragover" || log.at(-1) !== entry) log.push(entry);
     if (type === "submit") e.preventDefault();
   });`;
 
+/** The player's files. */
+export const files = { "one.txt": "one", "two.json": "[2]" };
+/** Answer the next file dialog, drop files on an element, or compose text as an input method does. */
+const choose = (...files) => ({ choose: files });
+const dropFiles = (id, ...files) => ({ dropFiles: id, files });
+const compose = (text) => ({ compose: text });
+const commit = (text) => ({ commit: text });
+/** Press an element, move over others and let go. */
+const carry = (...ids) => ({ carry: ids });
 const state =
   "const a = document.activeElement; return [a.id, a.value ?? null, a.selectionStart ?? null, a.selectionEnd ?? null]";
 const click = (id) => ({ click: id });
@@ -324,6 +339,33 @@ export const cases = Object.entries({
     click("r2"),
     run("$('plain').focus(); return $('plain').matches(':focus-visible')"),
   ],
+  ...Object.fromEntries(
+    Object.entries({
+      "copy with the page's text": [run("$('name').addEventListener('copy', (e) => { e.clipboardData.setData('text/plain', 'mine'); e.preventDefault() })"), ...typed, ...keys("ControlOrMeta+a", "ControlOrMeta+c"), click("code"), ...keys("ControlOrMeta+v")],
+      "what a paste carries": [run("$('code').addEventListener('paste', (e) => log.push([e.clipboardData.getData('text'), e.clipboardData.types.join()].join()))"), ...typed, ...keys("ControlOrMeta+a", "ControlOrMeta+c"), click("code"), ...keys("ControlOrMeta+v")],
+      "a paste that the page prevents": [run("$('code').addEventListener('paste', (e) => e.preventDefault())"), ...typed, ...keys("ControlOrMeta+a", "ControlOrMeta+x"), click("code"), ...keys("ControlOrMeta+v")],
+      "reset a form": [run("$('name').value = 'Grace'; $('count').value = '3'; $('form').reset(); return [$('name').value, $('count').value]")],
+      "reset with a button": [run("const b = document.createElement('button'); b.type = 'reset'; b.id = 'clear'; $('form').append(b)"), ...typed, ...keys("x"), click("clear"), run("return $('name').value")],
+      "reset that the page prevents": [run("$('form').addEventListener('reset', (e) => e.preventDefault()); $('name').value = 'Grace'; $('form').reset(); return $('name').value")],
+      "reset the other controls": [run("const f = $('form'); f.append($('volume'), $('level'), $('box')); $('volume').value = 7; $('level').value = 2; $('box').checked = true; f.reset(); return [$('volume').value, $('level').value, $('box').checked]")],
+      "what a form sends": [run("const f = $('form'); f.append($('volume'), $('level'), $('box'), $('r1'), $('r2')); for (const id of ['name', 'count', 'level', 'volume', 'box', 'go']) $(id).name = id; $('box').checked = true; $('count').disabled = true; return [[...new FormData(f)], [...new FormData(f, $('go'))].length]")],
+      "a form with a file input": [run("const [file, secret] = [...new FormData($('more-fields')).values()]; return [file.name, file.size, file.type, secret]")],
+      "controls elsewhere in the page": [run("$('box').setAttribute('form', 'form'); return [...$('form').elements].map((e) => e.id)")],
+      "choose a file": [choose("one.txt"), click("file"), { frame: true }, run("const f = $('file'); return [f.value, f.files.length, f.files[0].name, f.files[0].size, f.files[0].type, f.files.item(3)]")],
+      "choose a file from code": [choose("one.txt"), run("$('plain').addEventListener('click', () => $('file').click())"), click("plain"), { frame: true }, run("return $('file').files[0]?.name")],
+      "choose two files": [run("$('file').multiple = true"), choose("one.txt", "two.json"), click("file"), { frame: true }, run("return [...$('file').files].map((f) => f.name)")],
+      "empty a file input": [choose("one.txt"), click("file"), { frame: true }, run("$('file').value = ''; return [$('file').value, $('file').files.length]")],
+      "a file input is empty after a reset": [choose("one.txt"), click("file"), { frame: true }, run("$('more-fields').reset(); return $('file').files.length")],
+      "no children in a file input": [run("const f = $('file'); const { left, top } = f.getBoundingClientRect(); return [f.childNodes.length, f.firstChild, f.innerHTML, document.elementFromPoint(left + 10, top + 8).id, document.querySelectorAll('#file *').length]")],
+      "drop files that the page takes": [run("$('slot').addEventListener('dragover', (e) => { e.preventDefault(); $('slot').title = [e.dataTransfer.types.join(), e.dataTransfer.files.length, e.dataTransfer.items[0].kind] }); $('slot').addEventListener('drop', (e) => { e.preventDefault(); log.push([...e.dataTransfer.files].map((f) => f.name + f.size).join()) })"), dropFiles("slot", "one.txt", "two.json"), run("return $('slot').title")],
+      "drop files on a file input": [dropFiles("file", "one.txt"), { frame: true }, run("return $('file').files[0]?.name")],
+      "drag an element to a place": [run("$('card').addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', 'ace'); e.dataTransfer.effectAllowed = 'move' }); $('slot').addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move' }); $('slot').addEventListener('drop', (e) => { e.preventDefault(); log.push(e.dataTransfer.getData('text/plain')) }); $('card').addEventListener('dragend', (e) => log.push(e.dataTransfer.dropEffect))"), carry("card", "slot")],
+      "drag an element where nothing takes it": [run("$('card').addEventListener('dragend', (e) => log.push(e.dataTransfer.dropEffect))"), carry("card", "slot")],
+      "a drag that the page prevents": [run("$('card').addEventListener('dragstart', (e) => e.preventDefault())"), carry("card", "slot")],
+      "compose text": [click("name"), ...keys("End"), compose("n"), compose("ni"), commit("に")],
+      "compose text and give up": [click("name"), ...keys("End"), compose("n"), compose(""), { frame: true }],
+    }).map(([name, steps]) => [name, steps]),
+  ),
   "a new field": [
     run("const i = document.createElement('input'); i.id = 'new'; i.value = 'hi'; $('form').prepend(i); i.focus(); return i.value"),
     ...keys("End", "!"),

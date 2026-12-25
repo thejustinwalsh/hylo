@@ -5,13 +5,15 @@
 #   blitz-dom.patch    inline SVG gets the colors and strokes of the page's CSS,
 #                      text fields show a placeholder and their text as Chrome does
 #                      a box that is gone since the last layout does not end the app
+#                      container queries, and a file input with parts to style
 #   parley_engine.patch  Helvetica, Times and Courier have the line height of
-#                      browsers on macOS
+#                      browsers on macOS, and Thai and its neighbors wrap by their words
 #   fontique.patch     on phones, a character that no font of the page or the script has
 #                      comes from any font of the system that has it
 #                      and Apple's systems read their font files in a fixed order
 #   stylo.patch        a CSS animation starts after one that already runs in the same
 #                      list, and a removed one leaves the look at once
+#                      container queries and their units, and more media features
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 sha256() {
