@@ -2,12 +2,13 @@
 // finger that stays with its element, scrolling, and mouse events and a click
 // after a tap.
 import {
+  type DomEvent,
   DomElement,
   type DomDocument,
   type DomNode,
   getComputedStyle,
 } from "../../../blitz-dom/dom.ts";
-import { phone } from "./app.ts";
+import { phone, run } from "./app.ts";
 
 interface Contact {
   id: number;
@@ -221,10 +222,7 @@ const elementAt = ({ x, y }: { x: number; y: number }): DomElement =>
 function down(finger: number, x: number, y: number, pressure: number): void {
   const { document } = page!;
   const primary = contacts.size === 0;
-  // The first finger also sets :hover and :active.
-  const target =
-    (primary ? document.pointerTarget(x, y, true) : document.elementFromPoint(x, y)) ??
-    document.documentElement;
+  const target = document.elementFromPoint(x, y) ?? document.documentElement;
   const contact: Contact = {
     id: nextId++,
     finger,
@@ -250,6 +248,7 @@ function down(finger: number, x: number, y: number, pressure: number): void {
   const used = new Set([...contacts.values()].map((other) => other.identifier));
   while (used.has(contact.identifier)) contact.identifier++;
   contacts.set(finger, contact);
+  if (primary) press(contact);
   moveOver(contact, target, 1);
   contact.quiet = !firePointer("pointerdown", contact, target, { buttons: 1 });
   if (!fireTouch("touchstart", [contact], true)) contact.claimed = true;
@@ -319,16 +318,15 @@ function up(contact: Contact): void {
   }
   const free = fireTouch("touchend", [contact], false);
   contacts.delete(contact.finger);
-  if (contact.primary) page!.document.pointerTarget(contact.x, contact.y, false);
+  if (contact.primary) release(contact);
   if (free && !contact.claimed) tap(contact);
 }
 function tap(contact: Contact): void {
-  const target = elementAt(contact);
   const now = performance.now();
   const near = Math.hypot(contact.x - lastTap.x, contact.y - lastTap.y) < 40;
   const count = now - lastTap.time < 300 && near ? lastTap.count + 1 : 1;
   lastTap = { time: now, x: contact.x, y: contact.y, count };
-  const mouse = (type: string, buttons: number, detail: number) =>
+  const mouse = (type: string, target: DomElement, buttons: number, detail: number) =>
     fire(type, target, "MouseEvent", {
       ...place(contact, target),
       button: 0,
@@ -337,32 +335,90 @@ function tap(contact: Contact): void {
       movementX: 0,
       movementY: 0,
     });
-  if (!contact.quiet) {
-    mouse("mousemove", 0, 0);
-    mouse("mousedown", 1, count);
-    mouse("mouseup", 0, count);
-  }
-  // The start's element can be gone, or can have moved away from the finger.
-  const around = parents(contact.target);
-  const clicked = parents(target).find((node) => around.includes(node));
-  if (!clicked) return;
-  const fields = {
-    ...place(contact, clicked),
-    button: 0,
-    buttons: 0,
-    detail: count,
-    pointerId: contact.id,
-    pointerType: "touch",
-    isPrimary: true,
+  const click = (target: DomElement) =>
+    fire("click", target, "PointerEvent", {
+      ...place(contact, target),
+      button: 0,
+      buttons: 0,
+      detail: count,
+      pointerId: contact.id,
+      pointerType: "touch",
+      isPrimary: true,
+    });
+  let clicked: DomElement | undefined;
+  const answer: Gate = (target, { type }) => {
+    if (type === "click") {
+      // The start's element can be gone, or can have moved away from the finger.
+      const around = parents(contact.target);
+      clicked = parents(target).find((node) => around.includes(node));
+      return clicked ? click(clicked) : false;
+    }
+    const silent = contact.quiet || !/^mouse(move|down|up)$/.test(type);
+    const free =
+      silent || mouse(type, target, type === "mousedown" ? 1 : 0, type === "mousemove" ? 0 : count);
+    // Blitz sends the click of a prevented press too, as browsers do. It sends that of a free
+    // one only when the element is not the page's WebGPU canvas.
+    return free && type !== "mouseup";
   };
-  fire("click", clicked, "PointerEvent", fields);
-  if (count === 2) mouse("dblclick", 0, 2);
+  // Blitz selects a word with its second click.
+  if (count === 2) {
+    drive("down", contact, no);
+    drive("cancel", contact, no);
+  }
+  for (const kind of ["move", "down", "up"] as const) drive(kind, contact, answer);
+  if (clicked && count === 2) mouse("dblclick", clicked, 0, 2);
+  run("tap");
 }
 function cancel(contact: Contact): void {
   cancelPointer(contact);
   fireTouch("touchcancel", [contact], false);
   contacts.delete(contact.finger);
-  if (contact.primary) page!.document.pointerTarget(contact.x, contact.y, false);
+  if (contact.primary) release(contact);
+}
+
+// Blitz sends its own events for a pointer. The ones above follow the rules for a finger,
+// so Blitz's are only asked what the page prevents, and Blitz then does what a browser
+// does for a tap: the focus, the caret, check boxes, labels and forms.
+type Gate = (element: DomElement, event: DomEvent) => boolean;
+let gate: Gate | undefined;
+/** The events that the gate answers. */
+let asked: RegExp;
+const own = /^(pointer|gotpointer|lostpointer|mouse|click|auxclick|dblclick|contextmenu)/;
+function guard(): void {
+  const { send } = DomElement.prototype;
+  DomElement.prototype.send = function (event) {
+    const answer = gate;
+    if (!answer) return send.call(this, event);
+    // A listener can click something itself.
+    gate = undefined;
+    try {
+      return asked.test(event.type) ? answer(this, event) : send.call(this, event);
+    } finally {
+      gate = answer;
+      // After the click, a label clicks its control. That is an event of the page.
+      if (event.type === "click") asked = /^dblclick$/;
+    }
+  };
+}
+function drive(kind: "move" | "down" | "up" | "cancel", { x, y }: Contact, answer: Gate): void {
+  gate = answer;
+  asked = own;
+  try {
+    const keys = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+    const buttons = { button: kind === "move" ? -1 : 0, buttons: kind === "down" ? 1 : 0 };
+    page!.document.pointerInput(kind, { clientX: x, clientY: y, ...buttons, ...keys });
+  } finally {
+    gate = undefined;
+  }
+}
+const no: Gate = () => false;
+/** Set :hover and :active. A prevented press does nothing else. */
+const press = (contact: Contact) => drive("down", contact, no);
+/** The press must not count as a click before the tap, so another place gets one. */
+function release(contact: Contact): void {
+  const away = { ...contact, x: -100, y: -100 };
+  drive("down", away, no);
+  drive("cancel", away, no);
 }
 
 const event = new Float64Array(5);
@@ -411,6 +467,7 @@ export function cancelTouches(): void {
 /** Give touches to this page, and pointer capture to its elements. */
 export function openTouches(document: DomDocument, window: Target): void {
   page = { document: document as DomDocument & Target, window };
+  guard();
   const find = (id: number) => [...contacts.values()].find((contact) => contact.id === id);
   Object.assign(DomElement.prototype, {
     setPointerCapture(this: DomElement, id: number) {

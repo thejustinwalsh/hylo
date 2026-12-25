@@ -2,6 +2,7 @@
 // The clock moves 1/60 s for each drawn frame and the random
 // numbers are seeded, so Bun and Hermes must draw the same pixels.
 import { readTexture } from "../../../webgpu/binding.ts";
+import type { Recording } from "../../../../bundler/src/recordings.ts";
 import type { NativeDevice, NativeTexture } from "../../../webgpu/types/wgpu-bun";
 import { openPage } from "../../../blitz-dom/page.ts";
 import { provideWgpuInternals } from "../../../webgpu/wgpu-internals.ts";
@@ -12,6 +13,8 @@ import {
 } from "wgpu-bun/src/desc/pipeline.ts";
 
 interface Setup {
+  precache?: Recording;
+  splash?: string;
   html: string;
   /** The folder's files, by name. */
   drawings: Record<string, string>;
@@ -64,7 +67,9 @@ const slowest: { frame: number; from: number; ms: number }[] = [];
 let hud: string | undefined;
 let reading: Promise<void> | undefined;
 
-const { run } = openPage({
+const { run, splash } = openPage({
+  // The other runs have no window for it, and count their frames.
+  ...(live === "window" && { precache: page.gameSetup.precache, splash: page.gameSetup.splash }),
   title: "Match-3D",
   html,
   baseUrl: "file:///app/index.html",
@@ -124,6 +129,7 @@ if (live) {
 Object.assign(globalThis, { window: globalThis, self: globalThis });
 delete page.AudioContext;
 delete page.webkitAudioContext;
+await splash();
 // @ts-expect-error bundle.ts gets the page's script by this name.
 await import("game");
 console.log("the game's script ran");
@@ -131,7 +137,8 @@ const report = await run();
 const snapshot = page.__game()?.snapshot();
 console.log("game:", JSON.stringify(snapshot));
 console.log("text:", hud);
-const { target, presented, fps, frameMs, gameMs, errors } = report;
+const { target, presented, fps, frameMs, gameMs, errors, splash: loading } = report;
+if (loading) console.log("splash:", JSON.stringify(loading));
 if (live) console.log(JSON.stringify({ target, presented, fps, frameMs, gameMs, startMs }));
 if (live) console.log("TIMES " + JSON.stringify(times));
 slowest.sort((a, b) => b.ms - a.ms);

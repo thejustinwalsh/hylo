@@ -39,6 +39,38 @@ static UIEdgeInsets margins(UIWindow *native) {
 }
 static CGRect place(UIWindow *native) { return UIEdgeInsetsInsetRect(native.bounds, margins(native)); }
 
+/** SDL moves its view when the keyboard opens. That view is the page's, which has its own
+ *  place, so the shift is made here: the text field ends just above the keyboard. */
+static CGFloat keyboard; // its height
+static CGRect field;
+static CGFloat shift(UIWindow *native) {
+  if (!keyboard || !field.size.height) return 0;
+  CGFloat over = CGRectGetMaxY(field) + 10 - (native.bounds.size.height - keyboard);
+  return MAX(0, MIN(over, keyboard));
+}
+static void follow_keyboard(SDL_Window *window, void *metal) {
+  static bool follows;
+  if (follows) return;
+  follows = true;
+  // SDL's observer is older, so it has set the view's frame when this one runs.
+  [NSNotificationCenter.defaultCenter
+      addObserverForName:UIKeyboardWillChangeFrameNotification
+                  object:nil
+                   queue:nil
+              usingBlock:^(NSNotification *event) {
+                CGRect frame = [event.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+                keyboard = MAX(0, of(window).bounds.size.height - frame.origin.y);
+              }];
+  for (NSNotificationName name in @[ UIKeyboardWillShowNotification, UIKeyboardWillHideNotification ])
+    [NSNotificationCenter.defaultCenter addObserverForName:name
+                                                    object:nil
+                                                     queue:nil
+                                                usingBlock:^(NSNotification *event) {
+                                                  if (name == UIKeyboardWillHideNotification) keyboard = 0;
+                                                  hylo_phone_place(window, metal);
+                                                }];
+}
+
 void hylo_phone_place(SDL_Window *window, void *metal) {
   UIView *view = (__bridge UIView *)metal;
   UIWindow *native = of(window);
@@ -47,7 +79,8 @@ void hylo_phone_place(SDL_Window *window, void *metal) {
   native.backgroundColor = view.superview.backgroundColor =
       [UIColor colorWithRed:(around >> 16 & 255) / 255. green:(around >> 8 & 255) / 255.
                        blue:(around & 255) / 255. alpha:1];
-  CGRect frame = place(native);
+  follow_keyboard(window, metal);
+  CGRect frame = CGRectOffset(place(native), 0, -shift(native));
   if (!CGRectEqualToRect(view.frame, frame)) view.frame = frame;
 }
 
@@ -72,6 +105,12 @@ void hylo_phone_touch_point(SDL_Window *window, void *metal, float *x, float *y)
   (void)metal;
   *x = (float)(*x * size.width);
   *y = (float)(*y * size.height);
+}
+
+void hylo_phone_text_rect(SDL_Window *window, SDL_Rect *area) {
+  CGPoint page = place(of(window)).origin;
+  area->x += (int)page.x, area->y += (int)page.y;
+  field = CGRectMake(area->x, area->y, area->w, area->h);
 }
 
 void hylo_phone_insets(SDL_Window *window, float *out) {

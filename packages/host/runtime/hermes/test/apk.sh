@@ -25,7 +25,8 @@ javac -nowarn -source 11 -target 11 -cp "$platform:$gpu/sdl/classes.jar" -d "$ap
 strip=$(ls -d "$sdk"/ndk/28.*/toolchains/llvm/prebuilt/*/bin/llvm-strip | head -1)
 "$strip" -o "$libraries/libmain.so" "$to/lib$1.so"
 for name in ${HYLO_ONE_WGPU:-blitz_dom} audio; do
-  [ "$name" != 1 ] || continue
+  # A library of an earlier build stays in the folder.
+  [ "$name" != 1 ] || { rm -f "$libraries/libhylo_blitz_dom.so"; continue; }
   "$strip" -o "$libraries/libhylo_$name.so" "$root/.reports/blitz/android/libhylo_$name.so"
 done
 [ -z "${HYLO_TEST_LIBRARY:-}" ] || "$strip" -o "$libraries/$(basename "$HYLO_TEST_LIBRARY")" "$HYLO_TEST_LIBRARY"

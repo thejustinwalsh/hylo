@@ -2,7 +2,8 @@
 # ios-touch.sh <video.mp4> [seconds]: plays the play app (HYLO_STAY=1 ios.sh play ...) with
 # touches of a UI test, in the running simulator that HYLO_SIMULATOR names, and records the
 # screen meanwhile. It fails without a match. HYLO_COMMANDS is a file with lines for
-# ios/Touches.swift to do in place of the game. Needs xcodegen.
+# ios/Touches.swift to do in place of the game, and
+# HYLO_APP is the name of another app. Needs xcodegen.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../../.." && pwd)
@@ -24,7 +25,7 @@ fi
 folder=$(mktemp -d /tmp/hylo-touch.XXXXXX)
 touches="$folder/touches.txt"
 : >"$touches"
-TEST_RUNNER_HYLO_APP=dev.hylo.hermes.test.play TEST_RUNNER_HYLO_TOUCHES="$touches" \
+TEST_RUNNER_HYLO_APP="dev.hylo.hermes.test.${HYLO_APP:-play}" TEST_RUNNER_HYLO_TOUCHES="$touches" \
   xcodebuild test-without-building -xctestrun "$(ls "$build"/dd/Build/Products/*.xctestrun | head -1)" \
   -destination "id=$HYLO_SIMULATOR" >"$build/test.log" 2>&1 &
 test=$!

@@ -3,12 +3,12 @@
 // A Hermes app links its C functions, so there is no library to open: the build
 // makes one checked call for each function of the tables (hermes/externs.ts).
 import type { Pointer } from "bun:ffi";
-import { CString, dlopen, ptr, toArrayBuffer } from "./hermes/bun-ffi.ts";
+import { CString, dlopen, JSCallback, ptr, toArrayBuffer } from "./hermes/bun-ffi.ts";
 import { native } from "./hermes/native.ts";
 import type { NativeType, Symbols } from "./symbols.ts";
 
 export type { Pointer };
-export { CString, ptr, toArrayBuffer };
+export { CString, JSCallback, ptr, toArrayBuffer };
 export const availableParallelism = native.parallelism;
 
 interface Results {

@@ -24,10 +24,11 @@ const steps = {
   hide: new Set<Step>(),
   save: new Set<Step>(),
   show: new Set<Step>(),
+  tap: new Set<Step>(),
 };
 /**
  * Run `step` before each frame, when the app leaves the screen, then to save what
- * the page has, or when the app is back. The system can end the app after "save".
+ * the page has, when the app is back, or after a tap. The system can end the app after "save".
  */
 export function on(when: keyof typeof steps, step: Step): void {
   steps[when].add(step);

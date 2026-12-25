@@ -90,11 +90,13 @@ export class JSCallback {
   ptr: number | null;
   readonly threadsafe = false;
   readonly #signature: string;
-  constructor(call: (...args: never[]) => void, type: Table[string] & { threadsafe?: boolean }) {
+  constructor(call: (...args: never[]) => unknown, type: Table[string] & { threadsafe?: boolean }) {
     const { args = [], returns = "void" } = type;
-    if (returns !== "void" || type.threadsafe)
-      throw new TypeError("A JSCallback on Hermes returns nothing and is not threadsafe");
-    this.#signature = args.join(",");
+    if ((returns !== "void" && returns !== "bool") || type.threadsafe)
+      throw new TypeError(
+        "A JSCallback on Hermes returns nothing or a bool, and is not threadsafe",
+      );
+    this.#signature = args.join(",") + (returns === "bool" ? ":bool" : "");
     this.ptr = native.callback(this.#signature, call);
   }
   close(): void {

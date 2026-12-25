@@ -2,6 +2,7 @@
 // gameSetup.seconds. It says where the buttons are and what the game's board has,
 // for play-touch.ts, and which events the page got.
 import { openPage } from "../../../blitz-dom/page.ts";
+import type { Recording } from "../../../../bundler/src/recordings.ts";
 import type { Display } from "../phone/manifest.ts";
 import type { PhonePageOptions } from "../phone/page.ts";
 import { provideWgpuInternals } from "../../../webgpu/wgpu-internals.ts";
@@ -17,18 +18,32 @@ const page = globalThis as unknown as Record<string, any> & {
     html: string;
     drawings: Record<string, string>;
     display: Display;
+    safeArea?: boolean;
+    precache?: Recording;
+    splash?: string;
     seconds?: number;
     /** "muted" plays on the device without a sound, and measures what would be heard. */
     sound?: "device" | "muted";
   };
 };
-const { html, drawings, display, seconds = 600 } = page.gameSetup;
+const {
+  html,
+  drawings,
+  display,
+  safeArea,
+  precache,
+  splash: splashPage,
+  seconds = 600,
+} = page.gameSetup;
 provideWgpuInternals({ Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor });
 
-const { run } = openPage({
+const { run, splash } = openPage({
   title: "Match-3D",
   html,
   display,
+  safeArea,
+  precache,
+  splash: splashPage,
   baseUrl: "file:///app/index.html",
   storage: dataFolder("play") + "/storage.json",
   seconds,
@@ -99,6 +114,8 @@ const count = () => {
 };
 page.requestAnimationFrame(count);
 
+await splash();
+console.log(`the splash page's work took ${Math.round(performance.now())} ms from the start`);
 // @ts-expect-error bundle.ts gets the page's script by this name.
 await import("game");
 console.log("the game's script ran");
