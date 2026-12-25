@@ -101,11 +101,14 @@ export function setTurn(turn: () => number): void {
   globalThis.hyloTurn = turn;
 }
 const ends: (() => void)[] = [];
-/** Runs when the page ends and the program goes on, for what the system holds. No script runs after it. */
+/**
+ * Runs when the page ends and the program goes on, for what the system holds. No script runs after
+ * it. The last one that was added runs first, because it can still need the ones before.
+ */
 export function onEnd(step: () => void): void {
   ends.push(step);
   globalThis.hyloEnd ??= () => {
-    for (const each of ends)
+    for (const each of ends.reverse())
       try {
         each();
       } catch (error) {
