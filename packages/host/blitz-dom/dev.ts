@@ -11,6 +11,7 @@ import { builtins } from "../workers/builtins.ts";
 import "../workers/embind.ts";
 import { installWorkers } from "../workers/worker.ts";
 import { serveModules, withMeta } from "./dev-modules.ts";
+import { withBaseStyles } from "./inline-page.ts";
 import { openPage } from "./page.ts";
 import "../webgpu/wgpu-source.ts";
 import { quit } from "./quit.ts";
@@ -108,7 +109,7 @@ for (const [all, open, css] of [...html.matchAll(/(<style\b[^>]*>)([^]*?)<\/styl
 
 const { run } = openPage({
   title: /<title>([^<]*)/i.exec(source)?.[1]?.trim() || "Hylo",
-  html,
+  html: withBaseStyles(html),
   baseUrl: base.href,
   dev: {
     documentUrl: pathToFileURL(join(folder, "index.html")).href,
@@ -135,13 +136,16 @@ Object.assign(globalThis, {
 const workerModule = new URL("../workers/dev-worker.ts", import.meta.url).href;
 Object.assign(globalThis.window, builtins);
 installWorkers({ href: base.href, base: base.href, module: () => workerModule });
-try {
-  for (const script of scripts)
-    await import("vite:" + new URL(script, base).href.slice(base.origin.length));
-  send({ type: "loaded" });
-} catch (error) {
-  console.error(error);
-  send({ type: "failed" });
-}
-await run();
+await run([
+  async () => {
+    try {
+      for (const script of scripts)
+        await import("vite:" + new URL(script, base).href.slice(base.origin.length));
+      send({ type: "loaded" });
+    } catch (error) {
+      console.error(error);
+      send({ type: "failed" });
+    }
+  },
+]);
 quit(0);

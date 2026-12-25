@@ -65,7 +65,6 @@ Object.assign(globalThis, {
   top: globalThis,
   frames: globalThis,
 });
-for (const script of scripts) await import(script);
-const report = await run();
+const report = await run(scripts.map((script) => () => import(script)));
 console.log(JSON.stringify(report));
 quit(report.errors.length ? 1 : 0);

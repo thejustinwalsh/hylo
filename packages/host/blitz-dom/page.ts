@@ -25,6 +25,7 @@ import { AudioElement, newAudio, setAudioContext, supportMediaElements } from ".
 import { bitmapFactory, ImageBitmap, ImageData } from "./images.ts";
 import { CanvasElement, ImageElement, newImage, setMeasurements } from "./media.ts";
 import { checkSizes, MutationObserver, ResizeObserver } from "./observers.ts";
+import { type CanvasBox, canvasBox } from "./canvas-box.ts";
 import { Overlay } from "./overlay.ts";
 import { recordShaders } from "./record-shaders.ts";
 import type { Recorder } from "./record.ts";
@@ -163,7 +164,15 @@ export function openPage(options: PageOptions) {
   });
   // A recording has to see each pipeline, in the order in which the page makes them.
   if (!options.shaders?.record && !options.recordPipelines) installAsyncPipelines();
-  patchWgpuBun(options.drawing);
+  patchWgpuBun(
+    options.drawing,
+    (error) => report(error),
+    (device, message) => {
+      const pages = device === host.device;
+      if (pages) fail(message);
+      return pages;
+    },
+  );
   setMeasurements(() => options.drawing("text.json"));
   const saveShaders = shaders && options.shaders?.record ? recordShaders() : undefined;
   const pipelines = options.recordPipelines ? recordPipelines(options.recordPipelines) : undefined;
@@ -215,6 +224,14 @@ export function openPage(options: PageOptions) {
         globals.GPUTextureUsage.TEXTURE_BINDING,
     });
   };
+  /** Where the canvas's picture goes, or undefined for the whole window. */
+  let box: CanvasBox | undefined;
+  /** The box can only change with the document. */
+  const locate = () => {
+    const { pixelWidth, pixelHeight } = host.metrics;
+    box = presenting && canvasBox(presenting, { width: pixelWidth, height: pixelHeight }, scale());
+  };
+  const background = () => pageColor(document);
   function windowContext(canvas: CanvasElement) {
     if (presenting && presenting !== canvas)
       throw new Error("The window presents one WebGPU canvas");
@@ -247,7 +264,7 @@ export function openPage(options: PageOptions) {
         const height = Math.max(1, Math.floor(canvas.height));
         const { pixelWidth, pixelHeight } = host.metrics;
         const fits = width === pixelWidth && height === pixelHeight;
-        direct = onscreen && !own && fits && host.context.prepareFrame();
+        direct = onscreen && !own && fits && !box && host.context.prepareFrame();
         if (direct) return host.context.getCurrentTexture();
         // The page's own device draws to it, also while the host's shows the document.
         const shown = own;
@@ -438,22 +455,27 @@ export function openPage(options: PageOptions) {
     type Target = ReturnType<typeof host.context.getCurrentTexture>;
     let texture = drawable ? host.context.getCurrentTexture() : (spare as unknown as Target);
     const start = performance.now();
+    const layers = document.paint(start);
+    if (layers) locate();
     if (!direct && spare) {
       const { pixelWidth, pixelHeight } = host.metrics;
-      const fits = spare.width === pixelWidth && spare.height === pixelHeight;
+      const fits = !box && spare.width === pixelWidth && spare.height === pixelHeight;
       if (!drawable && !fits)
         texture = (composed = textureOf(
           composed,
           pixelWidth,
           pixelHeight,
         )) as unknown as Target;
-      if (drawable || !fits) overlay.stretch(spare, texture as unknown as GPUTexture);
+      if (drawable || !fits) 
+        overlay.stretch(spare, texture as unknown as GPUTexture, box, background);
     }
     if (direct) {
       kept = textureOf(kept, texture.width, texture.height);
       overlay.copy(texture as unknown as GPUTexture, kept);
+      // The page drew over the whole window before its canvas got another box.
+      if (box) overlay.stretch(kept, texture as unknown as GPUTexture, box, background);
     }
-    if (overlay.draw(document, start, texture)) frames.painted++;
+    if (overlay.draw(document, start, texture, false, layers)) frames.painted++;
     frames.paint += performance.now() - start;
     recorder?.capture(host.device!, texture);
     if (drawable) host.context.presentFrame();
@@ -468,6 +490,7 @@ export function openPage(options: PageOptions) {
     const start = performance.now();
     const layers = document.paint(start);
     if (!layers) return;
+    locate();
     const { pixelWidth, pixelHeight } = host.metrics;
     let drawable = onscreen && host.context.prepareFrame();
     let texture = drawable ? host.context.getCurrentTexture() : undefined;
@@ -479,7 +502,7 @@ export function openPage(options: PageOptions) {
     }
     texture ??= (composed = textureOf(composed, pixelWidth, pixelHeight)) as unknown as typeof texture;
     const picture = own ? undefined : direct ? kept : spare;
-    if (picture) overlay.stretch(picture, texture as unknown as GPUTexture);
+    if (picture) overlay.stretch(picture, texture as unknown as GPUTexture, box, background);
     const changed = overlay.draw(document, start, texture!, !picture && pageColor(document), layers);
     if (changed) frames.painted++;
     frames.paint += performance.now() - start;
@@ -589,6 +612,16 @@ export function openPage(options: PageOptions) {
   }
   setAudioContext(trace ? TracedAudio : Context);
   supportMediaElements(audio.AudioContext as unknown as { prototype: object });
+  // A script can wait for a frame before it ends, or for the whole game.
+  let loaded = false;
+  const { raf } = host.platform;
+  const requestFrame = raf.requestAnimationFrame;
+  const frameAsked = new Promise<void>((resolve) => {
+    raf.requestAnimationFrame = (callback) => {
+      resolve();
+      return requestFrame(callback);
+    };
+  });
   const session = install(host.platform, {
     ...host.optional,
     audio: { ...audio, AudioContext: trace ? TracedAudio : Context },
@@ -686,7 +719,8 @@ export function openPage(options: PageOptions) {
       // Some pages draw only when something changes.
       if (drawn && performance.now() - drawnAt > 500) break;
       // As in browsers, a page can show itself before it has a canvas, as for a menu.
-      if (!drawn && !surface && performance.now() - started > 1000 && hasContent(document)) {
+      const patience = loaded ? 1000 : 5000;
+      if (!drawn && !surface && performance.now() - started > patience && hasContent(document)) {
         await enterOwnDevice();
         break;
       }
@@ -716,12 +750,26 @@ export function openPage(options: PageOptions) {
     document.resize(host.metrics.pixelWidth, host.metrics.pixelHeight, scale());
   }
 
-  async function run() {
+  /** Run the page's scripts in order, and its frames once a script asks for one. */
+  async function run(scripts: (() => Promise<unknown>)[]) {
+    let running = false;
+    const loading = (async () => {
+      for (const script of scripts)
+        try {
+          await script();
+        } catch (error) {
+          if (options.stopOnError && !running) throw error;
+          // As in browsers, the next script still runs.
+          fail(Bun.inspect(error));
+        }
+      loaded = true;
+    })();
+    await Promise.race([loading, frameAsked]);
+    running = true;
     // Finding an element of the page starts its sound.
     document.query("audio[autoplay]");
     await firstFrames();
     Object.assign(frames, { count: 0, painted: 0, paint: 0, script: 0 });
-    if (host.device) host.device.onuncapturederror = (event) => fail(event.error.message);
     recorder = options.createRecorder?.(host.metrics);
 
     const started = performance.now();
@@ -827,14 +875,5 @@ export function openPage(options: PageOptions) {
     document.close();
     return report;
   }
-  /** Run a script of the page. As in browsers, the others run after one that fails. */
-  async function load(script: () => Promise<unknown>) {
-    try {
-      await script();
-    } catch (error) {
-      if (options.stopOnError) throw error;
-      fail(Bun.inspect(error));
-    }
-  }
-  return { splash: showSplash, load, run };
+  return { splash: showSplash, run };
 }

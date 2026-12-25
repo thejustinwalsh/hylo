@@ -134,8 +134,9 @@ const page = openPage({
 ${usesWorkers ? "installWorkers({ href: baseUrl, base: baseUrl, module: (href) => moduleOf(href, baseUrl) });" : ""}
 Object.assign(globalThis.window, builtins);
 await page.splash();
-${scripts.map((script) => `await page.load(() => import(${specifier(script)}));`).join("\n")}
-const report = await page.run();
+const report = await page.run([
+${scripts.map((script) => `  () => import(${specifier(script)}),`).join("\n")}
+]);
 if (seconds || record || pipelines || ${!!play}) console.log(JSON.stringify(report));
 quit(stopOnError && report.errors.length ? 1 : 0);
 `;

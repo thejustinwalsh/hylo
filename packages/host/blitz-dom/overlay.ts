@@ -1,4 +1,5 @@
 import type { NativeDevice, NativeTexture } from "../webgpu/types/wgpu-bun";
+import type { CanvasBox } from "./canvas-box.ts";
 import type { Backdrop, DomDocument } from "./dom.ts";
 
 const shader = `
@@ -10,17 +11,18 @@ const shader = `
   return textureLoad(page, vec2u(at.xy), 0);
 }`;
 
-// Fills the target with a picture of another size, as a page's canvas fills its box.
+// Fills the viewport with a part of a picture, as a page's canvas fills its box.
 const stretch = `
 @group(0) @binding(0) var picture: texture_2d<f32>;
-@group(0) @binding(1) var smooth_edges: sampler;
+@group(0) @binding(1) var edges: sampler;
+@group(0) @binding(2) var<uniform> part: vec4f;
 struct Corner { @builtin(position) at: vec4f, @location(0) uv: vec2f }
 @vertex fn vertex(@builtin(vertex_index) i: u32) -> Corner {
   let uv = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
-  return Corner(vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv);
+  return Corner(vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), part.xy + uv * part.zw);
 }
 @fragment fn fragment(corner: Corner) -> @location(0) vec4f {
-  return textureSampleLevel(picture, smooth_edges, corner.uv, 0.0);
+  return textureSampleLevel(picture, edges, corner.uv, 0.0);
 }`;
 
 // Reads `step` x `step` texels for each pixel.
@@ -117,7 +119,13 @@ export class Overlay {
   #format: GPUTextureFormat;
   #pipeline: GPURenderPipeline;
   #filters?: Pipelines;
-  #stretch?: { pipeline: GPURenderPipeline; from?: GPUTexture; group?: GPUBindGroup };
+  #stretch?: {
+    pipeline: GPURenderPipeline;
+    part: GPUBuffer;
+    from?: GPUTexture;
+    sharp?: boolean;
+    group?: GPUBindGroup;
+  };
   #pixels = new Uint8Array(0);
   /** The document that paints straight into the textures of the layers. */
   #document?: DomDocument;
@@ -166,30 +174,67 @@ export class Overlay {
     this.#device.queue.submit([encoder.finish()]);
   }
 
-  /** Draw `from`, which needs the TEXTURE_BINDING usage, over the whole of `to`. */
-  stretch(from: GPUTexture, to: GPUTexture): void {
+  /**
+   * Draw `from`, which needs the TEXTURE_BINDING usage, over `to` or in a box of it. The rest
+   * gets the color `clear`.
+   */
+  stretch(from: GPUTexture, to: GPUTexture, box?: CanvasBox, clear?: () => GPUColorDict): void {
     const device = this.#device;
-    const own = (this.#stretch ??= { pipeline: this.#makePipeline(stretch, this.#format) });
-    if (own.from !== from) {
+    const own = (this.#stretch ??= {
+      pipeline: this.#makePipeline(stretch, this.#format),
+      part: device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      }),
+    });
+    const sharp = box?.sharp ?? false;
+    if (own.from !== from || own.sharp !== sharp) {
       own.from = from;
+      own.sharp = sharp;
+      const filter = sharp ? "nearest" : "linear";
       own.group = device.createBindGroup({
         layout: own.pipeline.getBindGroupLayout(0),
         entries: [
           { binding: 0, resource: from.createView() },
-          {
-            binding: 1,
-            resource: device.createSampler({ minFilter: "linear", magFilter: "linear" }),
-          },
+          { binding: 1, resource: device.createSampler({ minFilter: filter, magFilter: filter }) },
+          { binding: 2, resource: { buffer: own.part } },
         ],
       });
     }
+    const [width, height] = box ? [box.right - box.left, box.bottom - box.top] : [to.width, to.height];
+    const { picture } = box ?? {};
+    device.queue.writeBuffer(
+      own.part,
+      0,
+      new Float32Array(
+        picture
+          ? [
+              (box!.left - picture.left) / picture.width,
+              (box!.top - picture.top) / picture.height,
+              width / picture.width,
+              height / picture.height,
+            ]
+          : [0, 0, 1, 1],
+      ),
+    );
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({
-      colorAttachments: [{ view: to.createView(), loadOp: "clear", storeOp: "store" }],
+      colorAttachments: [
+        {
+          view: to.createView(),
+          loadOp: "clear",
+          storeOp: "store",
+          ...(box && clear && { clearValue: clear() }),
+        },
+      ],
     });
-    pass.setPipeline(own.pipeline);
-    pass.setBindGroup(0, own.group!);
-    pass.draw(3);
+    // The box can be out of the window, or have no size.
+    if (width > 0 && height > 0) {
+      pass.setPipeline(own.pipeline);
+      pass.setBindGroup(0, own.group!);
+      if (box) pass.setViewport(box.left, box.top, width, height, 0, 1);
+      pass.draw(3);
+    }
     pass.end();
     device.queue.submit([encoder.finish()]);
   }
