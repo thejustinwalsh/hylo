@@ -2,6 +2,8 @@
 // events for an app that leaves the screen and returns.
 import { DomElement, DomNode, type DomDocument } from "../../../blitz-dom/dom.ts";
 import { openPage as open, type PageOptions } from "../../../blitz-dom/page.ts";
+import { CSSStyleDeclaration } from "../../../blitz-dom/style-declaration.ts";
+import { CssSheet } from "../../../blitz-dom/style-sheets.ts";
 import { on, phone, safeArea } from "./app.ts";
 import { nativeWindow } from "./host.ts";
 import { openKeyboard } from "./keyboard.ts";
@@ -45,6 +47,22 @@ function openingColor({ splash, html }: PhonePageOptions): number {
 
 /** CSS that a script writes gets the same variables. */
 function rewriteScripts(): void {
+  const style = CSSStyleDeclaration.prototype;
+  const { setProperty } = style;
+  style.setProperty = function (name, value, priority) {
+    setProperty.call(this, name, typeof value === "string" ? useVariables(value) : value, priority);
+  };
+  const text = Object.getOwnPropertyDescriptor(style, "cssText")!;
+  Object.defineProperty(style, "cssText", {
+    ...text,
+    set(css: unknown) {
+      text.set!.call(this, useVariables(String(css)));
+    },
+  });
+  const { insertRule } = CssSheet.prototype;
+  CssSheet.prototype.insertRule = function (css, index) {
+    return insertRule.call(this, useVariables(String(css)), index);
+  };
   const { setAttribute } = DomElement.prototype;
   DomElement.prototype.setAttribute = function (name: string, value: string) {
     if (name === "style") value = useVariables(String(value));
@@ -101,8 +119,14 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
   updateArea();
   on("frame", updateArea);
 
-  const media = createMatchMedia(window, display);
+  const media = createMatchMedia(window, display, (feature) => document.media(feature)[1]);
   window.addEventListener("resize", media.resized);
+  let { dark } = document;
+  on("frame", () => {
+    if (dark === document.dark) return;
+    dark = document.dark;
+    media.resized();
+  });
   for (const target of [globalThis, window] as unknown as Record<string, unknown>[]) {
     target.matchMedia = media.matchMedia;
     // Libraries look for the name to see whether there is a touch screen.

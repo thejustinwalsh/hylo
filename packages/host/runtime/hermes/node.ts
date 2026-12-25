@@ -74,6 +74,13 @@ export const mkdirSync = (path: string) => done("make the folder", path, native.
 export const renameSync = (from: string, to: string) =>
   done("rename", from, native.rename(from, to));
 export const readdirSync = none("fs.readdirSync");
+export const statSync = none("fs.statSync");
+export const rmSync = none("fs.rmSync");
+export function mkdtempSync(start: string): string {
+  const path = start + Math.random().toString(36).slice(2);
+  mkdirSync(path);
+  return path;
+}
 // node:zlib
 export const deflateSync = none("zlib.deflateSync");
 // node:crypto
@@ -81,6 +88,8 @@ export const createHash = none("crypto.createHash");
 // node:os
 export const EOL = "\n";
 export const homedir = () => native.env("HOME") ?? "/";
+/** For input.sh. An app on a phone has no `/tmp`. */
+export const tmpdir = () => native.dataFolder() || "/tmp";
 /** blitz-dom/quit.ts. An app on a phone ends when the system ends it. */
 export function quit(code: number): never {
   setExitCode(code);
@@ -98,4 +107,6 @@ export const resolve = (...paths: string[]) => {
   return "/" + parts.join("/");
 };
 export const join = resolve;
+export const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+export const relative = none("path.relative");
 export default { dirname, join, resolve };
