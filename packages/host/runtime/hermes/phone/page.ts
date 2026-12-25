@@ -103,15 +103,7 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
 
   const media = createMatchMedia(window, display);
   window.addEventListener("resize", media.resized);
-  // webgpu/host.ts only has a stub that throws.
-  function Image(width?: number, height?: number) {
-    const image = document.createElement("img");
-    if (width !== undefined) image.setAttribute("width", String(width));
-    if (height !== undefined) image.setAttribute("height", String(height));
-    return image;
-  }
   for (const target of [globalThis, window] as unknown as Record<string, unknown>[]) {
-    target.Image = Image;
     target.matchMedia = media.matchMedia;
     // Libraries look for the name to see whether there is a touch screen.
     target.ontouchstart = null;

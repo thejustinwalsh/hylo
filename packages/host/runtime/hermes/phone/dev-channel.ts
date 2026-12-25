@@ -1,5 +1,7 @@
 // The app's end of the connection to `hylo dev`: modules, files, the page's WebSocket and
 // messages for the terminal. packages/bundler/src/phone-dev.ts is the other end.
+// Not ./browser-state.ts, which needs the app: a worker uses this file too.
+import { dataFolder } from "../../../blitz-dom/browser-state.ts";
 import { native } from "../native.ts";
 import { bytesOf } from "../apis/blob.ts";
 import { requestBody, Response, setNetwork } from "../apis/fetch.ts";
@@ -125,12 +127,19 @@ export function shareTexts(): void {
   });
 }
 
+/** Where the app keeps the document of the dev server. phone-compile.ts writes hyloDevApp. */
+export const devFolder = (): string =>
+  dataFolder((globalThis as unknown as { hyloDevApp: { id: string } }).hyloDevApp.id) + "/dev";
+
 /** Requests to the dev server go through the connection. */
 export function useNetwork(base: string): void {
   const { origin } = new URL(base);
+  // The document is in a folder of the phone, and so is what the page finds from document.baseURI.
+  const own = `file://${encodeURI(devFolder())}/`;
   setNetwork((request) => {
-    if (new URL(request.url).origin !== origin) return undefined;
-    const { url, method, headers } = request;
+    const { method, headers } = request;
+    const url = request.url.startsWith(own) ? base + request.url.slice(own.length) : request.url;
+    if (new URL(url).origin !== origin) return undefined;
     return ask(
       { type: "fetch", id: nextId++, url, method, headers: [...headers] },
       requestBody(request) ?? undefined,

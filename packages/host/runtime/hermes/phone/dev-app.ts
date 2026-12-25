@@ -10,9 +10,9 @@ import { builtins } from "../../../workers/builtins.ts";
 import "../../../workers/embind.ts";
 import { installWorkers } from "../../../workers/worker.ts";
 import { native } from "../native.ts";
-import { dataFolder } from "./browser-state.ts";
 import {
   connect,
+  devFolder,
   DevSocket,
   forwardConsole,
   shareTexts,
@@ -28,7 +28,7 @@ import { openPage } from "./page.ts";
 
 const start = (globalThis as unknown as { hyloDevApp: { id: string; display: Display } })
   .hyloDevApp;
-const folder = dataFolder(start.id) + "/dev";
+const folder = devFolder();
 const files = new Map<string, Uint8Array>();
 
 const clearError = () => document.getElementById("hylo-dev-error")?.remove();

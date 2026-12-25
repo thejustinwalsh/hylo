@@ -6,6 +6,18 @@ import { native, setExitCode } from "./native.ts";
 const system = native.system;
 export const linkedLibraries = { wgpu: "/linked/wgpu-native", shim: "/linked/wgpu-shim" };
 
+/** What blitz-dom/media.ts uses of a Buffer, for the images of `hylo dev`. */
+class Bytes extends Uint8Array {
+  override toString(encoding?: "base64"): string {
+    if (encoding !== "base64") return new TextDecoder().decode(this);
+    let text = "";
+    // An argument list has a limit.
+    for (let at = 0; at < this.length; at += 8192)
+      text += String.fromCharCode(...this.subarray(at, at + 8192));
+    return btoa(text);
+  }
+}
+
 Object.assign(globalThis, {
   process: {
     // browser-state.ts picks the folder of localStorage by it.
@@ -25,7 +37,8 @@ Object.assign(globalThis, {
   setImmediate,
   // native-window.ts makes a C string with it.
   Buffer: {
-    from: (text: string) => new TextEncoder().encode(text),
+    from: (source: string | Uint8Array) =>
+      typeof source === "string" ? new TextEncoder().encode(source) : new Bytes(source),
     // node-web-audio-api joins the channels of a ScriptProcessorNode with it.
     concat: (parts: Uint8Array[]) => {
       const all = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
