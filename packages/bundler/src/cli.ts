@@ -27,10 +27,11 @@ const usage = `Usage: hylo dev [folder] [--target ios|android] [--device name]
        hylo browser [--with-deps]
 
 hylo dev starts the game's Vite dev server and opens the game in a native window, with hot updates.
---target ios opens it in the iOS Simulator instead, and --target android on an emulator or on a phone with USB debugging.
-Each needs what hylo build needs for that target. --device is the simulator's name, or the serial that adb devices shows.
+--target ios opens the game in the iOS Simulator. Needs Xcode.
+--target android opens the game on an emulator, or on a phone with USB debugging. Needs the Android SDK and Java.
+--device chooses the simulator by its name, or the Android device by the serial that adb devices shows.
 Without it hylo takes the device that runs, or starts one.
-Chrome's DevTools connect to the app: open chrome://inspect in Chrome.
+On a phone or a simulator, Chrome's DevTools can debug the game: open chrome://inspect in Chrome.
 
 hylo build makes a native app folder from a Vite game, for the system that it runs on:
 macOS on arm64, Linux on x64 or arm64, or Windows on x64. The game's files don't change.
@@ -53,18 +54,21 @@ On a Linux machine without a GPU the build does not run the app, and packs the r
 --target builds a Linux app from any system, in a Docker container of that CPU. It needs the docker command, and
 works with a remote Docker through DOCKER_HOST. Run it in the game's folder and give paths from there.
 The container has no GPU, so the app is not run: the shaders come from the recordings in hylo-shaders/.
---target ios makes an app for the iOS Simulator, <name>.app, and needs Xcode. It cannot make one for a real iPhone yet.
---target android makes <name>.apk for phones with arm64 and Android 8 or newer. It needs the Android SDK and Java, and
-the NDK when the game has WebAssembly. Both need a Mac with Apple silicon, and the shaders come from hylo-shaders/ too.
+--target ios makes <name>.app for the iOS Simulator, not yet for a real iPhone. Needs Xcode.
+--target android makes <name>.apk for phones with arm64 and Android 8 or newer. Needs the Android SDK and Java, and
+the NDK when the game has WebAssembly.
+Both take the shaders from the recordings in hylo-shaders/. Both need a Mac with Apple silicon.
 For a phone, --app-id, --app-version, --icon, --title, --name, --out, --optimize, --splash and --no-scene-precache work as
 described here, and --info-plist adds to the iOS app's Info.plist. The page's web app manifest gives the orientation, and
 "display" says whether the system's bars show.
-On Android --sign is your keystore file, with its password in HYLO_KEYSTORE_PASSWORD. Without it a release has no
-signature, and a phone does not install it. The build never looks for a certificate or a key by itself.
+On Android --sign signs the app with the key in your keystore file. Needs its password in HYLO_KEYSTORE_PASSWORD, the
+key's in HYLO_KEY_PASSWORD when it is another one, and the key's name in HYLO_KEY_ALIAS when the file has several.
+Without --sign a release has no signature, and a phone does not install it. The build never looks for a key by itself.
 A release for a phone has no compiler for JavaScript, so eval and new Function throw there.
 --safe-area keeps the page clear of the camera cutout, also when it has viewport-fit=cover.
---dev makes a debug variant for any target except Linux from another system: readable code with source maps, and an app
-id that ends with .dev, so that it can be installed beside the release. On Android it is signed with a key for tests.
+--dev makes a debug variant: readable code with source maps, and an app id that ends with .dev, so that it can be
+installed beside the release. On Android it is signed with a key for tests. A Linux build with --target stops with an
+error, because its container makes releases only.
 --explain prints which parts of the runtime are kept, or where objects are allocated.
 
 hylo record opens the game to play, and keeps the shaders and pipelines it uses in hylo-shaders/.

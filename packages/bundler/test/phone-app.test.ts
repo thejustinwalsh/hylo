@@ -8,8 +8,11 @@ import { checkOutput } from "../src/output.ts";
 import {
   androidManifest,
   checkPhone,
+  chooseKey,
   documentFiles,
+  keysIn,
   makesCode,
+  partsOfDev,
   phoneId,
   versionCode,
 } from "../src/phone-app.ts";
@@ -181,4 +184,27 @@ test("sees scripts that make code from text", () => {
     expect(makesCode(script)).toBe(true);
   for (const script of ["a.eval(s)", "medieval(s)", "newFunction()", "function eval2(){}"])
     expect(makesCode(script)).toBe(false);
+});
+
+test("chooses a key only when there is no doubt", () => {
+  const list = `Keystore type: PKCS12
+
+Your keystore contains 3 entries
+
+upload, Dec 25, 2026, PrivateKeyEntry,
+Certificate fingerprint (SHA-256): 00:11
+root, Dec 25, 2026, trustedCertEntry,
+old, Dec 24, 2026, PrivateKeyEntry,
+`;
+  expect(keysIn(list)).toEqual(["upload", "old"]);
+  expect(chooseKey(["upload"])).toBe("upload");
+  expect(chooseKey(["upload", "old"], "OLD")).toBe("old");
+  expect(() => chooseKey(["upload", "old"])).toThrow("HYLO_KEY_ALIAS to one of: upload, old");
+  expect(() => chooseKey(["upload"], "x")).toThrow("no key x");
+  expect(() => chooseKey([])).toThrow("no private key");
+});
+
+test("finds the parts of a debug build in a program", () => {
+  expect(partsOfDev(Buffer.from("\0a release\0"))).toEqual([]);
+  expect(partsOfDev(Buffer.from("\0HYLO_DEV\0"))).toEqual(["the connection to hylo dev"]);
 });

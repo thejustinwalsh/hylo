@@ -48,7 +48,7 @@ export interface AppOptions {
      * HYLO_KEY_PASSWORD the key's when it is another one. Without it a release has no signature.
      */
     readonly keystore?: string;
-    /** The key in that file, when it has more than one. */
+    /** The key in that file, when it has more than one. HYLO_KEY_ALIAS names it too. */
     readonly keyAlias?: string;
   };
 }
