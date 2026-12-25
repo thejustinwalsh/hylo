@@ -1,6 +1,14 @@
 // The DOM interfaces a game uses, backed by a Blitz document. Blitz owns the
 // tree, styles and layout. These wrappers hold handles and event listeners.
-import { CString, dlopen, JSCallback, ptr, toArrayBuffer, type Pointer } from "bun:ffi";
+import {
+  CString,
+  JSCallback,
+  openLibrary,
+  ptr,
+  toArrayBuffer,
+  type Pointer,
+} from "../runtime/bun.ts";
+import { domSymbols } from "./dom-symbols.ts";
 import { domLibrary } from "../webgpu/host-paths.ts";
 import { asPointer } from "../webgpu/ffi-pointer.ts";
 import { existsSync } from "node:fs";
@@ -9,69 +17,7 @@ import type { MutationObserver, ResizeObserver } from "./observers.ts";
 import { eventClasses } from "./browser-state.ts";
 import type { UbEvent } from "ubrowser/core";
 
-const { symbols: native } = dlopen(
-  domLibrary,
-  {
-    dom_new: { args: ["ptr", "usize", "ptr", "usize", "u32", "u32", "f32"], returns: "ptr" },
-    dom_free: { args: ["ptr"], returns: "void" },
-    dom_release: { args: ["ptr", "u32"], returns: "void" },
-    dom_resize: { args: ["ptr", "u32", "u32", "f32"], returns: "void" },
-    dom_create_element: { args: ["ptr", "ptr", "usize"], returns: "u32" },
-    dom_create_text: { args: ["ptr", "ptr", "usize"], returns: "u32" },
-    dom_insert: { args: ["ptr", "u32", "u32", "u32"], returns: "void" },
-    dom_remove: { args: ["ptr", "u32"], returns: "void" },
-    dom_set_attribute: { args: ["ptr", "u32", "ptr", "usize", "ptr", "usize"], returns: "void" },
-    dom_remove_attribute: { args: ["ptr", "u32", "ptr", "usize"], returns: "void" },
-    dom_get_attribute: { args: ["ptr", "u32", "ptr", "usize", "ptr"], returns: "ptr" },
-    dom_tag: { args: ["ptr", "u32", "ptr"], returns: "ptr" },
-    dom_set_text: { args: ["ptr", "u32", "ptr", "usize"], returns: "void" },
-    dom_get_text: { args: ["ptr", "u32", "ptr"], returns: "ptr" },
-    dom_set_inner_html: { args: ["ptr", "u32", "ptr", "usize"], returns: "void" },
-    dom_parent: { args: ["ptr", "u32"], returns: "u32" },
-    dom_children: { args: ["ptr", "u32", "ptr", "usize"], returns: "usize" },
-    dom_query: { args: ["ptr", "u32", "ptr", "usize", "ptr", "usize"], returns: "usize" },
-    dom_computed: { args: ["ptr", "u32", "ptr", "usize", "ptr"], returns: "ptr" },
-    dom_matches: { args: ["ptr", "u32", "ptr", "usize"], returns: "i32" },
-    dom_clone: { args: ["ptr", "u32", "bool"], returns: "u32" },
-    dom_attribute_names: { args: ["ptr", "u32", "ptr"], returns: "ptr" },
-    dom_scroll: { args: ["ptr", "u32", "ptr"], returns: "void" },
-    dom_scroll_to: { args: ["ptr", "u32", "f64", "f64"], returns: "void" },
-    dom_hit: { args: ["ptr", "f32", "f32"], returns: "u32" },
-    dom_visible: { args: ["ptr", "u32", "u32"], returns: "bool" },
-    dom_rect: { args: ["ptr", "u32", "ptr"], returns: "void" },
-    dom_listen: { args: ["ptr", "ptr"], returns: "void" },
-    dom_pointer: {
-      args: ["ptr", "u32", "f32", "f32", "u32", "u32", "u32", "f64"],
-      returns: "void",
-    },
-    dom_wheel: { args: ["ptr", "f32", "f32", "f64", "f64", "u32", "f64"], returns: "void" },
-    dom_key: {
-      args: ["ptr", "ptr", "usize", "ptr", "usize", "ptr", "usize", "u32", "bool", "bool", "f64"],
-      returns: "void",
-    },
-    dom_text: { args: ["ptr", "ptr", "usize", "bool", "f64"], returns: "void" },
-    dom_click: { args: ["ptr", "u32", "f64"], returns: "void" },
-    dom_focus: { args: ["ptr", "u32"], returns: "void" },
-    dom_flush: { args: ["ptr"], returns: "void" },
-    dom_focused: { args: ["ptr"], returns: "u32" },
-    dom_typing: { args: ["ptr"], returns: "bool" },
-    dom_wants_paste: { args: ["ptr"], returns: "bool" },
-    dom_copied: { args: ["ptr", "ptr"], returns: "ptr" },
-    dom_capture: { args: ["ptr", "u32", "bool"], returns: "void" },
-    dom_has_capture: { args: ["ptr", "u32"], returns: "bool" },
-    dom_value: { args: ["ptr", "u32", "ptr"], returns: "ptr" },
-    dom_set_value: { args: ["ptr", "u32", "ptr", "usize"], returns: "void" },
-    dom_selection: { args: ["ptr", "u32", "ptr"], returns: "void" },
-    dom_select: { args: ["ptr", "u32", "u32", "u32"], returns: "void" },
-    dom_checked: { args: ["ptr", "u32"], returns: "i32" },
-    dom_set_checked: { args: ["ptr", "u32", "bool"], returns: "void" },
-    dom_cutout: { args: ["ptr", "u32"], returns: "void" },
-    image_decode: { args: ["ptr", "usize", "ptr"], returns: "ptr" },
-    image_free: { args: ["ptr", "usize"], returns: "void" },
-    dom_paint: { args: ["ptr", "f64"], returns: "u32" },
-    dom_layer: { args: ["ptr", "u32", "ptr", "ptr", "usize"], returns: "bool" },
-  },
-);
+const native = openLibrary(domLibrary, domSymbols);
 
 const encoder = new TextEncoder();
 const empty = new Uint8Array(1);

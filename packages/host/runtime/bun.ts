@@ -3,7 +3,7 @@
 import { dlopen, type FFIFunction } from "bun:ffi";
 import type { Symbols } from "./symbols.ts";
 
-export { ptr, type Pointer } from "bun:ffi";
+export { CString, JSCallback, ptr, toArrayBuffer, type Pointer } from "bun:ffi";
 export { availableParallelism } from "node:os";
 
 /** Load a library and return its functions, typed by the table. */

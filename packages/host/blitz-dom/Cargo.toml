@@ -30,6 +30,7 @@ wgpu_context = "=0.11.0"
 [patch.crates-io]
 blitz-dom = { path = "vendor/blitz-dom" }
 blitz-paint = { path = "vendor/blitz-paint" }
+parley_engine = { path = "vendor/parley_engine" }
 
 [profile.release]
 # A quarter smaller than without, and twice as long to build.

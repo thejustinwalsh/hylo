@@ -1,0 +1,52 @@
+diff -ru a/src/shape/shaper.rs b/src/shape/shaper.rs
+--- a/src/shape/shaper.rs
++++ b/src/shape/shaper.rs
+@@ -153,7 +153,12 @@
+                     .build()
+             },
+         );
+-        FontMetrics::from_harfrust_font(instance, font_size)
++        let mut metrics = FontMetrics::from_harfrust_font(instance, font_size);
++        if cfg!(target_os = "macos") && has_browser_ascent(font.data.as_ref(), font.index) {
++            let (ascent, descent) = (metrics.ascent.round(), metrics.descent.round());
++            metrics.ascent = ascent + ((ascent + descent) * 0.15).round();
++        }
++        metrics
+     }
+ 
+     /// Shape text into glyphs, overwriting `shaped_text`.
+@@ -541,4 +546,34 @@
+         options: &ShapeOptions<'_>,
+         cluster: &mut CharCluster,
+     ) -> Option<FontInstanceRef<'_>>;
++}
++
++/// Whether browsers on macOS add 15% to the ascent of this font, which brings its lines closer to
++/// those of Arial, Times New Roman and Courier New. See <https://crbug.com/445830>.
++fn has_browser_ascent(data: &[u8], index: u32) -> bool {
++    let family = family_name(data, index);
++    [&b"Times"[..], b"Helvetica", b"Courier"].iter().any(|name| {
++        family.is_some_and(|family| {
++            family == *name
++                // UTF-16, big endian
++                || (family.len() == name.len() * 2
++                    && family.chunks(2).zip(*name).all(|(unit, byte)| unit == [0, *byte]))
++        })
++    })
++}
++
++/// The bytes of the first family name (ID 1) in the font's `name` table.
++fn family_name(data: &[u8], index: u32) -> Option<&[u8]> {
++    let short = |at: usize| Some(u16::from_be_bytes(data.get(at..at + 2)?.try_into().ok()?) as usize);
++    let long = |at: usize| Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?) as usize);
++    let font = if data.starts_with(b"ttcf") { long(12 + index as usize * 4)? } else { 0 };
++    let record = (0..short(font + 4)?)
++        .map(|table| font + 12 + table * 16)
++        .find(|record| data.get(*record..record + 4) == Some(b"name"))?;
++    let table = long(record + 8)?;
++    let name = (0..short(table + 2)?)
++        .map(|name| table + 6 + name * 12)
++        .find(|name| short(name + 6) == Some(1))?;
++    let start = table + short(table + 4)? + short(name + 10)?;
++    data.get(start..start + short(name + 8)?)
+ }
