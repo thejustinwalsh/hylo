@@ -1,6 +1,5 @@
 // The page of a Vite dev server, as the app needs it: with its fonts and styles, and without its
 // scripts, which the app loads itself. The dev app of each system reads it through this.
-import { withBaseStyles } from "../../host/blitz-dom/inline-page.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { transformNativeCss } from "../../host/dom-composition/native-css.mjs";
@@ -99,12 +98,19 @@ export function servePage(base: URL, folder: string, network = fetch): PageServe
         else return tag;
         return "";
       });
+    // The page needs the rules that the transform adds, as for a dialog. withBaseStyles of
+    // blitz-dom/inline-page.ts does this in a build.
+    if (!/<style\b/i.test(html))
+      html = html.replace(
+        /^\s*(?:<!doctype[^>]*>\s*)?(?:<html\b[^>]*>\s*)?(?:<head\b[^>]*>)?/i,
+        (start) => start + "<style></style>",
+      );
     for (const [all, open, css] of [...html.matchAll(/(<style\b[^>]*>)([^]*?)<\/style>/gi)]) {
       const text = await stylesheet(css!, base.href);
       html = html.replace(all, () => `${open}${text}</style>`);
     }
     const title = /<title>([^<]*)/i.exec(source)?.[1]?.trim() || "Hylo";
-    return { title, html: withBaseStyles(html), scripts };
+    return { title, html, scripts };
   }
   return { page, load };
 }
