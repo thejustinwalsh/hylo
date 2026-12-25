@@ -20,6 +20,7 @@ import { checkSizes, MutationObserver, ResizeObserver } from "./observers.ts";
 import { Overlay } from "./overlay.ts";
 import { recordShaders } from "./record-shaders.ts";
 import type { Recorder } from "./record.ts";
+import { newOption } from "./select.ts";
 import { openSplash, type SplashReport } from "./splash.ts";
 import { GPUPipelineError, installAsyncPipelines } from "../webgpu/async-pipelines.ts";
 import { recordPipelines, replayPipelines } from "./pipeline-recorder.ts";
@@ -249,6 +250,9 @@ export function openPage(options: PageOptions) {
     HTMLElement: DomElement,
     HTMLCanvasElement: CanvasElement,
     HTMLImageElement: ImageElement,
+    Option: function (...values: [string?, string?, boolean?, boolean?]) {
+      return newOption(document, ...values);
+    },
     MutationObserver,
     ResizeObserver,
     getComputedStyle,

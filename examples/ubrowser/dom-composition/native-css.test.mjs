@@ -36,3 +36,16 @@ test("the parts of progress bars and sliders become boxes that Blitz draws", () 
   assert.ok(own.includes(`}:hover${range}::after{border-radius:0;background:none;appearance:none}`));
   assert.ok(own.endsWith(".c{--hylo-accent:red;accent-color:red}"));
 });
+
+test("gives the colors of options to the open list", () => {
+  const { css, changes } = transformNativeCss(
+    ".a, select.b > option:checked { color: red; padding: 4px } .option { color: blue }",
+  );
+  const own = css.replace(/\s+/g, "").replaceAll(";}", "}");
+  assert.ok(
+    own.endsWith(
+      "select.b>option[selected]{--hylo-color:red;padding:4px}.a{color:red;padding:4px}.option{color:blue}",
+    ),
+  );
+  assert.ok(changes.includes("gave the colors of options in 1 rules to the open list"));
+});

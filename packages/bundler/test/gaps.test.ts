@@ -30,13 +30,13 @@ it("leaves CSS that the app draws like a browser", () => {
 
 it("finds elements, and the styles and scripts of a page", () => {
   const html = `<!-- <select> -->
-<select></select><input type="range"><input placeholder="Name"><input type="checkbox"><textarea></textarea>
+<select></select><select id="a" multiple></select><select size="1"></select><input type="range"><input placeholder="Name"><input type="checkbox"><textarea></textarea>
 <p style="border-image: url(a.png) 9">
 <style>
   p::first-line { color: red }
 </style><script type="module">new FileReader()</script>`;
   expect(found(htmlGaps(html, "index.html")).sort()).toEqual(
-    ["2:1 <select>", "3:1 border-image", "5:3 ::first-line", "6:35 FileReader"].sort(),
+    ["2:18 <select> as a list", "3:1 border-image", "5:3 ::first-line", "6:35 FileReader"].sort(),
   );
 });
 
@@ -56,9 +56,9 @@ navigator.share({ text: "a" });`;
     "6:3 <meter>",
     "7:1 navigator.share",
   ]);
-  expect(found(scriptGaps("export const a = <select><option /></select>", "a.jsx"))).toEqual([
-    "1:18 <select>",
-  ]);
+  expect(
+    found(scriptGaps("export const a = <select multiple><option /></select>", "a.jsx")),
+  ).toEqual(["1:18 <select> as a list"]);
 });
 
 it("leaves names that the script declares or tests for", () => {

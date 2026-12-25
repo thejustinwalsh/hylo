@@ -162,7 +162,6 @@ export function cssGaps(css: string, place: Place | string): Gap[] {
 
 const notDrawn = "The app does not draw it.";
 const elements: Record<string, string> = {
-  select: notDrawn + " Use buttons.",
   meter: notDrawn + " Use a div with a width in %.",
   details: "Its content always shows. Toggle a class instead.",
   video: notDrawn + " Use an image, or draw the scene in the canvas.",
@@ -181,6 +180,8 @@ function elementGap(
 ): [string, string] | undefined {
   const advice = Object.hasOwn(elements, name) ? elements[name] : undefined;
   if (advice) return [`<${name}>`, advice];
+  if (name === "select" && (attribute("multiple") !== undefined || Number(attribute("size")) > 1))
+    return ["<select> as a list", "It shows as a menu with one choice. Use checkboxes or buttons."];
   if (name !== "input") return undefined;
   const type = attribute("type")?.toLowerCase() ?? "";
   return Object.hasOwn(inputs, type) ? [`<input type="${type}">`, inputs[type]!] : undefined;
@@ -215,10 +216,11 @@ export function htmlGaps(source: string, place: Place | string): Gap[] {
   );
   for (const tag of html.matchAll(/<([a-z][a-z0-9-]*)((?:"[^"]*"|'[^']*'|[^"'>])*)>/gi)) {
     const attribute = (name: string) => {
-      const found = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(
-        tag[2]!,
-      );
-      return found?.[1] ?? found?.[2] ?? found?.[3];
+      const found = new RegExp(
+        `\\s${name}(?:\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))|(?=[\\s/]|$))`,
+        "i",
+      ).exec(tag[2]!);
+      return found ? (found[1] ?? found[2] ?? found[3] ?? "") : undefined;
     };
     const at = placeAt(source, tag.index, start);
     const gap = elementGap(tag[1]!.toLowerCase(), attribute);

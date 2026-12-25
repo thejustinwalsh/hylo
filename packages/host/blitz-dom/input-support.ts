@@ -1,6 +1,7 @@
 // Runs input-cases.mjs in Chrome and in the native document, and compares the results.
 import { eventClasses } from "./browser-state.ts";
 import { DomDocument } from "./dom.ts";
+import { newOption } from "./select.ts";
 import { transformNativeCss } from "../dom-composition/native-css.mjs";
 // @ts-expect-error the cases are plain JavaScript, which Node also runs
 import { cases, code, page, setup } from "./input-cases.mjs";
@@ -45,6 +46,11 @@ function press(document: DomDocument, name: string) {
 function play(document: DomDocument, steps: Step[]): string[] {
   const evaluate = (source: string) => new Function("document", source)(document) as unknown;
   evaluate(setup);
+  Object.assign(globalThis, {
+    Option: function (...values: [string?, string?, boolean?, boolean?]) {
+      return newOption(document, ...values);
+    },
+  });
   const results: unknown[] = [];
   const buttons = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
   for (const step of steps) {
@@ -91,6 +97,55 @@ for (const [index, [name, steps]] of (cases as [string, Step[]][]).entries()) {
   failed++;
   console.error(`${name}\n  Chrome: ${expected[index]!.join(", ")}\n  native: ${result.join(", ")}`);
 }
+
+// The open list of a select is a window of the system in Chrome, so this has no reference.
+function checkList(): void {
+  const document = new DomDocument(native, { pixelWidth: 400, pixelHeight: 500, scale: 1 });
+  const select = document.getElementById("level")!;
+  const heard: string[] = [];
+  for (const type of ["mousedown", "mouseup", "keydown", "input", "change"])
+    document.body.addEventListener(type, () => void heard.push(type));
+  const expect = (step: string, value: string, open: boolean, ...events: string[]) => {
+    const found = [select.value, Boolean(document.querySelector("hylo-list")), ...heard.splice(0)];
+    const wanted = [value, open, ...events];
+    if (JSON.stringify(found) === JSON.stringify(wanted)) return;
+    failed++;
+    console.error(`${step}\n  expected: ${wanted.join(", ")}\n  native: ${found.join(", ")}`);
+  };
+  const box = select.getBoundingClientRect();
+  const none = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+  const point = (kind: "move" | "down" | "up", clientX: number, clientY: number) =>
+    document.pointerInput(kind, { clientX, clientY, button: 0, buttons: 0, ...none });
+  const click = (x: number, y: number) => {
+    for (const kind of ["move", "down", "up"] as const) point(kind, x, y);
+  };
+  const row = (text: string) => {
+    const found = document.querySelectorAll("hylo-option").find((item) => item.textContent === text);
+    const { left, top } = found!.getBoundingClientRect();
+    return [left + 5, top + 5] as const;
+  };
+  click(box.left + 5, box.top + 5);
+  expect("a click opens the list", "1", true, "mousedown", "mouseup");
+  click(...row("Zero"));
+  expect("a disabled option stays unchosen", "1", true);
+  click(...row("Hard"));
+  expect("a click chooses", "2", false, "input", "change");
+  point("down", box.left + 5, box.top + 5);
+  point("move", ...row("Expert"));
+  point("up", ...row("Expert"));
+  expect("a drag chooses", "Expert", false, "mousedown", "input", "change", "mouseup");
+  click(box.left + 5, box.top + 5);
+  click(20, 450);
+  expect("a click outside closes the list", "Expert", false, "mousedown", "mouseup");
+  document.keyInput(true, { key: " ", code: "Space", repeat: false, ...none });
+  for (const key of ["Home", "ArrowDown", "Enter"]) press(document, key);
+  expect("keys choose", "2", false, "keydown", "input", "change");
+  document.keyInput(true, { key: " ", code: "Space", repeat: false, ...none });
+  press(document, "Escape");
+  expect("Escape closes the list", "2", false, "keydown");
+  document.close();
+}
+if (!only) checkList();
 const count = only ? 1 : cases.length;
 console.log(`${count - failed} of ${count} input cases are the same as in Chrome`);
 process.exit(failed ? 1 : 0);

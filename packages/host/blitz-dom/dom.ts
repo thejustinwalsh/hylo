@@ -8,6 +8,7 @@ import {
   toArrayBuffer,
   type Pointer,
 } from "../runtime/bun.ts";
+import { choiceOf, chosenOf, choose, showChoices, OptionList, optionAfter, optionsOf, textOf } from "./select.ts";
 import { progressOf, sliderOf } from "./slider.ts";
 import { domSymbols } from "./dom-symbols.ts";
 import { domLibrary } from "../webgpu/host-paths.ts";
@@ -460,6 +461,7 @@ export class DomElement extends DomNode {
   get type() {
     const type = this.getAttribute("type")?.toLowerCase();
     if (this.localName === "input") return type || "text";
+    if (this.localName === "select") return this.multiple ? "select-multiple" : "select-one";
     return this.localName === "button" ? type || "submit" : (type ?? "");
   }
   set type(value: string) {
@@ -529,6 +531,60 @@ export class DomElement extends DomNode {
   get position(): number | undefined {
     return this.localName === "progress" ? progressOf(this).position : undefined;
   }
+  /** The options of a select. */
+  get options(): DomElement[] | undefined {
+    return this.localName === "select" ? optionsOf(this) : undefined;
+  }
+  get length(): number | undefined {
+    return this.options?.length;
+  }
+  get selectedOptions(): DomElement[] | undefined {
+    return this.options?.filter((option) => option.selected);
+  }
+  get selectedIndex(): number | undefined {
+    return this.localName === "select" ? choiceOf(this) : undefined;
+  }
+  set selectedIndex(index: number) {
+    choose(this, optionsOf(this)[index]);
+  }
+  add(option: DomElement, before: DomElement | number | null = null): void {
+    const next = typeof before === "number" ? (this.options?.[before] ?? null) : before;
+    (next?.parentNode ?? this).insertBefore(option, next);
+  }
+  remove(index?: number): void {
+    if (index === undefined) super.remove();
+    else this.options?.[index]?.remove();
+  }
+  /** Whether an option is the one that its select shows. */
+  get selected(): boolean {
+    const select = this.closest("select");
+    if (!select || select.multiple) return this.hasAttribute("selected");
+    return chosenOf(select) === this;
+  }
+  set selected(on: boolean) {
+    const select = this.closest("select");
+    if (!select || select.multiple) this.toggleAttribute("selected", Boolean(on));
+    else if (on) choose(select, this);
+    else if (this.selected) this.removeAttribute("selected");
+  }
+  /** The place of an option in its select. */
+  get index(): number | undefined {
+    if (this.localName !== "option") return undefined;
+    return Math.max(0, this.closest("select")?.options!.indexOf(this) ?? 0);
+  }
+  get text(): string | undefined {
+    return this.localName === "option" ? textOf(this) : undefined;
+  }
+  set text(value: string) {
+    this.textContent = value;
+  }
+  get label(): string | undefined {
+    if (!/^(option|optgroup)$/.test(this.localName)) return undefined;
+    return this.getAttribute("label") ?? this.text ?? "";
+  }
+  set label(value: string) {
+    this.setAttribute("label", value);
+  }
   /** The text in Blitz's editor. An element outside the page has none yet. */
   #typed(): string | null {
     return this.ownerDocument.read((len) =>
@@ -541,14 +597,19 @@ export class DomElement extends DomNode {
     if (this.localName === "textarea") return this.textContent;
     if (this.localName === "progress") return progressOf(this).value as unknown as string;
     if (this.isSlider) return String(this.slider.parse(this.getAttribute("value")));
+    if (this.localName === "select") return (this.multiple ? this.selectedOptions![0] : chosenOf(this))?.value ?? "";
     const value = this.getAttribute("value");
     if (value !== null) return value;
-    if (this.localName === "option") return this.textContent;
+    if (this.localName === "option") return textOf(this);
     // Only controls have a value.
     if (!controls.test(this.localName)) return undefined as unknown as string;
     return /^(checkbox|radio)$/.test(this.type) ? "on" : "";
   }
   set value(value: string) {
+    if (this.localName === "select") {
+      choose(this, optionsOf(this).find((option) => option.value === String(value)));
+      return;
+    }
     if (this.isSlider) {
       const { slider } = this;
       if (this.#start === undefined) this.#start = this.getAttribute("value");
@@ -874,7 +935,6 @@ export class DomElement extends DomNode {
   }
 }
 
-/** The styles that apply to an element. They stay current, as in a browser. */
 /** Where the middle of a slider's thumb can be: `room` pixels from half a thumb after `left`. */
 function track(slider: DomElement) {
   const style = getComputedStyle(slider);
@@ -885,6 +945,7 @@ function track(slider: DomElement) {
   return { left: box.left + side("borderLeftWidth"), room: box.width - edges - thumb, thumb };
 }
 
+/** The styles that apply to an element. They stay current, as in a browser. */
 export function getComputedStyle(
   element: DomElement,
   pseudo?: string | null,
@@ -917,7 +978,7 @@ for (const name of ["name", "placeholder", "title", "alt", "min", "step", "autoc
       this.setAttribute(name, value);
     },
   });
-for (const name of ["disabled", "readOnly", "required", "autofocus"])
+for (const name of ["disabled", "readOnly", "required", "autofocus", "multiple"])
   Object.defineProperty(DomElement.prototype, name, {
     configurable: true,
     get(this: DomElement) {
@@ -940,6 +1001,7 @@ export interface DomElement {
   readOnly: boolean;
   required: boolean;
   autofocus: boolean;
+  multiple: boolean;
 }
 
 const quiet = /^(pointer|mouse)(enter|leave)$|^(focus|blur|scroll|scrollend|load|error)$/;
@@ -1061,10 +1123,12 @@ export class DomDocument {
     // Without a focused element, Blitz sends the keys to the root and browsers to the body.
     if (type.startsWith("key") && target === this.documentElement) target = this.body;
     if (!(target instanceof DomElement)) return false;
+    if (this.#list?.has(target)) return false;
     // Blitz can focus an element that a browser does not, such as a canvas.
     if (/^(focus|blur)/.test(type) && !target.isFocusable) return false;
     if (type === "focus") this.#focused = target;
     if (type === "blur") this.#focused = undefined;
+    if (type === "blur" && this.#list?.select === target) this.#closeList();
     const control = target.closest("button,input,select,textarea");
     if (control?.disabled && /^(mouse|click|dblclick|auxclick)/.test(type)) return true;
     const made = type === "click" && this.#made?.target === target ? this.#made.event : undefined;
@@ -1091,13 +1155,19 @@ export class DomDocument {
       target.send(makeEvent("input"));
       target.send(makeEvent("change"));
     }
-    if (type === "pointerdown" && target.isSlider) {
+    if (type === "pointerdown" && (target.isSlider || target.localName === "select")) {
       const { clientX, clientY } = this.#input as PointerFields;
       this.#pressed = { x: clientX, y: clientY };
     }
     if (type === "mousedown" && target.isSlider && (this.#input as PointerFields).button === 0)
       this.#grab(target, (this.#input as PointerFields).clientX);
     if (type === "mouseup") this.#letGo();
+    if (target.localName === "select" && !target.multiple) {
+      if (type === "mousedown" && (this.#input as PointerFields).button === 0) this.#openList(target);
+      // Browsers act on a letter after `keypress`, and on another key after `keydown`.
+      const acts = type === (key?.length === 1 ? "keypress" : "keydown");
+      if (acts && this.#selectKey(target)) return true;
+    }
     if (type === "keydown" && target.isSlider) {
       const value = target.slider.after(key!, target.valueAsNumber);
       if (value !== undefined) {
@@ -1178,9 +1248,45 @@ export class DomDocument {
   #submitting = false;
   #typed: { inputType: string; data: string | null } = { inputType: "", data: null };
 
+  /** Of the window, in CSS pixels. */
+  height: number;
+  /** The open list of a select. */
+  #list?: OptionList;
+  #openList(select: DomElement): void {
+    this.#closeList();
+    this.#list = new OptionList(select, (index) => {
+      this.#closeList();
+      if (index !== undefined) this.#pick(select, index);
+    });
+  }
+  #closeList(): void {
+    this.#list?.close();
+    this.#list = undefined;
+  }
+  #pick(select: DomElement, index: number): void {
+    if (index === select.selectedIndex) return;
+    select.selectedIndex = index;
+    this.#typed = { inputType: "", data: null };
+    select.send(makeEvent("input"));
+    select.send(makeEvent("change"));
+  }
+  /** Returns whether the key did something to the closed select. */
+  #selectKey(select: DomElement): boolean {
+    const { key, altKey, ctrlKey, metaKey } = this.#input as KeyFields;
+    if (ctrlKey || metaKey) return false;
+    const arrow = key === "ArrowDown" || key === "ArrowUp";
+    const mac = process.platform === "darwin";
+    const index = arrow && (mac || altKey) ? undefined : optionAfter(select, key, select.selectedIndex!);
+    // On a Mac only letters change a closed select.
+    if (index !== undefined && (!mac || key.length === 1)) this.#pick(select, index);
+    else if (arrow || key === " ") this.#openList(select);
+    else return false;
+    return true;
+  }
+
   /** The slider that the player drags, and where in its thumb the pointer took it. */
   #sliding?: { slider: DomElement; from: string; offset: number };
-  /** Where the player pressed a slider. */
+  /** Where the player pressed a slider or a select. */
   #pressed?: { x: number; y: number };
   #slideTo(x: number): void {
     const { slider, offset } = this.#sliding!;
@@ -1207,6 +1313,12 @@ export class DomDocument {
   /** The player moved, pressed or lifted the pointer. */
   pointerInput(kind: (typeof pointerKinds)[number], fields: PointerFields): void {
     const { clientX: x, clientY: y, button, buttons } = fields;
+    if (this.#list && !this.#list.select.isConnected) this.#closeList();
+    if (this.#list) {
+      const inside = this.#list.pointer(kind, x, y);
+      // Blitz scrolls what is under the pointer.
+      if (!this.#pressed && !(inside && kind === "move")) return;
+    }
     // As in browsers, a slider moves before the page hears of the pointer.
     if (kind === "move" && this.#sliding) this.#slideTo(x);
     if (kind === "cancel") this.#sliding = undefined;
@@ -1235,6 +1347,8 @@ export class DomDocument {
   }
   wheelInput(fields: WheelFields): void {
     const { clientX, clientY, deltaX, deltaY } = fields;
+    const under = this.#list && this.elementFromPoint(clientX, clientY);
+    if (this.#list && !(under && this.#list.has(under))) return;
     const [bits, now] = [modifierBits(fields), performance.now()];
     this.#drive(fields, () =>
       native.dom_wheel(this.pointer, clientX, clientY, deltaX, deltaY, bits, now),
@@ -1243,6 +1357,7 @@ export class DomDocument {
   /** `typed` is the text that the system gave for the key, when it gave any. */
   keyInput(down: boolean, fields: KeyFields, typed = ""): void {
     const { key, code, repeat } = fields;
+    if (down && this.#list?.select.isConnected) return this.#list.key(key);
     const [bits, now] = [modifierBits(fields), performance.now()];
     this.#drive(fields, () =>
       native.dom_key(this.pointer, ...text(key), ...text(code), ...text(typed), bits, down, repeat, now),
@@ -1345,6 +1460,7 @@ export class DomDocument {
   ) {
     this.#create = createElement;
     const { pixelWidth, pixelHeight, scale } = viewport;
+    this.height = pixelHeight / scale;
     const pointer = asPointer(
       native.dom_new(...text(html), ...text(baseUrl), pixelWidth, pixelHeight, scale),
     );
@@ -1423,6 +1539,8 @@ export class DomDocument {
     native.dom_cutout(this.pointer, element.handle);
   }
   resize(pixelWidth: number, pixelHeight: number, scale: number) {
+    this.height = pixelHeight / scale;
+    this.#closeList();
     native.dom_resize(this.pointer, pixelWidth, pixelHeight, scale);
   }
   /**
@@ -1430,6 +1548,7 @@ export class DomDocument {
    * pixels are current. A layer starts at each element with a `backdrop-filter`.
    */
   paint(time: number): number {
+    showChoices(this);
     return native.dom_paint(this.pointer, time);
   }
   /**
