@@ -1035,7 +1035,7 @@ Changes outside this folder, for their owners: the steps of question 3 in `packa
 - **Unchecked calls.** A wrong type in generated code corrupts memory. Generate checks for every value that comes from untyped code.
 - **Two copies of wgpu.** Blitz brings version 30 and the host version 29. This adds size.
 
-## Questions for the user
+## Open questions
 
 1. Which Apple team and which devices for phase 5?
 2. Is iOS 16 the oldest version to support, and Android 8 (API 26)?

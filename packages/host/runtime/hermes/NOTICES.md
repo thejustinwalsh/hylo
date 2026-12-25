@@ -5,6 +5,7 @@
 | Code                                                                                                                                                                                | Version                                  | Copyright                                            | License                  |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------- | ------------------------ |
 | [Hermes](https://github.com/meta/hermes)                                                                                                                                            | 859a8cef1d98c60f299fa9c95bcde744568dbde9 | Meta Platforms, Inc. and affiliates                  | MIT                      |
+| [SDL](https://github.com/libsdl-org/SDL), with its Java classes on Android | 3.4.22 | 1997-2026 Sam Lantinga | Zlib |
 | [WABT](https://github.com/WebAssembly/wabt): the C that `wasm2c` writes, and the names and types in `wasm/wasm-rt.h` and `wasm/wasm-rt-exceptions.h`. Only in apps with WebAssembly | 1.0.39                                   | 2016 WebAssembly Community Group participants        | Apache-2.0               |
 | [SIMDe](https://github.com/simd-everywhere/simde), only for modules with vector instructions                                                                                        | 0.8.4                                    | 2017 Evan Nemerson and contributors                  | MIT                      |
 | [Ada](https://github.com/ada-url/ada)                                                                                                                                               | 4.1.1                                    | 2023 Yagiz Nizipli and Daniel Lemire                 | MIT (also Apache-2.0)    |
@@ -18,7 +19,7 @@
 
 The tests also fetch the [Web Platform Tests](https://github.com/web-platform-tests/wpt) (3-Clause BSD, Copyright web-platform-tests contributors). An app does not have them.
 
-The Rust libraries contain more crates. `audio/Cargo.lock` and `blitz-dom/Cargo.lock` name them, and an app's own notice must list them.
+The Rust libraries contain more crates. `rust/Cargo.lock` names them, and an app's own notice must list them.
 
 ## The MIT License
 
@@ -27,6 +28,16 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## The Zlib License
+
+This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
 
 ## The BSD Licenses
 
