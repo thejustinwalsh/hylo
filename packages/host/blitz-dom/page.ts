@@ -222,14 +222,15 @@ export function openPage(options: PageOptions) {
   }
   if (pipelines) {
     // Before the page hears of the press, which can make pipelines at once.
+    // A press on a loading screen, before the first picture, does not count.
     const pointer = document.pointerInput.bind(document);
     document.pointerInput = (kind, fields) => {
-      if (kind === "down") pipelines.pressed();
+      if (kind === "down" && overlay) pipelines.pressed();
       pointer(kind, fields);
     };
     const key = document.keyInput.bind(document);
     document.keyInput = (down, fields, typed) => {
-      if (down) pipelines.pressed();
+      if (down && overlay) pipelines.pressed();
       key(down, fields, typed);
     };
   }

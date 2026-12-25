@@ -113,7 +113,9 @@ export async function record(options: RecordOptions): Promise<{ ok: boolean; add
         const file = writeRecording(folder, fresh);
         written.add(file);
         const path = relative(process.cwd(), file);
-        console.log(`${label}: ${total} pipelines, ${missing} new in ${path}`);
+        const earlier = count - missing;
+        const moved = earlier ? `, ${earlier} now needed for the first picture` : "";
+        console.log(`${label}: ${total} pipelines, ${missing} new${moved} in ${path}`);
       }
       known = mergeRecordings([known, fresh]);
     }
