@@ -10,7 +10,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/assets/default.css b/assets/default
      text-decoration: underline;
  }
  
-@@ -69,27 +69,34 @@
+@@ -69,27 +69,41 @@
      display: none !important;
  }
  
@@ -44,12 +44,19 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/assets/default.css b/assets/default
 -    border: 1px solid #999;
 -    padding: 2px;
 -    background-color: white;
-+    border: 1px solid light-dark(#999, #858585);
++    border: 1px solid light-dark(#767676, #858585);
 +    padding: 1px 2px;
 +    background-color: light-dark(white, #3b3b3b);
 +    color: light-dark(black, white);
  }
  
++input:disabled,
++textarea:disabled {
++    color: light-dark(rgb(84, 84, 84), rgb(170, 170, 170));
++    background-color: light-dark(rgba(239, 239, 239, 0.3), rgba(59, 59, 59, 0.3));
++    border-color: rgba(118, 118, 118, 0.3);
++}
++
 +::placeholder {
 +    color: #757575;
 +}
@@ -57,7 +64,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/assets/default.css b/assets/default
  input,
  select,
  button {
-@@ -98,6 +105,7 @@
+@@ -98,6 +112,7 @@
  
  textarea {
      font-family: monospace;
@@ -65,7 +72,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/assets/default.css b/assets/default
  }
  
  /* https://html.spec.whatwg.org/multipage/rendering.html#form-controls */
-@@ -126,20 +134,15 @@
+@@ -126,23 +141,27 @@
      line-height: initial;
  }
  
@@ -79,7 +86,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/assets/default.css b/assets/default
  input[type="reset"],
  input[type="button"] {
 -    border: 1px solid #999;
-+    border: 1px solid light-dark(#999, #858585);
++    border: 1px solid light-dark(#767676, #858585);
      border-radius: 1px;
      padding: 1px 6px;
 -    color: black;
@@ -89,6 +96,18 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/assets/default.css b/assets/default
      text-align: center;
      display: inline-block;
      cursor: default;
++}
++
++button:disabled,
++input[type="submit"]:disabled,
++input[type="reset"]:disabled,
++input[type="button"]:disabled {
++    color: light-dark(rgba(16, 16, 16, 0.3), rgba(255, 255, 255, 0.3));
++    background-color: light-dark(rgba(239, 239, 239, 0.3), rgba(19, 1, 1, 0.3));
++    border-color: light-dark(rgba(118, 118, 118, 0.3), rgba(195, 195, 195, 0.3));
+ }
+ 
+ /* Button-flavored inputs clip their contents to the border box and never
 diff -ruN -x .cargo-ok -x *.orig -x target a/src/cssom.rs b/src/cssom.rs
 --- a/src/cssom.rs
 +++ b/src/cssom.rs

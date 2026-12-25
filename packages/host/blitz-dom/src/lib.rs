@@ -42,6 +42,7 @@ mod api;
 mod cssom;
 mod events;
 mod filters;
+mod history;
 mod renderer;
 mod style_settings;
 #[cfg(feature = "shared-gpu")]
@@ -182,6 +183,7 @@ pub struct Dom {
     drag: Option<BlitzDataTransferArc>,
     /// Whether the player last used the keyboard, so that focus shows.
     keyboard: bool,
+    history: history::History,
     hole: Hole,
 }
 
@@ -423,6 +425,7 @@ pub unsafe extern "C" fn dom_new(
         links,
         drag: None,
         keyboard: true,
+        history: Default::default(),
         hole: Hole::default(),
     }))
 }

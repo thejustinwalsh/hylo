@@ -141,6 +141,12 @@
     "text in Times": 1.2,
     "text in Courier": 1.4,
     "selected text, black": 1.8,
+    "dark checks": 0,
+    "dark bars": 0.6,
+    "dark select": 0.6,
+    "disabled controls, dark": 0.7,
+    "disabled controls": 0.2,
+    "a page without colors, dark": 1.1,
     "dark controls": 1.4,
     "dark borders": 2.0,
     "a text field in a line": 1.6

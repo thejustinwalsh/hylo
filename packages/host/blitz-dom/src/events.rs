@@ -10,7 +10,7 @@ use std::sync::{
 };
 
 use blitz_dom::{
-    DocGuard, DocGuardMut, Document, EventDriver, EventHandler, Node, NodeId,
+    DocGuard, DocGuardMut, Document, EventDriver, EventHandler, Node, NodeId, node::TextInputData,
 };
 use blitz_traits::{
     SmolStr,
@@ -26,7 +26,7 @@ use blitz_traits::{
 use style_dom::ElementState;
 use keyboard_types::{Code, Key, Location, Modifiers};
 
-use crate::{Dom, file_paths, str_arg};
+use crate::{Dom, file_paths, history::shortcut, str_arg};
 
 /// Receives the name of an event, the handle of its target, another handle or key
 /// code, and text. Returns whether the page prevented the default action.
@@ -178,6 +178,11 @@ impl EventHandler for Handler {
                 input.data = Some(text);
             }
         }
+        if matches!(event.data, DomEventData::Input(_))
+            && let Some(field) = field_of(&dom.doc, event.target)
+        {
+            dom.history.finish(event.target, field, |node| dom.doc.get_node(node).is_some());
+        }
         match &event.data {
             // The page's own code reports these.
             DomEventData::Load | DomEventData::Error => return,
@@ -252,7 +257,69 @@ impl EventHandler for Handler {
                 state.prevent_default();
             }
         }
+        match &event.data {
+            DomEventData::BeforeInput(input) if !state.is_cancelled() => {
+                // SAFETY: as above.
+                let dom = unsafe { &mut *self.dom };
+                if let Some(field) = field_of(&dom.doc, event.target) {
+                    dom.history.start(event.target, field, input.input_type);
+                }
+            }
+            DomEventData::KeyDown(key) if !state.is_cancelled() => {
+                if let Key::Character(name) = &key.key
+                    && let Some(redo) = shortcut(name, key.modifiers)
+                    // SAFETY: no reference to the document is in use here.
+                    && unsafe { step(self.dom, event.target, target, redo, listener) }
+                {
+                    state.prevent_default();
+                }
+            }
+            _ => {}
+        }
     }
+}
+
+/// Undo or redo an edit of a text field, with the events of browsers. Returns whether the element
+/// is a text field.
+///
+/// # Safety
+/// `dom` must be live, and the caller must hold no reference to it: the listener changes it.
+unsafe fn step(dom: *mut Dom, node: NodeId, handle: u32, redo: bool, listener: Listener) -> bool {
+    {
+        let dom = unsafe { &mut *dom };
+        if !dom.is_text_field(node) {
+            return false;
+        }
+        if !dom.history.has(node, redo)
+            || !dom.limit(node, &mut None, BlitzInputType::DeleteContentBackward)
+        {
+            return true;
+        }
+    }
+    let kind = if redo { "historyRedo\n" } else { "historyUndo\n" };
+    let send =
+        |name: &str| listener(name.as_ptr(), name.len(), handle, 0, kind.as_ptr(), kind.len());
+    if send("beforeinput") {
+        return true;
+    }
+    {
+        let dom = unsafe { &mut *dom };
+        // The page's listener can have removed the field.
+        let Some(field) = field_of(&dom.doc, node) else { return true };
+        if let Some((text, anchor, focus)) = dom.history.take(node, redo, field.editor.raw_text()) {
+            dom.edit(handle, |driver| {
+                driver.select_all();
+                driver.insert_or_replace_selection(&text);
+                driver.select_byte_range(anchor, focus);
+            });
+        }
+    }
+    send("input");
+    true
+}
+
+fn field_of(doc: &blitz_dom::BaseDocument, node: NodeId) -> Option<&TextInputData> {
+    doc.get_node(node)?.element_data()?.text_input_data()
 }
 
 /// Run `work` with a driver, then have the page laid out and painted again if needed.

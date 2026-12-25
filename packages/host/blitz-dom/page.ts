@@ -118,7 +118,11 @@ function pageColor(document: DomDocument): GPUColorDict {
     ).map(Number);
     if (a) return { r: r / 255, g: g / 255, b: b / 255, a: 1 };
   }
-  return { r: 1, g: 1, b: 1, a: 1 };
+  const scheme = String(getComputedStyle(document.documentElement).colorScheme);
+  const isDark = scheme.includes("dark") && (document.dark || !scheme.includes("light"));
+  // Chrome's page colors.
+  const level = isDark ? 18 / 255 : 1;
+  return { r: level, g: level, b: level, a: 1 };
 }
 /** Whether there is something to see or to press in the page itself. */
 const hasContent = (document: DomDocument) =>
@@ -224,6 +228,11 @@ export function openPage(options: PageOptions) {
     options.dev?.documentUrl ?? options.baseUrl,
   );
   document.inlineImages = !!options.dev;
+  // Before the page's scripts and its first frame, which can ask for the system's colors.
+  if (!offscreen && host.window.state.dark) {
+    document.dark = true;
+    document.resize(host.metrics.pixelWidth, host.metrics.pixelHeight, scale());
+  }
 
   let presenting: CanvasElement | undefined;
   type Surface = Parameters<typeof host.context.configure>[0];
