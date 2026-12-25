@@ -1,3 +1,297 @@
+diff -ru a/src/render/form_controls.rs b/src/render/form_controls.rs
+--- a/src/render/form_controls.rs
++++ b/src/render/form_controls.rs
+@@ -1,166 +1,149 @@
+ use super::ElementCx;
+ use crate::color::{Color, ToColorColor as _};
+ use anyrender::{AntiAliasing, PaintScene};
+-use blitz_dom::CopyStyleGetters;
+-use blitz_dom::local_name;
+-use kurbo::{Affine, BezPath, Cap, Circle, Join, Point, RoundedRect, Stroke, Vec2};
++use blitz_dom::{CopyStyleGetters, local_name};
++use kurbo::{BezPath, Circle, Rect, RoundedRect, Shape as _};
+ use peniko::Fill;
++use style::values::generics::color::ColorOrAuto;
++use style::values::specified::box_::Appearance;
+ 
++const GRAY: Color = Color::from_rgb8(118, 118, 118);
++const DISABLED: Color = Color::from_rgba8(118, 118, 118, 77);
++
+ impl ElementCx<'_, '_> {
++    /// Whether this is a checkbox or a radio button with the look of the platform. As in
++    /// browsers, that look replaces the background and the border of the page's CSS.
++    pub(super) fn is_native_check(&self) -> bool {
++        self.element.name.local == local_name!("input")
++            && self.element.checkbox_input_checked().is_some()
++            && self.style.get_box().appearance != Appearance::None
++    }
++
+     pub(super) fn draw_input(&self, scene: &mut impl PaintScene) {
+-        if self.element.name.local != local_name!("input") {
++        if !self.is_native_check() {
+             return;
+         }
+-        let Some(checked) = self.element.checkbox_input_checked() else {
+-            return;
+-        };
+-
+-        let type_attr = self.node.attr(local_name!("type"));
++        let checked = self.element.checkbox_input_checked() == Some(true);
++        let mixed = self.has_attribute("hylo-indeterminate");
+         let disabled = self.node.attr(local_name!("disabled")).is_some();
++        let is_radio = self
++            .node
++            .attr(local_name!("type"))
++            .is_some_and(|kind| kind.eq_ignore_ascii_case("radio"));
+ 
+-        // TODO this should be coming from css accent-color, but I couldn't find how to retrieve it
+-        let accent_color = if disabled {
+-            Color::from_rgba8(209, 209, 209, 255)
++        // The style engine has no `accent-color`. A caret color means nothing here, so it
++        // carries the accent.
++        let accent = match &self.style.get_inherited_ui().caret_color.0 {
++            _ if disabled => DISABLED,
++            ColorOrAuto::Color(color) => color
++                .resolve_to_absolute(&self.style.clone_color())
++                .as_srgb_color(),
++            ColorOrAuto::Auto => Color::from_rgb8(0, 117, 255),
++        };
++        let empty = if disabled {
++            Color::from_rgba8(245, 245, 245, 174)
+         } else {
+-            self.style.clone_color().as_srgb_color()
++            Color::WHITE
+         };
++        // On a light accent, a white mark would be hard to see.
++        let is_light = !disabled && 1.05 / (luminance(accent) + 0.05) < 3.0;
++        let mark = match (disabled, is_light) {
++            (true, _) => Color::from_rgba8(255, 255, 255, 153),
++            (_, true) => Color::from_rgb8(59, 59, 59),
++            _ => Color::WHITE,
++        };
+ 
+-        let width = self.frame.border_box.width();
+-        let height = self.frame.border_box.height();
+-        let min_dimension = width.min(height);
+-        let scale = (min_dimension - 4.0).max(0.0) / 16.0;
++        let mut fill = |color: Color, shape: &dyn Fn() -> BezPath| {
++            scene.fill(
++                Fill::EvenOdd,
++                self.transform,
++                color,
++                None,
++                &shape(),
++                AntiAliasing::Enabled,
++            );
++        };
++        let border_box = self.frame.border_box;
++        let center = border_box.center();
++        let size = border_box.width().min(border_box.height());
++        let line = self.scale;
++        let edge = match (checked || (mixed && !is_radio), disabled) {
++            (true, _) => accent,
++            (_, true) => DISABLED,
++            _ => GRAY,
++        };
+ 
+-        let frame = self.frame.border_box.to_rounded_rect(scale * 2.0);
++        // The line lies on the background, which shows through it when disabled. Otherwise the
++        // background ends under the line, so that it does not show around it.
++        let overlap = if disabled { 0.0 } else { line / 2.0 };
++        let ring = |mut outer: BezPath, inner: BezPath| {
++            outer.extend(inner);
++            outer
++        };
+ 
+-        match type_attr {
+-            Some("checkbox") => {
+-                draw_checkbox(scene, checked, frame, self.transform, accent_color, scale);
++        if is_radio {
++            let circle = |radius: f64| Circle::new(center, radius.max(0.0)).to_path(0.05);
++            let gap = if checked && is_light { mark } else { empty };
++            fill(gap, &|| circle(size / 2.0 - overlap));
++            fill(edge, &|| ring(circle(size / 2.0), circle(size / 2.0 - line)));
++            if checked {
++                fill(accent, &|| circle(size * 0.3));
+             }
+-            Some("radio") => {
+-                let center = frame.center();
+-                draw_radio_button(scene, checked, center, self.transform, accent_color, scale);
+-            }
+-            _ => {}
++            return;
+         }
+-    }
+-}
+ 
+-fn draw_checkbox(
+-    scene: &mut impl PaintScene,
+-    checked: bool,
+-    frame: RoundedRect,
+-    transform: Affine,
+-    accent_color: Color,
+-    scale: f64,
+-) {
+-    if checked {
+-        scene.fill(
+-            Fill::NonZero,
+-            transform,
+-            accent_color,
+-            None,
+-            &frame,
+-            AntiAliasing::Enabled,
+-        );
+-        //Tick code derived from masonry
+-        let mut path = BezPath::new();
+-        path.move_to((2.0, 9.0));
+-        path.line_to((6.0, 13.0));
+-        path.line_to((14.0, 2.0));
+-
+-        path.apply_affine(Affine::translate(Vec2 { x: 2.0, y: 1.0 }).then_scale(scale));
+-
+-        let style = Stroke {
+-            width: 2.0 * scale,
+-            join: Join::Round,
+-            miter_limit: 10.0,
+-            start_cap: Cap::Round,
+-            end_cap: Cap::Round,
+-            dash_pattern: Default::default(),
+-            dash_offset: 0.0,
++        let square = |inset: f64, radius: f64| {
++            let square = Rect::from_center_size(center, (size, size)).inset(-inset);
++            RoundedRect::from_rect(square, radius).to_path(0.05)
+         };
++        let round = 2.0 * line;
++        let is_filled = checked || mixed;
++        if disabled || !is_filled {
++            fill(empty, &|| square(overlap, round - overlap));
++        }
++        if is_filled {
++            fill(edge, &|| square(0.0, round));
++        } else {
++            fill(edge, &|| ring(square(0.0, round), square(line, round - line)));
++        }
++        let at = |x: f64, y: f64| (center.x + (x - 0.5) * size, center.y + (y - 0.5) * size);
++        if mixed {
++            fill(mark, &|| {
++                let bar = Rect::from_points(at(0.19, 0.42), at(0.81, 0.58));
++                RoundedRect::from_rect(bar, size * 0.08).to_path(0.05)
++            });
++        } else if checked {
++            fill(mark, &|| {
++                let mut tick = BezPath::new();
++                tick.move_to(at(0.744, 0.15));
++                tick.line_to(at(0.8625, 0.244));
++                tick.line_to(at(0.406, 0.819));
++                tick.line_to(at(0.144, 0.556));
++                tick.line_to(at(0.256, 0.444));
++                tick.line_to(at(0.394, 0.581));
++                tick.close_path();
++                tick
++            });
++        }
++    }
+ 
+-        scene.stroke(
+-            &style,
+-            transform,
+-            Color::WHITE,
+-            None,
+-            &path,
+-            AntiAliasing::Enabled,
+-        );
+-    } else {
+-        scene.fill(
+-            Fill::NonZero,
+-            transform,
+-            Color::WHITE,
+-            None,
+-            &frame,
+-            AntiAliasing::Enabled,
+-        );
+-        scene.stroke(
+-            &Stroke::default(),
+-            transform,
+-            accent_color,
+-            None,
+-            &frame,
+-            AntiAliasing::Enabled,
+-        );
++    fn has_attribute(&self, name: &str) -> bool {
++        self.element
++            .attrs()
++            .iter()
++            .any(|attr| &*attr.name.local == name)
+     }
+ }
+ 
+-fn draw_radio_button(
+-    scene: &mut impl PaintScene,
+-    checked: bool,
+-    center: Point,
+-    transform: Affine,
+-    accent_color: Color,
+-    scale: f64,
+-) {
+-    let outer_ring = Circle::new(center, 8.0 * scale);
+-    let gap = Circle::new(center, 6.0 * scale);
+-    let inner_circle = Circle::new(center, 4.0 * scale);
+-    if checked {
+-        scene.fill(
+-            Fill::NonZero,
+-            transform,
+-            accent_color,
+-            None,
+-            &outer_ring,
+-            AntiAliasing::Enabled,
+-        );
+-        scene.fill(
+-            Fill::NonZero,
+-            transform,
+-            Color::WHITE,
+-            None,
+-            &gap,
+-            AntiAliasing::Enabled,
+-        );
+-        scene.fill(
+-            Fill::NonZero,
+-            transform,
+-            accent_color,
+-            None,
+-            &inner_circle,
+-            AntiAliasing::Enabled,
+-        );
+-    } else {
+-        const GRAY: Color = color::palette::css::GRAY;
+-        scene.fill(
+-            Fill::NonZero,
+-            transform,
+-            GRAY,
+-            None,
+-            &outer_ring,
+-            AntiAliasing::Enabled,
+-        );
+-        scene.fill(
+-            Fill::NonZero,
+-            transform,
+-            Color::WHITE,
+-            None,
+-            &gap,
+-            AntiAliasing::Enabled,
+-        );
+-    }
++/// The relative luminance of WCAG 2.
++fn luminance(color: Color) -> f32 {
++    let [r, g, b] = [0, 1, 2].map(|i| {
++        let value = color.components[i];
++        if value <= 0.04045 {
++            value / 12.92
++        } else {
++            ((value + 0.055) / 1.055).powf(2.4)
++        }
++    });
++    0.2126 * r + 0.7152 * g + 0.0722 * b
+ }
 diff -ru a/src/render.rs b/src/render.rs
 --- a/src/render.rs
 +++ b/src/render.rs
@@ -10,7 +304,15 @@ diff -ru a/src/render.rs b/src/render.rs
                      },
                      node.id,
                      &mut self.draw_text_context.borrow_mut(),
-@@ -669,41 +671,43 @@
+@@ -645,6 +647,7 @@
+         );
+ 
+         let paints_own_box = !node.is_inline_with_only_block_children();
++        let paints_page_look = paints_own_box && !cx.is_native_check();
+ 
+         cx.draw_outline(scene);
+         if paints_own_box {
+@@ -669,49 +672,51 @@
                  // Save it so that the mask can be drawn untransformed by scroll offsets.
                  let unscrolled_transform = cx.transform;
  
@@ -75,9 +377,19 @@ diff -ru a/src/render.rs b/src/render.rs
 -                    backdrop_filter,
 +                    None,
                      |scene| {
-                         if paints_own_box {
+-                        if paints_own_box {
++                        if paints_page_look {
                              cx.draw_background(scene);
-@@ -741,6 +745,8 @@
+                             cx.draw_inset_box_shadow(scene);
+                         }
+                         cx.draw_table_row_backgrounds(scene);
+                         cx.draw_table_borders(scene);
+-                        if paints_own_box {
++                        if paints_page_look {
+                             cx.draw_border(scene);
+                         }
+                         cx.stroke_devtools(scene);
+@@ -741,6 +746,8 @@
                                  };
  
                                  cx.transform = self.scrolled_transform(node, cx.transform);
@@ -86,7 +398,7 @@ diff -ru a/src/render.rs b/src/render.rs
                                  cx.draw_image(scene);
                                  #[cfg(feature = "svg")]
                                  cx.draw_svg(scene);
-@@ -1083,6 +1089,8 @@
+@@ -1083,6 +1090,8 @@
                      scale: self.scale,
                      brush_override: None,
                      hint: self.visual_zoom == 1.0,
@@ -95,7 +407,7 @@ diff -ru a/src/render.rs b/src/render.rs
                  },
                  self.node.id,
                  &mut draw_text_context,
-@@ -1147,17 +1155,26 @@
+@@ -1147,17 +1156,26 @@
                  };
              }
  
@@ -125,7 +437,7 @@ diff -ru a/src/render.rs b/src/render.rs
                  },
                  self.node.id,
                  &mut draw_text_context,
-@@ -1218,6 +1235,8 @@
+@@ -1218,6 +1236,8 @@
                      scale: self.scale,
                      brush_override: None,
                      hint: self.visual_zoom == 1.0,
@@ -134,7 +446,7 @@ diff -ru a/src/render.rs b/src/render.rs
                  },
                  self.node.id,
                  &mut draw_text_context,
-@@ -1225,7 +1244,7 @@
+@@ -1225,7 +1245,7 @@
          }
      }
  
@@ -143,7 +455,7 @@ diff -ru a/src/render.rs b/src/render.rs
          &self,
          scene: &mut impl PaintScene,
          parent_style_transform: Affine,
-@@ -1248,7 +1267,14 @@
+@@ -1248,7 +1268,14 @@
                  );
              }
          }
@@ -158,7 +470,7 @@ diff -ru a/src/render.rs b/src/render.rs
          // Regular children
          if let Some(children) = &*self.node.paint_children.borrow() {
              for child_id in children {
-@@ -1617,4 +1643,29 @@
+@@ -1617,4 +1644,29 @@
          }
          _ => frame.padding_box_shape(),
      }

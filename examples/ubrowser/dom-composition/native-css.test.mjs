@@ -49,3 +49,9 @@ test("gives the colors of options to the open list", () => {
   );
   assert.ok(changes.includes("gave the colors of options in 1 rules to the open list"));
 });
+
+test("gives checkboxes their accent and their third state", () => {
+  const { css } = transformNativeCss("input:indeterminate { accent-color: red }");
+  assert.match(css, /\[type=radio i\]\) \{ caret-color: var\(--hylo-accent, auto\) !important \}/);
+  assert.match(css, /input:is\(\[hylo-indeterminate\], progress:not\(\[value\]\)\) \{/);
+});

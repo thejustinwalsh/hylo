@@ -652,6 +652,13 @@ export class DomElement extends DomNode {
     if (native.dom_checked(pointer, this.handle) < 0) this.toggleAttribute("checked", Boolean(on));
     else native.dom_set_checked(pointer, this.handle, Boolean(on));
   }
+  /** Neither on nor off. Only a script can set it, and a click ends it. */
+  get indeterminate(): boolean {
+    return this.hasAttribute("hylo-indeterminate");
+  }
+  set indeterminate(on: boolean) {
+    if (this.indeterminate !== Boolean(on)) this.toggleAttribute("hylo-indeterminate", Boolean(on));
+  }
   /** The radio buttons of which one can be on. */
   radios(): DomElement[] {
     const { form, name } = this;
@@ -1050,10 +1057,14 @@ function makeEvent(type: string, fields: object = {}): DomEvent {
 /** A box changes before its listeners run. Returns how to change it back. */
 function toggleBox(box: DomElement): (() => void) | undefined {
   if (box.localName !== "input" || box.disabled) return;
-  const { type, checked } = box;
+  const { type, checked, indeterminate } = box;
   if (type === "checkbox") {
     box.checked = !checked;
-    return () => void (box.checked = checked);
+    box.indeterminate = false;
+    return () => {
+      box.checked = checked;
+      box.indeterminate = indeterminate;
+    };
   }
   if (type !== "radio" || checked) return;
   const before = box.radios().find((other) => other.checked);
