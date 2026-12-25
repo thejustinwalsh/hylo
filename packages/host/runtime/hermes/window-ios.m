@@ -4,6 +4,7 @@
 #import <AVFAudio/AVFAudio.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 
 static bool fitted, covers, bars;
 static uint32_t around;
@@ -75,10 +76,15 @@ static CGFloat shift(UIWindow *native) {
   CGFloat over = CGRectGetMaxY(field) + 10 - (native.bounds.size.height - keyboard);
   return MAX(0, MIN(over, keyboard));
 }
+static id nothing(id self, SEL name) { return nil; }
 static void follow_keyboard(SDL_Window *window, void *metal) {
   static bool follows;
   if (follows) return;
   follows = true;
+  // The page undoes its own edits. SDL's hidden text field would undo too, for Cmd+Z, a shake or a
+  // gesture, and SDL would send that as Backspace keys, which delete text that was there before.
+  Class hidden = NSClassFromString(@"SDLUITextField");
+  if (hidden) class_replaceMethod(hidden, @selector(undoManager), (IMP)nothing, "@@:");
   // SDL's observer is older, so it has set the view's frame when this one runs.
   [NSNotificationCenter.defaultCenter
       addObserverForName:UIKeyboardWillChangeFrameNotification
