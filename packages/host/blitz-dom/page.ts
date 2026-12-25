@@ -13,7 +13,8 @@ import { openShaders } from "../webgpu/shader-cache.ts";
 import { audio } from "../webgpu/audio/provider.ts";
 import { quit } from "./quit.ts";
 import { DomDocument, DomElement, type DomEvent, getComputedStyle } from "./dom.ts";
-import { createHistory, eventClasses, openStorage } from "./browser-state.ts";
+import { cssFunctions, DOMPoint, DOMRect, navigatorFields, nodeClasses } from "./browser-basics.ts";
+import { createHistory, eventClasses, openCookies, openStorage } from "./browser-state.ts";
 import { patchWgpuBun } from "./gpu.ts";
 import { AudioElement, newAudio, setAudioContext, supportMediaElements } from "./audio-element.ts";
 import { CanvasElement, ImageElement, setMeasurements } from "./media.ts";
@@ -251,11 +252,60 @@ export function openPage(options: PageOptions) {
   const canvas = host.platform.canvas;
 
   const local = openStorage(options.storage);
+  const cookies = openCookies(options.storage?.replace(/(\.json)?$/, "-cookies.json"));
+  Object.defineProperty(document, "cookie", { get: cookies.read, set: cookies.write });
+  Object.defineProperty(document, "defaultView", { value: host.platform.window });
   const exit = (code: number) => {
     local.save();
+    cookies.save();
     quit(code);
   };
-  Object.assign(globalThis, {
+  const screenSize = {
+    get width() {
+      return host.metrics.width;
+    },
+    get height() {
+      return host.metrics.height;
+    },
+    get availWidth() {
+      return host.metrics.width;
+    },
+    get availHeight() {
+      return host.metrics.height;
+    },
+    colorDepth: 24,
+    pixelDepth: 24,
+    orientation: { angle: 0, type: "landscape-primary", ...makeEventTarget() },
+  };
+  const root = () => document.documentElement;
+  const pageApis = {
+    ...nodeClasses(),
+    CSS: cssFunctions(document),
+    DOMRect,
+    DOMRectReadOnly: DOMRect,
+    DOMPoint,
+    DOMPointReadOnly: DOMPoint,
+    screen: screenSize,
+    isSecureContext: true,
+    crossOriginIsolated: false,
+    origin: new URL(options.baseUrl).origin,
+    // The page is in no other page.
+    parent: host.platform.window,
+    top: host.platform.window,
+    frames: host.platform.window,
+    opener: null,
+    closed: false,
+    name: "",
+    scrollX: 0,
+    scrollY: 0,
+    pageXOffset: 0,
+    pageYOffset: 0,
+    scroll: (...to: [number, number]) => root().scrollTo(...to),
+    scrollTo: (...to: [number, number]) => root().scrollTo(...to),
+    scrollBy: (...by: [number, number]) => root().scrollBy(...by),
+    focus() {},
+    blur() {},
+    close: () => exit(0),
     localStorage: local.storage,
     sessionStorage: openStorage().storage,
     requestIdleCallback: (callback: (deadline: object) => void) =>
@@ -264,7 +314,6 @@ export function openPage(options: PageOptions) {
     ...eventClasses,
     // Desktop defaults. No query of the pointer or motion preference matches.
     matchMedia: (media: string) => ({ media, matches: false, ...makeEventTarget() }),
-    HTMLElement: DomElement,
     HTMLCanvasElement: CanvasElement,
     HTMLImageElement: ImageElement,
     HTMLMediaElement: AudioElement,
@@ -278,7 +327,8 @@ export function openPage(options: PageOptions) {
     MutationObserver,
     ResizeObserver,
     getComputedStyle,
-  });
+  };
+  Object.assign(globalThis, pageApis);
 
   const frames = { count: 0, painted: 0, paint: 0, script: 0 };
   const gameTimes: number[] = [];
@@ -351,7 +401,7 @@ export function openPage(options: PageOptions) {
     },
   };
   input.keyboard = documentKeyboard(document, host.window, clipboard);
-  Object.assign(host.platform.navigator, {
+  Object.assign(host.platform.navigator, navigatorFields(), {
     clipboard: {
       readText: async () => clipboard.text,
       writeText: async (value: string) => void (clipboard.text = String(value)),
@@ -388,6 +438,15 @@ export function openPage(options: PageOptions) {
       host.platform.window.dispatchEvent(event as never);
     }),
   });
+  // Code can also hold the window in a variable.
+  Object.assign(host.platform.window, pageApis, { history });
+  const scrolled = () => {
+    const { scrollLeft, scrollTop } = root();
+    const now = { scrollX: scrollLeft, scrollY: scrollTop, pageXOffset: scrollLeft, pageYOffset: scrollTop };
+    Object.assign(globalThis, now);
+    Object.assign(host.platform.window, now);
+  };
+  addEventListener("scroll", scrolled);
   if (options.dev) location.reload = options.dev.reload;
   addEventListener("resize", () =>
     document.resize(host.metrics.pixelWidth, host.metrics.pixelHeight, scale()),
@@ -577,6 +636,7 @@ export function openPage(options: PageOptions) {
       ...(trace && { trace: trace.report() }),
     };
     local.save();
+    cookies.save();
     document.close();
     return report;
   }

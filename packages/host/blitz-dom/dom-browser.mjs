@@ -6,17 +6,23 @@ const browser = await chromium.launch(
   process.env.HYLO_CHROME ? { executablePath: process.env.HYLO_CHROME } : { channel: "chrome" },
 );
 const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+// A page with an address can have cookies.
+await page.route("http://page.test/", (route) =>
+  route.fulfill({ contentType: "text/html;charset=utf-8", body: html }),
+);
 const out = [];
 for (const [, code] of cases) {
-  await page.setContent(html);
+  await page.context().clearCookies();
+  await page.goto("http://page.test/");
   out.push(
-    await page.evaluate((code) => {
-      try {
-        return JSON.stringify(new Function(code)()) ?? "undefined";
-      } catch (error) {
-        return String(error);
-      }
-    }, code),
+    await page.evaluate(
+      (code) =>
+        new Function(`return (async () => { ${code} })()`)().then(
+          (value) => JSON.stringify(value) ?? "undefined",
+          String,
+        ),
+      code,
+    ),
   );
 }
 await browser.close();

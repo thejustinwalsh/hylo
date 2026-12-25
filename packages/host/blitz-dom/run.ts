@@ -57,7 +57,13 @@ const { run } = openPage({
 });
 // Unbundled code can mix `window.x` and bare `x`, so here they are one object.
 // A native build resolves both at compile time instead.
-Object.assign(globalThis, { window: globalThis, self: globalThis });
+Object.assign(globalThis, {
+  window: globalThis,
+  self: globalThis,
+  parent: globalThis,
+  top: globalThis,
+  frames: globalThis,
+});
 for (const script of scripts) await import(script);
 const report = await run();
 console.log(JSON.stringify(report));

@@ -1,5 +1,6 @@
 // Runs dom-cases.mjs in Chrome and in the native document, and compares the results.
-import { eventClasses } from "./browser-state.ts";
+import { cssFunctions, DOMPoint, DOMRect, nodeClasses } from "./browser-basics.ts";
+import { eventClasses, openCookies } from "./browser-state.ts";
 // @ts-expect-error the cases are plain JavaScript, which Node also runs
 import { cases, page } from "./dom-cases.mjs";
 import { DomDocument, getComputedStyle } from "./dom.ts";
@@ -8,16 +9,22 @@ const chrome = Bun.spawnSync(["node", new URL("dom-browser.mjs", import.meta.url
   stderr: "inherit",
 });
 const expected = JSON.parse(chrome.stdout.toString()) as string[];
-Object.assign(globalThis, eventClasses, { getComputedStyle });
+Object.assign(globalThis, eventClasses, nodeClasses(), { DOMPoint, DOMRect, getComputedStyle });
 let failed = 0;
 for (const [index, [name, code]] of (cases as [string, string][]).entries()) {
   const document = new DomDocument(page, { pixelWidth: 400, pixelHeight: 300, scale: 1 });
-  let result: string;
-  try {
-    result = JSON.stringify(new Function("document", code)(document)) ?? "undefined";
-  } catch (error) {
-    result = String(error);
-  }
+  Object.assign(globalThis, { CSS: cssFunctions(document) });
+  const cookies = openCookies();
+  Object.defineProperty(document, "cookie", { get: cookies.read, set: cookies.write });
+  const frames = setInterval(() => {
+    document.flush();
+    document.paint(performance.now());
+  }, 16);
+  const result = await new Function("document", `return (async () => { ${code} })()`)(document).then(
+    (value: unknown) => JSON.stringify(value) ?? "undefined",
+    String,
+  );
+  clearInterval(frames);
   document.close();
   if (result === expected[index]) continue;
   failed++;

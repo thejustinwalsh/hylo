@@ -187,6 +187,24 @@ impl EventHandler for Handler {
             DomEventData::Submit(submit) => other = dom.element_of(submit.submitter),
             DomEventData::KeyDown(key) | DomEventData::KeyUp(key) => other = key.key_code(),
             DomEventData::KeyPress(key) => other = key.char_code(),
+            DomEventData::AnimationStart(data)
+            | DomEventData::AnimationIteration(data)
+            | DomEventData::AnimationEnd(data)
+            | DomEventData::AnimationCancel(data) => {
+                detail = format!(
+                    "{}\n{}\n{}",
+                    data.animation_name, data.elapsed_time, data.pseudo_element
+                );
+            }
+            DomEventData::TransitionRun(data)
+            | DomEventData::TransitionStart(data)
+            | DomEventData::TransitionEnd(data)
+            | DomEventData::TransitionCancel(data) => {
+                detail = format!(
+                    "{}\n{}\n{}",
+                    data.property_name, data.elapsed_time, data.pseudo_element
+                );
+            }
             DomEventData::PointerOut(_)
             | DomEventData::PointerLeave(_)
             | DomEventData::MouseOut(_)

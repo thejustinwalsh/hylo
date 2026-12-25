@@ -38,7 +38,6 @@ export const missingApis: Readonly<Record<string, string>> = {
   "navigator.xr": missing,
   "document.exitFullscreen": missing,
   "document.exitPointerLock": missing + " The pointer cannot be locked.",
-  "document.cookie": missing + " Use localStorage.",
   "document.createTreeWalker": missing + " Use querySelectorAll.",
   "document.createRange": missing,
   "document.elementsFromPoint": missing + " Use the target of a pointer event.",
