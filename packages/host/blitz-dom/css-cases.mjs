@@ -73,6 +73,8 @@ export const cases = [
   ["ellipsis in a span", ".t{width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:20px sans-serif}.t b{color:red;text-decoration:underline}", '<div class="t">One <b>two three four</b></div>'],
   ["ellipsis with a shadow", ".t{width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:20px sans-serif;text-shadow:3px 3px 0 red}", '<div class="t">A long line of text</div>'],
   ["ellipsis in a narrow box", ".t{width:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:20px sans-serif}", '<div class="t">Wide</div>'],
+  ["line-clamp that fits", ".t{width:200px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font:20px sans-serif;background:#333}", '<div class="t">A long line</div>'],
+  ["line-clamp with padding", ".t{width:120px;padding:6px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font:16px sans-serif;background:#333}", '<div class="t">Words that go on for a <b>good while</b> and then some more</div>'],
   ["line-clamp", ".t{width:90px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font:20px sans-serif}", '<div class="t">A long line of text that goes on and on</div>'],
   ["text-align and wrap", ".t{width:160px;text-align:center;text-wrap:balance;font:16px sans-serif}", '<div class="t">Some words that need two lines</div>'],
   ["text-stroke", ".t{font:700 50px sans-serif;color:red;-webkit-text-stroke:3px #fff;paint-order:stroke fill}", words],

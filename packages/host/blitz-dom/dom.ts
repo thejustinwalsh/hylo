@@ -622,7 +622,8 @@ export class DomElement extends DomNode {
       else styles.set(name, String(value));
       commit();
     };
-    const property = (key: string) => (key.startsWith("--") ? key : kebab(key));
+    const property = (key: string) =>
+      key.startsWith("--") ? key : kebab(key).replace(/^webkit-/, "-webkit-");
     const methods: Record<string, unknown> = {
       setProperty: set,
       removeProperty: (name: string) => set(name, ""),
