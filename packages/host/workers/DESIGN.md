@@ -10,12 +10,12 @@ A game that starts a `Worker` in a browser does the same in a Hylo app. Its sour
 | SharedArrayBuffer and Atomics        | Yes                    | No, `typeof SharedArrayBuffer` is `"undefined"`         |
 | Worker from text the build knows     | Compiled               | Compiled                                                |
 | Worker from text it does not know    | Bun's interpreter, 9 MB more | Refused: a build warning and an `error` event     |
-| State                                | In `hylo build`        | Runs on macOS in tests. Not in an app build, and not on a phone yet |
+| State                                | In `hylo build`        | Runs in apps for the iOS Simulator and the Android emulator. `hylo build` does not make those yet |
 
 ## The choice
 
 - **Bun's own Worker, on desktop.** It works in an AOT build when each worker is an entry point. It starts fast and moves buffers without a copy. Hylo adds only what a browser does differently.
-- **One Hermes runtime for each thread.** Hermes' runtimes share nothing, so this is the only way to run JavaScript in parallel. Hermes has an [experimental Worker extension](https://github.com/facebook/hermes/tree/static_h/API/hermes/extensions). It has no ports, no timers, no web APIs and no static units, so Hylo has its own thread layer. It uses the same two parts of the engine: `ISerialization` for the clone and `asyncTriggerTimeout` to stop bytecode.
+- **One Hermes runtime for each thread.** Hermes' runtimes share nothing, so this is the only way to run JavaScript in parallel. Hermes has an [experimental Worker extension](https://github.com/meta/hermes/tree/static_h/API/hermes/extensions). It has no ports, no timers, no web APIs and no static units, so Hylo has its own thread layer. It uses the same two parts of the engine: `ISerialization` for the clone and `asyncTriggerTimeout` to stop bytecode.
 - **Not used: a Worker that runs in the page's thread.** It would hide the problem that a worker is for.
 
 ## One list, two targets
@@ -60,8 +60,8 @@ The third row does not look for three.js. [worker-text.ts](../../bundler/src/wor
 - **Errors.** An uncaught error goes to the worker's `onerror`, then to the page's `worker.onerror`. The worker goes on, as in a browser. Bun would end it.
 - **`close()`** lets the current task finish and drops what comes after.
 - **`terminate()`** ends the thread at once, also in an endless loop. On Hermes bytecode needs `-emit-async-break-check`. Static code has no such check, so [polls.awk](hermes/polls.awk) adds a one-byte test to each loop of a worker's C, and to each `catch` and `finally`, which must not run then. A long call into native code or WebAssembly ends first.
-- **The page's frames.** On Hermes the loop sleeps until the next timer or frame, and a message wakes it. One message and one timer or frame take turns, so a flood of messages does not hold up a frame.
-- **Phones.** Not tested. iOS stops all threads of an app in the background, and they go on when it returns. Android does not. There the host should stop the timers of the workers with those of the page, and let a running message finish. Both systems can end the process, so a worker must not hold the only copy of saved data.
+- **The page's frames.** On Hermes the loop sleeps until the next timer or frame, and a message wakes it. Messages get 3 ms, and then one timer or frame has its turn. So a flood of messages does not hold up a frame, and a frame that waits for the display does not leave one message for each 16 ms.
+- **Phones.** iOS stops all threads of an app in the background. Android does not, so the page's `hide` step holds the workers: each one ends its task, and its timers and messages wait for the return. In the test an app with a counting worker used no processor time in 5 s of background on Android, and the count went on after the return on both systems. The system can still end the process, so a worker must not hold the only copy of saved data.
 
 ## Numbers
 
@@ -84,7 +84,7 @@ A 16 MB buffer keeps its address over 10,000 trips, and memory does not grow.
 
 - An app on Bun grows by about 0.1 MB for a small worker, and one on Hermes by about 0.6 MB, because each unit has its own copy of the web APIs. One shared unit would remove most of that.
 - Three busy workers, a flood of messages and 16 MB transfers did not change the frame time of a desktop app (10 ms median, 11 ms worst). On Hermes an 8 ms timer stayed at 8.2 ms (8.5 worst) in a flood of 60,000 messages. That was without a window.
-- three.js's loaders give the same bytes as in Chrome on both. A Draco file takes 6 ms on Bun and 210 ms on Hermes, and a KTX2 file 2 ms and 100 ms. The time on Hermes is in the engine's own WebAssembly and not in the messages.
+- three.js's loaders give the same bytes as in Chrome on both. The table below has the times.
 
 ## Tests
 
@@ -101,17 +101,35 @@ A 16 MB buffer keeps its address over 10,000 trips, and memory does not grow.
 
 What fails, on both: canvas objects and streams in a message, the `cause` of errors, `SharedWorker`, `setTimeout` with a string, and interfaces that Hylo does not have, such as IndexedDB and XMLHttpRequest. On Hermes also: resizable buffers, `performance.mark`, and tests that need the source text of a function, which Hermes does not keep.
 
-## To make it part of a Hermes app
+## In a Hermes app
 
-The files here change nothing in [runtime/hermes](../runtime/hermes). A build for a phone needs this from it:
+[runtime/hermes/test/app.sh](../runtime/hermes/test/app.sh) with `HYLO_WORKERS` shows what a build for a phone does:
 
-1. An engine with `JSI_UNSTABLE`, which has the clone with a transfer list.
-2. `hylo_start` calls `installWorkers(rt)` after `install(rt)`, and `hylo_end_workers()` after the loop. [patch-native.py](hermes/patch-native.py) does this for the tests. An app without workers must not pay for them, so this belongs behind a define, or [workers.cpp](hermes/workers.cpp) takes the place of native.cpp in the link as it does now.
-3. Whatever `hylo_start` sets up in a runtime must also happen in `run()` of workers.cpp. WebAssembly is the next such part, and its state must be per thread.
-4. For each worker: `bundle.ts` with `/platform.ts=` and `/report.ts=` replaced, a call of `hyloWorkerReady` at the end of the bundle, and then `polls.awk`. [stage.ts](hermes/stage.ts) and build.sh show the steps.
-5. `callbacks[]` in native.cpp has 32 entries for all threads. A worker that makes a native callback needs its own table. Workers make none today.
-6. `missing.ts` still says that Hermes has one thread, in the text for `SharedWorker`.
-7. `MessageEvent` turns `data: undefined` into `null`.
+1. The engine has `JSI_UNSTABLE`, for the clone with a transfer list. [build-engine.sh](../../bundler/native/hermes/build-engine.sh) sets it.
+2. [workers.cpp](hermes/workers.cpp) takes the place of native.cpp in the link. An app without workers does not have it. Every thread sets up its runtime with the same `Preset`: the web APIs, WebAssembly, and its own table of native callbacks.
+3. For each worker: `bundle.ts` with `/platform.ts=` and `/report.ts=` replaced, a call of `hyloWorkerReady` at the end of the bundle, `shermes`, and then `polls.awk`. [stage.ts](hermes/stage.ts) finds the workers.
+4. `wasm-build.ts` compiles the page's WebAssembly files. A worker finds the machine code by the hash of the bytes that it gets, so three.js's loaders need no change.
+
+[phone.sh](hermes/test/phone.sh) builds an app that draws while workers run. Three loads by three.js's own loaders, in ms from the call to the result, with the start of a worker in each (**measured**, December 2026, the later runs of six, load average 2 to 4). The results are the same as Chrome's in every column.
+
+|                           | Chrome   | Hermes, macOS | iOS Simulator | Android emulator | iOS, while it draws | Android, while it draws |
+| ------------------------- | -------- | ------------- | ------------- | ---------------- | ------------------- | ----------------------- |
+| Draco with WebAssembly    | 13 to 24 | 13            | 13 to 14      | 25 to 28         | 48 to 52            | 49 to 51                |
+| Draco with JavaScript     | 47 to 50 | 105           | 103 to 113    | 114 to 122       | 132 to 134          | 150 to 151              |
+| KTX2 with WebAssembly     | 47 to 52 | 33            | 33            | 36 to 37         | 65 to 69            | 65 to 68                |
+
+Hermes' own WebAssembly took 210 ms for the Draco file and 100 ms for the KTX2 file. While the app draws, a message to the page waits for the end of a frame, which includes the wait for the display.
+
+| Frames of the page        | iOS, median | iOS, longest | Android, median | Android, longest |
+| ------------------------- | ----------- | ------------ | --------------- | ---------------- |
+| No worker                 | 16.7        | 19           | 16.7            | 18               |
+| Three busy workers        | 16.7        | 30           | 16.4            | 31               |
+| The loads of the table    | 16.6        | 52           | 16.2            | 60               |
+
+Still open:
+
+- Each worker's unit has its own copy of the web APIs, about 0.6 MB. One unit for them that every runtime runs first would save it. The modules that keep state, such as the events and the timers, must then come from that unit.
+- `MessageEvent` turns `data: undefined` into `null`.
 
 ## Later: OffscreenCanvas and WebGPU in a worker
 
