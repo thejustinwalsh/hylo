@@ -330,29 +330,45 @@ typedef struct Job {
     SDL_ThreadFunction run;
     void *data;
     struct Job *next;
+    bool later;
 } Job;
 
 static SDL_Mutex *jobs_lock;
-static SDL_Condition *jobs_wanted;
+static SDL_Condition *jobs_wanted, *job_ended;
 static Job *first_job;
 static int threads, idle_threads, waiting_jobs;
+// Jobs for later come after all others, and only so many run at a time: the system's compiler of
+// shaders has one queue, and what the page needs now would wait there behind them.
+static int most_later, later_running;
+static bool for_later;
+static bool can_run(void) { return first_job && (!first_job->later || later_running < most_later); }
 
 static int run_jobs(void *unused) {
     (void)unused;
     SDL_LockMutex(jobs_lock);
     for (;;) {
         idle_threads++;
-        while (!first_job) SDL_WaitCondition(jobs_wanted, jobs_lock);
+        while (!can_run()) SDL_WaitCondition(jobs_wanted, jobs_lock);
         idle_threads--;
         Job *job = first_job;
         first_job = job->next;
-        waiting_jobs--;
+        bool later = job->later;
+        if (later) later_running++;
+        else waiting_jobs--;
         SDL_UnlockMutex(jobs_lock);
         job->run(job->data);
         free(job);
         SDL_LockMutex(jobs_lock);
+        if (later) later_running--;
+        SDL_BroadcastCondition(job_ended);
     }
     return 0;
+}
+
+/// From now on jobs are for later, and at most this many of them run at a time. 0 ends that.
+void hylo_phone_jobs_later(uint32_t most) {
+    for_later = most > 0;
+    if (most) most_later = (int)most;
 }
 
 /// Called on the thread of the page. Without a thread it gives null, and window.c does the job itself.
@@ -360,12 +376,14 @@ SDL_Thread *hylo_phone_run_job(SDL_PropertiesID options) {
     if (!jobs_lock) jobs_lock = SDL_CreateMutex();
     if (!jobs_wanted) jobs_wanted = SDL_CreateCondition();
     Job *job = calloc(1, sizeof(*job));
-    if (!jobs_lock || !jobs_wanted || !job) return free(job), NULL;
+    if (!job_ended) job_ended = SDL_CreateCondition();
+    if (!jobs_lock || !jobs_wanted || !job_ended || !job) return free(job), NULL;
     job->run = (SDL_ThreadFunction)SDL_GetPointerProperty(
         options, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, NULL);
     job->data = SDL_GetPointerProperty(options, SDL_PROP_THREAD_CREATE_USERDATA_POINTER, NULL);
     SDL_LockMutex(jobs_lock);
-    int most = SDL_max(2, SDL_GetNumLogicalCPUCores() - 2);
+    job->later = for_later;
+    int most = for_later ? most_later : SDL_max(2, SDL_GetNumLogicalCPUCores() - 2);
     bool taken = idle_threads > waiting_jobs || threads >= most;
     if (!taken) {
         // The same name and stack, with our loop in place of the job.
@@ -377,14 +395,35 @@ SDL_Thread *hylo_phone_run_job(SDL_PropertiesID options) {
     }
     if (taken) {
         Job **last = &first_job;
-        while (*last) last = &(*last)->next;
+        while (*last && (job->later || !(*last)->later)) last = &(*last)->next;
+        job->next = *last;
         *last = job;
-        waiting_jobs++;
+        if (!job->later) waiting_jobs++;
         SDL_SignalCondition(jobs_wanted);
     }
     SDL_UnlockMutex(jobs_lock);
     if (!taken) return free(job), NULL;
     return (SDL_Thread *)&first_job;
+}
+
+bool hylo_pipeline_done(void *job);
+
+/// The page needs this pipeline now. One that still waits is made here, before all others, and
+/// one that a thread is making is waited for.
+void hylo_phone_pipeline_now(void *pipeline) {
+    if (hylo_pipeline_done(pipeline)) return;
+    SDL_LockMutex(jobs_lock);
+    for (Job **at = &first_job; *at; at = &(*at)->next) {
+        Job *job = *at;
+        if (job->data != pipeline) continue;
+        *at = job->next;
+        if (!job->later) waiting_jobs--;
+        SDL_UnlockMutex(jobs_lock);
+        job->run(job->data);
+        return free(job);
+    }
+    while (!hylo_pipeline_done(pipeline)) SDL_WaitCondition(job_ended, jobs_lock);
+    SDL_UnlockMutex(jobs_lock);
 }
 
 /// The threads are detached already.

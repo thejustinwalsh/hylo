@@ -43,16 +43,24 @@ export function split(recording: Recording): [first: Recording, later: Recording
   return [part(false), part(true)];
 }
 
+/** A pipeline that another thread makes. */
+export interface Job {
+  /** Waits for the end. Nothing if the pipeline could not be made. */
+  take(): GPURenderPipeline | GPUComputePipeline | undefined;
+}
+export type StartJob = (device: GPUDevice, descriptor: object, compute: boolean) => Job;
+
 /**
- * Makes the recorded pipelines on the page's device with `precache`. The device then gives
- * each of them to the page in place of a new one with the same descriptor.
- * It waits only for those of the first picture. The others follow, one in each frame of the running page.
+ * Makes the recorded pipelines on the page's device. The device then gives each of them to the
+ * page in place of a new one with the same descriptor. It waits only for those of the first
+ * picture, which `precache` makes. The others start at once, because the threads have nothing
+ * else to do while the page's script runs. A page that needs one before its end waits for it.
  */
 export async function handOut(
   device: GPUDevice,
   recording: Recording,
   precache: (device: GPUDevice, recording: Recording, later: boolean) => Promise<unknown>,
-  nextFrame = () => new Promise<unknown>((next) => setImmediate(next)),
+  start: StartJob,
 ): Promise<void> {
   const made = new Map<string, GPURenderPipeline | GPUComputePipeline>();
   const codes = new Map<string, number>();
@@ -100,11 +108,13 @@ export async function handOut(
   };
 
   // What `precache` gets in place of the device. The page never sees these functions.
+  const jobs = new Map<string, Job>();
   const maker: Record<string, unknown> = {
     createShaderModule: own.createShaderModule,
     createBindGroupLayout: own.createBindGroupLayout,
     createPipelineLayout: own.createPipelineLayout,
   };
+  const lateMaker = { ...maker };
   for (const kind of ["Render", "Compute"]) {
     const create = original(`create${kind}Pipeline`);
     const createAsync = original(`create${kind}PipelineAsync`);
@@ -114,14 +124,19 @@ export async function handOut(
       if (key) made.set(key, pipeline);
       return pipeline;
     };
+    lateMaker[`create${kind}PipelineAsync`] = async (descriptor: Fields) => {
+      const key = keyOf(descriptor);
+      if (key) jobs.set(key, start(device, descriptor, kind === "Compute"));
+    };
     /** Each only once: a page may not share the layout of two pipelines that have "auto". */
     const take = (descriptor: Fields) => {
-      if (!made.size) return;
+      if (!made.size && !jobs.size) return;
       const key = keyOf(descriptor);
-      const pipeline = key === undefined ? undefined : made.get(key);
-      if (!pipeline) return;
-      made.delete(key!);
-      pipeline.label = descriptor.label ?? "";
+      if (key === undefined) return;
+      const pipeline = made.get(key) ?? jobs.get(key)?.take();
+      made.delete(key);
+      jobs.delete(key);
+      if (pipeline) pipeline.label = descriptor.label ?? "";
       return pipeline;
     };
     own[`create${kind}Pipeline`] = (descriptor) => take(descriptor) ?? create(descriptor);
@@ -131,12 +146,5 @@ export async function handOut(
   const [first, later] = split(recording);
   // One that fails is not an error of the page, which then makes it as usual.
   await precache(maker as unknown as GPUDevice, first, false);
-  // Waiting for each one before the next leaves more to do when the player starts early.
-  void (async () => {
-    for (const [key, record] of Object.entries(later.pipelines)) {
-      await nextFrame();
-      const recorded = { ...later, pipelines: { [key]: record } };
-      void precache(maker as unknown as GPUDevice, recorded, true).catch(() => {});
-    }
-  })();
+  await precache(lateMaker as unknown as GPUDevice, later, true);
 }
