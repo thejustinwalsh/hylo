@@ -1,5 +1,5 @@
 // Requests on the system's own HTTP client, on its threads. net-apple.mm and net-android.cpp do
-// them, and net-js.h hands the results to the thread that asked.
+// them, six at a time for each server, and net-js.h hands the results to the thread that asked.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -21,15 +21,10 @@ std::string hyloNetRefusal();
 void hyloNetStart(uint32_t id, HyloRequest request);
 /** Ends a request, which may have ended already. */
 void hyloNetAbort(uint32_t id);
-/** Stops the download for now, or lets it go on. */
-void hyloNetHold(uint32_t id, bool hold);
 
 // For the system, on any thread.
 void hyloNetHead(uint32_t id, int status, std::string text, std::vector<std::string> headers);
-/**
- * A part of the body. False when nobody wants more. When the page reads too slowly this calls
- * hyloNetHold, or, with `waits`, returns only when there is room again.
- */
-bool hyloNetBody(uint32_t id, const void *data, size_t size, bool waits);
+/** A part of the body. It returns when the page has room for more, or false when nobody wants more. */
+bool hyloNetBody(uint32_t id, const void *data, size_t size);
 /** The end, with the reason of a failure or "". */
 void hyloNetEnd(uint32_t id, std::string error);

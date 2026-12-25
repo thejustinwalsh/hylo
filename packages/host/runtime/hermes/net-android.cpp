@@ -24,7 +24,7 @@ void head(JNIEnv *env, jclass, jint id, jint status, jstring text, jobjectArray 
   hyloNetHead(static_cast<uint32_t>(id), status, plain(env, text), std::move(list));
 }
 jboolean body(JNIEnv *env, jclass, jint id, jobject buffer, jint size) {
-  return hyloNetBody(static_cast<uint32_t>(id), env->GetDirectBufferAddress(buffer), size, true);
+  return hyloNetBody(static_cast<uint32_t>(id), env->GetDirectBufferAddress(buffer), size);
 }
 void end(JNIEnv *env, jclass, jint id, jstring error) {
   hyloNetEnd(static_cast<uint32_t>(id), plain(env, error));
@@ -78,5 +78,3 @@ void hyloNetAbort(uint32_t id) {
   Frame frame;
   if (frame.env && type) frame.env->CallStaticVoidMethod(type, stop, static_cast<jint>(id));
 }
-// Its threads wait in hyloNetBody.
-void hyloNetHold(uint32_t, bool) {}
