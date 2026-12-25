@@ -34,10 +34,3 @@ it("names Atomics and SharedArrayBuffer without a test", () => {
   expect(places(`if ("Atomics" in window) Atomics.load(a, 0);`)).toEqual([]);
   expect(places(`const Atomics = mine; Atomics.load(a, 0);`)).toEqual([]);
 });
-
-it("names a reload of the page", () => {
-  expect(places(`again.onclick = () => location.reload();`)).toEqual(["1 location.reload"]);
-  expect(places(`again.onclick = window.location.reload;`)).toEqual(["1 location.reload"]);
-  expect(places(`const location = useLocation(); location.reload();`)).toEqual([]);
-  expect(places(`texture.reload(); x.location.reload();`)).toEqual([]);
-});

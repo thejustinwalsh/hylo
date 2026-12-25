@@ -92,6 +92,8 @@ export const homedir = () => native.env("HOME") ?? "/";
 export const tmpdir = () => native.dataFolder() || "/tmp";
 /** blitz-dom/quit.ts. An app on a phone ends when the system ends it. */
 export function quit(code: number): never {
+  // The script goes on to the end of its task, as in a browser.
+  if (native.restarts()) return undefined as never;
   setExitCode(code);
   throw new Error("The app has quit");
 }

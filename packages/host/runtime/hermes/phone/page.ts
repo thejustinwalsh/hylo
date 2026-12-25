@@ -5,7 +5,9 @@ import { openPage as open, type PageOptions } from "../../../blitz-dom/page.ts";
 import { CSSStyleDeclaration } from "../../../blitz-dom/style-declaration.ts";
 import { CssSheet } from "../../../blitz-dom/style-sheets.ts";
 import { on, phone, safeArea } from "./app.ts";
-import { nativeWindow } from "./host.ts";
+import { native, onEnd } from "../native.ts";
+import { releaseAllObjects } from "../../../webgpu/release-objects.ts";
+import { endHost, nativeWindow } from "./host.ts";
 import { openKeyboard } from "./keyboard.ts";
 import { readable } from "./document-files.ts";
 import type { Display } from "./manifest.ts";
@@ -89,7 +91,8 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
   const { html, display = "fullscreen", safeArea: clear = false } = options;
   const cover = !clear && covers(html);
   phone.hylo_phone_fit(cover, themeColor(html), display !== "fullscreen");
-  phone.hylo_phone_open(openingColor(options));
+  // The window still has the last picture of the page before.
+  if (!native.page) phone.hylo_phone_open(openingColor(options));
   const style = `<style id="${styleId}"></style>`;
   const text = useVariables(html);
   const page = open({
@@ -99,6 +102,11 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
       : style + text,
   });
   rewriteScripts();
+  onEnd(() => {
+    document.close();
+    endHost();
+    releaseAllObjects();
+  });
   const { document, window } = globalThis as unknown as {
     document: DomDocument;
     window: Window & { dispatchEvent(event: object): void };

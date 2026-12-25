@@ -794,19 +794,22 @@ Hermes has an `Intl` of its own with `NumberFormat`, `DateTimeFormat`, `Collator
 
 [intl.sh](../../../host/runtime/hermes/test/intl.sh) prints 110 results in Chrome and on Hermes, and compares them:
 
-|                                             | iOS simulator | Android emulator |
-| ------------------------------------------- | ------------- | ---------------- |
-| Lines as in Chrome, the phone in English    | 103 of 110    | 103 of 110       |
-| Lines as in Chrome, the phone set to German | 103 of 110    | 103 of 110       |
-| New `NumberFormat`                          | 12 µs         | 613 µs           |
-| New `DateTimeFormat`                        | 158 µs        | 586 µs           |
-| `format`                                    | 0.7 µs        | 2.2 µs           |
-| `toLocaleString`                            | 0.8 µs        | 2.4 µs           |
-| `toLocaleDateString`                        | 1.3 µs        | 3.7 µs           |
-| Sort 1,000 names with `localeCompare`       | 3.6 ms        | 6.9 ms           |
-| Larger app                                  | 171 KB        | 43 KB            |
+|                                               | iOS simulator | Android emulator |
+| --------------------------------------------- | ------------- | ---------------- |
+| Lines as in Chrome, the phone in English      | 103 of 110    | 103 of 110       |
+| Lines as in Chrome, the phone set to German   | 103 of 110    | 103 of 110       |
+| New `NumberFormat`, with new options          | 45 µs         | 452 µs           |
+| New `NumberFormat` in a frame, and `format`   | 3.0 µs        | 17 µs            |
+| New `DateTimeFormat` in a frame, and `format` | 2.5 µs        | 6.2 µs           |
+| `format`                                      | 0.7 µs        | 2.2 µs           |
+| `toLocaleString`                              | 0.8 µs        | 2.4 µs           |
+| `toLocaleDateString`                          | 1.3 µs        | 3.7 µs           |
+| Sort 1,000 names with `localeCompare`         | 3.6 ms        | 6.9 ms           |
+| Larger app                                    | 171 KB        | 43 KB            |
 
 (**measured**, bytecode, one run of each.) The start of a small page did not change on Android: 233 ms with it and 241 without, medians of seven starts in turn. The first use of each class costs more: a page that used seven of these calls once took 23 ms for them on iOS and 27 ms on Android. Workers have the same `Intl`.
+
+Games often make a formatter in each frame. The system's formatters are kept by locale and options, so only the first one is slow.
 
 Four of the seven different lines are classes that Hermes does not have, and one is the list of classes. The other two differ by system:
 
@@ -926,6 +929,17 @@ The longest frame is START's in every run, from one picture to the next. The mar
 - Frames 10, 100 and 300 of the scripted game have the same state and texts as on Android. At most 26 of 256,000 pixels differ from the Mac's by more than 8. Android's emulator differs from the Mac in 713 to 6,454.
 
 Three things were wrong in the first run. SDL's Metal view is in the window only after the window shows, so the first size was 0. SDL's touches are relative to that view, not to the window. And a Metal layer in the simulator does not wait for the display, so the page ran at up to 146 frames in a second. A display link paces it now.
+
+**`location.reload()`.** The page ends, and starts again in the same program: `hylo_start` returns after the script's task, native code gets back what the page still had, and `main.c` calls it again. `sessionStorage` and `localStorage` stay. The splash covers the time between the two, and the touches of that time go to the new page. A page with a model, a sound, a worker, a timer and a request in progress reloaded itself 50 times (**measured**, release). On iOS the request was still connecting, and on Android its answer was arriving.
+
+|                                            | iOS simulator    | Android emulator      |
+| ------------------------------------------ | ---------------- | --------------------- |
+| Messages, timers or answers of an old page | none             | none                  |
+| Taps that arrived, during the reloads      | 70 of 70         | 400 of 400            |
+| Pictures without a page or its splash      | none             | none                  |
+| Script starts, median                      | 89 ms            | 85 ms                 |
+| Fifth frame, median                        | 376 ms           | 472 ms                |
+| Memory after 1, 10 and 50 reloads          | 51, 67 and 54 MB | 116 MB after 1 and 50 |
 
 **Links.** A link and `window.open` open `https:`, `http:`, `mailto:` and `tel:` addresses in the player's own apps, and only after a press: a tap counts as one for five seconds. Other schemes are refused in the page and again in the host. When no app can open an address, the log says so. SDL's own function asks iOS first whether an app can open it, and iOS refuses that question for `tel:`, so [window-ios.m](../../../host/runtime/hermes/window-ios.m) opens it without asking. `location.reload()` does nothing yet in a release.
 

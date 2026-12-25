@@ -31,6 +31,36 @@ bool hylo_phone_window_opacity(SDL_Window *target, float opacity) {
   return true;
 }
 
+// --- The next page ---
+
+// location.reload() starts the page again in this program. The window stays, with the last picture
+// of the page, until the next one draws, as in browsers.
+static bool keeps;
+static SDL_Window *kept;
+void hylo_phone_keep_window(void) {
+  keeps = true;
+  if (window) SDL_StopTextInput(window);
+}
+SDL_Window *hylo_phone_window_create(const char *title, int width, int height, SDL_WindowFlags flags) {
+  keeps = false;
+  if (!kept) return SDL_CreateWindow(title, width, height, flags);
+  SDL_Window *again = kept;
+  kept = NULL;
+  return again;
+}
+void hylo_phone_window_destroy(SDL_Window *old) {
+  if (keeps) kept = old;
+  else SDL_DestroyWindow(old);
+}
+void hylo_phone_quit_system(SDL_InitFlags flags) {
+  if (!keeps) SDL_QuitSubSystem(flags);
+}
+void hylo_phone_destroy_view(void *old) {
+  if (keeps) return;
+  hylo_surface_destroy_view(old);
+  view = NULL;
+}
+
 // --- Frames ---
 
 // The display's ticks. A frame starts after one, and the page's loop waits for it: a worker's
@@ -93,7 +123,7 @@ static void drop_surface(void) {
 static void make_surface(void) {
   if (current || paused || !window) return;
   hylo_phone_draws(true);
-  current = hylo_surface_create(instance, window, &view);
+  current = view ? hylo_phone_surface_again(instance, window, &view) : hylo_surface_create(instance, window, &view);
   if (!current) hylo_phone_draws(false);
 }
 
@@ -361,6 +391,7 @@ static int run_jobs(void *unused) {
     SDL_LockMutex(jobs_lock);
     for (;;) {
         idle_threads++;
+        SDL_BroadcastCondition(job_ended);
         while (!can_run()) SDL_WaitCondition(jobs_wanted, jobs_lock);
         idle_threads--;
         Job *job = first_job;
@@ -436,6 +467,20 @@ void hylo_phone_pipeline_now(void *pipeline) {
         return free(job);
     }
     while (!hylo_pipeline_done(pipeline)) SDL_WaitCondition(job_ended, jobs_lock);
+    SDL_UnlockMutex(jobs_lock);
+}
+
+/// Before the page ends: the pipelines that wait are not made, and the ones in work are waited for.
+void hylo_phone_end_jobs(void) {
+    if (!jobs_lock) return;
+    SDL_LockMutex(jobs_lock);
+    while (first_job) {
+        Job *job = first_job;
+        first_job = job->next;
+        free(job);
+    }
+    waiting_jobs = 0;
+    while (idle_threads < threads) SDL_WaitCondition(job_ended, jobs_lock);
     SDL_UnlockMutex(jobs_lock);
 }
 
