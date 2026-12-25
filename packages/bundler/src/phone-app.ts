@@ -24,6 +24,7 @@ import { hostFolder } from "./native-app.ts";
 import { lowerForHermes, readableSyntaxError } from "./hermes-syntax.ts";
 import { plist, type AppOptions, type PlistValue } from "./mac-app.ts";
 import { follow, followMap, mapsBy } from "./source-maps.ts";
+import { licensesOf } from "./phone-licenses.ts";
 import { NO_NDK, phoneTools, type PhoneTarget, type PhoneTools } from "./phone-tools.ts";
 import type { Recording } from "./recordings.ts";
 import { stageWorkers, writeAddresses } from "./worker-stage.ts";
@@ -354,6 +355,8 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
   // The files beside the program.
   const files = join(stage, "files");
   mkdirSync(files);
+  const licenses = licensesOf(kit.folder, dist);
+  writeFileSync(join(files, "licenses.txt"), licenses);
   build.copyFiles(join(files, "web"), compiled);
   if (target === "android" && !build.live) writeDocumentFiles(files);
   const pipelines = Object.keys(build.recorded.pipelines).length;
@@ -407,6 +410,8 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
   const label = (page.label ?? name) + (debug ? " dev" : "");
   const common = { ...build, id, label, files, program, symbols, page, notes };
   const finished = target === "ios" ? makeIosApp(common) : makeApk(common);
+  // For the game's credits, or a page about it.
+  writeFileSync(join(out, "licenses.txt"), licenses);
   writeFileSync(
     join(out, "hylo-build.json"),
     JSON.stringify(

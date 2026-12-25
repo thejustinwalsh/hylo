@@ -6,6 +6,7 @@
 #   objects/ libraries/ include/   to link a game that is compiled to machine code
 #   bin/       Hermes' compilers and wasm2c, for this Mac
 #   kit.json   the flags, and which engine it has
+#   licenses.txt  of everything in the kit, for the app
 # HERMES is the engine of build-engine.sh. A dev kit needs one that was built with HERMES_DEV=1.
 # app.sh says what else it needs. The Rust library is the one of rust/build.sh.
 set -eu
@@ -61,6 +62,7 @@ done
 cp "$h/host/hermesc" "$h/host/shermes" "$root/.reports/wabt/wabt/bin/wasm2c" "$new/bin/"
 strip -x "$new/bin/"* 2>/dev/null || true
 cp "$root/.reports/hermes-apis/vendor/event-target-shim.mjs" "$new/"
+node "$root/packages/bundler/native/hermes/licenses.mjs" "$system" "$h/source" "$new/licenses.txt"
 
 if [ "$system" = android ]; then
   gpu="$root/.reports/gpu/android"
