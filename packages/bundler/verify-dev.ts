@@ -1,11 +1,12 @@
 // Runs `hylo dev` on a small game, edits its files and checks that each change
 // reaches the running app. `verify-dev.ts ios|android <device>` does it on a phone.
 import { spawn } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { linkPackages } from "./test/link-packages.ts";
 
 const [target, device] = process.argv.slice(2);
 const phone = target ? ["--target", target, ...(device ? ["--device", device] : [])] : [];
@@ -13,7 +14,7 @@ const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const folder = mkdtempSync(join(tmpdir(), "hylo-dev-"));
 const game = join(folder, "game");
 cpSync(here("test/fixtures/hot"), game, { recursive: true });
-symlinkSync(here("../../examples/match-3d/node_modules"), join(game, "node_modules"));
+linkPackages(here("../../examples/match-3d/node_modules"), game);
 // Another server has the port, so the dev server takes the next one.
 const other = createServer();
 await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));

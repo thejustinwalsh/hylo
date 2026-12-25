@@ -13,7 +13,6 @@ import {
   realpathSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -22,6 +21,7 @@ import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { linkPackages } from "./test/link-packages.ts";
 import { openChrome } from "../host/blitz-dom/chrome.mjs";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -33,7 +33,7 @@ const modules = process.env.HYLO_VITE ?? here("../../examples/match-3d/node_modu
 function copyGame(fixture: string): string {
   const game = join(folder, fixture, "game");
   cpSync(here("test/fixtures/" + fixture), game, { recursive: true });
-  symlinkSync(modules, join(game, "node_modules"));
+  linkPackages(modules, game);
   return game;
 }
 
