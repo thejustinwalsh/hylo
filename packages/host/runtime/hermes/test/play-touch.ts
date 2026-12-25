@@ -40,7 +40,7 @@ const [, screenHeight] = touchFile
 /** Does the lines of a UI test, or shell commands with a pause between them. */
 let sent = 0;
 const perform = async (steps: string[]) => {
-  if (!touchFile) return void (await perform(steps));
+  if (!touchFile) return void shell(steps.join("; sleep 0.08; "));
   appendFileSync(touchFile, steps.map((step) => step + "\n").join(""));
   sent += steps.length;
   const done = () => {
