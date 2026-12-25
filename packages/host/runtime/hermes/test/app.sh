@@ -16,8 +16,8 @@
 # writes. Each one becomes a static unit in <name>-workers, or bytecode with HYLO_WORKERS_BYTECODE=1.
 # The app finds that beside its other files. workers.cpp then takes the place of native.cpp.
 # HYLO_NO_GPU=1 links WebGPU functions that do nothing (profile/no-gpu.c), in place of wgpu-native.
-# HYLO_ONE_WGPU=1 links the library of ../../one-wgpu, where Blitz paints on the game's device,
-# in place of wgpu-native and Blitz. one-wgpu/build-static.sh made it in .reports/one-wgpu/<target>.
+# On a phone it links the library of ../../one-wgpu, where Blitz paints on the game's device.
+# An empty HYLO_ONE_WGPU links wgpu-native and Blitz's own library, as on macOS. one-wgpu/build-static.sh made it in .reports/one-wgpu/<target>.
 # HYLO_FAST=1 compiles the script with the fast paths of experiments/lower.
 # With HYLO_BYTECODE=1 the program is bytecode in <name>.hbc, which builds fast.
 set -eu
@@ -28,6 +28,7 @@ bun=${HYLO_BUN:-$out/bun}
 wgpu=${HYLO_WGPU_BUN:?the folder of wgpu-bun 29.1.0}
 . "$here/test/target.sh"
 target "$1"
+[ "$1" = macos ] || export HYLO_ONE_WGPU="${HYLO_ONE_WGPU-1}"
 target_system "$1"
 "$root/packages/bundler/native/hermes/experiments/surface/libraries.sh" "$1"
 [ "$1" != ios-sim ] || "$here/test/sdl-static.sh" "$1"
