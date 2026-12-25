@@ -3,17 +3,33 @@
 import { override, type PointerFeed } from "ubrowser/core";
 import { createHost as create } from "../../../webgpu/host.ts";
 import { NativeWindow } from "../../../webgpu/native-window.ts";
+import { native } from "../native.ts";
 import { phone, run, visibleArea } from "./app.ts";
 import { preparePipelines } from "./pipeline-recorder.ts";
 import { drainTouches } from "./touch.ts";
 
 /** The window of the last host, for page.ts. */
 export let nativeWindow: NativeWindow | undefined;
+/** Gives the GPU back when the page ends, and keeps the window for the next one. */
+export let endHost = () => {};
 
 export const createHost: typeof create = (options) => {
   const host = create(options);
   nativeWindow = host.window;
   const { gpu } = host;
+  const devices = new Set<{ destroy(): void }>();
+  const { requestSplashDevice } = host;
+  host.requestSplashDevice = async () => {
+    const device = await requestSplashDevice();
+    devices.add(device);
+    return device;
+  };
+  endHost = () => {
+    phone.hylo_phone_end_jobs();
+    phone.hylo_phone_keep_window();
+    for (const device of devices) device.destroy();
+    host.close();
+  };
   const requestAdapter = gpu.requestAdapter.bind(gpu);
   gpu.requestAdapter = async (wanted) => {
     const adapter = await requestAdapter(wanted);
@@ -71,6 +87,12 @@ export const createHost: typeof create = (options) => {
     // The app already has the whole screen, and there is no pointer to show or to hold.
     setFullscreen: { value() {} },
     openUrl: { value: openUrl },
+    // The page asks for this when it loads itself again.
+    startProgram: {
+      value(...command: string[]) {
+        native.restart(command.at(-1)!.replace("--hylo-resume=", ""));
+      },
+    },
     setCursor: { value() {} },
     setImageCursor: { value() {} },
     lockPointer: {

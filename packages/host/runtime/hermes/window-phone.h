@@ -21,10 +21,18 @@ void hylo_phone_surface_configure(WGPUSurface surface, const WGPUSurfaceConfigur
 void hylo_phone_surface_unconfigure(WGPUSurface surface);
 void hylo_phone_surface_texture(WGPUSurface surface, WGPUSurfaceTexture *texture);
 WGPUStatus hylo_phone_surface_present(WGPUSurface surface);
+SDL_Window *hylo_phone_window_create(const char *title, int width, int height, SDL_WindowFlags flags);
+void hylo_phone_window_destroy(SDL_Window *window);
+void hylo_phone_quit_system(SDL_InitFlags flags);
+void hylo_phone_destroy_view(void *view);
 SDL_Thread *hylo_phone_run_job(SDL_PropertiesID options);
 void hylo_phone_detach(SDL_Thread *thread);
 
 #ifdef HYLO_PHONE_NAMES
+#define SDL_CreateWindow hylo_phone_window_create
+#define SDL_DestroyWindow hylo_phone_window_destroy
+#define SDL_QuitSubSystem hylo_phone_quit_system
+#define hylo_surface_destroy_view hylo_phone_destroy_view
 #define SDL_SetWindowOpacity hylo_phone_window_opacity
 #define SDL_SetTextInputArea hylo_phone_text_area
 #define SDL_StartTextInput hylo_phone_start_text

@@ -1,8 +1,16 @@
 // What native.cpp, vm.cpp and the unit of externs.ts give to JavaScript.
 export interface Native {
   readonly system: "ios" | "macos" | "android";
-  /** Milliseconds since the program started. */
+  /** Milliseconds since the page started. */
   now(): number;
+  /** How many pages this program had before, as after `location.reload()`. */
+  readonly page: number;
+  /** What the last page gave to `restart`. */
+  readonly resume?: string;
+  /** End this page after the present task, and start again. */
+  restart(resume: string): void;
+  /** Whether the page is about to end. */
+  restarts(): boolean;
   print(error: boolean, text: string): void;
   parallelism(): number;
   env(name: string): string | undefined;
@@ -82,6 +90,7 @@ declare global {
 }
 declare const globalThis: {
   hyloHermes: Native;
+  hyloEnd?: () => void;
   hyloTurn?: () => number;
   hyloExitCode?: number;
 };
@@ -90,6 +99,19 @@ export const native = globalThis.hyloHermes;
 /** native.cpp calls this until it returns a negative number. */
 export function setTurn(turn: () => number): void {
   globalThis.hyloTurn = turn;
+}
+const ends: (() => void)[] = [];
+/** Runs when the page ends and the program goes on, for what the system holds. No script runs after it. */
+export function onEnd(step: () => void): void {
+  ends.push(step);
+  globalThis.hyloEnd ??= () => {
+    for (const each of ends)
+      try {
+        each();
+      } catch (error) {
+        native.print(true, "The page did not end well: " + (error as Error).stack);
+      }
+  };
 }
 export function setExitCode(code: number): void {
   globalThis.hyloExitCode = code;

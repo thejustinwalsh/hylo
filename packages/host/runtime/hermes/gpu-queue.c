@@ -221,6 +221,17 @@ void hylo_buffer_release(WGPUBuffer buffer) {
   wgpuBufferRelease(buffer);
 }
 
+/** The page ends, and its instance with it. */
+void hylo_instance_release(WGPUInstance instance) {
+  hylo_queue_flush();
+  device = NULL, queue = NULL;
+  for (int i = 0; i < KNOWN; i++)
+    if (known[i].device) wgpuDeviceRelease(known[i].device), known[i].device = NULL, known[i].queue = NULL;
+  memset(busy, 0, sizeof busy);
+  busyCount = 0;
+  wgpuInstanceRelease(instance);
+}
+
 #ifdef HYLO_ONE_WGPU
 #include <stdbool.h>
 // Blitz submits to the same queue by itself. What the page did before comes first.

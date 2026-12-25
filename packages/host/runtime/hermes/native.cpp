@@ -4,6 +4,8 @@
 #include "ada.h"
 #include "net.h"
 #include "system.h"
+#include <utility>
+#include <atomic>
 #include <hermes/hermes.h>
 #include <jsi/instrumentation.h>
 #include <jsi/jsi.h>
@@ -42,10 +44,12 @@ using jsi::Value;
 
 namespace {
 
+/** When this page started, in milliseconds after the program. */
+std::atomic<double> pageStarted = 0;
 double now() {
   using namespace std::chrono;
   static const auto start = steady_clock::now();
-  return duration<double, std::milli>(steady_clock::now() - start).count();
+  return duration<double, std::milli>(steady_clock::now() - start).count() - pageStarted;
 }
 
 void print(bool error, const std::string &text) {
@@ -149,6 +153,11 @@ Value parts(Runtime &rt, const ada::url_aggregator &url) {
 // ---- The object -------------------------------------------------------------
 
 std::string files;
+// location.reload() ends this page and its runtime, and hylo_start runs again in the same program.
+/** How many pages this program had before. */
+int page = 0;
+/** What a page left for itself, and what the next one gets. */
+std::optional<std::string> resume, next;
 
 /** The folder that stands for the files inside an APK, as in an Android web view. */
 const std::string packed = "/android_asset/";
@@ -185,6 +194,14 @@ void add(Runtime &rt, jsi::Object &object, const char *name, unsigned count, Hos
 
 void install(Runtime &rt) {
   jsi::Object native(rt);
+  native.setProperty(rt, "page", page);
+  if (resume) native.setProperty(rt, "resume", text(rt, *resume));
+  // restart(text): the page ends after this turn, and starts again with the text as `resume`.
+  add(rt, native, "restart", 1, [](Runtime &rt, const Value *args, size_t) {
+    next = args[0].asString(rt).utf8(rt);
+    return Value();
+  });
+  add(rt, native, "restarts", 0, [](Runtime &, const Value *, size_t) { return Value(next.has_value()); });
   add(rt, native, "now", 0, [](Runtime &, const Value *, size_t) { return Value(now()); });
   add(rt, native, "print", 2, [](Runtime &rt, const Value *args, size_t) {
     print(args[0].getBool(), args[1].asString(rt).utf8(rt));
@@ -368,6 +385,14 @@ void install(Runtime &rt) {
  * runs one timer or frame and returns the milliseconds until the next: 0 for
  * now, or a negative number when nothing is left. Promises settle between turns.
  */
+/** Whether this is the page's thread, and not a worker's. */
+thread_local bool onPage = false;
+/** Native code gets back what the page still has. */
+void endPage(Runtime &rt) {
+  auto end = rt.global().getProperty(rt, "hyloEnd");
+  if (end.isObject()) end.getObject(rt).getFunction(rt).call(rt);
+}
+
 void loop(Runtime &rt) {
   auto turn = rt.global().getProperty(rt, "hyloTurn");
   if (!turn.isObject()) return;
@@ -378,7 +403,7 @@ void loop(Runtime &rt) {
 #endif
     double wait = run.call(rt).asNumber();
     rt.drainMicrotasks();
-    if (wait < 0) return;
+    if (wait < 0 || (next && onPage)) return;
     if (wait > 0) bell()->wait(std::min(wait, 1000.0));
   }
 }
@@ -488,6 +513,14 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
 #endif
   now();
   files = folder ? folder : "";
+  onPage = true;
+  resume = std::exchange(next, std::nullopt);
+  if (resume) {
+    ++page;
+    pageStarted = pageStarted + now();
+    // The old one has news of requests that nobody waits for.
+    bell() = std::make_shared<Bell>();
+  }
   auto config = runtimeConfig();
 #ifdef HYLO_MEASURE
   config.withGCConfig(gcConfig()).withEnableSampleProfiling(getenv("HYLO_PROFILE") != nullptr);
@@ -543,6 +576,7 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
       rt.drainMicrotasks();
     }
     loop(rt);
+    if (next) endPage(rt);
     auto exit = rt.global().getProperty(rt, "hyloExitCode");
     if (exit.isNumber()) code = static_cast<int>(exit.getNumber());
   } catch (const jsi::JSError &error) {
@@ -569,3 +603,4 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
 #endif
   return code;
 }
+extern "C" int hylo_restarts(void) { return next.has_value(); }
