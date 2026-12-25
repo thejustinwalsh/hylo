@@ -6,6 +6,7 @@
 # from Xcode and the NDK. Android's linker is Rust's lld. For Apple it is Xcode's own, with LLVM 22's
 # libLTO: lld 22 cannot read the library lists of Xcode 27's SDKs.
 # The scripts there are <target>-clang and <target>-clang++, for macos, ios, ios-sim and android.
+# HYLO_LLVM_FLAGS has more flags for them, for experiments.
 set -eu
 root=$(cd "$(dirname "$0")/../../../.." && pwd)
 out="$root/.reports/llvm"
@@ -29,14 +30,18 @@ for target in macos ios ios-sim android; do
     system="-isysroot $(xcrun --sdk $sdk --show-sdk-path)"
     linker="--ld-path=$(xcrun -f ld) -Wl,-lto_library,$llvm/lib/libLTO.dylib"
   else
-    system="--sysroot=$ndk/sysroot -resource-dir $out/android -L$out/android/lib/linux/aarch64"
+    # The NDK's file for CMake hardens the code, and this takes its place. Its -fstack-protector-strong
+    # costs 3% of match-3d's processor time. This form costs nothing that could be measured.
+    system="--sysroot=$ndk/sysroot -resource-dir $out/android -L$out/android/lib/linux/aarch64
+      -fstack-protector -D_FORTIFY_SOURCE=2"
+    system=$(echo $system)
     linker="--ld-path=$out/lld/ld.lld"
   fi
   for name in clang clang++; do
     # clang warns when it only compiles, because the linker is then unused.
     cat >"$out/$target-$name" <<END
 #!/bin/sh
-exec "$llvm/bin/$name" --target=$triple $system $linker -Wno-unused-command-line-argument "\$@"
+exec "$llvm/bin/$name" --target=$triple $system $linker -Wno-unused-command-line-argument \${HYLO_LLVM_FLAGS:-} "\$@"
 END
     chmod +x "$out/$target-$name"
   done

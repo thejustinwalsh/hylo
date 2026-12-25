@@ -23,8 +23,9 @@ target() {
       strip="strip -x" ;;
     android)
       ndk="${ANDROID_NDK_HOME:-$HOME/Library/Android/sdk/ndk/28.2.13676358}/toolchains/llvm/prebuilt/darwin-x86_64/bin"
-      cc="$ndk/aarch64-linux-android26-clang -fPIC"
-      cxx="$ndk/aarch64-linux-android26-clang++ -fPIC"
+      hard="-fstack-protector -D_FORTIFY_SOURCE=2" # As llvm.sh does.
+      cc="$ndk/aarch64-linux-android26-clang -fPIC $hard"
+      cxx="$ndk/aarch64-linux-android26-clang++ -fPIC $hard"
       link="-Wl,--gc-sections -static-libstdc++ -llog"
       strip="$ndk/llvm-strip" ;;
   esac
@@ -44,7 +45,8 @@ target() {
     -DHERMESVM_INDIRECT_THREADING -DHERMES_CHECK_NATIVE_STACK -DHERMES_USE_BOOST_CONTEXT=1
     -DHERMES_ENABLE_UNICODE_REGEXP_PROPERTY_ESCAPES -DSTATIC_HERMES"
   [ ! -f "$h/defines" ] || include="$include $(cat "$h/defines")"
-  cflags="-O2 -DNDEBUG -w -ffunction-sections -fdata-sections $include"
+  # HYLO_CFLAGS has more of them, for experiments. The last -O counts.
+  cflags="-O2 -DNDEBUG -w -ffunction-sections -fdata-sections $include ${HYLO_CFLAGS:-}"
   library="$h/$1/libhermes.a"
 }
 
