@@ -139,6 +139,21 @@ export function phoneScriptGaps(file: string, code: string): Gap[] {
           `Its classes throw on a phone, also after a test for Intl. ${inProgram}`,
         );
     }
+    if (ts.isPropertyAccessExpression(node) && node.name.text === "reload") {
+      const owner = node.expression;
+      const ofWindow =
+        ts.isPropertyAccessExpression(owner) &&
+        owner.name.text === "location" &&
+        ts.isIdentifier(owner.expression) &&
+        /^(?:window|self|globalThis|document|top|parent)$/.test(owner.expression.text);
+      if (ofWindow || (ts.isIdentifier(owner) && owner.text === "location"))
+        report(
+          node,
+          ofWindow ? "" : "location",
+          "location.reload",
+          "It does nothing in a phone release yet. Reset the game in the program.",
+        );
+    }
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
       const { name } = node.expression;
       const method = localeMethods.get(name.text);
