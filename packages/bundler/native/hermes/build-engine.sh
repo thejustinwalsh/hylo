@@ -1,8 +1,9 @@
 #!/bin/sh
-# Builds Hermes from a source folder, in the layout that toolchain.sh fetches, so that
-# HERMES=<output folder> makes the experiments and the tests use it.
-#   build-engine.sh <source folder> <output folder> macos|ios-sim|android...
-# HERMES_JIT=1 includes the JIT, and HERMES_WASM=1 WebAssembly, if the source has it.
+# Builds Hermes from a source folder. toolchain.sh does it for the pinned one, and
+# HERMES=<output folder> makes the experiments and the tests use another.
+#   build-engine.sh <source folder> <output folder> macos|ios-sim|ios|android...
+# HERMES_JIT=1 includes the JIT, except on iOS, which does not allow one.
+# HERMES_DEV=1 is for development: it has the debugger, and symbols beside the optimizations.
 # The compilers are always built, for the Mac.
 # JOBS is the number of compiler processes, 3 without it.
 set -eu
@@ -14,15 +15,14 @@ root=$(cd "$(dirname "$0")/../../../.." && pwd)
 export TMPDIR="$root/.reports/tmp"
 mkdir -p "$TMPDIR" "$out/host"
 [ "$source" = "$out/source" ] || { rm -f "$out/source"; ln -s "$source" "$out/source"; }
-options="-G Ninja -DCMAKE_BUILD_TYPE=Release -DHERMES_ENABLE_TEST_SUITE=OFF
+type=Release debugger=OFF
+[ "${HERMES_DEV:-0}" = 0 ] || type=RelWithDebInfo debugger=ON
+options="-G Ninja -DCMAKE_BUILD_TYPE=$type -DHERMES_ENABLE_DEBUGGER=$debugger -DHERMES_ENABLE_TEST_SUITE=OFF
   -DHERMES_ENABLE_NAPI=OFF -DHERMES_ENABLE_INTL=OFF -DHERMESVM_ALLOW_JIT=${HERMES_JIT:-0}
   -DJSI_UNSTABLE=ON"
 # JSI_UNSTABLE has the structured clone with a transfer list, which workers need.
 defines="-DJSI_UNSTABLE"
-if [ "${HERMES_WASM:-0}" = 1 ]; then
-  options="$options -DHERMES_ENABLE_WASM=ON"
-  defines="$defines -DHERMES_ENABLE_WASM"
-fi
+[ "$debugger" = OFF ] || defines="$defines -DHERMES_ENABLE_DEBUGGER"
 echo "$defines" >"$out/defines"
 build() { # folder, targets
   folder=$1
@@ -39,8 +39,10 @@ for target in "$@"; do
   folder="$out/build-$target"
   case "$target" in
     macos) folder="$out/configured" ;;
-    ios-sim)
-      cmake -S "$source" -B "$folder" $options -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator \
+    ios-sim | ios)
+      sdk=iphoneos
+      [ "$target" = ios ] || sdk=iphonesimulator
+      cmake -S "$source" -B "$folder" $options -DHERMESVM_ALLOW_JIT=0 -DCMAKE_SYSTEM_NAME=iOS "-DCMAKE_OSX_SYSROOT=$sdk" \
         -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DHERMES_ENABLE_TOOLS=OFF \
         "-DIMPORT_HOST_COMPILERS=$out/configured/ImportHostCompilers.cmake" ;;
     android)
@@ -54,9 +56,9 @@ for target in "$@"; do
   esac
   build "$folder" hermesvm_a jsi
   cp "$folder/lib/config/libhermesvm-config.h" "$out/$target/"
-  # hermesvm_a has all of the VM and the compiler. Beside it are JSI, Boost, the JIT's
-  # assembler and the reader of WebAssembly.
-  libraries=$(find "$folder" -name 'libhermesvm_a.a' -o -name 'libjsi.a' -o -name 'libboost_context.a' -o -name 'libasmjit.a' -o -name 'libwabt.a')
+  # hermesvm_a has all of the VM and the compiler. Beside it are JSI, Boost and the
+  # JIT's assembler.
+  libraries=$(find "$folder" -name 'libhermesvm_a.a' -o -name 'libjsi.a' -o -name 'libboost_context.a' -o -name 'libasmjit.a')
   if [ "$target" = android ]; then
     bin=$(ls -d "$ndk"/toolchains/llvm/prebuilt/*/bin | head -1)
     { echo "create $out/$target/libhermes.a"

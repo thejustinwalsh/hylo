@@ -8,7 +8,8 @@
 # HYLO_TEST_FLAGS are more flags for the C++ files, as -DHYLO_MEASURE.
 # HERMES is another engine, of build-engine.sh, and HYLO_APPS the folder for its programs
 # in place of .reports/hermes-apis.
-# HYLO_WASM are WebAssembly files that become machine code in the program (apis/wasm.ts).
+# HYLO_WASM are WebAssembly files that become machine code in the program (wasm-build.ts).
+# wasm-find.ts finds those of a page.
 # HYLO_FAST=1 compiles the script with the fast paths of experiments/lower.
 # With HYLO_BYTECODE=1 the program is bytecode in <name>.hbc, which builds fast.
 set -eu
@@ -71,6 +72,7 @@ for file in image.c wgpu-shim.c ../../webgpu/surface.c; do
 done
 $cc $flags "-DUNITS=$units" ${fast:+-DHYLO_INSTALL=hylo_fast_install} -c "$here/main.c" -o "$to/$program-main.o"
 $cxx $flags -std=c++20 -fno-rtti -c "$here/vm.cpp" -o "$to/vm.o"
+$cxx $flags -std=c++20 -fno-rtti -c "$here/wasm.cpp" -o "$to/wasm.o"
 $cxx $flags ${HYLO_TEST_FLAGS:-} -std=c++20 -c "$here/native.cpp" -o "$to/native.o"
 $cxx $flags -std=c++20 -c "$here/system-$system.cpp" -o "$to/system.o"
 [ -f "$to/ada.o" ] || $cxx $flags -std=c++20 -c "$out/vendor/ada.cpp" -o "$to/ada.o"
@@ -78,18 +80,26 @@ if [ -n "$more" ]; then
   $cxx $flags -std=c++20 -c "$more" -o "$to/more.o"
   app="$app $to/more.o"
 fi
+[ -z "${HYLO_WASM:-}" ] || "$here/wasm/tools.sh"
 for file in ${HYLO_WASM:-}; do
-  name=wasm_$("$bun" -e 'let h = 0xcbf29ce484222325n;
-    for (const b of require("fs").readFileSync(process.argv[1])) h = ((h ^ BigInt(b)) * 0x100000001b3n) & (2n ** 64n - 1n);
-    console.log(h.toString(16).padStart(16, "0"))' "$file")
-  if [ ! "$to/$name.o" -nt "$library" ]; then
-    "$h/host/shermes" -w -O -wasm -emit-c "-exported-unit=$name" "$file" -o "$to/$name.c"
-    $cc $flags -fno-strict-aliasing -c "$to/$name.c" -o "$to/$name.o"
+  modules="$root/.reports/wasm-c"
+  wabt="$root/.reports/wabt"
+  name=$("$bun" "$here/wasm-build.ts" "$wabt/wabt/bin/wasm2c" "$file" "$modules" 3)
+  if [ ! "$to/$name.o" -nt "$library" ] || [ ! "$to/$name.o" -nt "$here/wasm/module.h" ] ||
+    [ ! "$to/$name.o" -nt "$here/wasm-build.ts" ]; then
+    # WebAssembly rounds a * b + c twice, and an endless recursion must fill the stack.
+    for each in "$modules/$name"_[0-9].c "$modules/$name-hylo.c"; do
+      $cc $cflags -std=gnu11 -ffp-contract=off -fno-optimize-sibling-calls -fno-strict-aliasing ${HYLO_WASM_FLAGS:-} -I"$here/wasm" -I"$modules" -I"$wabt/simde" \
+        -c "$each" -o "$to/$(basename "$each" .c).o" &
+    done
+    wait
+    # One file, and none of the archive kind: nothing refers to the module by name.
+    $cc -r -nostdlib "$to/$name"_[0-9].o "$to/$name-hylo.o" -o "$to/$name.o"
   fi
   app="$app $to/$name.o"
 done
 objects="$to/$program-main.o $app $to/externs.o $to/image.o $to/wgpu-shim.o $to/window.o
-  $to/surface.o $to/vm.o $to/native.o $to/system.o $to/ada.o"
+  $to/surface.o $to/vm.o $to/wasm.o $to/native.o $to/system.o $to/ada.o"
 if [ "$1" = android ]; then
   # Phones with 16 KB pages need the alignment. The linker drops what neither
   # SDL_main nor JNI_OnLoad reaches.

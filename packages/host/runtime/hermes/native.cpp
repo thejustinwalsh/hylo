@@ -421,6 +421,7 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
   try {
     auto *hermes = jsi::castInterface<facebook::hermes::IHermes>(&rt);
     hylo_install_vm(hermes->getVMRuntimeUnsafe());
+    hylo_install_wasm(hermes->getVMRuntimeUnsafe());
     if (install_more) install_more(hermes->getVMRuntimeUnsafe());
     install(rt);
     for (int index = 0; index < count; ++index) {

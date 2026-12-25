@@ -14,7 +14,7 @@ import { toLocaleString } from "./numbers.ts";
 import { reportUncaught } from "./report.ts";
 import * as timers from "./timers.ts";
 import { URL, URLSearchParams } from "./url.ts";
-import { installWasm } from "./wasm.ts";
+import { makeWasm } from "./wasm.ts";
 
 const started = Date.now();
 const { globalTarget } = events;
@@ -89,10 +89,10 @@ const apis: Record<string, unknown> = {
     hardwareConcurrency: native.parallelism(),
     onLine: false,
   },
+  WebAssembly: makeWasm(),
   self: globalThis,
   ...missing,
 };
-if (installWasm(own.WebAssembly as Parameters<typeof installWasm>[0])) delete apis.WebAssembly;
 for (const name of Object.keys(apis))
   Object.defineProperty(own, name, { value: apis[name], configurable: true, writable: true });
 Object.defineProperty(Number.prototype, "toLocaleString", {

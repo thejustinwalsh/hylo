@@ -1,0 +1,15 @@
+(module
+  (import "env" "f" (func $f (param i32) (result i32)))
+  (tag $e (param i32 f64))
+  (func $throws (param i32) (throw $e (local.get 0) (f64.const 0.25)))
+  (func (export "caught") (param i32) (result f64)
+    (local $f f64)
+    (try (result f64)
+      (do (call $throws (local.get 0)) (f64.const 0))
+      (catch $e (local.set $f) (f64.convert_i32_s) (f64.add (local.get $f)))))
+  (func (export "uncaught") (call $throws (i32.const 1)))
+  ;; -1 when JavaScript threw.
+  (func (export "guards") (param i32) (result i32)
+    (try (result i32) (do (call $f (local.get 0))) (catch_all (i32.const -1))))
+  (func (export "passes") (param i32) (result i32)
+    (try (result i32) (do (call $f (local.get 0))) (catch_all (rethrow 0)))))

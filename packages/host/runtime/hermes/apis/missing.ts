@@ -23,24 +23,6 @@ const fail = (name: string, reason: string) =>
 export const missing: Record<string, unknown> = {};
 for (const [name, reason] of Object.entries(reasons)) missing[name] = fail(name, reason);
 
-const wasm = "Use a JavaScript or a native decoder.";
-const reject = async () => {
-  throw new Error(message("WebAssembly", wasm));
-};
-// For an engine that was built without it.
-missing.WebAssembly = {
-  ...Object.fromEntries(
-    ["Module", "Instance", "Memory", "Table", "Global"].map((name) => [
-      name,
-      fail("WebAssembly." + name, wasm),
-    ]),
-  ),
-  validate: () => false,
-  compile: reject,
-  compileStreaming: reject,
-  instantiate: reject,
-  instantiateStreaming: reject,
-};
 missing.Intl = Object.fromEntries(
   [
     "Collator",

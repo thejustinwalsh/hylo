@@ -40,14 +40,8 @@ const part = async (name: string, work: () => Promise<void>) => {
   }
 };
 
-// (func (export "sum") (param i32) (result i32)): adds i * 31 ^ sum in a loop.
-const loop = new Uint8Array([
-  0, 97, 115, 109, 1, 0, 0, 0, 1, 6, 1, 96, 1, 127, 1, 127, 3, 2, 1, 0, 7, 7, 1, 3, 115, 117, 109,
-  0, 0, 10, 39, 1, 37, 1, 2, 127, 3, 64, 32, 2, 65, 31, 108, 32, 1, 115, 32, 1, 65, 3, 118, 106, 33,
-  2, 32, 1, 65, 1, 106, 34, 1, 32, 0, 73, 13, 0, 11, 32, 2, 11,
-]);
 await part("loop", async () => {
-  const { instance } = await WebAssembly.instantiate(loop);
+  const { instance } = await WebAssembly.instantiate(await load("loop.wasm"));
   const sum = instance.exports.sum as (n: number) => number;
   const js = (n: number) => {
     let i = 0;
