@@ -15,7 +15,7 @@ type Method = (this: object, descriptor: never) => unknown;
 type Fields = Record<string, unknown>;
 
 export interface PipelineRecorder {
-  /** The player pressed something. Mark what the page makes for the first time from now on. */
+  /** The player pressed something after the first picture. Mark what the page makes for the first time from now on. */
   pressed(): void;
   /** Write the file if there is something new. A crash then loses little. */
   save(): void;
