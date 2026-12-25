@@ -122,6 +122,9 @@ const native = (page as string).replace(
   /(<style>)([^]*?)<\/style>/,
   (_, open, css) => `${open}${transformNativeCss(css).css}</style>`,
 );
+/** Chrome sends the `close` and `toggle` of a dialog from two queues, so either can be first. */
+const inOrder = (events: string[]) =>
+  events.join("\n").replace(/^(toggle (\S+) open closed .*)\n(close \2 .*)$/gm, "$3\n$1");
 let failed = 0;
 for (const [index, [name, steps]] of (cases as [string, Step[]][]).entries()) {
   if (only && name !== only) continue;
@@ -139,7 +142,7 @@ for (const [index, [name, steps]] of (cases as [string, Step[]][]).entries()) {
     result = [Bun.inspect(error)];
   }
   document.close();
-  if (JSON.stringify(result) === JSON.stringify(expected[index])) continue;
+  if (inOrder(result) === inOrder(expected[index]!)) continue;
   failed++;
   console.error(`${name}\n  Chrome: ${expected[index]!.join(", ")}\n  native: ${result.join(", ")}`);
 }

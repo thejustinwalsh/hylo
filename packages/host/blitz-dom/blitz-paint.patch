@@ -1,7 +1,7 @@
 diff -ruN -x .cargo-ok -x *.orig -x target a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -28,7 +28,13 @@
+@@ -28,8 +28,18 @@
  ));
  
  /// The default color for text selection highlights
@@ -14,9 +14,14 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/lib.rs b/src/lib.rs
 +    Color::from_rgba8(130, 185, 255, 153)
 +};
  
++/// The color of selected text, where Chrome does not keep the text's own color.
++const SELECTED_TEXT_COLOR: Option<Color> =
++    if cfg!(any(windows, target_os = "linux")) { Some(Color::WHITE) } else { None };
++
  /// Pre-computed `Scene`s for each CustomWidget, keyed by `(document id, node id)`
  type CustomWidgetSceneMap = HashMap<(usize, NodeId), Scene>;
-@@ -123,8 +129,9 @@
+ 
+@@ -123,8 +133,9 @@
      use blitz_dom::node::{CustomWidgetStatus, ProxyRenderContext};
  
      let node = doc.get_node_mut(node_id)?;
@@ -655,6 +660,15 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/parley.rs b/src/text/parle
  
  use crate::color::{Color, ToColorColor as _};
  use crate::text_decorations::{
+@@ -12,7 +14,7 @@
+     ResolvedTextShadow, WinAscentCache, draw_line_text_shadows, flush_line_decorations,
+     resolve_decoration_entry,
+ };
+-use crate::{FONT_EMBOLDEN_ENABLED, SELECTION_COLOR};
++use crate::{FONT_EMBOLDEN_ENABLED, SELECTED_TEXT_COLOR, SELECTION_COLOR};
+ 
+ /// Draw the backgrounds of inline elements (e.g. `<span style="background: ...">`).
+ ///
 @@ -98,8 +100,73 @@
      pub scale: f64,
      pub brush_override: Option<Color>,
@@ -945,7 +959,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/parley.rs b/src/text/parle
 +        .try_stylo_element_data()
 +        .and_then(|data| data.get()?.styles.pseudos.get(&PseudoElement::Selection).cloned());
 +    let (Some(style), Some(own)) = (style, node.primary_styles()) else {
-+        return (SELECTION_COLOR, None);
++        return (SELECTION_COLOR, SELECTED_TEXT_COLOR);
 +    };
 +    let color = style.clone_color();
 +    let background = style.get_background().background_color.resolve_to_absolute(&color);
