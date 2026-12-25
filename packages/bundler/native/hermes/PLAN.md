@@ -900,7 +900,6 @@ Three things were wrong in the first run. SDL's Metal view is in the window only
 - **Characters that no phone has:** the build can compare the characters of the page with a list of those that the fonts of Android 8 and iOS 16 have, and warn. For the rest it can add a subset of an open font such as Noto Sans Symbols 2 (OFL, with its notice). The game needs none.
 - **Emoji are missing on iOS,** though not on Android. Apple stores them there in a format of its own, `emjc`, where the Mac has PNG. Core Text can draw them into a picture for Blitz. That is not written.
 - A run on a real iPhone and a real Android phone.
-- On iOS, the "⟳" on match-3d's rotate button is another symbol, with six lines.
 
 ### Changes that other files need
 
