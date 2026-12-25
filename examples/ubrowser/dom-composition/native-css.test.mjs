@@ -23,3 +23,16 @@ test("-webkit-line-clamp becomes the form that the style engine knows", () => {
   assert.match(css, /\.c \{ display: -webkit-box \}/);
   assert.equal(changes.length, 2);
 });
+
+test("the parts of progress bars and sliders become boxes that Blitz draws", () => {
+  const { css } = transformNativeCss(
+    ".a::-webkit-progress-value { color: red } .b::-webkit-slider-runnable-track { height: 9px } ::-webkit-slider-thumb:hover { appearance: none } .c { accent-color: red }",
+  );
+  const own = css.slice(css.indexOf(".a")).replace(/\s+/g, "").replaceAll(";}", "}");
+  const range = ":where(input[type=rangei])";
+  assert.ok(own.startsWith(".a:where(progress)::after{color:red}"));
+  assert.ok(own.includes(`:where(.b${range}){height:9px}`));
+  assert.ok(own.includes(`.b${range}::before{height:9px}`));
+  assert.ok(own.includes(`}:hover${range}::after{border-radius:0;background:none;appearance:none}`));
+  assert.ok(own.endsWith(".c{--hylo-accent:red;accent-color:red}"));
+});

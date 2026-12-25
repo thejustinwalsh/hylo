@@ -605,7 +605,16 @@ api! {
     fn dom_computed(dom, handle: u32, name: *const u8, name_len: usize, len: *mut usize) -> *const u8 {
         dom.layout();
         let name = unsafe { str_arg(name, name_len) };
-        let value = dom.node(handle).map(|node| dom.doc.resolved_style_value(node, name));
+        let node = dom.node(handle).and_then(|id| dom.doc.get_node(id));
+        // A property of a pseudo-element has its name in front.
+        let (node, name) = if let Some(name) = name.strip_prefix("::before ") {
+            (node.and_then(|node| node.before()), name)
+        } else if let Some(name) = name.strip_prefix("::after ") {
+            (node.and_then(|node| node.after()), name)
+        } else {
+            (node.map(|node| node.id), name)
+        };
+        let value = node.map(|node| dom.doc.resolved_style_value(node, name));
         dom.return_text(value.unwrap_or_default(), len)
     }
 

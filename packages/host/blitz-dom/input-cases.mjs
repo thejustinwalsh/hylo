@@ -12,7 +12,9 @@ three</textarea><input id="box" type="checkbox"><label id="label" for="box">Box<
 <input id="r1" type="radio" name="r" checked><input id="r2" type="radio" name="r">
 <button id="plain" type="button">Plain</button><button id="off" disabled>Off</button><div id="menu"><p id="p0">0</p><p>1</p><p>2</p></div>
 <canvas id="game" style="position:absolute;left:250px;top:0;width:100px;height:60px"></canvas>
-<canvas id="board" tabindex="0" style="position:absolute;left:250px;top:80px;width:100px;height:60px"></canvas>`;
+<canvas id="board" tabindex="0" style="position:absolute;left:250px;top:80px;width:100px;height:60px"></canvas>
+<input id="volume" type="range" max="200" value="100" style="position:absolute;left:150px;top:150px;width:216px;height:16px;margin:0">
+<progress id="load" value="3" max="4"></progress>`;
 
 // `select` is left out: Chrome sends it a moment later than Blitz.
 const types =
@@ -32,6 +34,8 @@ const state =
   "const a = document.activeElement; return [a.id, a.value ?? null, a.selectionStart ?? null, a.selectionEnd ?? null]";
 const click = (id) => ({ click: id });
 const rightClick = (id) => ({ click: id, button: 2 });
+/** Press the pointer at `from`, move it and lift it, in pixels from the left of the element. */
+const drag = (id, from, ...to) => ({ drag: id, at: [from, ...to] });
 const keys = (...names) => names.map((key) => ({ key }));
 const run = (code) => ({ run: code });
 const typed = [click("name"), ...keys("End")];
@@ -88,6 +92,36 @@ export const cases = Object.entries({
   "a prevented mousedown": [
     run("$('name').addEventListener('mousedown', (e) => e.preventDefault())"),
     click("name"),
+  ],
+  "press on a slider": [drag("volume", 30)],
+  "press on the thumb of a slider": [drag("volume", 108)],
+  "drag a slider": [drag("volume", 30, 60, 90), run("return $('volume').value")],
+  "drag a slider past its end": [drag("volume", 30, -40, 400), run("return $('volume').value")],
+  "a slider that keeps the pointer": [
+    run("$('volume').addEventListener('mousedown', (e) => e.preventDefault())"),
+    drag("volume", 30, 60),
+  ],
+  "a disabled slider": [run("$('volume').disabled = true"), drag("volume", 30, 60)],
+  "keys on a slider": [
+    run("$('volume').focus()"),
+    ...keys("ArrowRight", "ArrowUp", "ArrowDown", "ArrowLeft", "PageUp", "PageDown", "Home", "Home", "End"),
+    run("return $('volume').value"),
+  ],
+  "a slider with steps": [
+    run("const s = $('volume'); s.min = 1; s.max = 10; s.step = 2.5; s.value = 4; s.focus(); return s.value"),
+    ...keys("ArrowRight", "End", "ArrowRight", "PageDown"),
+    run("return $('volume').value"),
+  ],
+  "a slider without steps": [
+    run("const s = $('volume'); s.max = 1; s.step = 'any'; s.value = 0.5; s.focus()"),
+    ...keys("ArrowRight", "PageUp"),
+    run("return $('volume').value"),
+  ],
+  "the values of a slider": [
+    run("const s = $('volume'), out = []; for (const v of ['500', '-4', '12.6', 'x', '']) { s.value = v; out.push(s.value); } s.max = '50'; out.push(s.value); s.removeAttribute('max'); s.step = '7'; s.value = '50'; out.push(s.value); s.min = '10'; s.value = '20'; out.push(s.value, s.valueAsNumber); return out"),
+  ],
+  "the values of a progress bar": [
+    run("const p = $('load'), out = [p.value, p.max, p.position]; p.value = 9; out.push(p.value); p.removeAttribute('value'); out.push(p.value, p.position); return out"),
   ],
   "a double click": [click("name"), click("name")],
   "set the value": [run("$('name').value = 'Grace'; return $('name').value"), ...typed, ...keys("!")],

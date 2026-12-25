@@ -26,6 +26,13 @@ for (const [, steps] of cases) {
       const button = step.button === 2 ? "right" : "left";
       await page.mouse.down({ button, clickCount: count });
       await page.mouse.up({ button, clickCount: count });
+    } else if (step.drag) {
+      const { x, y } = await page.locator("#" + step.drag).boundingBox();
+      const [from, ...to] = step.at;
+      await page.mouse.move(x + from, y + 8);
+      await page.mouse.down();
+      for (const at of to) await page.mouse.move(x + at, y + 8);
+      await page.mouse.up();
     } else results.push((await page.evaluate(`(() => {${code(step.run)}})()`)) ?? null);
   }
   out.push([...(await page.evaluate("eventLog")), ...results.map((value) => JSON.stringify(value))]);
