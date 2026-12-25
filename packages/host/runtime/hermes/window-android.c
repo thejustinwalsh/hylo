@@ -138,6 +138,8 @@ void hylo_phone_watch_display(void) {
   pthread_mutex_unlock(&display_lock);
 }
 
+// The keyboard sends plain keys, and suggests nothing.
+void hylo_phone_set_text_before(SDL_Window *window, const char *text) { (void)window, (void)text; }
 bool hylo_phone_open_address(const char *url) { return SDL_OpenURL(url); }
 
 /** Of the audio library, which finds the device through Java. */

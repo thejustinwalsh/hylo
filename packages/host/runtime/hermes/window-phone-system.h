@@ -33,5 +33,7 @@ bool hylo_phone_idle(void);
 /** Open an address in the app that the player has for it. False when none could be started; the
  *  system can also say so later, and then this has logged it. */
 bool hylo_phone_open_address(const char *url);
+/** The text before the caret, for the keyboard's corrections and suggestions. */
+void hylo_phone_set_text_before(SDL_Window *window, const char *text);
 /** Before the first sound. */
 void hylo_phone_audio(void);

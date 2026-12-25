@@ -305,6 +305,10 @@ void hylo_phone_text_type(uint32_t type, bool lines) {
   text_type = types[type < 4 ? type : 0];
   text_lines = lines;
 }
+/** Call it when all typed text has reached the page. */
+void hylo_phone_text_before(const char *text) {
+  if (window && text && SDL_TextInputActive(window)) hylo_phone_set_text_before(window, text);
+}
 /** Whether the keyboard is open. The player can close it, and the field keeps the focus. */
 int32_t hylo_phone_types(void) { return window && SDL_TextInputActive(window); }
 
