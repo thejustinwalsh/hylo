@@ -19,15 +19,71 @@ function withUser(locales: Locales): readonly string[] {
   return Array.isArray(locales) ? [...(locales as string[]), user] : locales;
 }
 
+const kept = new Map<string, unknown>();
+/**
+ * What `make` gave for the same arguments before. A new formatter takes Android's system 0.6 ms,
+ * and games make one for each text of a frame.
+ */
+function keep<T>(name: string, locales: unknown, options: unknown, make: () => T): T {
+  // JSON shows only an object's own properties.
+  if (options && Object.getPrototypeOf(options) !== Object.prototype) return make();
+  let key = name;
+  try {
+    if (locales !== undefined || options !== undefined) key += JSON.stringify([locales, options]);
+  } catch {
+    return make();
+  }
+  let made = kept.get(key) as T | undefined;
+  if (made === undefined) {
+    made = make();
+    if (kept.size >= 128) kept.clear();
+    kept.set(key, made);
+  }
+  return made;
+}
+const systems = (name: Name, locales: unknown, options: unknown): Made =>
+  keep("system " + name, locales, options, () => new own[name]!(locales, options));
+
 const numbers = own.NumberFormat!;
 const formatOf = Object.getOwnPropertyDescriptor(numbers.prototype, "format")!.get!;
 const optionsOf = numbers.prototype.resolvedOptions as () => unknown;
 /** Hermes' own NumberFormat, before the methods below replace its own. */
 const system: System = {
-  make: (locales, options) => new numbers(locales, options),
+  make: (locales, options) => systems("NumberFormat", locales, options),
   format: (of) => formatOf.call(of) as (value: number) => string,
   options: (of) => optionsOf.call(of) as Options,
 };
+/** The system's formatter of each object that the page has. Equal ones share it. */
+const shared = new WeakMap<object, Made>();
+for (const name of ["Collator", "DateTimeFormat"] as const) {
+  const { prototype } = own[name]!;
+  const of = (value: unknown): Made => {
+    const made = shared.get(value as object);
+    if (!made) throw new TypeError(`Not an Intl.${name}`);
+    return made;
+  };
+  for (const key of Object.getOwnPropertyNames(prototype)) {
+    const old = Object.getOwnPropertyDescriptor(prototype, key)!;
+    if (key === "constructor") continue;
+    if (old.get) {
+      const get = old.get;
+      Object.defineProperty(prototype, key, {
+        ...old,
+        get() {
+          return get.call(of(this));
+        },
+      });
+    } else if (typeof old.value === "function") {
+      const method = old.value as (...args: unknown[]) => unknown;
+      const value = {
+        [key](this: unknown, ...args: unknown[]) {
+          return method.apply(of(this), args);
+        },
+      }[key];
+      Object.defineProperty(prototype, key, { ...old, value });
+    }
+  }
+}
 const dateOrder = [
   "locale",
   "calendar",
@@ -94,8 +150,10 @@ Object.defineProperty(own.DateTimeFormat!.prototype, "formatToParts", {
 function wrap(name: Name): unknown {
   const type = own[name]!;
   function made(this: unknown, locales?: Locales, options?: Options) {
-    const result = Reflect.construct(type, [withUser(locales), options], new.target ?? wrapped);
-    if (name === "NumberFormat") register(result as Intl.NumberFormat, options, system);
+    const result = Object.create((new.target ?? wrapped).prototype) as Made;
+    const inner = systems(name, withUser(locales), options);
+    if (name === "NumberFormat") register(result, inner, options, system);
+    else shared.set(result, inner);
     return result;
   }
   const wrapped = made as unknown as { prototype: object };
@@ -125,21 +183,9 @@ for (const name of names) define(name, wrap(name));
 define("getCanonicalLocales", (own as unknown as Options).getCanonicalLocales);
 Object.defineProperty(intl, Symbol.toStringTag, { value: "Intl", configurable: true });
 
-const kept = new Map<string, Made>();
 /** A score is formatted in each frame, always in the same way. */
-function keep(name: Name, locales: Locales, options: Options | undefined): Made {
-  const key =
-    locales === undefined && options === undefined
-      ? name
-      : name + JSON.stringify([locales, options]);
-  let made = kept.get(key);
-  if (!made) {
-    made = new intl[name]!(locales, options);
-    if (kept.size >= 64) kept.clear();
-    kept.set(key, made);
-  }
-  return made;
-}
+const formatter = (name: Name, locales: Locales, options: Options | undefined): Made =>
+  keep(name, locales, options, () => new intl[name]!(locales, options));
 
 const dateFields = ["weekday", "year", "month", "day"];
 const timeFields = ["dayPeriod", "hour", "minute", "second", "fractionalSecondDigits"];
@@ -150,7 +196,7 @@ function dateMethod(fields: readonly string[], shown: Options) {
     const time = Date.prototype.getTime.call(this);
     if (Number.isNaN(time)) return "Invalid Date";
     const said = options && says.some((name) => options[name] !== undefined);
-    return keep("DateTimeFormat", locales, said ? options : { ...options, ...shown }).format(time);
+    return formatter("DateTimeFormat", locales, said ? options : { ...options, ...shown }).format(time);
   };
 }
 const date = { year: "numeric", month: "numeric", day: "numeric" };
@@ -169,7 +215,7 @@ const methods: readonly (readonly [object, Record<string, (...args: never[]) => 
     Number.prototype,
     {
       toLocaleString(this: number, locales?: Locales, options?: Options) {
-        return keep("NumberFormat", locales, options).format(Number.prototype.valueOf.call(this));
+        return formatter("NumberFormat", locales, options).format(Number.prototype.valueOf.call(this));
       },
     },
   ],
@@ -177,7 +223,7 @@ const methods: readonly (readonly [object, Record<string, (...args: never[]) => 
     BigInt.prototype,
     {
       toLocaleString(this: bigint, locales?: Locales, options?: Options) {
-        return keep("NumberFormat", locales, options).format(BigInt.prototype.valueOf.call(this));
+        return formatter("NumberFormat", locales, options).format(BigInt.prototype.valueOf.call(this));
       },
     },
   ],
@@ -193,7 +239,7 @@ const methods: readonly (readonly [object, Record<string, (...args: never[]) => 
     String.prototype,
     {
       localeCompare(this: string, other: unknown, locales?: Locales, options?: Options) {
-        return keep("Collator", locales, options).compare(text(this, "localeCompare"), String(other));
+        return formatter("Collator", locales, options).compare(text(this, "localeCompare"), String(other));
       },
       toLocaleUpperCase(this: string, locales?: Locales) {
         return upper.call(this, withUser(locales) as string[]);
