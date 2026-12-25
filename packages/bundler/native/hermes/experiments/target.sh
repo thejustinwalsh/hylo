@@ -1,4 +1,4 @@
-# Sourced by the experiments. `target macos|ios-sim|android` picks the compiler,
+# Sourced by the experiments. `target macos|ios|ios-sim|android` picks the compiler,
 # the flags and the libraries. $h is the Hermes of toolchain.sh, or HERMES, another one of build-engine.sh.
 root=$(cd "$(dirname "$0")/../../../../../.." && pwd)
 hermes_folder="$root/packages/bundler/native/hermes"
@@ -15,10 +15,11 @@ target() {
       cxx="clang++ -mmacosx-version-min=15.0"
       link="-Wl,-dead_strip -framework Foundation"
       strip="strip -x" ;;
-    ios-sim)
-      sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
-      cc="xcrun --sdk iphonesimulator clang -target arm64-apple-ios16.0-simulator -isysroot $sdk"
-      cxx="xcrun --sdk iphonesimulator clang++ -target arm64-apple-ios16.0-simulator -isysroot $sdk"
+    ios | ios-sim)
+      case $1 in ios) name=iphoneos triple=arm64-apple-ios16.0 ;; *) name=iphonesimulator triple=arm64-apple-ios16.0-simulator ;; esac
+      sdk=$(xcrun --sdk $name --show-sdk-path)
+      cc="xcrun --sdk $name clang -target $triple -isysroot $sdk"
+      cxx="xcrun --sdk $name clang++ -target $triple -isysroot $sdk"
       link="-Wl,-dead_strip -framework Foundation"
       strip="strip -x" ;;
     android)

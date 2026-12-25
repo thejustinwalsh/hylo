@@ -121,18 +121,23 @@ export interface Needs {
   readonly target: PhoneTarget;
   /** The debug variant. */
   readonly debug: boolean;
+  /** For a real iPhone or iPad, not for the simulator. Android has one kind for both. */
+  readonly device?: boolean;
   /** Also what starts the app in a simulator or an emulator. */
   readonly run?: boolean;
 }
 
 /** Finds everything, or throws one error with all that is missing. */
-export function phoneTools({ target, debug }: Needs, machine: Machine = thisMachine): PhoneTools {
+export function phoneTools(
+  { target, debug, device = false }: Needs,
+  machine: Machine = thisMachine,
+): PhoneTools {
   const missing: string[] = [];
   if (machine.platform !== "darwin" || machine.arch !== "arm64")
     throw new Error(
       `--target ${target} needs a Mac with Apple silicon for now: Hylo's compilers for phones run only there.`,
     );
-  const system = target === "ios" ? "ios-sim" : "android";
+  const system = target === "android" ? target : device ? "ios" : "ios-sim";
   const kitName = `${system}-${debug ? "dev" : "release"}`;
   const folder = findKit(kitName, machine);
   if (!folder)
@@ -143,9 +148,9 @@ export function phoneTools({ target, debug }: Needs, machine: Machine = thisMach
   let compilers: Pick<PhoneTools, "cc" | "cxx" | "strip"> = {};
   let android: AndroidTools | undefined;
   if (target === "ios") {
-    const sdk = machine.ask("xcrun", ["--sdk", "iphonesimulator", "--show-sdk-path"]);
-    const find = (name: string) =>
-      machine.ask("xcrun", ["--sdk", "iphonesimulator", "--find", name]);
+    const sdkName = device ? "iphoneos" : "iphonesimulator";
+    const sdk = machine.ask("xcrun", ["--sdk", sdkName, "--show-sdk-path"]);
+    const find = (name: string) => machine.ask("xcrun", ["--sdk", sdkName, "--find", name]);
     const clang = sdk && find("clang");
     if (!sdk || !clang)
       missing.push(
@@ -154,7 +159,12 @@ export function phoneTools({ target, debug }: Needs, machine: Machine = thisMach
           "`sudo xcode-select -s /Applications/Xcode.app`: the command line tools alone have no iOS.",
       );
     else {
-      const flags = ["-target", "arm64-apple-ios16.0-simulator", "-isysroot", sdk];
+      const flags = [
+        "-target",
+        "arm64-apple-ios16.0" + (device ? "" : "-simulator"),
+        "-isysroot",
+        sdk,
+      ];
       compilers = { cc: [clang, ...flags], cxx: [clang + "++", ...flags], strip: find("strip")! };
     }
   } else {

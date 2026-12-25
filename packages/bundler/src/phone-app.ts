@@ -19,6 +19,7 @@ import {
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appId, appVersion, NO_ICON, phoneIcon } from "./app-info.ts";
+import { certificateOf, checkProfile, entitlementsOf, readProfile } from "./ios-profile.ts";
 import { hostFolder } from "./native-app.ts";
 import { plist, type AppOptions, type PlistValue } from "./mac-app.ts";
 import { NO_NDK, phoneTools, type PhoneTarget, type PhoneTools } from "./phone-tools.ts";
@@ -109,9 +110,11 @@ export const partsOfDev = (program: Buffer): string[] =>
 /** What the build checks before it starts, so that a mistake costs no time. */
 export function checkPhone(options: PhoneOptions): PhoneTools {
   const { target, debug, app, name } = options;
-  if (target === "ios" && app.ios?.identity !== undefined)
+  const { identity, profile } = (target === "ios" && app.ios) || {};
+  if (identity !== undefined && profile === undefined)
     throw new Error(
-      "Hylo cannot make an app for a real iPhone or iPad yet, only for the simulator. Build without --sign.",
+      "An app for a real iPhone or iPad also needs --profile, the .mobileprovision file from your " +
+        "Apple developer account. Without --sign and --profile the app is for the simulator.",
     );
   const keystore = app.android?.keystore;
   if (target === "android" && keystore !== undefined) {
@@ -120,8 +123,13 @@ export function checkPhone(options: PhoneOptions): PhoneTools {
     if (!process.env.HYLO_KEYSTORE_PASSWORD)
       throw new Error("Set HYLO_KEYSTORE_PASSWORD to the password of the keystore");
   }
-  phoneId(target, name, app.id, debug);
-  const tools = phoneTools({ target, debug });
+  const id = phoneId(target, name, app.id, debug);
+  if (profile !== undefined) {
+    const read = readProfile(profile);
+    checkProfile(read, id);
+    if (identity !== undefined) certificateOf(read, identity);
+  }
+  const tools = phoneTools({ target, debug, device: profile !== undefined });
   if (target === "android" && keystore !== undefined)
     chooseKey(keyNames(keystore, tools.android!.java), keyAlias(app));
   return tools;
@@ -551,6 +559,8 @@ function channels(color: string): number[] {
 
 function makeIosApp(build: Packing): string {
   const { app, name, stage, out, root, dist, tools, notes, page } = build;
+  const { identity, profile } = app.ios ?? {};
+  const device = profile !== undefined;
   const bundle = join(out, name + ".app");
   mkdirSync(bundle, { recursive: true });
   const executable = join(bundle, name);
@@ -593,7 +603,7 @@ function makeIosApp(build: Packing): string {
     "--compile",
     bundle,
     "--platform",
-    "iphonesimulator",
+    device ? "iphoneos" : "iphonesimulator",
     "--minimum-deployment-target",
     "16.0",
     "--target-device",
@@ -621,7 +631,7 @@ function makeIosApp(build: Packing): string {
       CFBundlePackageType: "APPL",
       CFBundleShortVersionString: version,
       CFBundleVersion: version,
-      CFBundleSupportedPlatforms: ["iPhoneSimulator"],
+      CFBundleSupportedPlatforms: [device ? "iPhoneOS" : "iPhoneSimulator"],
       LSRequiresIPhoneOS: true,
       MinimumOSVersion: "16.0",
       UIDeviceFamily: [1, 2],
@@ -635,8 +645,25 @@ function makeIosApp(build: Packing): string {
       ...app.ios?.infoPlist,
     }),
   );
-  run("codesign", ["--force", "--sign", "-", "--timestamp=none", bundle]);
-  notes.push("for the iOS Simulator only: Hylo cannot make apps for a real iPhone yet");
+  if (!device) {
+    run("codesign", ["--force", "--sign", "-", "--timestamp=none", bundle]);
+    notes.push("for the iOS Simulator. An app for an iPhone or iPad needs --sign and --profile");
+    return bundle;
+  }
+  copyFileSync(profile, join(bundle, "embedded.mobileprovision"));
+  if (identity === undefined) {
+    notes.push(
+      "for iPhone and iPad, without a signature, so no device installs it. Give your certificate " +
+        "with --sign",
+    );
+    return bundle;
+  }
+  const read = readProfile(profile);
+  const entitlements = join(stage, "entitlements.plist");
+  writeFileSync(entitlements, plist(entitlementsOf(read, build.id)));
+  const certificate = certificateOf(read, identity);
+  run("codesign", ["--force", "--sign", certificate, "--entitlements", entitlements, bundle]);
+  notes.push(`for iPhone and iPad, signed by ${identity} with the profile ${read.name}`);
   return bundle;
 }
 
