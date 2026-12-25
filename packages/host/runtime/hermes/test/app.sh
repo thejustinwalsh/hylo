@@ -84,27 +84,27 @@ if [ -n "${HYLO_WORKERS:-}" ]; then
   mkdir -p "$own"
   declare= entries= number=0
   for file in $HYLO_WORKERS; do
-    name=$(basename "$file" .ts)
-    printf 'import "%s/ready.ts";\nimport "%s";\n' "$threads" "$file" >"$own/$name-entry.ts"
-    HYLO_FOR=hermes "$bun" "$here/bundle.ts" "$own/$name-entry.ts" "$own/$name.part" "wgpu-bun=$wgpu" \
+    worker=$(basename "$file" .ts)
+    printf 'import "%s/ready.ts";\nimport "%s";\n' "$threads" "$file" >"$own/$worker-entry.ts"
+    HYLO_FOR=hermes "$bun" "$here/bundle.ts" "$own/$worker-entry.ts" "$own/$worker.part" "wgpu-bun=$wgpu" \
       "/platform.ts=$threads/platform.ts" "/report.ts=$threads/report.ts" ${HYLO_BUNDLE:-}
     # The bundle is an async function. Messages start when it is done.
-    sed '$ s/^})();$/})().then(() => hyloWorkerReady(), hyloWorkerReady);/' "$own/$name.part" >"$own/$name.js"
+    sed '$ s/^})();$/})().then(() => hyloWorkerReady(), hyloWorkerReady);/' "$own/$worker.part" >"$own/$worker.js"
     if [ -n "${HYLO_WORKERS_BYTECODE:-}" ]; then
-      "$h/host/hermesc" -w -O -Xes6-block-scoping -emit-async-break-check -emit-binary -out "$own/$name" "$own/$name.js"
+      "$h/host/hermesc" -w -O -Xes6-block-scoping -emit-async-break-check -emit-binary -out "$own/$worker" "$own/$worker.js"
       continue
     fi
-    made="$cc $flags $(cat "$own/$name.js" "$threads/polls.awk" "$threads/poll.h" | shasum -a 256)"
-    if [ "$(cat "$own/$name.made" 2>/dev/null)" != "$made" ] || [ ! "$own/$name.o" -nt "$library" ]; then
-      rm -f "$own/$name.made"
-      unit "worker$number" "$own/$name.js" "$own"
-      awk -f "$threads/polls.awk" "$own/worker$number.c" >"$own/$name.c"
-      $cc $flags -I"$threads" -fno-strict-aliasing -c "$own/$name.c" -o "$own/$name.o"
-      printf %s "$made" >"$own/$name.made"
+    made="$cc $flags $(cat "$own/$worker.js" "$threads/polls.awk" "$threads/poll.h" | shasum -a 256)"
+    if [ "$(cat "$own/$worker.made" 2>/dev/null)" != "$made" ] || [ ! "$own/$worker.o" -nt "$library" ]; then
+      rm -f "$own/$worker.made"
+      unit "worker$number" "$own/$worker.js" "$own"
+      awk -f "$threads/polls.awk" "$own/worker$number.c" >"$own/$worker.c"
+      $cc $flags -I"$threads" -fno-strict-aliasing -c "$own/$worker.c" -o "$own/$worker.o"
+      printf %s "$made" >"$own/$worker.made"
     fi
-    app="$app $own/$name.o"
+    app="$app $own/$worker.o"
     declare="$declare SHUnit *sh_export_worker$number(void);"
-    entries="$entries {\"$name\", sh_export_worker$number},"
+    entries="$entries {\"$worker\", sh_export_worker$number},"
     number=$((number + 1))
   done
   cat >"$own/table.cpp" <<END
