@@ -5,7 +5,7 @@
 | System | Graphics API |
 | --- | --- |
 | macOS on arm64 | Metal |
-| Linux on x64 and arm64, with glibc 2.35 or later | Vulkan |
+| Linux on x64 and arm64, with glibc 2.31 or later, as in the Steam Runtime 3 | Vulkan |
 | Windows on x64 | D3D12 |
 
 Bun compiles the app ahead of time (`aot`) on every system. `--no-aot` keeps Bun's interpreter and JIT instead, about 13 MB more.
