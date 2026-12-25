@@ -35,14 +35,15 @@ export const createHost: typeof create = (options) => {
     if (!phone.hylo_phone_open_url(new TextEncoder().encode(url + "\0")))
       console.warn(`No app can open ${url}`);
   };
-  let shown = "";
-  /** Tell the page when the keyboard covers another part of it. */
+  let [told, last, since] = ["", "", 0];
+  /** Tell the page once when the keyboard covers another part of it. */
   const followKeyboard = () => {
-    const { metrics } = host;
-    metrics.visible = visibleArea();
-    const now = JSON.stringify(metrics.visible) ?? "";
-    if (now === shown) return;
-    shown = now;
+    const visible = (host.metrics.visible = visibleArea());
+    const now = JSON.stringify(visible) ?? "";
+    // Android moves the page in steps, and a game can make new textures at each event.
+    if (now !== last) [last, since] = [now, performance.now()];
+    if (now === told || performance.now() - since < 50) return;
+    told = now;
     host.platform.window.dispatchEvent(new Event("resize") as never);
   };
   let paused = false;
