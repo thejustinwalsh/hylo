@@ -115,21 +115,6 @@ export function phoneScriptGaps(file: string, code: string): Gap[] {
       else if (!isTried(node))
         report(node, name, name, "It does not exist on a phone. Format the text in the program.");
     }
-    if (ts.isPropertyAccessExpression(node) && node.name.text === "reload") {
-      const owner = node.expression;
-      const ofWindow =
-        ts.isPropertyAccessExpression(owner) &&
-        owner.name.text === "location" &&
-        ts.isIdentifier(owner.expression) &&
-        /^(?:window|self|globalThis|document|top|parent)$/.test(owner.expression.text);
-      if (ofWindow || (ts.isIdentifier(owner) && owner.text === "location"))
-        report(
-          node,
-          ofWindow ? "" : "location",
-          "location.reload",
-          "It does nothing in a phone release yet. Reset the game in the program.",
-        );
-    }
     ts.forEachChild(node, visit);
   };
   visit(source);

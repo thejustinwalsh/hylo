@@ -31,6 +31,9 @@ static UIColor *colored(uint32_t color) {
  *  screen away by then. */
 static UIWindow *opening;
 void hylo_phone_open(uint32_t color) {
+  static bool opened;
+  if (opened) return;
+  opened = true;
   UIWindowScene *scene = nil;
   for (UIScene *each in UIApplication.sharedApplication.connectedScenes)
     if ([each isKindOfClass:UIWindowScene.class]) scene = (UIWindowScene *)each;
@@ -144,6 +147,15 @@ void hylo_phone_place(SDL_Window *window, void *metal) {
   follow_keyboard(window, metal);
   CGRect frame = CGRectOffset(place(native), 0, -shift(native));
   if (!CGRectEqualToRect(view.frame, frame)) view.frame = frame;
+}
+
+WGPUSurface hylo_phone_surface_again(WGPUInstance instance, SDL_Window *window, void **view) {
+  (void)window;
+  WGPUSurfaceSourceMetalLayer layer = WGPU_SURFACE_SOURCE_METAL_LAYER_INIT;
+  layer.layer = (__bridge void *)((__bridge UIView *)*view).layer;
+  WGPUSurfaceDescriptor descriptor = WGPU_SURFACE_DESCRIPTOR_INIT;
+  descriptor.nextInChain = &layer.chain;
+  return wgpuInstanceCreateSurface(instance, &descriptor);
 }
 
 // iOS keeps the view.

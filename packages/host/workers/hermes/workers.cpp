@@ -358,4 +358,8 @@ extern "C" void hylo_end_workers() {
   std::unique_lock guard(lock);
   if (self) end(*self);
   threadEnded.wait_for(guard, std::chrono::seconds(1), [] { return running == 0; });
+  paused = false;
+  // The next page has other ports. What is left in the old ones is freed without the lock.
+  auto old = std::move(self);
+  guard.unlock();
 }

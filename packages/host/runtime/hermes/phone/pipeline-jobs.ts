@@ -5,6 +5,7 @@ import type { Pointer } from "bun:ffi";
 import { openLibrary } from "../../bun.ts";
 import { globals } from "../../../webgpu/binding.ts";
 import { windowLibrary } from "../../../webgpu/host-paths.ts";
+import { releaseWhenUnused } from "../../../webgpu/release-objects.ts";
 import { wgpuInternals } from "../../../webgpu/wgpu-internals.ts";
 import { pipelineSymbols } from "../../../webgpu/window-symbols.ts";
 import { phone } from "./app.ts";
@@ -42,7 +43,7 @@ export const startPipeline: StartJob = (device, descriptor, compute) => {
         ? globals.GPUComputePipeline
         : globals.GPURenderPipeline) as unknown as new (handle: Pointer) => Pipeline;
       const pipeline = new Class(result);
-      if (!failed) return pipeline;
+      if (!failed) return releaseWhenUnused(pipeline);
       (pipeline as unknown as { release(): void }).release();
     },
   };

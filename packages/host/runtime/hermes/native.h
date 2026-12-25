@@ -29,6 +29,8 @@ typedef SHUnit *(*HyloUnit)(void);
  */
 int hylo_start(const HyloUnit *units, int count, const char *script, const char *files,
                void (*install)(void *vmRuntime));
+/** Whether the page asked to start again: call hylo_start once more. */
+int hylo_restarts(void);
 
 // vm.cpp. It uses the VM's own headers, native.cpp uses only JSI.
 void hylo_install_vm(void *vmRuntime);

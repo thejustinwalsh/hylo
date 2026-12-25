@@ -153,8 +153,15 @@ void hylo_queue_submit(WGPUQueue to, size_t count, const WGPUCommandBuffer *buff
   }
 }
 
+// wgpu-bun never releases a queue, and a queue keeps its device. A script can still call the queue
+// of a destroyed device, so they all go with the page.
+static WGPUQueue *queues;
+static uint32_t queueCount;
+
 WGPUQueue hylo_device_get_queue(WGPUDevice from) {
   WGPUQueue got = wgpuDeviceGetQueue(from);
+  WGPUQueue *more = realloc(queues, (queueCount + 1) * sizeof *queues);
+  if (more) queues = more, queues[queueCount++] = got;
 #ifdef HYLO_MEASURE
   if (getenv("HYLO_PLAIN_QUEUE")) return got; // To compare with wgpu's own calls.
 #endif
@@ -219,6 +226,20 @@ void hylo_buffer_unmap(WGPUBuffer buffer) {
 void hylo_buffer_release(WGPUBuffer buffer) {
   set_free(buffer);
   wgpuBufferRelease(buffer);
+}
+
+/** The page ends, and its instance with it. */
+void hylo_instance_release(WGPUInstance instance) {
+  hylo_queue_flush();
+  device = NULL, queue = NULL;
+  for (int i = 0; i < KNOWN; i++)
+    if (known[i].device) wgpuDeviceRelease(known[i].device), known[i].device = NULL, known[i].queue = NULL;
+  memset(busy, 0, sizeof busy);
+  busyCount = 0;
+  while (queueCount) wgpuQueueRelease(queues[--queueCount]);
+  free(queues);
+  queues = NULL;
+  wgpuInstanceRelease(instance);
 }
 
 #ifdef HYLO_ONE_WGPU
