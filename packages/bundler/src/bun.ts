@@ -41,17 +41,15 @@ function scenePrecache(root: string): Record<string, string> {
 const bunPage =
   (config: BuildConfig): PageBundler =>
   async (root, dist, { optimize, scenes, onDecisions, source, script }) => {
-    const { entrypoints: _, plugins = [], ...settings } = config;
+    const { entrypoints, plugins = [], ...settings } = config;
     // Assets sit beside the page, but the code moves into the executable.
     const name = "[name]-[hash].[ext]";
-    const { outputs } = await Bun.build({
+    const shared: Omit<BuildConfig, "entrypoints"> = {
       ...settings,
-      entrypoints: [page(config)],
       root,
       outdir: dist,
       publicPath: "",
       sourcemap: "none",
-      naming: { entry: "[name].[ext]", chunk: name, asset: name },
       files: { ...settings.files, ...(scenes && scenePrecache(root)) },
       plugins: [
         {
@@ -74,7 +72,24 @@ const bunPage =
               }),
             ]),
       ],
+    };
+    const { outputs } = await Bun.build({
+      ...shared,
+      entrypoints: [page(config)],
+      naming: { entry: "[name].[ext]", chunk: name, asset: name },
     } as BuildConfig);
+    // Bun leaves `new Worker("./worker.js")` as it is, so a game has its workers
+    // as entrypoints too. They keep the names that the web build gives them.
+    const workers = entrypoints.filter((path) => /\.[cm]?[jt]sx?$/.test(path));
+    if (workers.length) {
+      const { naming } = settings;
+      const built = await Bun.build({
+        ...shared,
+        entrypoints: workers,
+        ...(naming && { naming }),
+      } as BuildConfig);
+      outputs.push(...built.outputs);
+    }
     for (const { path } of outputs)
       if (path.endsWith(".js"))
         writeFileSync(path, script(basename(path), readFileSync(path, "utf8")));

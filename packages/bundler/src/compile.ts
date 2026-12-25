@@ -1,7 +1,7 @@
 // Runs in the pinned Bun: compiles a built page and the native host into one
 // executable. build.ts passes the options as JSON.
 import { rmSync } from "node:fs";
-import { relative, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inlinePage } from "../../host/blitz-dom/inline-page.ts";
 import type { WindowsDetails } from "./build.ts";
@@ -19,6 +19,8 @@ const {
   explain,
   aot,
   windows,
+  workers,
+  interpret,
   splash,
   title: named,
   id,
@@ -32,6 +34,10 @@ const {
   aot: boolean;
   /** The icon and details of a Windows executable. */
   windows?: WindowsDetails;
+  /** Scripts that start as workers, from the page's folder. */
+  workers: string[];
+  /** Keep the interpreter, for workers whose code only exists at run time. */
+  interpret: boolean;
   /** The splash page, or null for none. */
   splash: string | null;
   title: string | null;
@@ -45,6 +51,43 @@ const specifier = (path: string) => {
   if (isAbsolute(from)) return JSON.stringify(from);
   return JSON.stringify(from.startsWith(".") ? from : "./" + from);
 };
+// Bun starts a worker from an entry point of the executable. Each one here installs
+// a browser's worker scope before the game's script, which can start other workers.
+const stage = dirname(entry);
+const hostWorkers = (name: string) => specifier(hostFile("workers/" + name));
+const usesWorkers = workers.length > 0 || interpret;
+const generated: Record<string, string> = usesWorkers
+  ? {
+      "worker-table.ts": `
+const modules: Record<string, string> = ${JSON.stringify(
+        Object.fromEntries(workers.map((path, index) => [path, `./worker-${index}.ts`])),
+      )};
+/** The entry point for a script at \`href\`, in an app whose page is at \`base\`. */
+export function moduleOf(href: string, base: string): string | undefined {
+  const folder = new URL(".", base).href;
+  const path = href.startsWith(folder) ? decodeURI(href.slice(folder.length).replace(/[?#].*$/, "")) : "";
+  const file = Object.hasOwn(modules, path) ? modules[path] : ${interpret ? '"./worker-text.ts"' : "undefined"};
+  return file && new URL(file, import.meta.url).href;
+}`,
+      "worker-scope.ts": `
+import { start } from ${hostWorkers("scope.ts")};
+import { installWorkers } from ${hostWorkers("worker.ts")};
+import { moduleOf } from "./worker-table.ts";
+installWorkers({ href: start.href, base: start.base, module: (href) => moduleOf(href, start.base) });`,
+      ...Object.fromEntries(
+        workers.map((path, index) => [
+          `worker-${index}.ts`,
+          `import "./worker-scope.ts";\nimport ${specifier(join(dirname(page), path))};`,
+        ]),
+      ),
+      ...(interpret && {
+        "worker-text.ts": `import "./worker-scope.ts";\nimport ${hostWorkers("run-text.ts")};`,
+      }),
+    }
+  : {};
+const workerEntries = Object.keys(generated)
+  .filter((name) => /^worker-(?:\d+|text)\.ts$/.test(name))
+  .map((name) => join(stage, name));
 const source = `
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -61,7 +104,14 @@ import {
 } from ${specifier(join(wgpuSource, "desc/pipeline.ts"))};
 provideWgpuInternals({ Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor });
 ${play ? `import play from ${specifier(play)};` : ""}
+${
+  usesWorkers
+    ? `import { installWorkers } from ${hostWorkers("worker.ts")};
+import { moduleOf } from "./worker-table.ts";`
+    : ""
+}
 const { resources, shaders } = appFolders;
+const baseUrl = pathToFileURL(join(resources, "index.html")).href;
 const seconds = process.argv.find((arg) => arg.startsWith("--hylo-seconds="));
 const record = process.argv.find((arg) => arg.startsWith("--hylo-record-shaders="));
 const pipelines = process.argv.find((arg) => arg.startsWith("--hylo-record-pipelines="));
@@ -73,7 +123,7 @@ const packed =
 const page = openPage({
   title: ${JSON.stringify(named ?? title)},
   html: ${JSON.stringify(html)},
-  baseUrl: pathToFileURL(join(resources, "index.html")).href,
+  baseUrl,
   drawing(name) {
     try {
       return readFileSync(join(resources, "hylo-canvas", name));
@@ -101,6 +151,7 @@ const page = openPage({
   seconds: seconds ? Number(seconds.slice(15)) : Infinity,
   ${play ? "play," : ""}
 });
+${usesWorkers ? "installWorkers({ href: baseUrl, base: baseUrl, module: (href) => moduleOf(href, baseUrl) });" : ""}
 await page.splash();
 ${scripts.map((script) => `await import(${specifier(script)});`).join("\n")}
 const report = await page.run();
@@ -130,14 +181,35 @@ const unreachable = [
   "sql",
   "sqlite",
   "test",
-];
+].filter((name) => name !== "interpreter" || (aot && !interpret));
 await Bun.write(entry, source);
+for (const [name, text] of Object.entries(generated)) await Bun.write(join(stage, name), text);
 try {
   const result = await Bun.build({
-    entrypoints: [entry],
+    entrypoints: [entry, ...workerEntries],
+    // The workers are found beside the entry.
+    root: stage,
     target: "bun",
     minify: true,
     plugins: [
+      {
+        // In the executable a script's own address is inside it. The game names its files
+        // and workers from the address that the script has on the web.
+        name: "hylo:address",
+        setup(build) {
+          build.onLoad({ filter: /\.m?js$/ }, async ({ path }) => {
+            const name = relative(dirname(page), path).replaceAll("\\", "/");
+            if (name.startsWith("..") || isAbsolute(name)) return undefined;
+            const code = await Bun.file(path).text();
+            // A worker's address is its own script's, and its modules are beside it.
+            const own = `new URL(typeof document === "undefined" ? ${JSON.stringify(basename(name))} : ${JSON.stringify(name)}, globalThis.location.href).href`;
+            return {
+              loader: "js",
+              contents: code.replace(/\bimport\.meta\.url\b/g, () => `(${own})`),
+            };
+          });
+        },
+      },
       {
         name: "hylo:audio",
         setup(build) {
@@ -202,19 +274,24 @@ export class AudioWorklet {
           ...(windows && { windows }),
           aot: true,
           trim: { remove: unreachable },
-          disallowCodeGenerationFromStrings: true,
+          disallowCodeGenerationFromStrings: !interpret,
           explain: explain ?? false,
         }
       : // Bun's usual runtime, trimmed, which runs the code with its interpreter and JIT.
         {
           outfile,
           ...(windows && { windows }),
-          trim: { remove: unreachable.filter((name) => name !== "interpreter") },
-          disallowCodeGenerationFromStrings: true,
+          trim: { remove: unreachable },
+          disallowCodeGenerationFromStrings: !interpret,
         },
   } as Bun.BuildConfig);
-  for (const log of result.logs) console.error(String(log));
+  for (const log of result.logs) {
+    const text = String(log);
+    // Bun warns about a Worker whose file it cannot tell. The table above has them all.
+    if (!/TS10008[12]:/.test(text)) console.error(text);
+  }
   if (!result.success) process.exitCode = 1;
 } finally {
   rmSync(entry, { force: true });
+  for (const name of Object.keys(generated)) rmSync(join(stage, name), { force: true });
 }
