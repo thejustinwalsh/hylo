@@ -48,6 +48,16 @@
      pub(crate) fn family(&mut self, id: FamilyId) -> Option<FamilyInfo> {
          self.family_map.get(&id).cloned()
      }
+@@ -135,6 +151,9 @@
+         return None;
+     }
+ 
++    // Two files can have the same face, and the first one counts. The order of the set is random.
++    let mut paths: Vec<PathBuf> = paths.into_iter().collect();
++    paths.sort();
+     Some(scan::ScannedCollection::from_paths(paths.iter(), 0))
+ }
+ 
 --- a/src/collection/mod.rs
 +++ b/src/collection/mod.rs
 @@ -455,9 +455,15 @@

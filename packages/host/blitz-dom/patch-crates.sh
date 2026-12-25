@@ -8,6 +8,7 @@
 #                      browsers on macOS
 #   fontique.patch     on phones, a character that no font of the page or the script has
 #                      comes from any font of the system that has it
+#                      and Apple's systems read their font files in a fixed order
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 sha256() {
