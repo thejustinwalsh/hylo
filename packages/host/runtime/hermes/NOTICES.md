@@ -4,7 +4,7 @@
 
 | Code                                                                                   | Version                                  | Copyright                                            | License                  |
 | -------------------------------------------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------- | ------------------------ |
-| [Hermes](https://github.com/meta/hermes)                                           | 4947871513667919bf2fe225134af3e3a1a3772c | Meta Platforms, Inc. and affiliates                  | MIT                      |
+| [Hermes](https://github.com/meta/hermes)                                               | 4947871513667919bf2fe225134af3e3a1a3772c | Meta Platforms, Inc. and affiliates                  | MIT                      |
 | [Ada](https://github.com/ada-url/ada)                                                  | 4.1.1                                    | 2023 Yagiz Nizipli and Daniel Lemire                 | MIT (also Apache-2.0)    |
 | [stb_image](https://github.com/nothings/stb)                                           | 1da9ade1e66195252114f5da497f244704a6c58d | 2017 Sean Barrett                                    | MIT (also public domain) |
 | [event-target-shim](https://github.com/mysticatea/event-target-shim)                   | 6.0.2                                    | 2015 Toru Nagashima                                  | MIT                      |

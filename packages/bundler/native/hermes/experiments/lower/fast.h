@@ -23,7 +23,6 @@ extern "C" {
 #endif
 SHLegacyValue hylo_get(SHRuntime *, const SHLegacyValue *, SHSymbolID, SHReadPropertyCacheEntry *);
 SHLegacyValue hylo_get_by_value(SHRuntime *, SHLegacyValue *, SHLegacyValue *);
-SHLegacyValue hylo_regexp(SHRuntime *, SHSymbolID, SHSymbolID);
 struct HyloSite;
 void hylo_look(SHRuntime *, SHLegacyValue *, SHSymbolID, struct HyloSite *, bool write);
 extern uint64_t hylo_collections;
@@ -32,12 +31,7 @@ extern uint64_t hylo_collections;
 #endif
 
 static inline uint32_t hylo_kind(const void *cell) {
-  // KindAndSize: the size in the low bits, then 8 bits of kind.
-#ifdef HERMESVM_COMPRESSED_POINTERS
-  return ((const SHGCCell *)cell)->kindAndSize >> 24;
-#else
-  return (uint32_t)(((const SHGCCell *)cell)->kindAndSize >> 32) & 0xff;
-#endif
+  return ((const SHGCCell *)cell)->kindAndSize.kind;
 }
 
 #ifndef HERMESVM_BOXED_DOUBLES
@@ -63,6 +57,14 @@ static inline SHLegacyValue *hylo_element(SHRuntime *shr, SHLegacyValue array, u
   return SH_LIKELY(!_sh_ljs_is_empty(*place)) ? place : 0;
 }
 
+/// Whether an array's elements can be written: it is not frozen, and has none that
+/// are properties, as Object.defineProperty makes them. These are bits of ClassFlags.
+enum { HYLO_INDEX_LIKE = 1 << 2, HYLO_FROZEN = 1 << 7 };
+static inline bool hylo_plain(SHRuntime *shr, SHLegacyValue array) {
+  SHCompressedPointer clazz = {.raw = ((SHJSObject *)_sh_ljs_get_pointer(array))->clazz};
+  return !(((SHHiddenClass *)_sh_cp_decode_non_null(shr, clazz))->flags & (HYLO_INDEX_LIKE | HYLO_FROZEN));
+}
+
 /// The place of an own data property, for the code that kernels.mjs writes. A
 /// site remembers a class until the next collection. Null if it has to look, so
 /// that nothing moves while a kernel holds pointers.
@@ -83,10 +85,13 @@ static inline SHLegacyValue *hylo_own(SHRuntime *shr, SHUnit *unit, SHLegacyValu
   return 0;
 }
 
-/// Replaces a value that is not a pointer with another. The collector tracks
-/// pointers only, so it needs no write barrier.
+/// Replaces a value that is neither a pointer nor a symbol with another. The
+/// collector tracks only those, so it needs no write barrier.
+static inline bool hylo_untracked(SHLegacyValue value) {
+  return !_sh_ljs_is_pointer(value) && !_sh_ljs_is_symbol(value);
+}
 static inline bool hylo_replace(SHLegacyValue *place, SHLegacyValue value) {
-  if (_sh_ljs_is_pointer(*place) || _sh_ljs_is_pointer(value)) return false;
+  if (!hylo_untracked(*place) || !hylo_untracked(value)) return false;
   *place = value;
   return true;
 }
@@ -96,9 +101,7 @@ static inline bool hylo_replace(SHLegacyValue *place, SHLegacyValue value) {
 /// The place of an element that can take a number, or null.
 static inline SHLegacyValue *hylo_writable_element(SHRuntime *shr, SHLegacyValue array, uint32_t index) {
   SHLegacyValue *place = hylo_element(shr, array, index);
-  if (!place || _sh_ljs_is_pointer(*place)) return 0;
-  SHObjectFlags flags = ((SHJSObject *)_sh_ljs_get_pointer(array))->flags;
-  return flags.frozen || !flags.fastIndexProperties ? 0 : place;
+  return place && hylo_untracked(*place) && hylo_plain(shr, array) ? place : 0;
 }
 #endif
 
@@ -155,8 +158,7 @@ static inline bool hylo_put_element(SHRuntime *shr, SHLegacyValue *target, uint3
 #ifdef HYLO_VALUES
   SHLegacyValue *place = hylo_element(shr, *target, index);
   if (SH_UNLIKELY(!place)) return false;
-  SHObjectFlags flags = ((SHJSObject *)_sh_ljs_get_pointer(*target))->flags;
-  return !flags.frozen && flags.fastIndexProperties && hylo_replace(place, *value);
+  return hylo_plain(shr, *target) && hylo_replace(place, *value);
 #else
   return false;
 #endif
@@ -212,5 +214,4 @@ static inline SHLegacyValue hylo_call(SHRuntime *shr, SHLegacyValue *frame, uint
 #define _sh_ljs_put_by_val_strict_rjs hylo_put_value
 #define _sh_ljs_put_by_val_numeric_strict_rjs hylo_put_numeric
 #define _sh_ljs_call hylo_call
-#define _sh_ljs_create_regexp hylo_regexp
 #endif

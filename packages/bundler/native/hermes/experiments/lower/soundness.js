@@ -5,6 +5,8 @@ const { print } = globalThis;
 const { Vector3, Vector4, Matrix3, Matrix4, Matrix2, Quaternion, Color, Object3D } = THREE;
 
 const show = (value, depth = 0) => {
+  // Hermes does not keep the source of a function.
+  if (typeof value === "function") return "a function";
   if (value === null || typeof value !== "object")
     return Object.is(value, -0) ? "-0" : typeof value === "string" ? `"${value}"` : String(value);
   if (depth > 2) return "...";
@@ -373,7 +375,73 @@ for (let i = 0; i < 20; i++) {
   put(list, 1, i);
   attempt("kept", () => [old, list]);
 }
-// 3. A literal makes a new RegExp each time, with its own lastIndex and properties.
+// 4. Cells that move or die while the caches know them. Young objects move in the first
+// collection, and old ones when the collector packs its heap.
+const pressure = [];
+const churn = (round) => {
+  // Fills the old generation with holes, so that its cells move and places are used again.
+  for (let i = 0; i < 400; i++)
+    pressure[(round * 131 + i * 7) % 4000] = { a: i, ["p" + (i % 50)]: [i, { round }], b: "s" + round };
+  if (round % 3 === 0) collect();
+  else for (let i = 0; i < 3000; i++) garbage[i % 700] = [i, { i }];
+};
+const at = (object) => object.moving;
+const atKey = (object, key) => object[key];
+for (let round = 0; round < 600; round++) {
+  // A new prototype chain is young. The cache keeps the object that has the property.
+  const base = { ["b" + (round % 5)]: 0, moving: round };
+  const far = Object.create(Object.create(base));
+  const near = Object.create({
+    get moving() {
+      return this.own + round;
+    },
+  });
+  near.own = 1000;
+  const big = {};
+  for (let i = 0; i < 70; i++) big["m" + i] = i; // A dictionary.
+  if (round % 2) big.moving = -round;
+  const under = Object.create(big);
+  const all = () => [far, near, under, base].map((object) => [at(object), atKey(object, "moving"), object.none]);
+  attempt("moves, before", all);
+  churn(round);
+  attempt("moves, after", all);
+  base.moving = "new " + round;
+  if (round % 4 === 0) big.moving = "in the dictionary";
+  if (round % 4 === 1) delete big.moving;
+  if (round % 4 === 2) Object.setPrototypeOf(far, { moving: "another" });
+  if (round % 4 === 3) Object.defineProperty(base, "moving", { get: () => "a getter" });
+  attempt("moves, changed", all);
+  churn(round + 1);
+  attempt("moves, changed, after", all);
+}
+// Names that nothing keeps, first absent and then present. A name's number is used again.
+for (let round = 0; round < 60; round++) {
+  const empty = {};
+  const names = Array.from({ length: 120 }, (_, i) => `gone${round}_${i}`);
+  attempt("absent", () => names.filter((name) => empty[name] !== undefined).length);
+  names.length = 0;
+  collect();
+  collect();
+  const later = Array.from({ length: 120 }, (_, i) => `here${round}_${i}`);
+  const full = Object.create(null);
+  for (const [i, name] of later.entries()) full[name] = i;
+  attempt("present", () => later.map((name) => [full[name], empty[name]]));
+}
+// A store replaces the last reference to a symbol while the collector may be marking.
+const holder = { answer: 0 };
+for (let round = 0; round < 300; round++) {
+  holder.answer = Symbol("kept " + round);
+  list[1] = Symbol("listed " + round);
+  churn(round);
+  const [one, two] = [holder.answer, list[1]];
+  setter(holder, round);
+  put(list, 1, round);
+  for (let i = 0; i < 40; i++) garbage[i] = Symbol("other " + i);
+  churn(round + 1);
+  attempt("a symbol", () => [String(one), two.description, holder.answer, list[1]]);
+}
+
+// 5. A literal makes a new RegExp each time, with its own lastIndex and properties.
 const expressions = [
   () => /a(b)?/g,
   () => /a(b)?/g,

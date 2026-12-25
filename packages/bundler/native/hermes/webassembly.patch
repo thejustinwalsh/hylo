@@ -1,0 +1,657 @@
+diff --git a/include/hermes/BCGen/HBC/Bytecode.h b/include/hermes/BCGen/HBC/Bytecode.h
+index fe380ec0a..6dfee9381 100644
+--- a/include/hermes/BCGen/HBC/Bytecode.h
++++ b/include/hermes/BCGen/HBC/Bytecode.h
+@@ -348,4 +348,23 @@ class BytecodeModule {
+   BytecodeOptions options_{};
+ 
++#ifdef HERMES_ENABLE_DIRECT_BCGEN
++  /// Whether this BytecodeModule was compiled in DirectBCGen mode (possibly
++  /// with mixed per-function IR fallback).
++  bool isDirectMode_{false};
++
++  /// Per-call-site template object IDs allocated by DirectBCGen, keyed by the
++  /// TemplateLiteralNode's opening-backtick source location pointer (so
++  /// chained tagged templates such as `t`a``b`` get distinct IDs).
++  llvh::DenseMap<const char *, uint32_t> directTemplateSiteIDs_{};
++#endif
++
++  /// Monotonic template object ID counter shared between DirectBCGen and IR
++  /// compilation (eager, lazy, and fallback) targeting this BytecodeModule.
++  uint32_t nextTemplateObjectID_{0};
++
++#ifdef HERMES_ENABLE_DIRECT_BCGEN
++  /// Ensure objShapeTable_[0] holds {0, 0} (SHAPE_TABLE_CACHING_DISABLED).
++  void ensureShapeTableInitialized();
++#endif
+   /// Binary data storage blob (e.g. Wasm data segments).
+   std::vector<uint8_t> binaryDataStorage_{};
+diff --git a/include/hermes/FrontEndDefs/Builtins.def b/include/hermes/FrontEndDefs/Builtins.def
+index 38478060f..fa2813e6b 100644
+--- a/include/hermes/FrontEndDefs/Builtins.def
++++ b/include/hermes/FrontEndDefs/Builtins.def
+@@ -183,4 +183,7 @@ PRIVATE_BUILTIN(fastArrayPop)
+ PRIVATE_BUILTIN(fastArraySlice)
+ 
++PRIVATE_BUILTIN(objectKeys)
++PRIVATE_BUILTIN(objectValues)
++PRIVATE_BUILTIN(objectEntries)
+ // Wasm helper builtins. Called by Wasm-generated IR for operations that have
+ // no direct JS/asm.js equivalent.
+diff --git a/include/hermes/VM/PredefinedStrings.def b/include/hermes/VM/PredefinedStrings.def
+index 82d823181..3b4dc272e 100644
+--- a/include/hermes/VM/PredefinedStrings.def
++++ b/include/hermes/VM/PredefinedStrings.def
+@@ -484,4 +484,7 @@ STR(setFunctionName, "setFunctionName")
+ STR(fastArrayPop, "fastArrayPop")
+ STR(fastArraySlice, "fastArraySlice")
++STR(objectKeys, "objectKeys")
++STR(objectValues, "objectValues")
++STR(objectEntries, "objectEntries")
+ // The wasm builtin names. These are PRIVATE_BUILTINs: not properties of any
+ // object, never looked up by name, and unreachable without Wasm, where their
+diff --git a/include/hermes/VM/Runtime.h b/include/hermes/VM/Runtime.h
+index dcc54d038..09dcea1e2 100644
+--- a/include/hermes/VM/Runtime.h
++++ b/include/hermes/VM/Runtime.h
+@@ -1025,4 +1025,6 @@ class Runtime : public RuntimeBase, public HandleRootOwner {
+   /// Whether to increase compliance with test262.
+   const bool test262 : 1;
++  /// Whether to enable Temporal Dead Zone (TDZ) checks for let/const.
++  const bool enableTDZ : 1;
+   /// Whether JS APIs may load untrusted (JS-supplied) Hermes bytecode.
+   const bool enableUntrustedBytecodeFromJS : 1;
+diff --git a/include/hermes/VM/RuntimeModule.h b/include/hermes/VM/RuntimeModule.h
+index 8a99f392a..fb8e0df0b 100644
+--- a/include/hermes/VM/RuntimeModule.h
++++ b/include/hermes/VM/RuntimeModule.h
+@@ -286,4 +286,7 @@ class RuntimeModule final : public llvh::ilist_node<RuntimeModule> {
+       uint32_t regExpId) const;
+ 
++  /// \return the shared bytecode of regexp literal \p regExpID, creating
++  /// it from the module's bytecode on first use. Mutator thread only.
++  llvh::IntrusiveRefCntPtr<RegExpBytecode> getRegExpBytecode(uint32_t regExpID);
+   /// \return the binary data storage blob from the bytecode provider.
+   llvh::ArrayRef<uint8_t> getBinaryDataStorage() const;
+diff --git a/lib/CMakeLists.txt b/lib/CMakeLists.txt
+index 71ecab890..9e527aa72 100644
+--- a/lib/CMakeLists.txt
++++ b/lib/CMakeLists.txt
+@@ -366,5 +366,5 @@ string(APPEND HERMESVM_MODEL "_p" ${CMAKE_SIZEOF_VOID_P})
+ # object then fails to link against the new runtime instead of reading past
+ # its own allocation.
+-string(APPEND HERMESVM_MODEL "_u2")
++string(APPEND HERMESVM_MODEL "_u3")
+ 
+ configure_file(config/libhermesvm-config.h.in config/libhermesvm-config.h)
+diff --git a/lib/CompilerDriver/CompilerDriver.cpp b/lib/CompilerDriver/CompilerDriver.cpp
+index 74b6672ea..b53a0eae4 100644
+--- a/lib/CompilerDriver/CompilerDriver.cpp
++++ b/lib/CompilerDriver/CompilerDriver.cpp
+@@ -2580,4 +2580,17 @@ OutputFormatKind outputFormatFromCommandLineOptions() {
+ }
+ 
++bool shouldUseDirectBCGen() {
++#ifdef HERMES_ENABLE_DIRECT_BCGEN
++  if (cl::Typed || cl::BytecodeFormat != cl::BytecodeFormatKind::HBC ||
++      cl::CommonJS || !cl::BaseBytecodeFile.empty() ||
++      cl::BasicBlockProfiling || cl::DumpTarget < DumpBytecode) {
++    return false;
++  }
++  return cl::OptimizationLevel == cl::OptLevel::Od;
++#else
++  return false;
++#endif
++}
++
+ /// Do the actual work of compileFromCommandLineOptions(). The wrapper is
+ /// responsible for post-processing that must apply to every path out of here.
+diff --git a/lib/ConsoleHost/ConsoleHost.cpp b/lib/ConsoleHost/ConsoleHost.cpp
+index 1f0405344..404eab0dc 100644
+--- a/lib/ConsoleHost/ConsoleHost.cpp
++++ b/lib/ConsoleHost/ConsoleHost.cpp
+@@ -602,4 +602,8 @@ void installConsoleBindings(
+   struct : public vm::Locals {
+     vm::PinnedValue<vm::JSObject> console;
++    vm::PinnedValue<> print;
++    vm::PinnedValue<vm::JSObject> hermescliObj;
++    vm::PinnedValue<vm::SymbolID> sym;
++    vm::PinnedValue<vm::NativeFunction> func;
+   } lv;
+   vm::LocalsRAII lraii{runtime, &lv};
+@@ -679,5 +683,4 @@ void installConsoleBindings(
+                                  vm::NativeFunctionPtr functionPtr,
+                                  unsigned paramCount) -> void {
+-    vm::GCScopeMarkerRAII marker{runtime};
+     auto sym = runtime
+                    .ignoreAllocationFailure(
+@@ -963,5 +966,4 @@ static bool instantiateWasmModule(
+     vm::Runtime &runtime,
+     vm::HermesValue topLevelResult) {
+-  vm::GCScopeMarkerRAII marker{runtime};
+ 
+   struct : public vm::Locals {
+diff --git a/lib/Optimizer/Scalar/TypeInference.cpp b/lib/Optimizer/Scalar/TypeInference.cpp
+index fd5007f18..02cf95468 100644
+--- a/lib/Optimizer/Scalar/TypeInference.cpp
++++ b/lib/Optimizer/Scalar/TypeInference.cpp
+@@ -884,4 +884,8 @@ class TypeInferenceImpl {
+       case BuiltinMethod::HermesBuiltin_wasmTableGrow:
+         return Type::createNumber();
++      case BuiltinMethod::HermesBuiltin_objectKeys:
++      case BuiltinMethod::HermesBuiltin_objectValues:
++      case BuiltinMethod::HermesBuiltin_objectEntries:
++        return Type::createObject();
+       // Memory grow (returns the new ArrayBuffer, or -1 on failure). The
+       // type is a GC-safety contract: number-typed frame registers may be
+diff --git a/lib/VM/JSLib/GlobalObject.cpp b/lib/VM/JSLib/GlobalObject.cpp
+index 8cc238eb2..905fa4e1e 100644
+--- a/lib/VM/JSLib/GlobalObject.cpp
++++ b/lib/VM/JSLib/GlobalObject.cpp
+@@ -285,4 +285,6 @@ void initGlobalObject(Runtime &runtime, const JSLibFlags &jsLibFlags) {
+   struct : public Locals {
+     PinnedValue<JSObject> tempHandle;
++    PinnedValue<HiddenClass> tempClazzCreateRoot;
++    PinnedValue<HiddenClass> tempClazzForPrototype;
+     PinnedValue<JSObject> intrinsics;
+     PinnedValue<JSObject> wasmIntrinsics;
+@@ -433,4 +435,11 @@ void initGlobalObject(Runtime &runtime, const JSLibFlags &jsLibFlags) {
+   runtime.wasmTagPrototype = JSObject::create(runtime);
+   runtime.wasmExceptionPrototype = JSObject::create(runtime);
++  CREATE_CLASS_FOR_PARENT(JSWebAssemblyModule, runtime.wasmModulePrototype);
++  CREATE_CLASS_FOR_PARENT(JSWebAssemblyInstance, runtime.wasmInstancePrototype);
++  CREATE_CLASS_FOR_PARENT(JSWebAssemblyMemory, runtime.wasmMemoryPrototype);
++  CREATE_CLASS_FOR_PARENT(JSWebAssemblyTable, runtime.wasmTablePrototype);
++  CREATE_CLASS_FOR_PARENT(JSWebAssemblyGlobal, runtime.wasmGlobalPrototype);
++  CREATE_CLASS_FOR_PARENT(JSWebAssemblyTag, runtime.wasmTagPrototype);
++  CREATE_CLASS_FOR_PARENT(JSWebAssemblyException, runtime.wasmExceptionPrototype);
+ #endif
+ 
+@@ -999,4 +1008,10 @@ void initGlobalObject(Runtime &runtime, const JSLibFlags &jsLibFlags) {
+ #endif
+ 
++#ifndef NDEBUG
++  // Check that all the classes are HiddenClass type.
++#define CELL_JSOBJECT_NAME(name, vmClassName) \
++  assert(runtime.class##name.get() != nullptr);
++#include "hermes/VM/CellKinds.def"
++#endif
+   // Recover the pristine-constructor holder that createHermesInternalObject
+   // built and deliberately left extensible, so that constructors created
+@@ -1051,5 +1066,4 @@ void initGlobalObject(Runtime &runtime, const JSLibFlags &jsLibFlags) {
+     auto defineWasmIntrinsic = [&](Predefined::Str symID,
+                                    Handle<NativeConstructor> ctor) {
+-      GCScopeMarkerRAII marker{gcScope};
+       runtime.ignoreAllocationFailure(
+           JSObject::defineOwnProperty(
+@@ -1074,5 +1088,5 @@ void initGlobalObject(Runtime &runtime, const JSLibFlags &jsLibFlags) {
+     defineWasmIntrinsic(
+         Predefined::RuntimeError, runtime.wasmRuntimeErrorConstructor);
+-    JSObject::preventExtensions(*lv.wasmIntrinsics);
++    JSObject::preventExtensionsNonProxy(lv.wasmIntrinsics, runtime);
+     runtime.ignoreAllocationFailure(
+         JSObject::defineOwnProperty(
+@@ -1088,5 +1102,5 @@ void initGlobalObject(Runtime &runtime, const JSLibFlags &jsLibFlags) {
+   // the holder, and initGlobalObject has no early return, so reaching the end
+   // of the function is the same as reaching this seal.
+-  JSObject::preventExtensions(*lv.intrinsics);
++  JSObject::preventExtensionsNonProxy(lv.intrinsics, runtime);
+ }
+ 
+diff --git a/lib/VM/JSLib/HermesBuiltin.cpp b/lib/VM/JSLib/HermesBuiltin.cpp
+index 8c3ec75ae..186cd0f48 100644
+--- a/lib/VM/JSLib/HermesBuiltin.cpp
++++ b/lib/VM/JSLib/HermesBuiltin.cpp
+@@ -2406,4 +2406,5 @@ CallResult<HermesValue> wasmInternType(void *, Runtime &runtime) {
+   struct : public Locals {
+     PinnedValue<StringPrimitive> str;
++    PinnedValue<SymbolID> symbol;
+   } lv;
+   LocalsRAII lraii(runtime, &lv);
+@@ -2414,10 +2415,11 @@ CallResult<HermesValue> wasmInternType(void *, Runtime &runtime) {
+   lv.str = strPrim;
+ 
+-  auto symRes = runtime.getIdentifierTable().getSymbolHandleFromPrimitive(
+-      runtime, createPseudoHandle(lv.str.get()));
+-  if (LLVM_UNLIKELY(symRes == ExecutionStatus::EXCEPTION))
++  if (LLVM_UNLIKELY(
++          runtime.getIdentifierTable().getSymbolFromPrimitive(
++              runtime, createPseudoHandle(lv.str.get()), lv.symbol) ==
++          ExecutionStatus::EXCEPTION))
+     return ExecutionStatus::EXCEPTION;
+ 
+-  return HermesValue::encodeTrustedNumberValue(symRes->get().unsafeGetIndex());
++  return HermesValue::encodeTrustedNumberValue(lv.symbol.get().unsafeGetIndex());
+ }
+ /// \return the prototype for a Wasm LinkError. Without Wasm support the wasm*
+@@ -3112,5 +3114,4 @@ CallResult<HermesValue> wasmSetFuncInfo(void *, Runtime &runtime) {
+   // runs once per exported function at instantiation, so release them here
+   // rather than letting them pile up across a module's wrappers.
+-  GCScopeMarkerRAII marker{runtime};
+ 
+   auto *fn = dyn_vmcast<Callable>(args.getArg(0));
+@@ -4146,11 +4147,8 @@ CallResult<HermesValue> hermesBuiltinObjectEntries(void *, Runtime &runtime) {
+ 
+ void createHermesBuiltins(Runtime &runtime) {
+-  GCScope gcScope{runtime, "createHermesBuiltins", 128};
+-
+   struct : public Locals {
+     PinnedValue<NativeFunction> method;
+   } lv;
+   LocalsRAII lraii(runtime, &lv);
+-  auto marker = gcScope.createMarker();
+ 
+   auto defineInternMethod = [&](BuiltinMethod::Enum builtinIndex,
+@@ -4160,9 +4158,6 @@ void createHermesBuiltins(Runtime &runtime) {
+     lv.method = NativeFunction::create(
+         runtime,
+-        Handle<JSObject>::vmcast(&runtime.functionPrototype),
+-        Runtime::makeNullHandle<Environment>(),
+-        // The builtin's own id as context. No builtin reads its context
+-        // today, but a build without Wasm points every wasm* id at one shared
+-        // body, which needs this to say which builtin was called.
++        // The builtin's own id: a build without Wasm points every wasm* id at one
++        // shared body, which needs this to say which builtin was called.
+         reinterpret_cast<void *>(builtinIndex),
+         func,
+@@ -4170,5 +4165,4 @@ void createHermesBuiltins(Runtime &runtime) {
+         count);
+     runtime.registerBuiltin(builtinIndex, *lv.method);
+-    gcScope.flushToMarker(marker);
+   };
+ 
+diff --git a/lib/VM/JSLib/HermesInternal.cpp b/lib/VM/JSLib/HermesInternal.cpp
+index 02b93b9f5..60a260396 100644
+--- a/lib/VM/JSLib/HermesInternal.cpp
++++ b/lib/VM/JSLib/HermesInternal.cpp
+@@ -865,5 +865,4 @@ HermesValue createHermesInternalObject(
+     auto defineIntrinsic = [&](Predefined::Str symID,
+                                Handle<NativeConstructor> ctor) {
+-      GCScopeMarkerRAII marker{gcScope};
+       auto res = JSObject::defineOwnProperty(
+           lv.intrinsics,
+diff --git a/lib/VM/JSLib/WebAssembly/WebAssembly.cpp b/lib/VM/JSLib/WebAssembly/WebAssembly.cpp
+index 9a0529168..eba0b2778 100644
+--- a/lib/VM/JSLib/WebAssembly/WebAssembly.cpp
++++ b/lib/VM/JSLib/WebAssembly/WebAssembly.cpp
+@@ -110,5 +110,4 @@ wasmErrorConstructor(void *context, Runtime &runtime) {
+   // Handle the options.cause property (ES2023 error cause proposal).
+   if (auto options = Handle<JSObject>::dyn_vmcast(args.getArgHandle(1))) {
+-    GCScopeMarkerRAII marker{runtime};
+     auto causeName = Predefined::getSymbolID(Predefined::cause);
+     auto hasRes = JSObject::hasNamed(options, runtime, causeName);
+@@ -152,4 +151,5 @@ static void createWasmErrorType(
+   struct : public Locals {
+     PinnedValue<> nameValue;
++    PinnedValue<StringPrimitive> text;
+     PinnedValue<NativeConstructor> cons;
+   } lv;
+@@ -166,9 +166,10 @@ static void createWasmErrorType(
+       lv.nameValue);
+ 
++  lv.text = runtime.getPredefinedString(Predefined::emptyString);
+   defineProperty(
+       runtime,
+       prototype,
+       Predefined::getSymbolID(Predefined::message),
+-      runtime.getPredefinedStringHandle(Predefined::emptyString));
++      lv.text);
+ 
+   lv.cons = NativeConstructor::create(
+@@ -430,9 +431,9 @@ static ExecutionStatus extractDescriptorsFromModuleInfo(
+     PinnedValue<> arr;
+     PinnedValue<> elem;
++    PinnedValue<> index;
+     PinnedValue<> prop;
+   } lv;
+   LocalsRAII lraii(runtime, &lv);
+ 
+-  GCScopeMarkerRAII marker{runtime};
+ 
+   // Extract exportDescs.
+@@ -458,8 +459,8 @@ static ExecutionStatus extractDescriptorsFromModuleInfo(
+     moduleData.exportDescs.resize(len);
+     for (uint32_t i = 0; i < len; ++i) {
+-      marker.flush();
++      lv.index = HermesValue::encodeTrustedNumberValue(i);
+       auto elemRes = JSObject::getComputed_RJS(
+           Handle<JSObject>::vmcast(&lv.arr), runtime,
+-          runtime.makeHandle(HermesValue::encodeTrustedNumberValue(i)));
++          lv.index);
+       if (LLVM_UNLIKELY(elemRes == ExecutionStatus::EXCEPTION))
+         return ExecutionStatus::EXCEPTION;
+@@ -525,8 +526,8 @@ static ExecutionStatus extractDescriptorsFromModuleInfo(
+     moduleData.importDescs.resize(len);
+     for (uint32_t i = 0; i < len; ++i) {
+-      marker.flush();
++      lv.index = HermesValue::encodeTrustedNumberValue(i);
+       auto elemRes = JSObject::getComputed_RJS(
+           Handle<JSObject>::vmcast(&lv.arr), runtime,
+-          runtime.makeHandle(HermesValue::encodeTrustedNumberValue(i)));
++          lv.index);
+       if (LLVM_UNLIKELY(elemRes == ExecutionStatus::EXCEPTION))
+         return ExecutionStatus::EXCEPTION;
+@@ -1359,7 +1360,5 @@ wasmModuleExports(void *context, Runtime &runtime) {
+   //
+   // unique_ptr alone establishes only the first.
+-  GCScopeMarkerRAII marker{runtime};
+   for (uint32_t i = 0, e = moduleData->exportDescs.size(); i < e; ++i) {
+-    marker.flush();
+     const auto &exp = moduleData->exportDescs[i];
+ 
+@@ -1457,7 +1456,5 @@ wasmModuleImports(void *context, Runtime &runtime) {
+   //     and descriptor population precedes publication, so no callback can
+   //     swap the data or resize the vector under the reference.
+-  GCScopeMarkerRAII marker{runtime};
+   for (uint32_t i = 0, e = moduleData->importDescs.size(); i < e; ++i) {
+-    marker.flush();
+     const auto &imp = moduleData->importDescs[i];
+ 
+@@ -2009,7 +2006,5 @@ wasmTableConstructor(void *context, Runtime &runtime) {
+   // cleanup covered by tests.
+   {
+-    GCScopeMarkerRAII marker{runtime};
+     for (uint32_t i = 0; i < initialSize; ++i) {
+-      marker.flush();
+       if (LLVM_UNLIKELY(
+               setWasmTableSlot(
+@@ -2326,7 +2321,5 @@ wasmTableGrowMethod(void *context, Runtime &runtime) {
+   // the spec's optional second argument, so it is always
+   // DefaultValue(funcref).
+-  GCScopeMarkerRAII marker{runtime};
+   for (uint32_t i = oldLen; i < newLen; ++i) {
+-    marker.flush();
+     if (LLVM_UNLIKELY(
+             setWasmTableSlot(
+@@ -2827,4 +2820,5 @@ wasmTagConstructor(void *context, Runtime &runtime) {
+     PinnedValue<> lenVal;
+     PinnedValue<> elemVal;
++    PinnedValue<> index;
+     PinnedValue<StringPrimitive> elemStr;
+     PinnedValue<JSWebAssemblyTag> tag;
+@@ -2871,10 +2865,9 @@ wasmTagConstructor(void *context, Runtime &runtime) {
+ 
+   for (uint32_t i = 0; i < paramCount; ++i) {
+-    GCScopeMarkerRAII marker{runtime};
++    lv.index = HermesValue::encodeTrustedNumberValue(i);
+     auto elemRes = JSObject::getComputed_RJS(
+         lv.paramsObj,
+         runtime,
+-        runtime.makeHandle(
+-            HermesValue::encodeTrustedNumberValue(static_cast<double>(i))));
++        lv.index);
+     if (LLVM_UNLIKELY(elemRes == ExecutionStatus::EXCEPTION)) {
+       return ExecutionStatus::EXCEPTION;
+@@ -2934,4 +2927,5 @@ wasmExceptionConstructor(void *context, Runtime &runtime) {
+     PinnedValue<> lenVal;
+     PinnedValue<> elemVal;
++    PinnedValue<> index;
+     PinnedValue<JSArray> arr;
+     PinnedValue<> numVal;
+@@ -2970,10 +2964,9 @@ wasmExceptionConstructor(void *context, Runtime &runtime) {
+   // Copy and coerce payload values according to the tag's parameter types.
+   for (uint32_t i = 0; i < paramCount; ++i) {
+-    GCScopeMarkerRAII marker{runtime};
++    lv.index = HermesValue::encodeTrustedNumberValue(i);
+     auto elemRes = JSObject::getComputed_RJS(
+         lv.payloadObj,
+         runtime,
+-        runtime.makeHandle(
+-            HermesValue::encodeTrustedNumberValue(static_cast<double>(i))));
++        lv.index);
+     if (LLVM_UNLIKELY(elemRes == ExecutionStatus::EXCEPTION)) {
+       return ExecutionStatus::EXCEPTION;
+@@ -3145,4 +3138,5 @@ wasmExceptionGetArgMethod(void *context, Runtime &runtime) {
+ void createWebAssemblyObject(Runtime &runtime, MutableHandle<JSObject> result) {
+   struct : public Locals {
++    PinnedValue<StringPrimitive> text;
+     PinnedValue<JSObject> wasmObj;
+     PinnedValue<NativeConstructor> moduleCons;
+@@ -3164,9 +3158,10 @@ void createWebAssemblyObject(Runtime &runtime, MutableHandle<JSObject> result) {
+     dpf.enumerable = 0;
+ 
++    lv.text = runtime.getPredefinedString(Predefined::WebAssembly);
+     defineProperty(
+         runtime,
+         lv.wasmObj,
+         Predefined::getSymbolID(Predefined::SymbolToStringTag),
+-        runtime.getPredefinedStringHandle(Predefined::WebAssembly),
++        lv.text,
+         dpf);
+   }
+@@ -3255,9 +3250,10 @@ void createWebAssemblyObject(Runtime &runtime, MutableHandle<JSObject> result) {
+     tagDpf.enumerable = 0;
+ 
++    lv.text = runtime.getPredefinedString(Predefined::Module);
+     defineProperty(
+         runtime,
+         modulePrototype,
+         Predefined::getSymbolID(Predefined::SymbolToStringTag),
+-        runtime.getPredefinedStringHandle(Predefined::Module),
++        lv.text,
+         tagDpf);
+   }
+@@ -3346,9 +3342,10 @@ void createWebAssemblyObject(Runtime &runtime, MutableHandle<JSObject> result) {
+     tagDpf.enumerable = 0;
+ 
++    lv.text = runtime.getPredefinedString(Predefined::Instance);
+     defineProperty(
+         runtime,
+         instancePrototype,
+         Predefined::getSymbolID(Predefined::SymbolToStringTag),
+-        runtime.getPredefinedStringHandle(Predefined::Instance),
++        lv.text,
+         tagDpf);
+   }
+@@ -3395,9 +3392,10 @@ void createWebAssemblyObject(Runtime &runtime, MutableHandle<JSObject> result) {
+     tagDpf.enumerable = 0;
+ 
++    lv.text = runtime.getPredefinedString(Predefined::Memory);
+     defineProperty(
+         runtime,
+         memoryPrototype,
+         Predefined::getSymbolID(Predefined::SymbolToStringTag),
+-        runtime.getPredefinedStringHandle(Predefined::Memory),
++        lv.text,
+         tagDpf);
+   }
+@@ -3464,9 +3462,10 @@ void createWebAssemblyObject(Runtime &runtime, MutableHandle<JSObject> result) {
+     tagDpf.enumerable = 0;
+ 
++    lv.text = runtime.getPredefinedString(Predefined::Table);
+     defineProperty(
+         runtime,
+         tablePrototype,
+         Predefined::getSymbolID(Predefined::SymbolToStringTag),
+-        runtime.getPredefinedStringHandle(Predefined::Table),
++        lv.text,
+         tagDpf);
+   }
+@@ -3551,9 +3550,10 @@ void createWebAssemblyObject(Runtime &runtime, MutableHandle<JSObject> result) {
+     tagDpf.enumerable = 0;
+ 
++    lv.text = runtime.getPredefinedString(Predefined::Global);
+     defineProperty(
+         runtime,
+         globalPrototype,
+         Predefined::getSymbolID(Predefined::SymbolToStringTag),
+-        runtime.getPredefinedStringHandle(Predefined::Global),
++        lv.text,
+         tagDpf);
+   }
+@@ -3620,9 +3620,10 @@ void createWebAssemblyObject(Runtime &runtime, MutableHandle<JSObject> result) {
+     tagDpf.enumerable = 0;
+ 
++    lv.text = runtime.getPredefinedString(Predefined::Tag);
+     defineProperty(
+         runtime,
+         tagPrototype,
+         Predefined::getSymbolID(Predefined::SymbolToStringTag),
+-        runtime.getPredefinedStringHandle(Predefined::Tag),
++        lv.text,
+         tagDpf);
+   }
+@@ -3669,9 +3670,10 @@ void createWebAssemblyObject(Runtime &runtime, MutableHandle<JSObject> result) {
+     tagDpf.enumerable = 0;
+ 
++    lv.text = runtime.getPredefinedString(Predefined::Exception);
+     defineProperty(
+         runtime,
+         exceptionPrototype,
+         Predefined::getSymbolID(Predefined::SymbolToStringTag),
+-        runtime.getPredefinedStringHandle(Predefined::Exception),
++        lv.text,
+         tagDpf);
+   }
+diff --git a/lib/VM/JSLib/print.cpp b/lib/VM/JSLib/print.cpp
+index 6083d3902..5502de743 100644
+--- a/lib/VM/JSLib/print.cpp
++++ b/lib/VM/JSLib/print.cpp
+@@ -29,5 +29,4 @@ ExecutionStatus printArgsToStream(
+ 
+   for (unsigned i = firstArg, e = args.getArgCount(); i < e; ++i) {
+-    scope.flushToMarker(marker);
+     auto res = toString_RJS(runtime, args.getArgHandle(i));
+     if (res == ExecutionStatus::EXCEPTION)
+diff --git a/lib/VM/JSObject.cpp b/lib/VM/JSObject.cpp
+index 5c2a9af5c..0693acd33 100644
+--- a/lib/VM/JSObject.cpp
++++ b/lib/VM/JSObject.cpp
+@@ -41,4 +41,13 @@
+ #include "hermes/VM/SingleObject.h"
+ #include "hermes/VM/StaticHUtils.h"
++#ifdef HERMES_ENABLE_WASM
++#include "hermes/VM/JSWebAssemblyException.h"
++#include "hermes/VM/JSWebAssemblyGlobal.h"
++#include "hermes/VM/JSWebAssemblyInstance.h"
++#include "hermes/VM/JSWebAssemblyMemory.h"
++#include "hermes/VM/JSWebAssemblyModule.h"
++#include "hermes/VM/JSWebAssemblyTable.h"
++#include "hermes/VM/JSWebAssemblyTag.h"
++#endif
+ 
+ #include "llvh/ADT/DenseSet.h"
+diff --git a/lib/VM/JSWebAssemblyException.cpp b/lib/VM/JSWebAssemblyException.cpp
+index dc61d9180..aad803219 100644
+--- a/lib/VM/JSWebAssemblyException.cpp
++++ b/lib/VM/JSWebAssemblyException.cpp
+@@ -49,5 +49,5 @@ PseudoHandle<JSWebAssemblyException> JSWebAssemblyException::create(
+       parentHandle,
+       runtime.getHiddenClassForPrototype(
+-          *parentHandle, numOverlapSlots<JSWebAssemblyException>()));
++          *parentHandle, runtime.classJSWebAssemblyException));
+   return JSObjectInit::initToPseudoHandle(runtime, cell);
+ }
+diff --git a/lib/VM/JSWebAssemblyGlobal.cpp b/lib/VM/JSWebAssemblyGlobal.cpp
+index 3b1481401..d86bf8d2f 100644
+--- a/lib/VM/JSWebAssemblyGlobal.cpp
++++ b/lib/VM/JSWebAssemblyGlobal.cpp
+@@ -73,5 +73,5 @@ PseudoHandle<JSWebAssemblyGlobal> JSWebAssemblyGlobal::create(
+       parentHandle,
+       runtime.getHiddenClassForPrototype(
+-          *parentHandle, numOverlapSlots<JSWebAssemblyGlobal>()));
++          *parentHandle, runtime.classJSWebAssemblyGlobal));
+   return JSObjectInit::initToPseudoHandle(runtime, cell);
+ }
+diff --git a/lib/VM/JSWebAssemblyInstance.cpp b/lib/VM/JSWebAssemblyInstance.cpp
+index c1b18e016..9c37113f3 100644
+--- a/lib/VM/JSWebAssemblyInstance.cpp
++++ b/lib/VM/JSWebAssemblyInstance.cpp
+@@ -46,5 +46,5 @@ PseudoHandle<JSWebAssemblyInstance> JSWebAssemblyInstance::create(
+       parentHandle,
+       runtime.getHiddenClassForPrototype(
+-          *parentHandle, numOverlapSlots<JSWebAssemblyInstance>()));
++          *parentHandle, runtime.classJSWebAssemblyInstance));
+   return JSObjectInit::initToPseudoHandle(runtime, cell);
+ }
+diff --git a/lib/VM/JSWebAssemblyMemory.cpp b/lib/VM/JSWebAssemblyMemory.cpp
+index 843fb45f8..f896288dc 100644
+--- a/lib/VM/JSWebAssemblyMemory.cpp
++++ b/lib/VM/JSWebAssemblyMemory.cpp
+@@ -48,5 +48,5 @@ PseudoHandle<JSWebAssemblyMemory> JSWebAssemblyMemory::create(
+       parentHandle,
+       runtime.getHiddenClassForPrototype(
+-          *parentHandle, numOverlapSlots<JSWebAssemblyMemory>()));
++          *parentHandle, runtime.classJSWebAssemblyMemory));
+   return JSObjectInit::initToPseudoHandle(runtime, cell);
+ }
+diff --git a/lib/VM/JSWebAssemblyModule.cpp b/lib/VM/JSWebAssemblyModule.cpp
+index c03dcb244..2a20ee2de 100644
+--- a/lib/VM/JSWebAssemblyModule.cpp
++++ b/lib/VM/JSWebAssemblyModule.cpp
+@@ -49,5 +49,5 @@ PseudoHandle<JSWebAssemblyModule> JSWebAssemblyModule::create(
+       parentHandle,
+       runtime.getHiddenClassForPrototype(
+-          *parentHandle, numOverlapSlots<JSWebAssemblyModule>()));
++          *parentHandle, runtime.classJSWebAssemblyModule));
+   return JSObjectInit::initToPseudoHandle(runtime, cell);
+ }
+diff --git a/lib/VM/JSWebAssemblyTable.cpp b/lib/VM/JSWebAssemblyTable.cpp
+index 642f782e4..d711f7163 100644
+--- a/lib/VM/JSWebAssemblyTable.cpp
++++ b/lib/VM/JSWebAssemblyTable.cpp
+@@ -50,5 +50,5 @@ PseudoHandle<JSWebAssemblyTable> JSWebAssemblyTable::create(
+       parentHandle,
+       runtime.getHiddenClassForPrototype(
+-          *parentHandle, numOverlapSlots<JSWebAssemblyTable>()));
++          *parentHandle, runtime.classJSWebAssemblyTable));
+   return JSObjectInit::initToPseudoHandle(runtime, cell);
+ }
+diff --git a/lib/VM/JSWebAssemblyTag.cpp b/lib/VM/JSWebAssemblyTag.cpp
+index 6f018efd5..5bf33c94c 100644
+--- a/lib/VM/JSWebAssemblyTag.cpp
++++ b/lib/VM/JSWebAssemblyTag.cpp
+@@ -50,5 +50,5 @@ PseudoHandle<JSWebAssemblyTag> JSWebAssemblyTag::create(
+       parentHandle,
+       runtime.getHiddenClassForPrototype(
+-          *parentHandle, numOverlapSlots<JSWebAssemblyTag>()));
++          *parentHandle, runtime.classJSWebAssemblyTag));
+   return JSObjectInit::initToPseudoHandle(runtime, cell);
+ }
+diff --git a/lib/VM/Runtime.cpp b/lib/VM/Runtime.cpp
+index 28b8cdce6..da5519fae 100644
+--- a/lib/VM/Runtime.cpp
++++ b/lib/VM/Runtime.cpp
+@@ -294,4 +294,5 @@ Runtime::Runtime(
+       asyncBreakCheckInEval(runtimeConfig.getAsyncBreakCheckInEval()),
+       test262(runtimeConfig.getTest262()),
++      enableTDZ(runtimeConfig.getEnableTDZ()),
+       enableUntrustedBytecodeFromJS(
+           runtimeConfig.getEnableUntrustedBytecodeFromJS()),
+diff --git a/lib/VM/RuntimeModule.cpp b/lib/VM/RuntimeModule.cpp
+index 6a05c2185..03b2c712e 100644
+--- a/lib/VM/RuntimeModule.cpp
++++ b/lib/VM/RuntimeModule.cpp
+@@ -310,4 +310,21 @@ llvh::ArrayRef<uint8_t> RuntimeModule::getRegExpBytecodeFromRegExpID(
+ }
+ 
++llvh::IntrusiveRefCntPtr<RegExpBytecode> RuntimeModule::getRegExpBytecode(
++    uint32_t regExpID) {
++  if (LLVM_UNLIKELY(regExpID >= regExpCache_.size())) {
++    // Lazy compilation adds regexps to the table as functions compile.
++    size_t tableSize = bcProvider_->getRegExpTable().size();
++    assert(regExpID < tableSize && "Invalid regexp id");
++    regExpCache_.resize(tableSize);
++  }
++  llvh::IntrusiveRefCntPtr<RegExpBytecode> &entry = regExpCache_[regExpID];
++  if (LLVM_UNLIKELY(!entry)) {
++    entry = RegExpBytecode::create(
++        getRegExpBytecodeFromRegExpID(regExpID),
++        RegExpBytecode::Ownership::Cached);
++  }
++  return entry;
++}
++
+ llvh::ArrayRef<uint8_t> RuntimeModule::getBinaryDataStorage() const {
+   return bcProvider_->getBinaryDataStorage();
+diff --git a/lib/VM/StaticHUnit.cpp b/lib/VM/StaticHUnit.cpp
+index 40eb7d0d8..a504e38a5 100644
+--- a/lib/VM/StaticHUnit.cpp
++++ b/lib/VM/StaticHUnit.cpp
+@@ -37,5 +37,5 @@ using namespace hermes::vm;
+ /// hasn't been verified.
+ static_assert(
+-    sizeof(void *) != 8 || sizeof(SHUnit) == 216,
++    sizeof(void *) != 8 || sizeof(SHUnit) == 240,
+     "SHUnit's layout changed: bump the \"_u\" component of HERMESVM_MODEL "
+     "in lib/CMakeLists.txt so a stale generated object file fails to link "

@@ -210,6 +210,15 @@ void install(Runtime &rt) {
   });
   add(rt, native, "dataFolder", 0,
       [](Runtime &rt, const Value *, size_t) { return Value(rt, text(rt, hyloDataFolder())); });
+  add(rt, native, "hash", 2, [](Runtime &rt, const Value *args, size_t) {
+    auto *data = reinterpret_cast<const uint8_t *>(static_cast<uintptr_t>(args[0].getNumber()));
+    uint64_t hash = 0xcbf29ce484222325;
+    for (size_t i = 0, size = static_cast<size_t>(args[1].getNumber()); i < size; i++)
+      hash = (hash ^ data[i]) * 0x100000001b3;
+    char digits[17];
+    snprintf(digits, sizeof digits, "%016llx", static_cast<unsigned long long>(hash));
+    return Value(rt, text(rt, digits));
+  });
   // The system's generator. It has no failure to report on these systems.
   add(rt, native, "random", 1, [](Runtime &rt, const Value *args, size_t) {
     auto [data, size] = bytesOf(rt, args[0]);
@@ -348,7 +357,8 @@ void loop(Runtime &rt) {
 // For measurements: this define prints each garbage collection at the end. The
 // variable HYLO_PROFILE is a file for a trace of the bytecode, 2,000 samples a
 // second. The variables HYLO_GC_INIT and HYLO_GC_MAX are heap sizes in MB, and
-// HYLO_GC_OCCUPANCY is OccupancyTarget.
+// HYLO_GC_OCCUPANCY is OccupancyTarget. HYLO_JIT turns the JIT on when the engine has
+// it, for functions that were called as many times as it says.
 struct Collection {
   double end, pause;
   std::string kind, cause;
@@ -372,6 +382,10 @@ double collectionStart;
   });
   return config.build();
 }
+uint32_t jitThreshold() {
+  auto text = getenv("HYLO_JIT");
+  return text ? static_cast<uint32_t>(atoi(text)) : 0;
+}
 void printCollections() {
   for (auto &c : collections)
     printf("GC %.1f %.2f ms %s (%s) %.1f to %.1f MB of %.1f, %.1f MB outside\n", c.end, c.pause, c.kind.c_str(),
@@ -393,6 +407,8 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
 #ifdef HYLO_MEASURE
           .withGCConfig(gcConfig())
           .withEnableSampleProfiling(getenv("HYLO_PROFILE") != nullptr)
+          .withEnableJIT(jitThreshold() > 0)
+          .withJITThreshold(jitThreshold())
 #endif
           // Without it, a closure in a loop sees the last value of a let or a const.
           .withES6BlockScoping(true).build());
