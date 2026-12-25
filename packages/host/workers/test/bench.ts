@@ -1,5 +1,5 @@
-// Builds the transfer and stress programs ahead of time with Bun and runs one:
-//   bun bench.ts <transfer | stress>
+// Builds the transfer, stress and property programs ahead of time with Bun and runs one:
+//   bun bench.ts <transfer | stress | property>
 import { join } from "node:path";
 
 const outfile = join(import.meta.dir, "../../../../.reports/tmp/worker-bench");

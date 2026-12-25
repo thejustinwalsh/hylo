@@ -1,7 +1,9 @@
 // Builds a page that starts a worker in every way, and compares what it prints in
 // Chrome, in an app compiled ahead of time, in one with Bun's usual runtime and
 // beside a dev server. "loaders" does it with three.js's DRACOLoader and KTX2Loader.
-// Usage: verify-workers.ts [app | no-aot | dev | bun | loaders]...
+// Usage: verify-workers.ts [app | no-aot | dev | bun | loaders | hermes]...
+// "hermes" runs only when asked. It is a program without a window, and it needs what
+// host/workers/hermes/test/build.sh names.
 // HYLO_KTX2 is a texture for KTX2Loader. Without one, that loader is not tested.
 import { execFileSync, spawn } from "node:child_process";
 import {
@@ -89,6 +91,16 @@ function app(game: string, ...flags: string[]): Promise<string[]> {
   return run(join(game, "dist-native/game.app/Contents/MacOS/game"));
 }
 
+const hermesTest = here("../host/workers/hermes/test/app.sh");
+const hermesOut = here("../../.reports/hermes-workers/");
+function hermes(game: string, name: string): Promise<string[]> {
+  execFileSync(hermesTest, [game, name], { stdio: ["ignore", "ignore", "inherit"] });
+  process.env.HYLO_FILES = join(hermesOut, name, "page/");
+  return output(join(hermesOut, name, "run"), []);
+}
+/** Workers from a text that the build does not know, and SharedArrayBuffer. */
+const notOnHermes = /: (?:a Blob|a Blob as a module|a data URL|importScripts|shared memory): /;
+
 /** A game that builds with Bun has its workers as entrypoints. */
 function bun(): Promise<string[]> {
   const plain = join(folder, "plain");
@@ -127,7 +139,10 @@ async function addLoaderFiles(game: string): Promise<void> {
     "basis/basis_transcoder.wasm",
   ])
     cpSync(join(three, "libs", name), join(files, name));
-  if (process.env.HYLO_KTX2) cpSync(process.env.HYLO_KTX2, join(files, "texture.ktx2"));
+  if (process.env.HYLO_KTX2) {
+    cpSync(process.env.HYLO_KTX2, join(files, "texture.ktx2"));
+    process.env.VITE_KTX2 = "1";
+  }
   const load = createRequire(import.meta.url);
   // The encoder is a CommonJS file in a package of modules.
   cpSync(join(three, "libs/draco/draco_encoder.js"), join(game, "encoder.cjs"));
@@ -168,9 +183,13 @@ try {
       let found: string[];
       if (name === "dev") found = await dev(game);
       else if (name === "bun") found = await bun();
+      else if (name === "hermes") found = await hermes(game, "fixture");
       else found = await app(game, ...(name === "no-aot" ? ["--no-aot"] : []));
       const some = expected.filter((line) => /: (?:new URL: |end$)/.test(line));
-      ok = compare(name, name === "bun" ? some : expected, found) && ok;
+      if (name === "hermes") {
+        const able = (line: string) => !notOnHermes.test(line);
+        ok = compare(name, expected.filter(able), found.filter(able)) && ok;
+      } else ok = compare(name, name === "bun" ? some : expected, found) && ok;
     }
   }
   if (wanted.includes("loaders")) {
@@ -179,6 +198,8 @@ try {
     const expected = await inChrome(game);
     ok = compare("loaders, app", expected, await app(game)) && ok;
     ok = compare("loaders, dev", expected, await dev(game)) && ok;
+    if (wanted.includes("hermes"))
+      ok = compare("loaders, hermes", expected, await hermes(game, "loaders")) && ok;
   }
   if (!ok) process.exitCode = 1;
 } finally {

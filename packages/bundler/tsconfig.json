@@ -2,6 +2,6 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "composite": true, "rootDir": "src", "outDir": "dist", "types": ["node"] },
   "include": ["src"],
-  "exclude": ["src/compile.ts"],
+  "exclude": ["src/compile.ts", "src/worker-stage.ts"],
   "references": [{ "path": "../core" }, { "path": "../plugin-bun" }, { "path": "../plugin-vite" }]
 }

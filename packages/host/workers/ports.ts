@@ -1,3 +1,5 @@
+import { receiveMessageOnPort } from "node:worker_threads";
+
 // Bun moves a MessagePort that has moved already, as a port that is connected to
 // nothing. The standard says DataCloneError, before anything in the list moves.
 const moved = new WeakSet<object>();
@@ -20,12 +22,24 @@ function guard(name: string, native: unknown): never {
   } as never;
 }
 
+const cloneNatively = globalThis.structuredClone;
+/** Bun's gives back the same MessagePort. One that went through a channel is a new one. */
+function clone(value: unknown, options?: StructuredSerializeOptions): unknown {
+  if (!options?.transfer?.some((entry) => entry instanceof MessagePort))
+    return cloneNatively(value, options);
+  const { port1, port2 } = new MessageChannel();
+  port1.postMessage(value, options);
+  const received = receiveMessageOnPort(port2 as never) as { message: unknown };
+  port1.close();
+  return received.message;
+}
+
 /** On this scope's structuredClone, its ports, `Worker` and, in a worker, its own postMessage. */
 export function guardPorts(): void {
   // The names are spelled out, because the compiler keeps other built-ins read-only.
   MessagePort.prototype.postMessage = guard("postMessage", MessagePort.prototype.postMessage);
   Worker.prototype.postMessage = guard("postMessage", Worker.prototype.postMessage);
-  globalThis.structuredClone = guard("structuredClone", globalThis.structuredClone);
+  globalThis.structuredClone = guard("structuredClone", clone);
   if (typeof globalThis.postMessage === "function")
     globalThis.postMessage = guard("postMessage", globalThis.postMessage);
 }

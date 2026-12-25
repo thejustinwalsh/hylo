@@ -1,7 +1,7 @@
-// The page's `Worker` over Bun's own, which is a thread with its own heap. Bun's
+// The page's `Worker` over the engine's, which is a thread with its own heap. That one
 // differs from a browser's in what it finds, and in what it does after an error.
 // scope.ts is the other side. A build and the dev host say where the code is.
-import { guardPorts } from "./ports.ts";
+import { NativeWorker, prepare, sharesMemory } from "./platform.ts";
 
 /** What a worker is told as it starts. scope.ts reads it. */
 export interface WorkerStart {
@@ -43,9 +43,8 @@ export function reportFault(fault: WorkerFault, error: unknown = null): boolean 
 
 /** Puts `Worker` on this scope, so that a worker can start others too. */
 export function installWorkers(files: WorkerFiles): void {
-  const Native = globalThis.Worker;
-  guardPorts();
-  class Worker extends Native {
+  prepare();
+  class Worker extends NativeWorker {
     constructor(script: string | URL, options: WorkerOptions = {}) {
       if (!arguments.length) throw new TypeError("Worker needs the address of a script");
       const type = options?.type ?? "classic";
@@ -80,6 +79,6 @@ export function installWorkers(files: WorkerFiles): void {
       });
     }
   }
-  // Shared memory works here, and libraries ask this before they use it.
-  Object.assign(globalThis, { Worker, crossOriginIsolated: true });
+  // Libraries ask this before they use shared memory.
+  Object.assign(globalThis, { Worker, crossOriginIsolated: sharesMemory });
 }

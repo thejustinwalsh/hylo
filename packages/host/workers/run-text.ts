@@ -1,28 +1,11 @@
 // Runs a worker's script that exists only as text at run time: a Blob, a data
 // URL or a file of the app that no build saw as a worker. Bun interprets it. A
 // build adds this module, and the interpreter, only to an app that needs it.
-import { resolveObjectURL } from "node:buffer";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { read } from "./read-text.ts";
 import { hold, start } from "./scope.ts";
 import { webScript } from "./web-script.ts";
 import { resolve } from "./worker.ts";
 
-/** The text at an address, now, as importScripts needs it. */
-function read(href: string): string {
-  if (href.startsWith("data:")) {
-    const [, head, body] = /^data:([^,]*),(.*)$/s.exec(href)!;
-    const bytes = decodeURIComponent(body!);
-    return /;base64$/i.test(head!) ? Buffer.from(bytes, "base64").toString() : bytes;
-  }
-  if (href.startsWith("blob:")) {
-    // The bytes are in memory, so the promise has its value already.
-    const text = Bun.peek(resolveObjectURL(href)?.text());
-    if (typeof text !== "string") throw new Error("The blob is gone");
-    return text;
-  }
-  return readFileSync(fileURLToPath(href), "utf8");
-}
 /** The name puts the address in the stack of an error. */
 const run = (code: string, href: string) => (0, eval)(`${webScript(code)}\n//# sourceURL=${href}`);
 
