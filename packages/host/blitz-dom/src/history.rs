@@ -4,6 +4,7 @@ use blitz_dom::{NodeId, node::TextInputData};
 use blitz_traits::events::BlitzInputType;
 use keyboard_types::Modifiers;
 
+const APPLE: bool = cfg!(any(target_os = "macos", target_os = "ios"));
 /// The steps that a field keeps.
 const STEPS: usize = 100;
 
@@ -99,15 +100,15 @@ impl History {
                     && last.after == before
                     && (last.kind == kind || last.kind == Kind::Deleting) =>
             {
-                if kind == Kind::Deleting {
+                if APPLE && kind == Kind::Deleting {
                     last.before.anchor = last.before.anchor.min(after.focus);
                 }
                 last.after = after;
             }
             _ => {
                 let mut before = before;
-                if kind == Kind::Deleting && before.anchor == before.focus {
-                    // Undo selects the text that comes back.
+                if APPLE && kind == Kind::Deleting && before.anchor == before.focus {
+                    // Undo selects the text that comes back. On other systems the caret goes back.
                     let back = before.text.len() - after.text.len();
                     before.anchor = after.focus;
                     before.focus = after.focus + back;
@@ -140,14 +141,13 @@ impl History {
 
 /// Whether a key press is the system's shortcut for undo (false) or redo (true).
 pub fn shortcut(key: &str, mods: Modifiers) -> Option<bool> {
-    let apple = cfg!(any(target_os = "macos", target_os = "ios"));
-    let command = if apple { Modifiers::META } else { Modifiers::CONTROL };
+    let command = if APPLE { Modifiers::META } else { Modifiers::CONTROL };
     if mods.difference(Modifiers::SHIFT) != command {
         return None;
     }
     match key {
         "z" | "Z" => Some(mods.contains(Modifiers::SHIFT)),
-        "y" | "Y" if !apple && mods == command => Some(true),
+        "y" | "Y" if !APPLE && mods == command => Some(true),
         _ => None,
     }
 }
