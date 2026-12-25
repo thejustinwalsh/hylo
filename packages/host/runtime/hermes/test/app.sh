@@ -13,6 +13,8 @@
 # HYLO_WASM are WebAssembly files that become machine code in the program (wasm-build.ts).
 # wasm-find.ts finds those of a page.
 # HYLO_NO_GPU=1 links WebGPU functions that do nothing (profile/no-gpu.c), in place of wgpu-native.
+# HYLO_ONE_WGPU=1 links the library of ../../one-wgpu, where Blitz paints on the game's device,
+# in place of wgpu-native and Blitz. one-wgpu/build-static.sh made it in .reports/one-wgpu/<target>.
 # HYLO_FAST=1 compiles the script with the fast paths of experiments/lower.
 # With HYLO_BYTECODE=1 the program is bytecode in <name>.hbc, which builds fast.
 set -eu
@@ -40,6 +42,8 @@ new="$to/externs-new"
 more=${HYLO_TEST_C:-}
 tables=${HYLO_TEST_TABLES:-${more:+"${more%.*}.ts"}}
 "$bun" "$here/print-externs.ts" "$wgpu" "$new" ${tables:+"$tables"}
+one=
+[ -z "${HYLO_ONE_WGPU:-}" ] || one=-DHYLO_ONE_WGPU
 if ! cmp -s "$new/externs.js" "$to/externs.js" || [ ! "$to/externs.o" -nt "$library" ] ||
   [ ! "$to/externs.o" -nt "$here/gpu-queue.h" ]; then
   cp "$new/externs.js" "$new/externs.h" "$to/"
@@ -54,13 +58,19 @@ if [ -n "${HYLO_BYTECODE:-}" ]; then
 else
   units="$units U(app)"
   mkdir -p "$to/$program-unit"
-  unit app "$3" "$to/$program-unit"
   if [ -n "${HYLO_FAST:-}" ]; then
     lower="$root/packages/bundler/native/hermes/experiments/lower"
     fast="-include $lower/fast.h"
     $cxx $cflags -std=c++17 -c "$lower/fast.cpp" -o "$to/fast.o"
   fi
-  $cc $flags $fast -fno-strict-aliasing -c "$to/$program-unit/app.c" -o "$to/$program-unit/app.o"
+  # The compiler takes minutes for a game, so it runs only when something changed.
+  made="$cc $flags $fast ${HYLO_SHERMES:-} $(shasum -a 256 "$3")"
+  if [ "$(cat "$to/$program-unit/made" 2>/dev/null)" != "$made" ] || [ ! "$to/$program-unit/app.o" -nt "$library" ]; then
+    rm -f "$to/$program-unit/made"
+    unit app "$3" "$to/$program-unit"
+    $cc $flags $fast -fno-strict-aliasing -c "$to/$program-unit/app.c" -o "$to/$program-unit/app.o"
+    printf %s "$made" >"$to/$program-unit/made"
+  fi
   app="$to/$program-unit/app.o${fast:+ $to/fast.o}"
 fi
 window=
@@ -73,7 +83,7 @@ if [ "$1" != macos ]; then
 fi
 $cc $flags $window -c "$here/../../webgpu/window.c" -o "$to/window.o"
 for file in image.c wgpu-shim.c gpu-queue.c ../../webgpu/surface.c; do
-  $cc $flags ${HYLO_TEST_FLAGS:-} -c "$here/$file" -o "$to/$(basename "$file" .c).o"
+  $cc $flags $one ${HYLO_TEST_FLAGS:-} -c "$here/$file" -o "$to/$(basename "$file" .c).o"
 done
 $cc $flags "-DUNITS=$units" ${fast:+-DHYLO_INSTALL=hylo_fast_install} -c "$here/main.c" -o "$to/$program-main.o"
 $cxx $flags -std=c++20 -fno-rtti -c "$here/vm.cpp" -o "$to/vm.o"
@@ -108,6 +118,9 @@ for file in ${HYLO_WASM:-}; do
   app="$app $to/$name.o"
 done
 webgpu="$gpu/lib/libwgpu_native.a"
+blitz="$dom/libhylo_blitz_dom.a"
+[ "$1" != android ] || blitz=-lhylo_blitz_dom
+[ -z "${HYLO_ONE_WGPU:-}" ] || webgpu="$root/.reports/one-wgpu/$1/libhylo_one_wgpu.a" blitz=
 if [ -n "${HYLO_NO_GPU:-}" ]; then
   webgpu=
   for file in no-gpu no-gpu-rest; do
@@ -121,18 +134,18 @@ if [ "$1" = android ]; then
   # Phones with 16 KB pages need the alignment. The linker drops what neither
   # SDL_main nor JNI_OnLoad reaches.
   printf '{ global: SDL_main; JNI_OnLoad; local: *; };\n' >"$to/exports"
-  $cxx $objects "$library" $webgpu -L"$gpu/lib" -lSDL3 -L"$dom" -lhylo_blitz_dom -lhylo_audio ${HYLO_TEST_LINK:-} \
+  $cxx $objects "$library" $webgpu -L"$gpu/lib" -lSDL3 -L"$dom" $blitz -lhylo_audio ${HYLO_TEST_LINK:-} \
     $link -shared -Wl,-soname,libmain.so -Wl,-z,max-page-size=16384 -Wl,-z,defs \
     "-Wl,--version-script=$to/exports" -landroid -lvulkan -lm -ldl -o "$to/lib$program.so"
   exit
 fi
 kits="Metal QuartzCore CoreGraphics"
 if [ "$1" = macos ]; then
-  libraries="$dom/libhylo_blitz_dom.dylib $dom/libhylo_audio.dylib -F$gpu -framework SDL3
+  libraries="${blitz:+$dom/libhylo_blitz_dom.dylib} $dom/libhylo_audio.dylib -F$gpu -framework SDL3
     -Wl,-rpath,$gpu -Wl,-rpath,$dom"
   kits="$kits AppKit"
 else
-  libraries="$dom/libhylo_blitz_dom.a $dom/libhylo_audio.a $gpu/lib/libSDL3.a"
+  libraries="$blitz $dom/libhylo_audio.a $gpu/lib/libSDL3.a"
   kits="$kits UIKit AVFAudio AVFoundation AudioToolbox CoreAudio CoreFoundation CoreText CoreHaptics
     CoreMotion CoreVideo CoreMedia GameController OpenGLES IOSurface Security SystemConfiguration UniformTypeIdentifiers"
 fi

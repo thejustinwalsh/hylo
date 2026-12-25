@@ -109,6 +109,55 @@ The fast paths of question 2 are not in this build.
 
 Hermes compiles closures in loops wrongly by default: each sees the last value of a `let` or a `const`. `-Xes6-block-scoping`, and `withES6BlockScoping` in the runtime's settings, correct it. Every build needs both. It costs nothing that I can measure: it changes 0.6% of the lines of C for these programs, and programs built with and without it, run in turn, differ by less than 3% in time. The numbers in this section and in question 2 are from builds with the flag, except the Android column above and the share of each operation. (**measured**)
 
+### Sixty frames in a second
+
+match-3d on the Android emulator, whose processor cores are this Mac's. Real phones have slower cores and smaller caches, and no phone was measured. [phone.ts](../../../host/runtime/hermes/test/phone.ts) installs the variants on a phone, runs them in turn with pauses to cool down, and writes one table.
+
+**Which way to run the script on Android.** The emulator sends each Vulkan call to the Mac, which hides the rest. So here every WebGPU function does nothing ([no-gpu.c](../../../host/runtime/hermes/test/profile/no-gpu.c)), and only the processor's work remains. The same 900 frames, three rounds, in ms (**measured**):
+
+|                      | Median | 95th | 99th | Worst, at START | Memory | APK     |
+| -------------------- | ------ | ---- | ---- | --------------- | ------ | ------- |
+| Bytecode             | 4.85   | 9.79 | 16.3 | 130             | 171 MB | 34.4 MB |
+| Bytecode and the JIT | 2.67   | 5.71 | 10.5 | 104             | 189 MB | 34.4 MB |
+| Static               | 3.00   | 6.33 | 12.0 | 101             | 157 MB | 43.6 MB |
+
+The first frame comes after 1.0 s in all three. **Use the JIT on Android and static code on iOS, which allows no JIT.** The JIT is 11% faster than static code, its APK is 9 MB smaller and builds in seconds. It takes about 30 MB more memory.
+
+**Where a frame goes.** [sampler.cpp](../../../host/runtime/hermes/test/profile/sampler.cpp) samples the main thread inside the app, on macOS, iOS and Android, and [profile.ts](../../../host/runtime/hermes/test/profile/profile.ts) maps each sample back to the page's own source. Static code, in ms, before gpu-queue.c below (**measured**, on a Mac that did other work too):
+
+| Part of the main thread              | macOS, typical | macOS, START | Emulator, typical | Emulator, START |
+| ------------------------------------ | -------------- | ------------ | ----------------- | --------------- |
+| three.js                             | 3.0 (50%)      | 90 (68%)     | 5.9 (16%)         | 132             |
+| Glue to WebGPU, in JavaScript        | 0.35 (6%)      |              | 1.0               | 7               |
+| wgpu                                 | 0.4 (7%)       | 13           | 1.0               | 10              |
+| Graphics driver, and waiting in it   | 1.4 (23%)      |              | 27.1 (74%)        | 70              |
+| HTML in Blitz                        | 0.4 (7%)       | 16           | 0.7               | 28              |
+| DOM and page                         | 0.12 (2%)      |              | 0.3               |                 |
+| The game itself                      | 0.09 (1.5%)    |              | 0.2               |                 |
+| Garbage collector                    | 0.08 (1.3%)    | 5            | 0.1               | 8               |
+| **Whole frame**                      | **5.97**       | **133**      | **36.5**          | **258**         |
+
+An empty field is a part that was too small to list. The rows for START are with a warm shader cache. With a cold one the driver compiles pipelines for another 394 ms on the Mac.
+
+- **The emulator's own cost** is the driver's row. A phone has a driver too, but not one that sends each call through a pipe.
+- **A phone has the rest:** about 9 ms here in the emulator, most of it three.js.
+- **The glue is small.** A frame makes about 992 calls to C: 204 `writeBuffer`, 188 `setBindGroup`, 179 `setVertexBuffer`, 138 draws, 62 `setPipeline`, about 60 for the DOM. Together they cost 0.35 ms on the Mac. A shared buffer for descriptors would gain little, so I did not build one.
+- **15 submits and 204 buffer writes were not small.** wgpu makes a staging buffer for each write, and each submit goes to the driver. [gpu-queue.c](../../../host/runtime/hermes/gpu-queue.c) puts a frame's small writes into one staging buffer and its submits into one. The median in the emulator fell from 31.9 to 7.6 ms, the slowest 1% from 75.5 to 31.0, and the main thread's processor time from 34 to 12.7 ms. On macOS a frame got 9% shorter, with the same pixels. `test/queue.ts` checks the order and the errors against Bun.
+- **The time before the first frame:** 0.3 s of 0.9 on the Mac and 0.6 s of 2.0 in the emulator go to one loop that hashes the baked canvases, in `canvas-trace.mjs`. A hash in C, which the preset already has, would remove most of it. The file belongs to the bundler.
+
+The ten most expensive functions of a typical frame are all in three.js or in how Hermes finds properties for it:
+
+| Function                                                        | What it would take                                                                                     |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `updateNode`, `updateByType` (`NodeFrame`)                      | Fewer nodes that update each frame. They look into two `WeakMap`s for every node                        |
+| `get` of `ChainMap`                                             | A key in the render object in place of a chain of `WeakMap`s. A change in three.js                      |
+| `_update` of `Bindings`, `get` of `DataMap`                     | The same                                                                                               |
+| `_getChildren` of `Node`                                        | It is called for the cache key. three.js could keep the key                                             |
+| `_draw` of the WebGPU backend                                   | Fewer draws, by instancing in the game                                                                  |
+| `getNamedDescriptorUnsafe`, 6.5% (Hermes)                       | A cache for properties that are far up the prototype chain, which Hermes' own cache does not cover      |
+| `getByIdWithReceiverCore`, 6.3% (Hermes)                        | The same                                                                                               |
+| `call`, 4.7% (Hermes)                                           | Direct calls of functions that are known when the page is compiled                                      |
+
 ### Which Hermes
 
 **Use Meta's branch `static_h` of December 24, 2026.** [toolchain.sh](toolchain.sh) builds the pinned commit with [build-engine.sh](build-engine.sh). The tables above and in question 2 are from the older pin, a commit of September.

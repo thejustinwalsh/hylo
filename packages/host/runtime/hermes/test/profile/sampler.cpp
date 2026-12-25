@@ -18,7 +18,9 @@
 #include <unordered_map>
 #include <vector>
 #ifdef __APPLE__
-#include <libproc.h>
+#include <sys/resource.h>
+// Of libproc.h, which iOS has no header for. This file is only in programs that measure.
+extern "C" int proc_pid_rusage(int pid, int flavor, rusage_info_t *buffer);
 #include <mach/mach.h>
 #else
 #include <semaphore.h>
