@@ -43,7 +43,7 @@ export async function runApp({ scripts, worker, id, ...page }: AppPage): Promise
   unpackDocumentFiles(id);
   const recorded = file("shaders/pipelines.json");
   const baseUrl = "file://" + encodeURI(native.files()) + "web/index.html";
-  const { load, run, splash } = openPage({
+  const { run, splash } = openPage({
     ...page,
     baseUrl,
     storage: dataFolder(id) + "/local-storage.json",
@@ -61,6 +61,5 @@ export async function runApp({ scripts, worker, id, ...page }: AppPage): Promise
   });
   Object.assign(globalThis.window, builtins);
   await splash();
-  for (const script of scripts) await load(script);
-  await run();
+  await run(scripts);
 }

@@ -59,7 +59,11 @@ const { outputs } = await Bun.build({
   // wgpu-bun looks for its npm package only when no name is given.
   define: forBun
     ? {}
-    : { "import.meta.url": '"file:///app/index.js"', "import.meta.resolve": "undefined" },
+    : {
+        "import.meta.url": '"file:///app/index.js"',
+        "import.meta.path": '"/app/index.js"',
+        "import.meta.resolve": "undefined",
+      },
   plugins: [
     {
       name: "hylo-hermes",
