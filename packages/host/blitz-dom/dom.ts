@@ -16,6 +16,7 @@ import { type Point, Range, Selection } from "./selection.ts";
 import { choiceOf, chosenOf, choose, markControls, OptionList, optionAfter, optionsOf, textOf } from "./select.ts";
 import { Animations, KeyframeEffect, ScriptAnimation, type AnimateOptions, type Keyframes } from "./animate.ts";
 import { Dialogs, supportDialog } from "./dialog.ts";
+import { popoverKind } from "./popover.ts";
 import { matchStates } from "../dom-composition/states.mjs";
 import { meterOf, progressOf, sliderOf } from "./slider.ts";
 import { domSymbols } from "./dom-symbols.ts";
@@ -500,6 +501,33 @@ function serialize(node: DomNode): string {
 const localPart = (name: string) => name.replace(/^xlink:/, "");
 
 export class DomElement extends DomNode {
+  get popover(): string | null {
+    return popoverKind(this);
+  }
+  set popover(value: string | null) {
+    if (value === null || value === undefined) this.removeAttribute("popover");
+    else this.setAttribute("popover", value);
+  }
+  showPopover(options?: { source?: DomElement }): void {
+    this.ownerDocument.dialogs.popovers.show(this, options?.source);
+  }
+  hidePopover(): void {
+    if (popoverKind(this) === null)
+      throw new DOMException("The element has no popover attribute.", "NotSupportedError");
+    this.ownerDocument.dialogs.popovers.hide(this);
+  }
+  togglePopover(options?: boolean | { force?: boolean; source?: DomElement }): boolean {
+    const { force, source } = typeof options === "object" ? options : { force: options, source: undefined };
+    return this.ownerDocument.dialogs.popovers.toggle(this, force, source);
+  }
+  get popoverTargetElement(): DomElement | null {
+    const id = this.getAttribute("popovertarget");
+    return id ? this.ownerDocument.getElementById(id) : null;
+  }
+  set popoverTargetElement(target: DomElement | null) {
+    if (target) this.setAttribute("popovertarget", target.id);
+    else this.removeAttribute("popovertarget");
+  }
   readonly nodeType = 1;
   #style = new Map<string, string>();
   #styleProxy?: Record<string, unknown>;
@@ -1527,7 +1555,12 @@ export class DomDocument {
         return true;
       }
       const button = target.closest("button");
-      if (button && this.dialogs.command(button)) return true;
+      if (button && (this.dialogs.command(button) || this.dialogs.popovers.press(button))) {
+        // Blitz sends none after a click that did something else.
+        if (!made && this.#clicks.count === 2 && !key)
+          target.send(makeEvent("dblclick", this.#fields("dblclick", target, 0, "")));
+        return true;
+      }
       const summary = target.closest("a,button,input,label,select,textarea,summary");
       const details = summary?.opens;
       if (details) {
@@ -2140,6 +2173,13 @@ export class DomDocument {
     return parts.find(({ localName }) => localName === name)!;
   }
 
+  elementsFromPoint = (x: number, y: number): DomElement[] => {
+    const found = this.handles((out, capacity) =>
+      native.dom_hits(this.pointer, x, y, out, capacity),
+    ) as DomElement[];
+    const elements = found.map((element) => this.dialogs.behind(element));
+    return elements.filter((element, i) => elements.indexOf(element) === i);
+  };
   elementFromPoint = (x: number, y: number): DomElement | null => {
     const element = this.wrap(native.dom_hit(this.pointer, x, y)) as DomElement | null;
     return element && this.dialogs.behind(element);

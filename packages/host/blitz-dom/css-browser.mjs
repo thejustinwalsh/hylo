@@ -15,6 +15,7 @@ for (const html of documents) {
     const chosen = document.querySelector("[data-select]");
     if (chosen) getSelection().selectAllChildren(chosen);
     for (const dialog of document.querySelectorAll("dialog[data-modal]")) dialog.showModal();
+    document.querySelector("[data-popover]")?.showPopover();
   });
   out.push((await page.screenshot()).toString("base64"));
 }

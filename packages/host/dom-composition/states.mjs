@@ -8,4 +8,5 @@ export const matchStates = (selector) =>
   selector
     .replace(/:indeterminate\b/gi, ":is([hylo-indeterminate], progress:not([value]))")
     .replace(/:(-webkit-)?full-?screen\b/gi, "[hylo-fullscreen]")
+    .replace(/:popover-open\b/gi, "[hylo-popover]")
     .replace(/:modal\b/gi, "[hylo-modal]");

@@ -96,7 +96,69 @@ diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
              viewport_initialized: viewport.window_size != (0, 0),
              viewport,
              media_type,
-@@ -3529,6 +3535,67 @@
+@@ -2136,24 +2142,29 @@
+     /// All elements at viewport coordinates (x, y), from topmost to bottommost,
+     /// as for `document.elementsFromPoint()`.
+     ///
+-    /// The spec's paint-order list is approximated with the hit element followed
+-    /// by its ancestor elements (which is correct for non-overlapping content).
+     /// As with [`element_from_point`](Self::element_from_point), layout should be
+     /// resolved before calling this method.
+     pub fn elements_from_point(&self, x: f32, y: f32) -> Vec<NodeId> {
+-        let mut element_ids = Vec::new();
+-        let mut current = self.element_from_point(x, y);
+-        while let Some(node_id) = current {
+-            element_ids.push(node_id);
+-            current = self
+-                .get_node(node_id)
+-                .and_then(|node| node.parent)
+-                .filter(|parent_id| {
+-                    self.get_node(*parent_id)
+-                        .is_some_and(|node| node.is_element())
+-                });
++        let Some(root) = self.element_from_point(x, y).and(self.try_root_element()) else {
++            return Vec::new();
++        };
++        let scroll = self.viewport_scroll();
++        let mut search = crate::node::HitSearch { all: Some(Vec::new()), ..Default::default() };
++        let (x, y) = (x + scroll.x as f32, y + scroll.y as f32);
++        root.hit_inner(x, y, self.viewport().scale_f64(), &mut search);
++        let mut elements = Vec::new();
++        for id in search.all.unwrap_or_default() {
++            let mut at = self.nearest_non_anonymous_ancestor(id);
++            while let Some(node) = at.and_then(|id| self.get_node(id)).filter(|n| !n.is_element()) {
++                at = node.parent;
++            }
++            if let Some(id) = at.filter(|id| *id != root.id && !elements.contains(id)) {
++                elements.push(id);
++            }
+         }
+-        element_ids
++        // The root is under everything.
++        elements.push(root.id);
++        elements
+     }
+ 
+     /// Walk up the tree to the nearest DOM node whose id is stable across
+@@ -2509,14 +2520,14 @@
+             return (None, None);
+         }
+         let scroll = self.viewport_scroll();
+-        let mut scrollbar = None;
++        let mut search = crate::node::HitSearch::default();
+         let hit = self.root_element().hit_inner(
+             x + scroll.x as f32,
+             y + scroll.y as f32,
+             self.viewport().scale_f64(),
+-            &mut scrollbar,
++            &mut search,
+         );
+-        (hit, scrollbar)
++        (hit, search.scrollbar)
+     }
+ 
+     /// Update hover at viewport-relative coordinates in CSS pixels.
+@@ -3529,6 +3540,67 @@
              .filter(|&&child_id| self.get_node(child_id).is_some_and(|n| n.is_anonymous()))
              .nth(target_index)
              .copied()
@@ -1190,7 +1252,24 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
      /// Our parent in the layout hierachy: a separate list that includes anonymous collections of inline elements
      pub layout_parent: Cell<Option<NodeId>>,
      /// A separate child list that includes anonymous collections of inline elements
-@@ -328,6 +331,17 @@
+@@ -146,7 +149,16 @@
+ unsafe impl Sync for Node {}
+ 
+ /// Selector matching on different Stylo workers can set bits on the same node.
++/// What a hit test looks for besides the topmost node.
+ #[derive(Default)]
++pub(crate) struct HitSearch {
++    /// The overlay scrollbar thumb under the point.
++    pub scrollbar: Option<crate::node::ScrollbarRef>,
++    /// Collects every node under the point, from the top one down.
++    pub all: Option<Vec<NodeId>>,
++}
++
++#[derive(Default)]
+ pub struct AtomicSelectorFlags(AtomicUsize);
+ 
+ impl AtomicSelectorFlags {
+@@ -328,6 +340,17 @@
  
      #[inline]
      /// The data of a `scroll` or `scrollend` event for this node
@@ -1208,7 +1287,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
      pub fn scroll_event_data(&self) -> BlitzScrollEvent {
          let offset = *self.scroll_offset();
          let layout = *self.final_layout();
-@@ -469,6 +483,7 @@
+@@ -469,6 +492,7 @@
              id,
              parent: None,
              children: ThinVec::new(),
@@ -1216,7 +1295,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
              layout_parent: Cell::new(None),
              oof_containing_block: Cell::new(None),
              layout_children: RefCell::new(None),
-@@ -1101,19 +1116,28 @@
+@@ -1101,19 +1125,28 @@
  
      // Get the index of the current node in the parents child list
      pub fn child_index(&self) -> Option<usize> {
@@ -1253,7 +1332,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
      }
  
      pub fn backward(&self, n: usize) -> Option<&Node> {
-@@ -1122,10 +1146,7 @@
+@@ -1122,10 +1155,7 @@
              return None;
          }
  
@@ -1265,8 +1344,12 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
      }
  
      pub fn is_element(&self) -> bool {
-@@ -1511,6 +1532,65 @@
-         self.hit_inner(x, y, scale, &mut None)
+@@ -1508,9 +1538,68 @@
+     /// TODO: z-index
+     /// (If multiple children are positioned at the position then a random one will be recursed into)
+     pub fn hit(&self, x: f32, y: f32, scale: f64) -> Option<HitResult> {
+-        self.hit_inner(x, y, scale, &mut None)
++        self.hit_inner(x, y, scale, &mut HitSearch::default())
      }
  
 +    /// The axes in which this node clips its painted contents.
@@ -1331,7 +1414,16 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
      /// [`hit`](Self::hit), also resolving the innermost overlay scrollbar
      /// thumb under the point into `scrollbar` during the same descent (so
      /// thumb hit-testing shares the exact coordinate handling — transforms
-@@ -1541,24 +1621,24 @@
+@@ -1520,7 +1609,7 @@
+         x: f32,
+         y: f32,
+         scale: f64,
+-        scrollbar: &mut Option<crate::node::ScrollbarRef>,
++        search: &mut HitSearch,
+     ) -> Option<HitResult> {
+         use style::computed_values::pointer_events::T as PointerEvents;
+         use style::computed_values::visibility::T as Visibility;
+@@ -1541,24 +1630,24 @@
              .primary_styles()
              .is_some_and(|style| style.clone_pointer_events() == PointerEvents::None);
  
@@ -1365,7 +1457,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
  
          let layout = self.final_layout();
          let overflow_rect = layout.scrollable_overflow_rect;
-@@ -1619,12 +1699,7 @@
+@@ -1619,13 +1708,8 @@
  
          // Descendants overwrite, so the innermost scroll container's thumb
          // wins. Thumb coords are border-box relative (unscrolled).
@@ -1375,16 +1467,23 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
 -                (y - self.scroll_offset().y as f32) as f64,
 -            )
 -        {
+-            *scrollbar = Some(sb);
 +        if matches_self && let Some(sb) = self.scrollbar_at_local(local_x as f64, local_y as f64) {
-             *scrollbar = Some(sb);
++            search.scrollbar = Some(sb);
          }
  
-@@ -1643,6 +1718,24 @@
+         // Text clusters and callers of the returned coordinates work in the
+@@ -1643,6 +1727,29 @@
              taffy::Point { x: 0.0, y: 0.0 }
          };
  
-+        let hit_self = || {
-+            (matches_self && !pointer_events_none).then_some(HitResult {
++        let hit_self = |search: &mut HitSearch| {
++            let matches = matches_self && !pointer_events_none;
++            if matches && let Some(all) = &mut search.all {
++                all.push(self.id);
++                return None;
++            }
++            matches.then_some(HitResult {
 +                node_id: self.id,
 +                x: x - content_box_offset.x,
 +                y: y - content_box_offset.y,
@@ -1398,13 +1497,39 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
 +            .primary_styles()
 +            .is_some_and(|style| self.clips_hit_point(&style, local_x, local_y));
 +        if clips_point {
-+            return hit_self();
++            return hit_self(search);
 +        }
 +
          // Positive z_index hoisted children
          if matches_hoisted_content {
              if let Some(hoisted) = &self.stacking_context {
-@@ -1706,16 +1799,6 @@
+@@ -1653,7 +1760,7 @@
+                     let pos = hoisted_child.position(self.tree(), self.id);
+                     let x = x - pos.x;
+                     let y = y - pos.y;
+-                    if let Some(hit) = child.hit_inner(x, y, scale, scrollbar) {
++                    if let Some(hit) = child.hit_inner(x, y, scale, search) {
+                         return Some(hit);
+                     }
+                 }
+@@ -1684,7 +1791,7 @@
+                 child_x -= offset.x;
+                 child_y -= offset.y;
+             }
+-            if let Some(hit) = child.hit_inner(child_x, child_y, scale, scrollbar) {
++            if let Some(hit) = child.hit_inner(child_x, child_y, scale, search) {
+                 return Some(hit);
+             }
+         }
+@@ -1699,23 +1806,13 @@
+                     let pos = hoisted_child.position(self.tree(), self.id);
+                     let x = x - pos.x;
+                     let y = y - pos.y;
+-                    if let Some(hit) = child.hit_inner(x, y, scale, scrollbar) {
++                    if let Some(hit) = child.hit_inner(x, y, scale, search) {
+                         return Some(hit);
+                     }
+                 }
              }
          }
  
@@ -1421,7 +1546,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
          // Inline children
          if self.flags.is_inline_root() {
              let x = x - content_box_offset.x;
-@@ -1726,9 +1809,8 @@
+@@ -1726,9 +1823,8 @@
                  let scale = layout.scale();
                  let y = y - ild.block_offset;
  
@@ -1433,7 +1558,23 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
                  {
                      let node_id = cluster.style().brush.id;
                      if let Some(text_node) = self.tree().get(node_id)
-@@ -1747,17 +1829,7 @@
+@@ -1736,6 +1832,15 @@
+                             style.clone_pointer_events() == PointerEvents::None
+                         })
+                     {
++                        if let Some(all) = &mut search.all {
++                            // The text's inline elements have no boxes of their own here.
++                            let mut at = Some(node_id);
++                            while let Some(id) = at.filter(|&id| id != self.id) {
++                                all.push(id);
++                                at = self.tree().get(id).and_then(|node| node.parent);
++                            }
++                            return hit_self(search);
++                        }
+                         return Some(HitResult {
+                             node_id,
+                             x,
+@@ -1747,17 +1852,7 @@
              }
          }
  
@@ -1448,11 +1589,11 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
 -        }
 -
 -        None
-+        hit_self()
++        hit_self(search)
      }
  
      /// Find the inline root ancestor of this node (or self if this is an inline root).
-@@ -1768,8 +1840,7 @@
+@@ -1768,8 +1863,7 @@
              if node.flags.is_inline_root() {
                  return Some(node);
              }
@@ -1462,7 +1603,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
          }
      }
  
-@@ -1834,10 +1905,15 @@
+@@ -1834,10 +1928,15 @@
      /// The node whose box this node's `Layout.location` is relative to: the
      /// `oof_containing_block` for a hoisted out-of-flow box, otherwise the
      /// `layout_parent`.
@@ -1479,7 +1620,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
      }
  
      /// Computes the Document-relative coordinates of the `Node`
-@@ -1945,7 +2021,6 @@
+@@ -1945,7 +2044,6 @@
  
          // One rect per line box: the union of all of the target's fragments on that line
          Some(layout.lines().filter_map(move |line| {
@@ -1487,7 +1628,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
              let mut line_rect: Option<taffy::Rect<f32>> = None;
  
              for item in line.items() {
-@@ -1956,13 +2031,10 @@
+@@ -1956,13 +2054,10 @@
                          }
                          let x0 = glyph_run.offset();
                          let x1 = x0 + glyph_run.advance();

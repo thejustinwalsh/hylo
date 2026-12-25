@@ -91,9 +91,14 @@ it("gives one warning for each feature", () => {
   ]);
 });
 
-it("a popover is reported, and a dialog is not", () => {
+it("popovers and dialogs are not reported", () => {
   const page = '<p popover id="a">Hi</p><dialog id="b">Hi</dialog>';
-  expect(found(htmlGaps(page, "index.html"))).toEqual(["1:1 the popover attribute"]);
+  expect(found(htmlGaps(page, "index.html"))).toEqual([]);
   const script = "a.showPopover(); b.showModal();";
-  expect(found(scriptGaps(script, "main.ts"))).toHaveLength(1);
+  expect(found(scriptGaps(script, "main.ts"))).toEqual([]);
+});
+
+it("an image in content is reported, and text is not", () => {
+  const css = ".a::before { content: url(a.png) }\n.b::before { content: 'x' counter(n) }";
+  expect(found(sourceGaps("ui.css", css))).toEqual(["1:14 an image in content"]);
 });
