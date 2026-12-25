@@ -358,9 +358,10 @@ export async function openPhoneApp(options: PhoneDevOptions): Promise<DevApp> {
         execFile(
           process.execPath,
           [join(hostFolder, "blitz-dom/bake.mjs"), address, "--out=" + cache],
-          (error) => {
+          (error, _, stderr) => {
             if (error)
               console.error("hylo: the page's 2D canvases could not be drawn:", String(error));
+            else if (stderr) console.error("hylo:", stderr.trim());
             restart();
           },
         );

@@ -38,11 +38,12 @@ export function openDevApp(address: string, cache: string): DevApp {
   async function bake() {
     console.log("hylo: drawing the page's 2D canvases in Chrome. The app opens after that.");
     try {
-      await promisify(execFile)(process.execPath, [
+      const { stderr } = await promisify(execFile)(process.execPath, [
         join(host, "bake.mjs"),
         address,
         "--out=" + cache,
       ]);
+      if (stderr) console.error("hylo:", stderr.trim());
     } catch (error) {
       console.error("hylo: the page's 2D canvases could not be drawn:", String(error));
     }
