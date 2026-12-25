@@ -29,6 +29,8 @@ import { Trace, traceGpu } from "./trace.ts";
 
 export interface PageOptions {
   title: string;
+  /** A PNG file for the window's icon, where the system does not take it from the app. */
+  icon?: string;
   /** HTML with its stylesheets inlined and its scripts removed. */
   html: string;
   baseUrl: string;
@@ -74,6 +76,7 @@ export function openPage(options: PageOptions) {
   const shaders = options.shaders && openShaders(options.shaders.directory, options.shaders.record);
   const host = createHost({
     title: options.title,
+    ...(options.icon && { icon: options.icon }),
     width: 1280,
     height: 800,
     offscreen,

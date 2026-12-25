@@ -181,6 +181,15 @@ int32_t hylo_window_set_visible(HyloWindow *host, bool visible) {
     return 1;
 }
 
+// Linux has no icon in the executable, so the window shows it.
+int32_t hylo_window_set_icon(HyloWindow *host, const char *png) {
+    SDL_Surface *icon = SDL_LoadPNG(png);
+    const bool ok = icon && SDL_SetWindowIcon(host->window, icon);
+    if (!ok) fail("set the window's icon", SDL_GetError());
+    SDL_DestroySurface(icon);
+    return ok;
+}
+
 int32_t hylo_window_set_opacity(HyloWindow *host, float opacity) {
     if (!host) return fail("opacity", "closed window");
     return SDL_SetWindowOpacity(host->window, opacity) ? 1 : fail("opacity", SDL_GetError());
