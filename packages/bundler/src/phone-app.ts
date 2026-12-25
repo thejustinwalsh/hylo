@@ -196,7 +196,7 @@ function sourcesOf(root: string, dist: string, scripts: string, kit: string) {
       if (file.startsWith(folder + "/")) return name + file.slice(folder.length + 1);
     return file.replace(/^.*\/node_modules\//, "node_modules/");
   };
-  return { mapOf, nameOf, built: (file: string) => file.startsWith(dist + "/") };
+  return { mapOf, nameOf };
 }
 type Sources = ReturnType<typeof sourcesOf>;
 
@@ -205,20 +205,17 @@ function compileScript(
   compiler: string,
   script: string,
   args: readonly string[],
-  { mapOf, nameOf, built }: Sources,
+  { mapOf, nameOf }: Sources,
 ): void {
   try {
     run(compiler, args);
   } catch (error) {
-    const find = (line: number, column: number) => {
+    const placeOf = (line: number, column: number) => {
       const place = follow({ file: script, line: line - 1, column: column - 1 }, mapOf);
-      return {
-        place: `${nameOf(place.file)}:${place.line + 1}:${place.column + 1}`,
-        built: built(place.file),
-      };
+      return `${nameOf(place.file)}:${place.line + 1}:${place.column + 1}`;
     };
     throw new Error(
-      readableSyntaxError((error as Error).message, readFileSync(script, "utf8"), find),
+      readableSyntaxError((error as Error).message, readFileSync(script, "utf8"), placeOf),
       { cause: error },
     );
   }

@@ -3,7 +3,8 @@
 // changes: async functions stay as they are, because the engine runs its own ones faster.
 import { transformSync } from "esbuild";
 
-const unknown = /\basync\s*(?:function\b\s*)?\*|\busing\s+[\p{ID_Start}$_]/u;
+const unknown =
+  /\basync\s*(?:function\b\s*)?\*|\busing\s+[\p{ID_Start}$_][\p{ID_Continue}$]*\s*(?:=|of\b)/u;
 
 /** The script and its map as Hermes takes them, or undefined when they can stay. */
 export function lowerForHermes(
@@ -29,24 +30,18 @@ export function lowerForHermes(
 }
 
 /**
- * The text of a compiler's error for the page's author. `place` finds what a place in the script
- * was, and says whether that is a file of the web build and not a source file.
+ * The text of a compiler's error for the page's author. `placeOf` finds what a place in the script
+ * was before the build.
  */
 export function readableSyntaxError(
   message: string,
   script: string,
-  find: (line: number, column: number) => { place: string; built: boolean },
+  placeOf: (line: number, column: number) => string,
 ): string {
   const found = /^.*?:(\d+):(\d+): error: (.*)$/m.exec(message);
   if (!found) return message;
   const [line, column] = [+found[1]!, +found[2]!];
-  const { place, built } = find(line, column);
   // A minified line can be the whole program.
   const near = (script.split("\n")[line - 1] ?? "").slice(Math.max(column - 41, 0), column + 60);
-  return (
-    `Hermes cannot compile ${place}: ${found[3]!}\n    ${near.trim()}` +
-    (built
-      ? "\nThis is a file of the web build. With build.sourcemap in the Vite config, the error names the source file."
-      : "")
-  );
+  return `Hermes cannot compile ${placeOf(line, column)}: ${found[3]!}\n    ${near.trim()}`;
 }

@@ -51,7 +51,7 @@ it("lowers async generators and `using`, and nothing else", () => {
   const kept = `class A { #p = 1; static { this.q = 2; } has(o) { return #p in o; } }
 async function wait() { for await (const x of [1]) x ?? 2n; }
 `;
-  expect(lowerForHermes(kept, null)).toBeUndefined();
+  expect(lowerForHermes("// using a map\n" + kept, null)).toBeUndefined();
   expect(lowerForHermes(kept + "async function* a() {}", null)!.code.replace(/\s+/g, "")).toContain(
     kept.replace(/\s+/g, ""),
   );
@@ -73,7 +73,7 @@ it("follows a map through others, and names a compiler's error", () => {
   const message = readableSyntaxError(
     "hermesc failed: /stage/app.js:1:7: error: this is not supported\nconst",
     "const speed = 1",
-    () => ({ place: "src/game.ts:1:7", built: false }),
+    () => "src/game.ts:1:7",
   );
   expect(message).toBe(
     "Hermes cannot compile src/game.ts:1:7: this is not supported\n    const speed = 1",
