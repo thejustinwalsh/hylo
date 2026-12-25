@@ -156,6 +156,7 @@ export const cases = [
   ["dotted outline", ".t{width:80px;height:40px;margin:8px;outline:6px dotted red}", box],
   ["double border", ".t{width:80px;height:40px;border:9px double red}", box],
   ["mask size and repeat", ".t{width:120px;height:70px;background:red;mask:radial-gradient(circle,#000 8px,transparent 9px) 0 0/20px 20px}", box],
+  ["a mask from a PNG", ".t{width:80px;height:80px;background:red;mask:url(\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAAAQElEQVR42u3XsQkAAAgDMP9/Wl8oOHSJ0LWEbs7kt2FafYCAgICALaBlAAEBAQF/QEsDAgICAvpJAAEBAQFbfQfqdB0OPOVUHQAAAABJRU5ErkJggg==\")}", box],
   ["mask url", ".t{width:80px;height:80px;background:red;mask:url(\"data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2780%27 height=%2780%27%3E%3Ccircle cx=%2740%27 cy=%2740%27 r=%2730%27/%3E%3C/svg%3E\")}", box],
   ["filter url", ".t{width:80px;height:60px;background:red;filter:url(#f)}", '<svg width="0" height="0" style="position:absolute"><filter id="f"><feColorMatrix type="hueRotate" values="120"/></filter></svg><div class="t"></div>'],
   ["offset-path", ".t{width:30px;height:30px;background:red;offset-path:path(\"M0 0L100 60\");offset-distance:100%;offset-rotate:0deg}", box],
@@ -204,6 +205,9 @@ export const cases = [
   ["a popover", ".t{font:16px sans-serif}", '<div class="t" popover data-popover>one two</div>'],
   ["a popover, styled", ".t{font:16px sans-serif;inset:20px auto auto 30px;margin:0;border:2px solid red;background:#234;color:#fff}.t:popover-open{padding:12px}.t::backdrop{background:rgb(0 80 0/.5)}", '<b style="position:relative;z-index:9">under</b><div class="t" popover data-popover>one two</div>'],
   ["an image in content", ".t::before{content:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='30'%3E%3Crect width='50' height='30' fill='red'/%3E%3C/svg%3E\") ' x '}.t{font:20px sans-serif}", '<div class="t">one</div>'],
+  ["images around text in content", ".t::after{content:'a ' url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='30'%3E%3Crect width='50' height='30' fill='red'/%3E%3C/svg%3E\") ' b ' url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='30'%3E%3Crect width='50' height='30' fill='blue'/%3E%3C/svg%3E\");color:red}.t{font:20px sans-serif}", '<div class="t">one</div>'],
+  ["an image in a positioned pseudo", ".t{position:relative;height:60px}.t::before{content:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='30'%3E%3Crect width='50' height='30' fill='green'/%3E%3C/svg%3E\");position:absolute;left:40px;top:12px;opacity:.5}", '<div class="t">one</div>'],
+  ["an image in a flex pseudo", ".t{display:flex;gap:10px;font:20px sans-serif}.t::before{content:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='30'%3E%3Crect width='50' height='30' fill='teal'/%3E%3C/svg%3E\");display:block;padding:4px;background:#ddd}", '<div class="t">one</div>'],
   ["an image instead of an element", ".t{content:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='30'%3E%3Crect width='50' height='30' fill='red'/%3E%3C/svg%3E\")}", '<div class="t">one</div>'],
   ["focus-visible", ".t:focus-visible{outline:4px solid cyan}.t{width:80px;height:40px;border:0;background:#333}", '<button class="t" autofocus></button>'],
 ];

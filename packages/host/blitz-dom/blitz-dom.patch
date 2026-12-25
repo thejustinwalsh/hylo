@@ -96,7 +96,37 @@ diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
              viewport_initialized: viewport.window_size != (0, 0),
              viewport,
              media_type,
-@@ -2136,24 +2142,29 @@
+@@ -931,6 +937,11 @@
+         data: DomEventData,
+         timestamp: Timestamp,
+     ) {
++        // Scripts cannot see the images in the `content` of a pseudo-element.
++        let parent = self.get_node(target).and_then(|node| self.get_node(node.parent?));
++        if parent.is_some_and(|parent| parent.is_anonymous()) {
++            return;
++        }
+         self.queue_event(DomEvent::new(
+             target,
+             data,
+@@ -1895,7 +1906,17 @@
+                     // Clear layout cache
+                     node.clear_layout_cache();
+                     node.insert_damage(ALL_DAMAGE);
++                    let parent = node.parent;
+ 
++                    // An image in the `content` of a pseudo-element, which only its element
++                    // can lay out again.
++                    if let Some(pseudo) = parent.and_then(|id| self.nodes.get(id))
++                        && pseudo.is_anonymous()
++                        && let Some(owner) = pseudo.parent
++                    {
++                        self.nodes[owner].insert_damage(ALL_DAMAGE);
++                    }
++
+                     if is_html_img {
+                         self.queue_ua_event(node_id, DomEventData::Load, timestamp);
+                     }
+@@ -2136,24 +2157,29 @@
      /// All elements at viewport coordinates (x, y), from topmost to bottommost,
      /// as for `document.elementsFromPoint()`.
      ///
@@ -140,7 +170,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
      }
  
      /// Walk up the tree to the nearest DOM node whose id is stable across
-@@ -2509,14 +2520,14 @@
+@@ -2509,14 +2535,14 @@
              return (None, None);
          }
          let scroll = self.viewport_scroll();
@@ -158,7 +188,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
      }
  
      /// Update hover at viewport-relative coordinates in CSS pixels.
-@@ -3529,6 +3540,67 @@
+@@ -3529,6 +3555,67 @@
              .filter(|&&child_id| self.get_node(child_id).is_some_and(|n| n.is_anonymous()))
              .nth(target_index)
              .copied()
@@ -413,8 +443,12 @@ diff -ruN -x .cargo-ok -x *.orig a/src/events/queue.rs b/src/events/queue.rs
 diff -ruN -x .cargo-ok -x *.orig a/src/layout/construct.rs b/src/layout/construct.rs
 --- a/src/layout/construct.rs
 +++ b/src/layout/construct.rs
-@@ -10,7 +10,7 @@
+@@ -8,9 +8,11 @@
+ use style::{
+     computed_values::position::T as PositionProperty,
      data::ElementData as StyloElementData,
++    properties::{ComputedValues, PropertyDeclarationBlock},
++    servo_arc::Arc as ServoArc,
      shared_lock::StylesheetGuards,
      values::{
 -        computed::{Content, ContentItem, Display, Float},
@@ -422,7 +456,24 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/construct.rs b/src/layout/construc
          specified::box_::{DisplayInside, DisplayOutside},
      },
  };
-@@ -278,6 +278,26 @@
+@@ -23,13 +25,15 @@
+     layout::damage::{
+         CONSTRUCT_BOX, CONSTRUCT_DESCENDENT, CONSTRUCT_FC, sort_layout_children_by_order,
+     },
+-    node::{NodeFlags, NodeKind, SpecialElementData, TextInputData, TextLayout},
++    node::{Attribute, NodeFlags, NodeKind, SpecialElementData, TextInputData, TextLayout},
+     qual_name,
+     text::parley::stylo_to_parley,
+     traversal::iter_children_and_pseudos,
++    util::ImageType,
+ };
+ 
+ use super::{
++    counters::IMAGE_MARK,
+     damage::ALL_DAMAGE, list::collect_list_item_children, replaced::is_inline_box_element,
+     table::build_table_context,
+ };
+@@ -278,6 +282,26 @@
      }
  }
  
@@ -449,7 +500,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/construct.rs b/src/layout/construc
  fn push_non_whitespace_children_and_pseudos(layout_children: &mut ThinVec<NodeId>, node: &Node) {
      if let Some(before) = node.before() {
          layout_children.push(before);
-@@ -526,6 +546,12 @@
+@@ -526,6 +550,12 @@
          },
      );
  
@@ -462,7 +513,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/construct.rs b/src/layout/construc
      match container_display.inside() {
          DisplayInside::None => {}
          DisplayInside::Contents => {
-@@ -671,28 +697,6 @@
+@@ -671,28 +701,6 @@
      }
  }
  
@@ -491,25 +542,149 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/construct.rs b/src/layout/construc
  fn flush_pseudo_elements(doc: &mut BaseDocument, node_id: NodeId) {
      let (before_style, after_style, before_node_id, after_node_id) = {
          let node = &doc.nodes[node_id];
-@@ -739,7 +743,7 @@
+@@ -739,11 +747,8 @@
                      .insert(NodeFlags::IS_IN_DOCUMENT);
              }
  
 -            if let Some(text) = pe_content_text(pe_style) {
-+            if let Some(text) = doc.pseudo_text(node_id, idx, pe_style) {
-                 let text_node_id = doc.create_text_node(&text);
-                 doc.nodes[text_node_id].parent = Some(new_node_id);
-                 doc.nodes[new_node_id].children.push(text_node_id);
-@@ -770,7 +774,7 @@
+-                let text_node_id = doc.create_text_node(&text);
+-                doc.nodes[text_node_id].parent = Some(new_node_id);
+-                doc.nodes[new_node_id].children.push(text_node_id);
+-            }
++            let text = doc.pseudo_text(node_id, idx, pe_style);
++            fill_pseudo_element(doc, new_node_id, text.as_deref(), pe_style);
+ 
+             doc.nodes[new_node_id].record_out_of_flow(pe_style);
+             let mut element_data = StyloElementData::default();
+@@ -770,34 +775,17 @@
              // the style-pointer comparison below, as the pseudo-element's style may
              // already have been updated by `sync_pseudo_element_styles` during the
              // style traversal without the text having been updated.
 -            let new_text = pe_content_text(&pe_style);
+-            let existing_text_node_id = doc.nodes[pe_node_id]
+-                .children
+-                .first()
+-                .copied()
+-                .filter(|&child_id| doc.nodes[child_id].is_text_node());
+-            match (existing_text_node_id, new_text) {
+-                (Some(text_node_id), Some(new_text)) => {
+-                    let text_data = doc.nodes[text_node_id].text_data_mut().unwrap();
+-                    if text_data.content != new_text {
+-                        text_data.content = new_text;
+-                        doc.nodes[node_id].insert_damage(ALL_DAMAGE);
+-                    }
 +            let new_text = doc.pseudo_text(node_id, idx, &pe_style);
-             let existing_text_node_id = doc.nodes[pe_node_id]
-                 .children
-                 .first()
-@@ -931,6 +935,8 @@
++            if new_text != pseudo_element_text(doc, pe_node_id) {
++                for child_id in std::mem::take(&mut doc.nodes[pe_node_id].children) {
++                    doc.remove_node_from_tree(child_id);
+                 }
+-                (None, Some(new_text)) => {
+-                    let text_node_id = doc.create_text_node(&new_text);
+-                    doc.nodes[text_node_id].parent = Some(pe_node_id);
+-                    doc.nodes[pe_node_id].children.push(text_node_id);
+-                    doc.nodes[node_id].insert_damage(ALL_DAMAGE);
++                fill_pseudo_element(doc, pe_node_id, new_text.as_deref(), &pe_style);
++                doc.nodes[node_id].insert_damage(ALL_DAMAGE);
++            } else {
++                for child_id in doc.nodes[pe_node_id].children.clone() {
++                    style_content_image(doc, child_id, &pe_style);
+                 }
+-                (Some(text_node_id), None) => {
+-                    doc.nodes[pe_node_id]
+-                        .children
+-                        .retain(|&child_id| child_id != text_node_id);
+-                    doc.remove_node_from_tree(text_node_id);
+-                    doc.nodes[node_id].insert_damage(ALL_DAMAGE);
+-                }
+-                (None, None) => {}
+             }
+ 
+             doc.nodes[pe_node_id].record_out_of_flow(&pe_style);
+@@ -817,6 +805,83 @@
+     }
+ }
+ 
++/// What [`BaseDocument::pseudo_text`] gave for the children that a pseudo-element has now.
++fn pseudo_element_text(doc: &BaseDocument, pe_node_id: NodeId) -> Option<String> {
++    let children = &doc.nodes[pe_node_id].children;
++    let mut text = String::new();
++    for &child_id in children {
++        match &doc.nodes[child_id].data {
++            NodeData::Text(data) => text.push_str(&data.content),
++            data => {
++                let url = data.downcast_element().and_then(|el| el.attr(local_name!("src")));
++                text.extend([IMAGE_MARK]);
++                text.push_str(url.unwrap_or_default());
++                text.extend([IMAGE_MARK]);
++            }
++        }
++    }
++    (!children.is_empty()).then_some(text)
++}
++
++/// Give a pseudo-element without children its text and images.
++fn fill_pseudo_element(
++    doc: &mut BaseDocument,
++    pe_node_id: NodeId,
++    text: Option<&str>,
++    pe_style: &ServoArc<ComputedValues>,
++) {
++    let Some(text) = text else { return };
++    let has_images = text.contains(IMAGE_MARK);
++    for (index, part) in text.split(IMAGE_MARK).enumerate() {
++        if part.is_empty() && has_images {
++            continue;
++        }
++        let is_image = index % 2 == 1;
++        let child_id = if is_image {
++            let src = Attribute { name: qual_name!("src"), value: part.into() };
++            doc.create_node(NodeData::Element(Box::new(ElementData::new(
++                qual_name!("img", html),
++                vec![src],
++            ))))
++        } else {
++            doc.create_text_node(part)
++        };
++        doc.nodes[child_id].parent = Some(pe_node_id);
++        doc.nodes[pe_node_id].children.push(child_id);
++        if is_image {
++            doc.nodes[child_id].flags.insert(NodeFlags::IS_IN_DOCUMENT);
++            style_content_image(doc, child_id, pe_style);
++            if let Some(image) = doc.image_cache.get(part).cloned() {
++                doc.nodes[child_id].element_data_mut().unwrap().special_data =
++                    SpecialElementData::Image(Box::new(image));
++            } else if let Some(url) = doc.resolve_url(part) {
++                doc.fetch_image(url, child_id, ImageType::Image);
++            }
++        }
++    }
++}
++
++/// An image in `content` is an inline box that inherits from the pseudo-element.
++fn style_content_image(
++    doc: &mut BaseDocument,
++    node_id: NodeId,
++    pe_style: &ServoArc<ComputedValues>,
++) {
++    if doc.nodes[node_id].element_data().is_none() {
++        return;
++    }
++    let style = {
++        let guard = doc.guard.read();
++        let none = ServoArc::new(doc.guard.wrap(PropertyDeclarationBlock::new()));
++        let guards = StylesheetGuards::same(&guard);
++        doc.stylist.compute_for_declarations::<BlitzNode>(&guards, pe_style, none)
++    };
++    let mut data = StyloElementData { damage: ALL_DAMAGE, ..Default::default() };
++    data.styles.primary = Some(style);
++    data.set_restyled();
++    *doc.nodes[node_id].stylo_element_data_mut().ensure_init_mut() = data;
++}
++
+ /// Whether the `display: contents` node `node_id` holds in-flow inline content and nothing
+ /// block-level, looking through nested `display: contents` children and pseudo-elements.
+ fn contents_holds_only_inlines(doc: &BaseDocument, node_id: NodeId) -> bool {
+@@ -931,6 +996,8 @@
          node.attr(local_name!("value")).unwrap_or("").to_string()
      };
      let is_focussed = node.is_focussed();
@@ -518,7 +693,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/construct.rs b/src/layout/construc
      let element = &mut node.data.downcast_element_mut().unwrap();
      if !matches!(element.special_data, SpecialElementData::TextInput(_)) {
          let mut text_input_data = TextInputData::new(is_multiline);
-@@ -950,10 +956,67 @@
+@@ -950,10 +1017,67 @@
          unreachable!();
      };
  
@@ -586,7 +761,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/construct.rs b/src/layout/construc
      let styles = editor.edit_styles();
      styles.retain(|_| false);
      styles.insert(StyleProperty::FontFamily(parley_style.font_family));
-@@ -973,19 +1036,6 @@
+@@ -973,19 +1097,6 @@
          parley_style.white_space_collapse,
      ));
      styles.insert(StyleProperty::Brush(parley_style.brush));
@@ -609,7 +784,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/construct.rs b/src/layout/construc
 diff -ruN -x .cargo-ok -x *.orig a/src/layout/counters.rs b/src/layout/counters.rs
 --- a/src/layout/counters.rs
 +++ b/src/layout/counters.rs
-@@ -0,0 +1,326 @@
+@@ -0,0 +1,338 @@
 +//! CSS counters and the text of `content`.
 +//!
 +//! The value of a counter depends on every element before it, so one pass over the document
@@ -620,7 +795,9 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/counters.rs b/src/layout/counters.
 +use markup5ever::local_name;
 +use style::counter_style::{CounterStyle, Symbol};
 +use style::properties::ComputedValues;
++use style::url::ComputedUrl;
 +use style::values::generics::counters::{Content, ContentItem};
++use style::values::generics::image::Image;
 +use style::values::specified::list::Quotes;
 +
 +use crate::BaseDocument;
@@ -734,7 +911,11 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/counters.rs b/src/layout/counters.
 +        .count()
 +}
 +
-+/// The text of a pseudo-element, or `None` when its content has none. Images are skipped.
++/// Stands before and after the address of an image in the text of a pseudo-element.
++pub(crate) const IMAGE_MARK: char = '\u{1}';
++
++/// The text of a pseudo-element, with its images as marked addresses, or `None` when its
++/// content has neither.
 +fn content_text(
 +    doc: &BaseDocument,
 +    node_id: NodeId,
@@ -750,6 +931,12 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/counters.rs b/src/layout/counters.
 +    for item in &content.items[..content.alt_start] {
 +        has_text |= !matches!(item, ContentItem::Image(_));
 +        match item {
++            ContentItem::Image(Image::Url(ComputedUrl::Valid(url))) => {
++                has_text = true;
++                text.extend([IMAGE_MARK]);
++                text.push_str(url.as_str());
++                text.extend([IMAGE_MARK]);
++            }
 +            ContentItem::String(part) => text.push_str(part),
 +            ContentItem::Counter(name, style) => {
 +                let value = counter(&name.0).last().copied().unwrap_or(0);

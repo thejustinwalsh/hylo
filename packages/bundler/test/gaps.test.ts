@@ -98,7 +98,7 @@ it("popovers and dialogs are not reported", () => {
   expect(found(scriptGaps(script, "main.ts"))).toEqual([]);
 });
 
-it("an image in content is reported, and text is not", () => {
-  const css = ".a::before { content: url(a.png) }\n.b::before { content: 'x' counter(n) }";
-  expect(found(sourceGaps("ui.css", css))).toEqual(["1:14 an image in content"]);
+it("an image in content is reported where it would replace an element", () => {
+  const css = ".a { content: url(a.png) }\n.b::before { content: url(a.png) 'x' }";
+  expect(found(sourceGaps("ui.css", css))).toEqual(["1:6 an image in content"]);
 });

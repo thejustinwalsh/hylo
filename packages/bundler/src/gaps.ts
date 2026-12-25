@@ -96,12 +96,6 @@ const declarations: readonly (readonly [RegExp, RegExp, string, string])[] = [
     "The text stays horizontal. Rotate the element.",
   ],
   [
-    /^(-webkit-)?mask(-image)?$/,
-    /\burl\(/,
-    "a mask from an image file",
-    "The element disappears. Use a gradient mask or clip-path.",
-  ],
-  [
     /^(-webkit-)?(backdrop-)?filter$/,
     /\burl\(/,
     "a filter from an SVG",
@@ -118,12 +112,6 @@ const declarations: readonly (readonly [RegExp, RegExp, string, string])[] = [
     /\bimage-set\(/,
     "image-set()",
     "The image is not drawn. Use url().",
-  ],
-  [
-    /^content$/,
-    /\burl\(/,
-    "an image in content",
-    "The image is not drawn. Use a background with a size.",
   ],
   [
     /^cursor$/,
@@ -164,6 +152,9 @@ export function cssGaps(css: string, place: Place | string): Gap[] {
       const name = node.prop.toLowerCase();
       for (const [property, value, feature, advice] of declarations)
         if (property.test(name) && value.test(node.value)) report(line, column, feature, advice);
+      const { selector = "" } = node.parent as Partial<postcss.Rule>;
+      if (name === "content" && /\burl\(/.test(node.value) && !/:(before|after)\b/i.test(selector))
+        report(line, column, "an image in content", replaced);
     } else if (node.type === "rule") {
       for (const [, name] of node.selector.matchAll(/::?(first-letter|first-line|marker)\b/gi))
         report(line, column, "::" + name!.toLowerCase(), pseudoElements[name!.toLowerCase()]!);
@@ -173,6 +164,7 @@ export function cssGaps(css: string, place: Place | string): Gap[] {
   return gaps;
 }
 
+const replaced = "The element shows its own content. Use an img element, or ::before.";
 const notDrawn = "The app does not draw it.";
 const elements: Record<string, string> = {
   video: notDrawn + " Use an image, or draw the scene in the canvas.",
