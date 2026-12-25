@@ -50,6 +50,12 @@ export const cases = Object.entries({
   "point below a scroll box": [
     run("const { left, bottom } = $('menu').getBoundingClientRect(); return document.elementFromPoint(left + 5, bottom + 20)?.id ?? ''"),
   ],
+  "neither on nor off": [
+    run("$('box').indeterminate = true; return [$('box').indeterminate, $('box').checked]"),
+    click("box"),
+    run("return [$('box').indeterminate, $('box').checked]"),
+    run("$('box').indeterminate = true; $('box').addEventListener('click', (e) => e.preventDefault()); $('box').click(); return [$('box').indeterminate, $('box').checked]"),
+  ],
   "read a meter": [run("const m = $('gauge'); return [m.value, m.min, m.max, m.low, m.high, m.optimum]")],
   "open and close details": [
     click("head"),

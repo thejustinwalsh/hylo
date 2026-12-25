@@ -46,6 +46,7 @@ const parts = `
   background: var(--hylo-value); top: var(--hylo-top); left: calc(100% * var(--hylo-ratio));
   translate: calc(-100% * var(--hylo-ratio)) var(--hylo-shift);
 }
+input:is([type=checkbox i], [type=radio i]) { caret-color: var(--hylo-accent, auto) !important }
 :where(meter) {
   --hylo-gauge: #efefef; --hylo-edge: 1px; --hylo-round: 99px;
   --hylo-good: #107c10; --hylo-fair: #ffb900; --hylo-poor: #d83b01; --hylo-level: var(--hylo-good);
@@ -163,6 +164,10 @@ export function transformNativeCss(css) {
     if (others.length) rule.selectors = others;
     else rule.remove();
     options++;
+  });
+  // The style engine never matches this one. The page's `indeterminate` property sets the attribute.
+  root.walkRules(/:indeterminate\b/i, (rule) => {
+    rule.selector = rule.selector.replace(/:indeterminate\b/gi, ":is([hylo-indeterminate], progress:not([value]))");
   });
   let styled = 0;
   root.walkRules((rule) => {
