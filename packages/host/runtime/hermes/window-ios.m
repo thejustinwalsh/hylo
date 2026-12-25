@@ -77,6 +77,32 @@ static CGFloat shift(UIWindow *native) {
   return MAX(0, MIN(over, keyboard));
 }
 static id nothing(id self, SEL name) { return nil; }
+/** SDL sends a hardware Backspace as a key, and then once more for each character that it took
+ *  from the hidden field. The page has done what the key means, so that change sends nothing.
+ *  While the key is held, each later change is one more Backspace. */
+static void (*text_changed)(id, SEL, NSNotification *);
+static _Atomic int pressed; // Backspaces whose change of the hidden field is still to come.
+static _Atomic uint64_t pressed_at;
+static bool changing;
+static bool SDLCALL watch_backspace(void *data, SDL_Event *event) {
+  (void)data;
+  if (event->type == SDL_EVENT_KEY_DOWN && event->key.scancode == SDL_SCANCODE_BACKSPACE && !changing)
+    pressed++, pressed_at = SDL_GetTicks();
+  return true;
+}
+static void text_did_change(id self, SEL name, NSNotification *event) {
+  UITextField *hidden = [self valueForKey:@"textField"];
+  if (SDL_GetTicks() - pressed_at > 1000) pressed = 0; // It changed nothing.
+  if (pressed && !hidden.markedTextRange) {
+    pressed--;
+    NSString *before = [self valueForKey:@"committedText"];
+    [self setValue:[before commonPrefixWithString:hidden.text options:NSLiteralSearch]
+            forKey:@"committedText"];
+  }
+  changing = true;
+  text_changed(self, name, event);
+  changing = false;
+}
 static void follow_keyboard(SDL_Window *window, void *metal) {
   static bool follows;
   if (follows) return;
@@ -85,6 +111,10 @@ static void follow_keyboard(SDL_Window *window, void *metal) {
   // gesture, and SDL would send that as Backspace keys, which delete text that was there before.
   Class hidden = NSClassFromString(@"SDLUITextField");
   if (hidden) class_replaceMethod(hidden, @selector(undoManager), (IMP)nothing, "@@:");
+  Method changed = class_getInstanceMethod(object_getClass(of(window).rootViewController),
+                                           NSSelectorFromString(@"textFieldTextDidChange:"));
+  if (changed && SDL_AddEventWatch(watch_backspace, NULL))
+    text_changed = (void *)method_setImplementation(changed, (IMP)text_did_change);
   // SDL's observer is older, so it has set the view's frame when this one runs.
   [NSNotificationCenter.defaultCenter
       addObserverForName:UIKeyboardWillChangeFrameNotification
@@ -191,6 +221,22 @@ void hylo_phone_watch_display(void) {
   thread.name = @"Hylo display link";
   thread.qualityOfService = NSQualityOfServiceUserInteractive;
   [thread start];
+}
+
+/** SDL gives iOS a hidden text field of 64 spaces, so that there is always something to delete,
+ *  and what was typed after them stays there when the page goes to another field. iOS then takes
+ *  that text for the start of the new word. Here the page's own text goes after the spaces. */
+void hylo_phone_set_text_before(SDL_Window *window, const char *text) {
+  UIViewController *controller = of(window).rootViewController;
+  SEL reset = NSSelectorFromString(@"resetTextState");
+  if (![controller respondsToSelector:reset]) return;
+  UITextField *hidden = [controller valueForKey:@"textField"];
+  NSString *all = [[@"" stringByPaddingToLength:64 withString:@" " startingAtIndex:0]
+      stringByAppendingString:@(text) ?: @""];
+  // While an input method composes, its text is only in the hidden field.
+  if (hidden.markedTextRange || [hidden.text isEqualToString:all]) return;
+  [controller setValue:all forKey:@"obligateForBackspace"];
+  ((void (*)(id, SEL))[controller methodForSelector:reset])(controller, reset);
 }
 
 /** SDL_OpenURL first asks whether an app can open it, and iOS answers that only for the schemes

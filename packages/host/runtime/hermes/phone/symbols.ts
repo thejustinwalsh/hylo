@@ -14,6 +14,7 @@ export const phoneSymbols = {
   hylo_phone_open_url: { args: ["ptr"], returns: "i32" },
   hylo_phone_audio: { args: [], returns: "void" },
   hylo_phone_next_touch: { args: ["ptr"], returns: "i32" },
+  hylo_phone_text_before: { args: ["ptr"], returns: "void" },
   hylo_phone_text_type: { args: ["u32", "bool"], returns: "void" },
   hylo_phone_types: { args: [], returns: "i32" },
 } as const satisfies Symbols;

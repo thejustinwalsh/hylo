@@ -6,6 +6,16 @@ import { type Input, orderTyped } from "./order-typed.ts";
 
 const kinds: Record<string, number> = { email: 1, password: 2, number: 3, tel: 3 };
 
+const encoder = new TextEncoder();
+
+/** The line before the caret. The keyboard's corrections and suggestions need it. */
+function before(document: DomDocument): string {
+  const field = document.activeElement;
+  if (field.type === "password" || typeof field.value !== "string") return "";
+  const text = field.value.slice(0, field.selectionStart ?? undefined);
+  return text.slice(text.lastIndexOf("\n") + 1).slice(-200);
+}
+
 export function openKeyboard(window: NativeWindow, document: DomDocument): void {
   const { keys, setTextInput } = window;
   let held: Input[] = [];
@@ -31,6 +41,8 @@ export function openKeyboard(window: NativeWindow, document: DomDocument): void 
       phone.hylo_phone_text_type(kind, field.localName === "textarea");
     }
     setTextInput.call(window, area);
+    // `held` has text that the page does not have yet.
+    if (area && !held.length) phone.hylo_phone_text_before(encoder.encode(before(document) + "\0"));
   };
   // The player closed the keyboard, and taps the field again.
   on("tap", () => {
