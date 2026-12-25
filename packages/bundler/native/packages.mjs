@@ -56,6 +56,8 @@ export function generate() {
   const { ubrowser: _, ...dependencies } = JSON.parse(
     readFileSync(join(repository, "packages/host/package.json"), "utf8"),
   ).dependencies;
+  // The bundler's own: hermes-syntax.ts uses it for the scripts of phone apps.
+  Object.assign(dependencies, { esbuild: "0.27.7" });
   files.set(mainPath, json({ ...main, dependencies, optionalDependencies: optional }));
   // The main package and the platform packages always have the same version.
   const changesets = join(repository, ".changeset/config.json");

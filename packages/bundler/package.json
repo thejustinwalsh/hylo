@@ -41,6 +41,7 @@
     "postpack": "node native/stage.mjs --clean"
   },
   "dependencies": {
+    "esbuild": "0.27.7",
     "node-web-audio-api": "2.3.0",
     "playwright-core": "1.66.1",
     "postcss": "8.5.35",

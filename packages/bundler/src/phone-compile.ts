@@ -19,7 +19,10 @@ const specifier = (path: string) => {
   return JSON.stringify(from.startsWith(".") ? from : "./" + from);
 };
 
-for (const file of options.code) writeFileSync(file, webScript(readFileSync(file, "utf8")));
+// webScript puts a longer text there, and then the page's source map would be wrong.
+const sameLength = (code: string) => code.replace(/\btypeof process\b/g, "typeof void 0 ");
+for (const file of options.code)
+  writeFileSync(file, webScript(sameLength(readFileSync(file, "utf8"))));
 const { html, scripts, title: own } = inlinePage(page);
 const title = options.title ?? own;
 const packages = {

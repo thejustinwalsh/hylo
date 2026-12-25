@@ -1,6 +1,7 @@
 // Resolves `window.x` and `self.x` to `globalThis.x` at build time. In a page
 // they are the same object. In a native build `window` holds only the browser
 // APIs, so that Bun can see which runtime APIs a program uses and drop the rest.
+import type { Edit } from "./source-maps.ts";
 import ts from "typescript";
 
 export interface DynamicAccess {
@@ -13,6 +14,8 @@ export interface WindowAccess {
   readonly names: readonly string[];
   /** `window[name]` with a name that is only known at run time. */
   readonly dynamic: readonly DynamicAccess[];
+  /** What changed in the code, in its order. */
+  readonly edits: readonly Edit[];
 }
 
 /** The window, or what a worker has in its place. See packages/host/workers/scope.ts. */
@@ -86,7 +89,7 @@ function patternNames(pattern: ts.Node): string[] | undefined {
 }
 
 export function resolveWindowAccess(code: string, fileName = "module.js"): WindowAccess {
-  if (!/\b(?:window|self)\b/.test(code)) return { code, names: [], dynamic: [] };
+  if (!/\b(?:window|self)\b/.test(code)) return { code, names: [], dynamic: [], edits: [] };
   const { source, checker } = bind(code, fileName);
   // In a script, TypeScript also takes `window.x = 1` as a declaration of `x`.
   const isLocal = (name: string, at: ts.Node): boolean =>
@@ -105,7 +108,7 @@ export function resolveWindowAccess(code: string, fileName = "module.js"): Windo
       );
   const names = new Set<string>();
   const dynamic: DynamicAccess[] = [];
-  const edits: { start: number; end: number; text: string }[] = [];
+  const edits: Edit[] = [];
 
   const visit = (node: ts.Node): void => {
     if (ts.isIdentifier(node) && ALIASES.has(node.text) && isGlobalRead(node)) resolve(node);
@@ -184,5 +187,5 @@ export function resolveWindowAccess(code: string, fileName = "module.js"): Windo
     result += code.slice(from, start) + text;
     from = end;
   }
-  return { code: result + code.slice(from), names: [...names].sort(), dynamic };
+  return { code: result + code.slice(from), names: [...names].sort(), dynamic, edits };
 }

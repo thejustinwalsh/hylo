@@ -67,13 +67,13 @@ const functionsOf = (file: string) => {
 };
 const app = functionsOf(join(folder!, `${program}-unit`, "app.c"));
 const externs = functionsOf(join(folder!, "externs.c"));
-// The bundle starts after the setup's lines and "(async function () {".
+// The script starts after the setup's lines, with "(async function () {".
 const lines = readFileSync(script!, "utf8").split("\n");
-const before = lines.findIndex((line) => line === "(async function () {") + 1;
+const before = lines.findIndex((line) => line === "(async function () {");
 const outer = new TraceMap(readFileSync(bundleMap!, "utf8"));
 const inner = new TraceMap(readFileSync(pageMap!, "utf8"));
 const sourceOf = ([line, column]: [number, number]): string => {
-  if (line <= before) return "the start";
+  if (line <= before + 1) return "the start";
   const one = originalPositionFor(outer, { line: line - before, column: column - 1, bias: 1 });
   const first = one.source
     ? one

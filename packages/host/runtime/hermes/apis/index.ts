@@ -11,6 +11,7 @@ import * as events from "./events.ts";
 import { fetch, Headers, Request, Response } from "./fetch.ts";
 import { FormData } from "./form-data.ts";
 import { createImageBitmap, Image } from "./images.ts";
+import "./language.ts";
 import { missing } from "./missing.ts";
 import { toLocaleString } from "./numbers.ts";
 import { reportRejection, reportUncaught } from "./report.ts";

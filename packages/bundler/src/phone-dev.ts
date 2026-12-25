@@ -11,6 +11,7 @@ import { readableTrace, takeMap } from "./dev-trace.ts";
 import type { DevApp } from "./dev.ts";
 import { servePage } from "./dev-page.ts";
 import type { AppOptions } from "./mac-app.ts";
+import { lowerForHermes } from "./hermes-syntax.ts";
 import { openInspector } from "./dev-inspector.ts";
 import { hostFolder } from "./native-app.ts";
 import { buildDevApp } from "./phone-app.ts";
@@ -304,6 +305,8 @@ export async function openPhoneApp(options: PhoneDevOptions): Promise<DevApp> {
           const { code, map } = takeMap(await site.load(path as string));
           const made = await transform(code, path as string, map);
           if (!made) throw new Error(`Vite has no module for ${path as string}`);
+          const lowered = lowerForHermes(made.code, made.map);
+          if (lowered) Object.assign(made, lowered);
           if (made.map) maps.set(path as string, made.map);
           // The app asks for these right away.
           const imports = (made.deps ?? []).map((name) => "\n//hylo-import " + name).join("");

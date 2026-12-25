@@ -21,7 +21,9 @@ import { fileURLToPath } from "node:url";
 import { appId, appVersion, NO_ICON, phoneIcon } from "./app-info.ts";
 import { certificateOf, checkProfile, entitlementsOf, readProfile } from "./ios-profile.ts";
 import { hostFolder } from "./native-app.ts";
+import { lowerForHermes, readableSyntaxError } from "./hermes-syntax.ts";
 import { plist, type AppOptions, type PlistValue } from "./mac-app.ts";
+import { follow, followMap, mapsBy } from "./source-maps.ts";
 import { NO_NDK, phoneTools, type PhoneTarget, type PhoneTools } from "./phone-tools.ts";
 import type { Recording } from "./recordings.ts";
 import { stageWorkers, writeAddresses } from "./worker-stage.ts";
@@ -171,6 +173,57 @@ const run = (command: string, args: readonly string[], env: NodeJS.ProcessEnv = 
   return stdout;
 };
 
+/** Follows the places in the scripts for Hermes to the page's source files. */
+function sourcesOf(root: string, dist: string, scripts: string, kit: string) {
+  const mapOf = mapsBy((file) => {
+    if (!existsSync(file + ".map")) return;
+    const map = JSON.parse(readFileSync(file + ".map", "utf8")) as { sources: string[] };
+    const sources = map.sources.map((source) => {
+      const near = resolve(dirname(file), source);
+      // Bun names the files from the folder that it runs in.
+      return existsSync(near) || !existsSync(source) ? near : resolve(source);
+    });
+    return { ...map, sources };
+  });
+  const nameOf = (file: string) => {
+    for (const [folder, name] of [
+      [dist, ""],
+      [scripts, "hylo/"],
+      [kit, "hylo/"],
+      [dirname(hostFolder), "hylo/"],
+      [root, ""],
+    ] as const)
+      if (file.startsWith(folder + "/")) return name + file.slice(folder.length + 1);
+    return file.replace(/^.*\/node_modules\//, "node_modules/");
+  };
+  return { mapOf, nameOf, built: (file: string) => file.startsWith(dist + "/") };
+}
+type Sources = ReturnType<typeof sourcesOf>;
+
+/** Runs one of Hermes' compilers on a script. An error names the place in the page. */
+function compileScript(
+  compiler: string,
+  script: string,
+  args: readonly string[],
+  { mapOf, nameOf, built }: Sources,
+): void {
+  try {
+    run(compiler, args);
+  } catch (error) {
+    const find = (line: number, column: number) => {
+      const place = follow({ file: script, line: line - 1, column: column - 1 }, mapOf);
+      return {
+        place: `${nameOf(place.file)}:${place.line + 1}:${place.column + 1}`,
+        built: built(place.file),
+      };
+    };
+    throw new Error(
+      readableSyntaxError((error as Error).message, readFileSync(script, "utf8"), find),
+      { cause: error },
+    );
+  }
+}
+
 const threads = (path: string) => join(hostFolder, "workers/hermes", path);
 
 export interface PhoneBuild extends PhoneOptions {
@@ -282,6 +335,15 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
       .split("\n")
       .at(-1)!,
   ) as PhoneScripts;
+  // Hermes' compilers name places in these scripts, which the author has never seen.
+  for (const name of ["app", ...names]) {
+    const file = join(scripts, name + ".js");
+    const map = JSON.parse(readFileSync(file + ".map", "utf8")) as object;
+    const lowered = lowerForHermes(readFileSync(file, "utf8"), map);
+    if (!lowered) continue;
+    writeFileSync(file, lowered.code);
+    writeFileSync(file + ".map", JSON.stringify(lowered.map));
+  }
   if (page.warning && !build.safeArea) notes.push("warning: " + page.warning);
 
   if (!debug && !build.live && code.some((file) => makesCode(readFileSync(file, "utf8"))))
@@ -304,28 +366,33 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
   // The program.
   const symbols = join(out, "symbols");
   mkdirSync(symbols, { recursive: true });
+  const sources = sourcesOf(resolve(root), dist, scripts, kit.folder);
   const bytecode = (script: string, file: string, worker: boolean) => {
-    const map = join(scripts, script + ".js.map");
-    run(join(kit.folder, "bin/hermesc"), [
+    const source = join(scripts, script + ".js");
+    const args = [
       "-w",
       ...(debug ? ["-Og", "-g"] : ["-O"]),
       "-Xes6-block-scoping",
       ...(worker ? ["-emit-async-break-check"] : []),
       "-emit-binary",
       "-output-source-map",
-      ...(existsSync(map) ? ["-source-map=" + map] : []),
       "-out",
       file,
-      join(scripts, script + ".js"),
-    ]);
-    // Not in the app: it has the game's source.
-    if (existsSync(file + ".map"))
-      renameSync(file + ".map", join(symbols, basename(file) + ".map"));
+      source,
+    ];
+    compileScript(join(kit.folder, "bin/hermesc"), source, args, sources);
+    // Not in the app: it has the names of the game's files.
+    const map = JSON.parse(readFileSync(file + ".map", "utf8")) as object;
+    rmSync(file + ".map");
+    writeFileSync(
+      join(symbols, basename(file) + ".map"),
+      JSON.stringify(followMap(map, sources.mapOf, sources.nameOf)),
+    );
   };
   let program: string;
   if (machineCode || page.wasm.length) {
     if (!tools.cc) throw new Error(NO_NDK);
-    program = link(build, scripts, names, page.wasm, machineCode);
+    program = link(build, scripts, names, page.wasm, machineCode, sources);
   } else program = join(kit.folder, "program", target === "ios" ? "HyloApp" : "libmain.so");
   const unwanted = debug || build.live ? [] : partsOfDev(readFileSync(program));
   if (unwanted.length) throw new Error(`This release would contain ${unwanted.join(" and ")}`);
@@ -429,6 +496,7 @@ function link(
   workers: readonly string[],
   wasm: PhoneScripts["wasm"],
   machineCode: boolean,
+  sources: Sources,
 ): string {
   const { kit } = tools;
   const [cc, ...system] = tools.cc!;
@@ -449,16 +517,18 @@ function link(
   };
   const unit = (script: string, exported: string) => {
     const source = join(scripts, script + ".c");
-    run(join(kit.folder, "bin/shermes"), [
+    const from = join(scripts, script + ".js");
+    const args = [
       "-w",
       "-O",
       "-Xes6-block-scoping",
       "-emit-c",
       "-exported-unit=" + exported,
-      join(scripts, script + ".js"),
+      from,
       "-o",
       source,
-    ]);
+    ];
+    compileScript(join(kit.folder, "bin/shermes"), from, args, sources);
     return source;
   };
   const objects: string[] = [];
