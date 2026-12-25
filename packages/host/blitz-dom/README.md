@@ -26,8 +26,12 @@ Blitz handles the input: it finds the target of a click or a key, types, selects
 
 Blitz has no top layer. An open modal `<dialog>` gets a `z-index` above the page, and `dialog.ts` puts an element after it as its backdrop.
 
+`element.animate()` writes `@keyframes` and an `animation` into a style element for Blitz to play. `animate.ts` keeps the time, the state and the events. `getAnimations()` lists only these, not the animations of the page's CSS.
+
 ## Limits
 
+- `element.animate()` ignores `composite`, and with an `iterationStart` a delay shows the first picture early.
+- Blitz starts no CSS animation that comes after a running one in the same `animation` list. Put the new one first.
 - A modal dialog inside an element with a transform, a filter, opacity or a `z-index` of its own stays in that element's layer.
 - An input method shows its unfinished text in its own window, not in the text field.
 - `scrollTo` and `scrollIntoView` always scroll at once.
