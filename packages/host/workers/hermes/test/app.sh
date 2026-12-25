@@ -1,11 +1,11 @@
 #!/bin/bash
-# app.sh <game> <name>: a game's page, with its workers, as a program without a
-# window. build.sh says what it needs. Run it with HYLO_FILES=<out>/page/.
+# app.sh <game> <name> [macos|ios-sim|android]: a game's page, with its workers, as a program
+# without a window. build.sh says what it needs. Run it with HYLO_FILES=<out>/page/.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../../.." && pwd)
 out="$root/.reports/hermes-workers/$2"
-rm -rf "$out"
+rm -rf "$out/page"
 mkdir -p "$out"
 node "$here/../stage.ts" "$1" "$out" | sed -n '/^worker-/p' >"$out/workers"
 {
@@ -16,4 +16,4 @@ node "$here/../stage.ts" "$1" "$out" | sed -n '/^worker-/p' >"$out/workers"
 } | sed "s|\"\.\./|\"$here/../|" >"$out/page-entry.ts"
 workers=()
 while read -r name; do [ -z "$name" ] || workers+=("$out/$name.ts"); done <"$out/workers"
-HYLO_WASM=$(find "$out/page" -name "*.wasm") exec "$here/build.sh" macos "$2" "$out/page-entry.ts" ${workers[@]+"${workers[@]}"}
+HYLO_WASM=$(find "$out/page" -name "*.wasm") exec "$here/build.sh" "${3:-macos}" "$2" "$out/page-entry.ts" ${workers[@]+"${workers[@]}"}

@@ -5,9 +5,9 @@
 // makes the browser's classes from this.
 //
 // This file takes the place of native.cpp in an app that has workers, because it needs
-// install(), loop() and readFile(), which are private to that one. build.sh makes the copy
-// that is included here, with three calls back to this file.
-#include "native-with-workers.cpp"
+// Preset, loop() and readFile(), which are private to that one.
+#define HYLO_WORKERS
+#include "../../runtime/hermes/native.cpp"
 #include "poll.h"
 #include <pthread.h>
 #include <atomic>
@@ -64,6 +64,9 @@ struct Thread {
 
 // One lock for all of it. No JavaScript, no copy and no free runs under it.
 std::mutex lock;
+/** The app is in the background. A worker ends its task, and then sleeps until the return. */
+bool paused = false;
+std::condition_variable resumed;
 std::condition_variable threadEnded;
 int running = 0;
 thread_local std::shared_ptr<Thread> self;
@@ -97,14 +100,12 @@ void end(Thread &thread) {
   for (auto &[id, child] : thread.children) end(*child);
   thread.children.clear();
   thread.woken.notify_all();
+  resumed.notify_all();
 }
 
-void installWorkers(Runtime &rt);
-
 void run(Thread &thread) {
-  auto runtime = facebook::hermes::makeHermesRuntime(
-      ::hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).withES6BlockScoping(true).build());
-  Runtime &rt = *runtime;
+  Preset preset(runtimeConfig().build());
+  Runtime &rt = *preset.runtime;
   auto *hermes = jsi::castInterface<facebook::hermes::IHermes>(&rt);
   {
     std::lock_guard guard(lock);
@@ -112,9 +113,7 @@ void run(Thread &thread) {
     thread.runtime = &rt;
   }
   try {
-    hylo_install_vm(hermes->getVMRuntimeUnsafe());
-    install(rt);
-    installWorkers(rt);
+    preset.setUp(nullptr);
     auto *unit = hylo_worker_units;
     while (unit->name && thread.module != unit->name) ++unit;
     if (unit->name) hermes->evaluateSHUnit(unit->unit);
@@ -259,6 +258,7 @@ void installWorkers(Runtime &rt) {
     std::unique_lock guard(lock);
     self->woken.wait_for(guard, std::chrono::duration<double, std::milli>(args[0].asNumber()),
                          [] { return self->ended || !self->ready.empty(); });
+    resumed.wait(guard, [] { return !paused || !self->parentPort || self->ended; });
     return Value(!self->ended);
   });
   // Whether a message can still arrive: from a worker, or at a port whose other end lives.
@@ -300,6 +300,13 @@ void installWorkers(Runtime &rt) {
       throw jsi::JSError(rt, "The system has no thread for a worker");
     }
     return Value(rt, jsi::Array::createWithElements(rt, id, port));
+  });
+  // Stops the timers and the messages of all workers, or lets them go on.
+  add(rt, native, "pause", 1, [](Runtime &, const Value *args, size_t) {
+    std::lock_guard guard(lock);
+    paused = args[0].getBool();
+    resumed.notify_all();
+    return Value();
   });
   add(rt, native, "terminate", 1, [](Runtime &, const Value *args, size_t) {
     std::shared_ptr<Thread> child;

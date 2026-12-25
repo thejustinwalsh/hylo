@@ -12,6 +12,9 @@
 # in place of .reports/hermes-apis.
 # HYLO_WASM are WebAssembly files that become machine code in the program (wasm-build.ts).
 # wasm-find.ts finds those of a page.
+# HYLO_WORKERS are the modules of the page's workers, such as those that workers/hermes/stage.ts
+# writes. Each one becomes a static unit in <name>-workers, or bytecode with HYLO_WORKERS_BYTECODE=1.
+# The app finds that beside its other files. workers.cpp then takes the place of native.cpp.
 # HYLO_NO_GPU=1 links WebGPU functions that do nothing (profile/no-gpu.c), in place of wgpu-native.
 # HYLO_ONE_WGPU=1 links the library of ../../one-wgpu, where Blitz paints on the game's device,
 # in place of wgpu-native and Blitz. one-wgpu/build-static.sh made it in .reports/one-wgpu/<target>.
@@ -73,6 +76,46 @@ else
   fi
   app="$to/$program-unit/app.o${fast:+ $to/fast.o}"
 fi
+native="$here/native.cpp"
+if [ -n "${HYLO_WORKERS:-}" ]; then
+  threads="$root/packages/host/workers/hermes"
+  native="$threads/workers.cpp"
+  own="$to/$program-workers"
+  mkdir -p "$own"
+  declare= entries= number=0
+  for file in $HYLO_WORKERS; do
+    name=$(basename "$file" .ts)
+    printf 'import "%s/ready.ts";\nimport "%s";\n' "$threads" "$file" >"$own/$name-entry.ts"
+    HYLO_FOR=hermes "$bun" "$here/bundle.ts" "$own/$name-entry.ts" "$own/$name.part" "wgpu-bun=$wgpu" \
+      "/platform.ts=$threads/platform.ts" "/report.ts=$threads/report.ts" ${HYLO_BUNDLE:-}
+    # The bundle is an async function. Messages start when it is done.
+    sed '$ s/^})();$/})().then(() => hyloWorkerReady(), hyloWorkerReady);/' "$own/$name.part" >"$own/$name.js"
+    if [ -n "${HYLO_WORKERS_BYTECODE:-}" ]; then
+      "$h/host/hermesc" -w -O -Xes6-block-scoping -emit-async-break-check -emit-binary -out "$own/$name" "$own/$name.js"
+      continue
+    fi
+    made="$cc $flags $(cat "$own/$name.js" "$threads/polls.awk" "$threads/poll.h" | shasum -a 256)"
+    if [ "$(cat "$own/$name.made" 2>/dev/null)" != "$made" ] || [ ! "$own/$name.o" -nt "$library" ]; then
+      rm -f "$own/$name.made"
+      unit "worker$number" "$own/$name.js" "$own"
+      awk -f "$threads/polls.awk" "$own/worker$number.c" >"$own/$name.c"
+      $cc $flags -I"$threads" -fno-strict-aliasing -c "$own/$name.c" -o "$own/$name.o"
+      printf %s "$made" >"$own/$name.made"
+    fi
+    app="$app $own/$name.o"
+    declare="$declare SHUnit *sh_export_worker$number(void);"
+    entries="$entries {\"$name\", sh_export_worker$number},"
+    number=$((number + 1))
+  done
+  cat >"$own/table.cpp" <<END
+#include "native.h"
+extern "C" { $declare }
+struct HyloWorkerUnit { const char *name; HyloUnit unit; };
+extern "C" const HyloWorkerUnit hylo_worker_units[] = {$entries {nullptr, nullptr}};
+END
+  $cxx $flags -std=c++20 -c "$own/table.cpp" -o "$own/table.o"
+  app="$app $own/table.o"
+fi
 window=
 if [ "$1" != macos ]; then
   case $1 in android) phone=window-android.c ;; *) phone=window-ios.m ;; esac
@@ -88,7 +131,7 @@ done
 $cc $flags "-DUNITS=$units" ${fast:+-DHYLO_INSTALL=hylo_fast_install} -c "$here/main.c" -o "$to/$program-main.o"
 $cxx $flags -std=c++20 -fno-rtti -c "$here/vm.cpp" -o "$to/vm.o"
 $cxx $flags -std=c++20 -fno-rtti -c "$here/wasm.cpp" -o "$to/wasm.o"
-$cxx $flags ${HYLO_TEST_FLAGS:-} -std=c++20 -c "$here/native.cpp" -o "$to/native.o"
+$cxx $flags ${HYLO_TEST_FLAGS:-} -std=c++20 -c "$native" -o "$to/native.o"
 $cxx $flags -std=c++20 -c "$here/system-$system.cpp" -o "$to/system.o"
 [ -f "$to/ada.o" ] || $cxx $flags -std=c++20 -c "$out/vendor/ada.cpp" -o "$to/ada.o"
 if [ -n "$more" ]; then

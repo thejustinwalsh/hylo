@@ -33,7 +33,9 @@ int hylo_start(const HyloUnit *units, int count, const char *script, const char 
 // vm.cpp. It uses the VM's own headers, native.cpp uses only JSI.
 void hylo_install_vm(void *vmRuntime);
 // wasm.cpp
-void hylo_install_wasm(void *vmRuntime);
+void *hylo_install_wasm(void *vmRuntime);
+/** Frees what hylo_install_wasm made, after its runtime ended. */
+void hylo_end_wasm(void *state);
 // image.c
 uint8_t *hylo_image_decode(const uint8_t *bytes, int length, int *width, int *height);
 void hylo_image_free(uint8_t *pixels);

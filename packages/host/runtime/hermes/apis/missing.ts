@@ -7,8 +7,8 @@ const reasons = {
   EventSource: "There is no network on Hermes yet.",
   XMLHttpRequest: "Use fetch, which reads the app's own files.",
   FormData: "Send a string or bytes.",
-  Worker: "Hermes runs one thread. Do the work in the page.",
-  SharedWorker: "Hermes runs one thread. Do the work in the page.",
+  Worker: "This app was built without workers.",
+  SharedWorker: "An app has one page. Use a Worker.",
 };
 const message = (name: string, reason: string) => `Hylo has no ${name} on Hermes. ${reason}`;
 const fail = (name: string, reason: string) =>

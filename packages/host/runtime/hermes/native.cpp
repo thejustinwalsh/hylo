@@ -75,10 +75,10 @@ Value pointer(Runtime &rt, uint64_t value) {
 struct Callback {
   Runtime *rt = nullptr;
   std::unique_ptr<jsi::Function> function;
-  std::thread::id thread;
 };
 constexpr int slots = 32;
-Callback callbacks[slots];
+/** Each thread that runs JavaScript has its own. */
+thread_local Callback callbacks[slots];
 
 Value toValue(Runtime &, uint32_t value) { return Value(static_cast<double>(value)); }
 Value toValue(Runtime &rt, void *value) { return pointer(rt, reinterpret_cast<uintptr_t>(value)); }
@@ -88,12 +88,8 @@ template <class R, class... A> struct Signature {
   template <int slot> static R call(A... args) {
     Callback &callback = callbacks[slot];
     if (!callback.function) {
-      print(true, "A closed callback was called");
+      print(true, "A native library called a callback that is closed, or from another thread");
       return R();
-    }
-    if (callback.thread != std::this_thread::get_id()) {
-      print(true, "A native library called JavaScript from another thread");
-      abort();
     }
     Runtime &rt = *callback.rt;
     // C is on the stack, so no error may pass this function.
@@ -276,7 +272,6 @@ void install(Runtime &rt) {
     if (!address)
       throw jsi::JSError(rt, "JSCallback: native.cpp has no C function for (" + signature + ")");
     slot->rt = &rt;
-    slot->thread = std::this_thread::get_id();
     slot->function = std::make_unique<jsi::Function>(args[1].asObject(rt).asFunction(rt));
     return number(reinterpret_cast<uintptr_t>(address));
   });
@@ -403,8 +398,48 @@ void printCollections() {
 }
 #endif
 
+::hermes::vm::RuntimeConfig::Builder runtimeConfig() {
+  ::hermes::vm::RuntimeConfig::Builder config;
+  config.withMicrotaskQueue(true)
+#ifdef HYLO_MEASURE
+      .withEnableJIT(jitThreshold() > 0)
+      .withJITThreshold(jitThreshold())
+#endif
+      // Without it, a closure in a loop sees the last value of a let or a const.
+      .withES6BlockScoping(true);
+  return config;
+}
+#ifdef HYLO_WORKERS
+void installWorkers(Runtime &rt);
+#endif
+/** Gives a new runtime what each thread needs. */
+struct Preset {
+  void *wasm = nullptr;
+  std::unique_ptr<facebook::hermes::HermesRuntime> runtime;
+  explicit Preset(const ::hermes::vm::RuntimeConfig &config) : runtime(facebook::hermes::makeHermesRuntime(config)) {}
+  void setUp(void (*more)(void *vmRuntime)) {
+    void *vm = jsi::castInterface<facebook::hermes::IHermes>(runtime.get())->getVMRuntimeUnsafe();
+    hylo_install_vm(vm);
+    wasm = hylo_install_wasm(vm);
+    if (more) more(vm);
+    install(*runtime);
+#ifdef HYLO_WORKERS
+    installWorkers(*runtime);
+#endif
+  }
+  ~Preset() {
+    // They hold values of the runtime, which ends now.
+    for (auto &callback : callbacks) callback.function.reset();
+    runtime.reset();
+    hylo_end_wasm(wasm);
+  }
+};
+
 }  // namespace
 
+#ifdef HYLO_WORKERS
+extern "C" void hylo_end_workers();
+#endif
 extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, const char *folder,
                           void (*install_more)(void *vmRuntime)) {
 #if defined(__ANDROID__) && defined(M_BIONIC_SET_HEAP_TAGGING_LEVEL)
@@ -412,17 +447,12 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
 #endif
   now();
   files = folder ? folder : "";
-  auto runtime = facebook::hermes::makeHermesRuntime(
-      ::hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true)
+  auto config = runtimeConfig();
 #ifdef HYLO_MEASURE
-          .withGCConfig(gcConfig())
-          .withEnableSampleProfiling(getenv("HYLO_PROFILE") != nullptr)
-          .withEnableJIT(jitThreshold() > 0)
-          .withJITThreshold(jitThreshold())
+  config.withGCConfig(gcConfig()).withEnableSampleProfiling(getenv("HYLO_PROFILE") != nullptr);
 #endif
-          // Without it, a closure in a loop sees the last value of a let or a const.
-          .withES6BlockScoping(true).build());
-  Runtime &rt = *runtime;
+  Preset preset(config.build());
+  Runtime &rt = *preset.runtime;
   int code = 0;
 #ifdef HYLO_MEASURE
   auto *profiler = jsi::castInterface<facebook::hermes::IHermesRootAPI>(facebook::hermes::makeHermesRootAPI());
@@ -430,10 +460,7 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
 #endif
   try {
     auto *hermes = jsi::castInterface<facebook::hermes::IHermes>(&rt);
-    hylo_install_vm(hermes->getVMRuntimeUnsafe());
-    hylo_install_wasm(hermes->getVMRuntimeUnsafe());
-    if (install_more) install_more(hermes->getVMRuntimeUnsafe());
-    install(rt);
+    preset.setUp(install_more);
 #ifdef HYLO_MEASURE
     rt.global().setProperty(
         rt, "hyloFrame",
@@ -474,7 +501,8 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
   }
   printCollections();
 #endif
-  // They hold values of the runtime, which ends now.
-  for (auto &callback : callbacks) callback.function.reset();
+#ifdef HYLO_WORKERS
+  hylo_end_workers();
+#endif
   return code;
 }
