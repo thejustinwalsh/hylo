@@ -154,6 +154,15 @@ const time = (name: string, run: (index: number) => unknown, count: number) => {
 };
 time("new NumberFormat", () => new Intl.NumberFormat("sv-SE"), 20);
 time("new DateTimeFormat", () => new Intl.DateTimeFormat("sv-SE"), 20);
+time(
+  "new NumberFormat, each with other options",
+  (index) => new Intl.NumberFormat("sv-SE", { minimumIntegerDigits: index + 1 }),
+  20,
+);
+time("a frame's new NumberFormat and format", (index) =>
+  new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 1 }).format(index), 200);
+time("a frame's new DateTimeFormat and format", (index) =>
+  new Intl.DateTimeFormat("sv-SE", { minute: "2-digit", second: "2-digit" }).format(index * 1000), 200);
 const format = new Intl.NumberFormat("en-US");
 time("format", (index) => format.format(index * 1000), 1000);
 time("toLocaleString", (index) => (index * 1000).toLocaleString(), 1000);

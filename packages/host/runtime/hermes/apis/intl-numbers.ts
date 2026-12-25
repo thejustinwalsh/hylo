@@ -30,13 +30,19 @@ const digits = /\p{Nd}+/u;
 const minus = /[-\u2212]/;
 let warned = false;
 
-export function register(made: Intl.NumberFormat, asked: Options | undefined, system: System) {
-  const options = system.options(made);
+/** `inner` is the system's formatter of a new object of the page. */
+export function register(
+  made: Intl.NumberFormat,
+  inner: Intl.NumberFormat,
+  asked: Options | undefined,
+  system: System,
+) {
+  const options = system.options(inner);
   const locale = String(options.locale);
   const { signDisplay = "auto" } = options;
   // The sign is put in here, so the system must not do it too.
   const print = system.format(
-    signDisplay === "auto" ? made : system.make([locale], { ...asked, signDisplay: "auto" }),
+    signDisplay === "auto" ? inner : system.make([locale], { ...asked, signDisplay: "auto" }),
   );
   states.set(made, { options, asked: { ...asked }, locale, print, system });
 }
