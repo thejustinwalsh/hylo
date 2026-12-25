@@ -1047,6 +1047,8 @@ type PointerFields = Modifiers & {
   clientY: number;
   button: number;
   buttons: number;
+  /** Left out for a mouse. */
+  pointerType?: string;
 };
 type WheelFields = Modifiers & {
   clientX: number;
@@ -1257,7 +1259,7 @@ export class DomDocument {
     this.#list = new OptionList(select, (index) => {
       this.#closeList();
       if (index !== undefined) this.#pick(select, index);
-    });
+    }, (this.#input as PointerFields).pointerType === "touch");
   }
   #closeList(): void {
     this.#list?.close();
