@@ -1,6 +1,7 @@
 // Import this first: it puts the web APIs that Hermes lacks on the global
 // object. Hermes itself has queueMicrotask, TextEncoder, TextDecoder, atob and
 // btoa. requestAnimationFrame comes from μBrowser's makeRaf.
+import { ImageBitmap, ImageData } from "../../../blitz-dom/bitmaps.ts";
 import { native, setExitCode } from "../native.ts";
 import { Blob, File } from "./blob.ts";
 import { structuredClone } from "./clone.ts";
@@ -9,7 +10,7 @@ import { crypto } from "./crypto.ts";
 import * as events from "./events.ts";
 import { fetch, Headers, Request, Response } from "./fetch.ts";
 import { FormData } from "./form-data.ts";
-import { createImageBitmap, Image, ImageBitmap } from "./images.ts";
+import { createImageBitmap, Image } from "./images.ts";
 import { missing } from "./missing.ts";
 import { toLocaleString } from "./numbers.ts";
 import { reportRejection, reportUncaught } from "./report.ts";
@@ -98,6 +99,7 @@ const apis: Record<string, unknown> = {
   crypto,
   Image,
   ImageBitmap,
+  ImageData,
   navigator: {
     userAgent: "Hylo Hermes",
     language: native.locale(),

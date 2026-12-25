@@ -4,11 +4,17 @@ const { testFiles: files, Image: HostImage } = globalThis as unknown as {
   testFiles: string;
   Image: new () => HTMLImageElement & { data: Uint8Array };
 };
-type Bitmap = ImageBitmap & { data: Uint8Array };
 const bytes = async (name: string) =>
   new Uint8Array(await (await fetch(files + "/" + name)).arrayBuffer());
-const bitmap = async (name: string, ...rest: [ImageBitmapOptions?]) =>
-  (await createImageBitmap(await (await fetch(files + "/" + name)).blob(), ...rest)) as Bitmap;
+const bitmap = async (name: string, options?: ImageBitmapOptions) =>
+  createImageBitmap(await (await fetch(files + "/" + name)).blob(), options);
+const imageOf = (name: string) =>
+  new Promise<InstanceType<typeof HostImage>>((resolve, reject) => {
+    const image = new HostImage();
+    image.addEventListener("load", () => resolve(image));
+    image.addEventListener("error", reject);
+    image.src = files + "/" + name;
+  });
 let failed = 0;
 function check(name: string, ok: boolean, note = ""): void {
   if (!ok) failed++;
@@ -19,32 +25,16 @@ const furthest = (a: Uint8Array, b: Uint8Array) =>
     ? a.reduce((most, value, i) => Math.max(most, Math.abs(value - b[i]!)), 0)
     : Infinity;
 
-const png = await bitmap("alpha.png");
+const png = await imageOf("alpha.png");
 const pixels = await bytes("alpha.png.rgba");
 check("PNG", png.width === 37 && png.height === 21 && furthest(png.data, pixels) === 0);
-const jpeg = await bitmap("photo.jpg");
+const jpeg = await imageOf("photo.jpg");
 const most = furthest(jpeg.data, await bytes("photo.jpg.rgba"));
 check("JPEG", most <= 4, `differs by at most ${most} of 255 from Bun's decoder`);
+// blitz-dom/dom-cases.mjs compares the pixels of bitmaps with Chrome.
+const small = await bitmap("alpha.png", { resizeWidth: 10 });
+check("a smaller bitmap", small.width === 10 && small.height === 6);
 
-const flipped = await bitmap("alpha.png", { imageOrientation: "flipY" });
-const row = 37 * 4;
-check("flipY", furthest(flipped.data.slice(0, row), pixels.slice(20 * row)) === 0);
-const part = (await createImageBitmap(png, -1, 2, 3, 2)) as Bitmap;
-const wanted = new Uint8Array(24);
-wanted.set(pixels.slice(2 * row, 2 * row + 8), 4);
-wanted.set(pixels.slice(3 * row, 3 * row + 8), 16);
-check("a part, and transparent outside", furthest(part.data, wanted) === 0);
-
-const image = new HostImage();
-const loaded = await new Promise((resolve) => {
-  image.addEventListener("load", () => resolve(true));
-  image.addEventListener("error", () => resolve(false));
-  image.src = files + "/alpha.png";
-});
-check(
-  "an Image loads",
-  loaded === true && image.width === 37 && furthest(image.data, pixels) === 0,
-);
 const broken = new HostImage();
 const failedImage = await new Promise((resolve) => {
   broken.onerror = () => resolve(true);
@@ -52,7 +42,7 @@ const failedImage = await new Promise((resolve) => {
 });
 check("an Image of text fails", failedImage === true);
 const webp = await bitmap("photo.webp").catch((error: Error) => error.message);
-check("WebP fails with a reason", String(webp).includes("reads PNG, JPEG, GIF and BMP"));
+check("WebP fails without the document's library", String(webp).includes("could not be decoded"));
 
 // Bun's fetch of a file does not look at the signal again.
 const controller = new AbortController();

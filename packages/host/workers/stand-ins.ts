@@ -4,7 +4,7 @@
 type Test = (value: object) => boolean;
 
 /** The language's own classes, which the clone knows. */
-const isLanguage = (value: object): boolean =>
+export const isLanguage = (value: object): boolean =>
   value instanceof ArrayBuffer ||
   ArrayBuffer.isView(value) ||
   value instanceof Map ||
