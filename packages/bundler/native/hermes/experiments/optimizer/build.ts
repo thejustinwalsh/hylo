@@ -4,7 +4,8 @@
 //
 // three.js comes from its source files here, in every variant and without passes too.
 // Its published three.webgpu.js is one file, so the optimizer's rule for the
-// folders of the node graph (nodes and tsl) could not leave them out.
+// folders of the node graph (nodes and tsl) could not leave them out. With
+// HYLO_PUBLISHED=1 it takes that file, as `hylo build --optimize all` does today.
 import { createRequire } from "node:module";
 import { cpSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -34,10 +35,12 @@ await build({
   base: "./",
   logLevel: "error",
   resolve: {
-    alias: [
-      { find: /^three(\/webgpu)?$/, replacement: join(three, "src/Three.WebGPU.js") },
-      { find: /^three\/tsl$/, replacement: join(three, "src/Three.TSL.js") },
-    ],
+    alias: process.env.HYLO_PUBLISHED
+      ? [{ find: /^three$/, replacement: "three/webgpu" }]
+      : [
+          { find: /^three(\/webgpu)?$/, replacement: join(three, "src/Three.WebGPU.js") },
+          { find: /^three\/tsl$/, replacement: join(three, "src/Three.TSL.js") },
+        ],
   },
   build: { outDir, emptyOutDir: true, target: "es2022", modulePreload: false },
   plugins: passes.length

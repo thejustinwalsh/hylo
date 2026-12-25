@@ -289,6 +289,84 @@ Not proven: more than one runtime or thread, compressed pointers, and a debug bu
 4. **Shape facts** (`shape-stabilization`, `field-state.ts`). Objects that get all fields in the constructor share one hidden class, which every cache here needs.
 5. **Types as hints.** They choose what to try. They never remove a check.
 
+### Hylo's optimizer on Hermes builds
+
+Can the passes of `packages/core` make a Hermes build faster? (**measured** on macOS with [experiments/optimizer](experiments/optimizer/variant.sh)) match-3d draws the same 900 frames in every program, and the programs run in turn, seven rounds for each engine. "None, again" is the same program a second time, so it shows the noise.
+
+Three.js comes from its source files here, so that the rule for the node graph's folders works. Three of the eight passes change nothing in this game, with or without three.js: `command-buffer-sroa`, `loop-bound-cache` and `hoist-reuse`. `shape-stabilization` changes nothing in the game alone. `inline` and `scratch-elision` change the same places with three.js as without.
+
+| Passes, and what they may change      | Changes | Static Hermes | Bytecode | Bun AOT |
+| ------------------------------------- | ------- | ------------- | -------- | ------- |
+| None: ms of all frames                |         | 3,953         | 5,306    | 2,075   |
+| None, again                           |         | +0.1%         | -0.2%    | -0.5%   |
+| All, game                             | 28      | +0.4%         | 0.0%     | +1.1%   |
+| `scratch-elision`, game               | 3       | +0.7%         | -0.3%    | +1.6%   |
+| `loop-unroll`, game                   | 10      | +0.4%         | -0.4%    | +1.3%   |
+| `inline`, game                        | 7       | -0.1%         | -0.2%    | +1.3%   |
+| `simplify`, game                      | 4       | 0.0%          | -0.2%    | +0.6%   |
+| All, game and three.js                | 79      | +0.3%         | -0.3%    | +0.3%   |
+| `shape-stabilization`, game and three | 2       | -0.3%         | -0.3%    | -0.9%   |
+| `loop-unroll`, game and three.js      | 27      | +0.4%         | -0.5%    | -0.4%   |
+| `simplify`, game and three.js         | 15      | +0.5%         | -0.2%    | -0.1%   |
+
+In detail, without passes and with all of them on the game and three.js:
+
+|                                    | Static Hermes          | Bytecode               | Bun AOT          |
+| ---------------------------------- | ---------------------- | ---------------------- | ---------------- |
+| Median, ms                         | 3.41, 3.39             | 4.94, 4.90             | 1.96, 1.99       |
+| p95, ms                            | 6.67, 6.80             | 9.16, 9.23             | 3.75, 3.81       |
+| p99, ms                            | 18.9, 19.0             | 17.5, 17.5             | 5.84, 5.76       |
+| Worst frame, ms                    | 122, 124               | 128, 128               | 33.1, 33.2       |
+| Processor time of the run, s       | 10.3, 10.3             | 11.7, 11.7             | 4.9, 4.9         |
+| Peak memory, MB                    | 1,204, 1,200           | 1,206, 1,206           | 1,703, 1,680     |
+| Collections, and MB allocated      | 1,206 and 4,789, equal | 1,206 and 4,789, equal | Not counted      |
+| Program, or bytecode, MB           | 22.6, 22.7             | 4.42, 4.44             | 76.0, 76.1       |
+| Seconds to bundle, then to compile | 0.8 + 42, 7.3 + 41     | 0.8 + 5, 7.3 + 5       | 0.8 + 1, 7.3 + 1 |
+
+- **No pass gives a gain that differs from noise**, for any engine. Unrolling and inlining do no harm either: the code grows by 0.5% at most. The total of collections and allocations includes the test's own reading of three frames, which is the same in all.
+- **The best combination is none.** No pass was a clear gain, so there was no set to take passes away from. I took the two best candidates, `shape-stabilization` and `loop-unroll` with three.js, and ran them and both together for nine more rounds. Static: -0.2%, +0.1%, +0.1%. Bytecode: +0.2%, -0.5%, 0.0%. Bun AOT: +1.4%, +2.1%, -0.2%. The same program a second time: 0.0%, -0.3%, -0.4%. Another program slowed some of these rounds, and the median for each frame leaves that out.
+- **With the fast paths** of the section above: 3,539 ms without passes, +0.3% with all on the game, -0.6% with all on the game and three.js. There is no overlap and no extra gain. The fast paths themselves gain 10%.
+- **All variants are correct here.** The state, the texts and the pixels of frames 10, 100 and 300 are equal in every variant and engine. No pass had to be left out.
+- **Why so little:** the passes must prove that an object does not escape. In the hot files of three.js they mostly find that it is passed to a call, or that a loop's bound is not a constant. A frame's time is in the renderer's property reads and calls, which no pass changes.
+
+**The n-body test, afresh.** 200,000 steps, median of seven runs, ms. Every program ends with the same bits.
+
+|                                                                | Bytecode | Static Hermes | Bun AOT | Bun with its JIT |
+| -------------------------------------------------------------- | -------- | ------------- | ------- | ---------------- |
+| Vectors as object literals; `scratch-elision` removes 3        | 244, 245 | 112, 113      | 8, 8    | 11, 11           |
+| Helper functions, and one vector that is filled field by field | 267, 244 | 131, 114      | 9, 8    | 11, 11           |
+
+The old gain (442 to 207 ms) is gone for plain literals: this Hermes gives the same time without the pass, so it probably removes them itself. What remains is an object that starts empty and gets its fields one at a time. `scratch-elision` or `shape-stabilization` alone gives the whole gain there: 9% for bytecode and 13% for static code, in a loop that does nothing else.
+
+**Proposed lists.** The build target chooses one, and there is no new config file.
+
+| Target          | Passes on | Scope | Why                                                                      |
+| --------------- | --------- | ----- | ------------------------------------------------------------------------ |
+| Static Hermes   | none      |       | -0.6% to +0.7% in the game, and the same program differs by 0.1% to 0.3% |
+| Hermes bytecode | none      |       | -0.5% to 0.0%, and the same program differs by 0.2%                      |
+| Bun AOT         | none      |       | -0.9% to +1.6%, and the same program differs by 0.5%                     |
+
+This is one game. A game with much arithmetic of its own on objects that start empty could gain from `scratch-elision` on Hermes, so keep `--optimize game` as a choice. Measure again when a pass can prove more.
+
+**The smallest change** that gives each target its list, for the owners of those packages. (**proposed**, nothing is changed)
+
+1. `packages/core/src/default-passes.ts` exports one table beside the default list:
+
+   ```ts
+   export type OptimizeTarget = "bun-aot" | "hermes-static" | "hermes-bytecode";
+   export const targetPasses: Record<OptimizeTarget, { passes: readonly Pass[]; three: boolean }> =
+     {
+       "bun-aot": { passes: [], three: false },
+       "hermes-static": { passes: [], three: false },
+       "hermes-bytecode": { passes: [], three: false },
+     };
+   ```
+
+2. In `packages/bundler`, `optimize` without a value takes the target's entry instead of "none". `vitePage` and `bunPage` give its `passes` to `hylo()` and `hyloBun()`, which have that option already, and add `three` to `dependencies` when the entry says so. With an empty list they leave the plugin out, as today. `--optimize none|game|all` still overrides it.
+3. `DEFAULT_EXCLUDE` in `packages/core/src/config.ts` gets `**/three/build/three.webgpu*.js`. That also leaves out the renderer in that file. To optimize the renderer, the build must take three.js from `src/`, as this test does.
+
+**A gap that point 3 closes.** `--optimize all` changes the TSL node graph today, although the default rules say it must not. They name the folders `nodes` and `tsl`, but the published three.js has both inside `build/three.webgpu.js`: `shouldTransform()` answers true for that file, and there `scratch-elision` changes 28 places instead of 3. The frames of match-3d stayed the same, and the time too (-0.4%, three rounds).
+
 ## 3. One host on Bun and Hermes: presets
 
 [μBrowser's core](../../../ubrowser/core.ts) is a contract with no runtime in it: `Platform` is `raf`, `window`, `document`, `navigator`, `canvas`, `images` and `net`, with optional `input`, `audio`, `xml`, `video` and `wasm`. A **preset** is a module that you import to fill part of it. Presets are plain objects: spread them, or wrap one method with `override()`. Importing one never loads another.
@@ -632,6 +710,8 @@ three/run.sh --game             # C; without --game it skips the long compile
 typed/run.sh                    # types
 lower/run.sh <match-3d> frame   # static code: also sound, boundary, kinds and coverage
 lower/android.sh <match-3d> <emulator name>
+optimizer/variant.sh <match-3d> none game   # the optimizer: one variant, then measure.py
+optimizer/nbody.sh              # the optimizer on processor work
 surface/ios-sim.sh              # D
 presets/run.sh <bun 1.5>        # one host, Bun on macOS and Hermes on iOS
 bun-android/run.sh <bun 1.5> <emulator name>
