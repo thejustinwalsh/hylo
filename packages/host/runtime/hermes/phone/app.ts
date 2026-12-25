@@ -20,6 +20,14 @@ export function safeArea(): SafeArea {
   return { top, right, bottom, left };
 }
 
+const part = new Float32Array(4);
+/** The part of the page that the keyboard leaves free, or nothing without a keyboard. */
+export function visibleArea() {
+  if (!phone.hylo_phone_visible_area(part)) return undefined;
+  const [left, top, width, height] = part as unknown as [number, number, number, number];
+  return { left, top, width, height };
+}
+
 type Step = () => void;
 const steps = {
   frame: new Set<Step>(),

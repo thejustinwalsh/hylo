@@ -2,9 +2,9 @@
 // that a program's error names it. `hylo check` will need the same list.
 // MessageChannel is not here: React tests for it, and does without.
 const reasons = {
-  WebSocket: "There is no network on Hermes yet.",
-  EventSource: "There is no network on Hermes yet.",
-  XMLHttpRequest: "Use fetch, which reads the app's own files.",
+  WebSocket: "It will come. Until then use fetch.",
+  EventSource: "Read the body of a fetch response.",
+  XMLHttpRequest: "Use fetch.",
   Worker: "This app was built without workers.",
   SharedWorker: "An app has one page. Use a Worker.",
 };

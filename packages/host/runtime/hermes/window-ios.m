@@ -149,6 +149,16 @@ void hylo_phone_insets(SDL_Window *window, float *out) {
   out[3] = (float)MAX(0, all.left - done.left);
 }
 
+bool hylo_phone_visible(SDL_Window *window, float *out) {
+  UIWindow *native = of(window);
+  if (!native || !keyboard) return false;
+  CGRect page = place(native);
+  CGFloat moved = shift(native), end = native.bounds.size.height - keyboard - page.origin.y + moved;
+  out[0] = 0, out[1] = (float)moved, out[2] = (float)page.size.width;
+  out[3] = (float)MAX(0, MIN(end, page.size.height) - moved);
+  return true;
+}
+
 // --- Frames ---
 
 // A Metal layer waits only when all its pictures are in use, and in the simulator it
@@ -175,6 +185,20 @@ void hylo_phone_watch_display(void) {
   thread.name = @"Hylo display link";
   thread.qualityOfService = NSQualityOfServiceUserInteractive;
   [thread start];
+}
+
+/** SDL_OpenURL first asks whether an app can open it, and iOS answers that only for the schemes
+ *  that Info.plist lists. Opening needs no list. */
+bool hylo_phone_open_address(const char *url) {
+  NSString *text = @(url);
+  NSURL *address = text ? [NSURL URLWithString:text] : nil;
+  if (!address) return false;
+  [UIApplication.sharedApplication openURL:address
+                                   options:@{}
+                         completionHandler:^(BOOL opened) {
+                           if (!opened) NSLog(@"No app can open %@", address);
+                         }];
+  return true;
 }
 
 /** The sound obeys the mute switch and mixes with other apps' music, as Web Audio's

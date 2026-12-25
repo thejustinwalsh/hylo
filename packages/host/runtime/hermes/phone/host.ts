@@ -3,7 +3,7 @@
 import { override, type PointerFeed } from "ubrowser/core";
 import { createHost as create } from "../../../webgpu/host.ts";
 import type { NativeWindow } from "../../../webgpu/native-window.ts";
-import { phone, run } from "./app.ts";
+import { phone, run, visibleArea } from "./app.ts";
 import { preparePipelines } from "./pipeline-recorder.ts";
 import { drainTouches } from "./touch.ts";
 
@@ -29,12 +29,29 @@ export const createHost: typeof create = (options) => {
     }
     return adapter;
   };
+  const openUrl = (url: string) => {
+    // The page checks this too. An app must not open other apps by their own schemes.
+    if (!/^(https?|mailto|tel):/i.test(url)) throw new Error(`The app cannot open ${url}`);
+    if (!phone.hylo_phone_open_url(new TextEncoder().encode(url + "\0")))
+      console.warn(`No app can open ${url}`);
+  };
+  let shown = "";
+  /** Tell the page when the keyboard covers another part of it. */
+  const followKeyboard = () => {
+    const { metrics } = host;
+    metrics.visible = visibleArea();
+    const now = JSON.stringify(metrics.visible) ?? "";
+    if (now === shown) return;
+    shown = now;
+    host.platform.window.dispatchEvent(new Event("resize") as never);
+  };
   let paused = false;
   // page.ts compares these with the document. Its own part tells the page when the app leaves.
   Object.defineProperties(host.window, {
     state: { get: () => ({ hidden: paused, focused: !paused, fullscreen: false }) },
     // The app already has the whole screen, and there is no pointer to show or to hold.
     setFullscreen: { value() {} },
+    openUrl: { value: openUrl },
     setCursor: { value() {} },
     setImageCursor: { value() {} },
     lockPointer: {
@@ -75,6 +92,7 @@ export const createHost: typeof create = (options) => {
       if (!pump()) return "closed";
       if (paused) return "skipped";
       run("frame");
+      followKeyboard();
       return next(session, time, behind);
     },
   });

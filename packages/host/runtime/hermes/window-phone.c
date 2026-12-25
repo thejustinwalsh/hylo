@@ -310,6 +310,8 @@ int32_t hylo_phone_types(void) { return window && SDL_TextInputActive(window); }
 
 // --- For phone/host.ts ---
 
+int32_t hylo_phone_open_url(const char *url) { return url && hylo_phone_open_address(url); }
+
 /** Take the oldest touch: 0 down, 1 move, 2 up or 3 cancel, the finger, the place
  *  in points of the page, and the pressure. */
 int32_t hylo_phone_next_touch(double *out) {
@@ -326,6 +328,8 @@ void hylo_phone_leave(void) {
 }
 /** What covers the page: top, right, bottom and left, in points. */
 void hylo_phone_safe_area(float *out) { hylo_phone_insets(window, out); }
+/** Whether a keyboard covers a part of the page. `out` gets the place and size of the rest. */
+int32_t hylo_phone_visible_area(float *out) { return window && hylo_phone_visible(window, out); }
 
 // window.c starts a thread for each pipeline that it makes away from the page. Here a few
 // threads stay and take the jobs in turn, because a driver may keep memory for each thread

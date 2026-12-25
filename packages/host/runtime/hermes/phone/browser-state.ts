@@ -3,7 +3,7 @@
 import { openCookies as cookies, openStorage as open } from "../../../blitz-dom/browser-state.ts";
 import { on } from "./app.ts";
 
-export { createHistory, dataFolder, eventClasses } from "../../../blitz-dom/browser-state.ts";
+export { dataFolder, eventClasses } from "../../../blitz-dom/browser-state.ts";
 export const openStorage: typeof open = (file) => {
   const opened = open(file);
   on("save", opened.save);
