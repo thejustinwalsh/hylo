@@ -6,6 +6,7 @@
 import type { Recording } from "../../../../bundler/src/recordings.ts";
 import { precachePipelines as precache } from "../../../blitz-dom/pipeline-recorder.ts";
 import { forWindow, handOut, split } from "./made-pipelines.ts";
+import { startPipeline } from "./pipeline-jobs.ts";
 
 export * from "../../../blitz-dom/pipeline-recorder.ts";
 
@@ -37,7 +38,10 @@ export async function preparePipelines(device: GPUDevice, format: string): Promi
   const { recording, onDone } = waiting;
   waiting = undefined;
   if (!Object.keys(recording.pipelines).length) return;
-  await handOut(device, forWindow(recording, format), (maker, each, later) =>
-    precache(maker, each, later ? () => {} : onDone),
+  await handOut(
+    device,
+    forWindow(recording, format),
+    (maker, each, later) => precache(maker, each, later ? () => {} : onDone),
+    startPipeline,
   );
 }

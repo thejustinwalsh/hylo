@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { forWindow, handOut } from "../../host/runtime/hermes/phone/made-pipelines.ts";
+import {
+  forWindow,
+  handOut,
+  type StartJob,
+} from "../../host/runtime/hermes/phone/made-pipelines.ts";
 import { hash, pipelineKey, toJson, type Json, type PipelineRecord } from "../src/recordings.ts";
 
 const code = "@fragment fn main() {}";
@@ -32,8 +36,11 @@ const describe = (device: GPUDevice, format: string, layout = group) =>
     }),
     fragment: { ...target(format), module: device.createShaderModule({ code }) },
   }) as unknown as GPURenderPipelineDescriptor;
-const precache = (device: GPUDevice) =>
-  device.createRenderPipelineAsync(describe(device, "rgba8unorm"));
+const precache = async (device: GPUDevice, { pipelines }: { pipelines: object }) =>
+  Object.keys(pipelines).length && device.createRenderPipelineAsync(describe(device, "rgba8unorm"));
+const noJobs: StartJob = () => {
+  throw new Error("nothing is marked");
+};
 const recorded = (format: string) => {
   const record: PipelineRecord = {
     kind: "render",
@@ -49,7 +56,7 @@ const recorded = (format: string) => {
 
 it("gives a made pipeline to the page once, with the page's label", async () => {
   const { made, device } = fakeDevice();
-  await handOut(device, recorded("rgba8unorm"), precache);
+  await handOut(device, recorded("rgba8unorm"), precache, noJobs);
   expect(made).toEqual(["async"]);
   expect(device.createRenderPipeline(describe(device, "rgba8unorm"))).toEqual({
     label: "gems",
@@ -62,7 +69,7 @@ it("gives a made pipeline to the page once, with the page's label", async () => 
 
 it("makes a pipeline that differs in its format or its layout", async () => {
   const { made, device } = fakeDevice();
-  await handOut(device, recorded("rgba8unorm"), precache);
+  await handOut(device, recorded("rgba8unorm"), precache, noJobs);
   device.createRenderPipeline(describe(device, "rgba16float"));
   device.createRenderPipeline(describe(device, "rgba8unorm", { entries: [] }));
   expect(made).toEqual(["async", "page", "page"]);
@@ -78,33 +85,42 @@ it("gives a pipeline for the window the format of this window", () => {
   expect(formats(recorded("rgba16float"), "rgba8unorm")).toEqual(["rgba16float"]);
 });
 
-it("waits only for the pipelines of the first picture", async () => {
+it("waits only for the pipelines of the first picture, and gives the others when they end", async () => {
   const { made, device } = fakeDevice();
   const [now, later] = [recorded("rgba8unorm"), recorded("rgba16float")];
   for (const key in later.pipelines) Object.assign(later.pipelines[key]!, { later: true });
   const recording = { ...now, pipelines: { ...now.pipelines, ...later.pipelines } };
-  const asked: [number, boolean][] = [];
-  let nextFrame = () => {};
+  const taken: string[] = [];
   await handOut(
     device,
     recording,
     async (maker, each, isLater) => {
-      asked.push([Object.keys(each.pipelines).length, isLater]);
+      expect(Object.keys(each.pipelines)).toHaveLength(1);
       const format = isLater ? "rgba16float" : "rgba8unorm";
       await maker.createRenderPipelineAsync(describe(maker, format));
     },
-    () => new Promise<void>((next) => (nextFrame = next)),
+    (_device, _descriptor, compute) => ({
+      take() {
+        taken.push(compute ? "compute" : "render");
+        return { from: "thread" } as never;
+      },
+    }),
   );
-  expect(asked).toEqual([[1, false]]);
-  // The page is faster than the frame that would make it.
-  device.createRenderPipeline(describe(device, "rgba16float"));
-  expect(made).toEqual(["async", "page"]);
-  nextFrame();
-  await new Promise((done) => setTimeout(done));
-  expect(asked).toEqual([
-    [1, false],
-    [1, true],
-  ]);
-  device.createRenderPipeline(describe(device, "rgba16float"));
-  expect(made).toEqual(["async", "page", "async"]);
+  expect(made).toEqual(["async"]);
+  expect(taken).toEqual([]);
+  const gems = () => device.createRenderPipeline(describe(device, "rgba16float"));
+  expect(gems()).toEqual({ label: "gems", from: "thread" });
+  expect(taken).toEqual(["render"]);
+  expect(gems()).toEqual({ label: "gems", from: "page" });
+});
+
+it("lets the page make a pipeline whose thread failed", async () => {
+  const { device } = fakeDevice();
+  const later = recorded("rgba8unorm");
+  for (const key in later.pipelines) Object.assign(later.pipelines[key]!, { later: true });
+  const failed = () => ({ take: () => undefined });
+  await handOut(device, later, precache as never, failed);
+  expect(device.createRenderPipeline(describe(device, "rgba8unorm"))).toMatchObject({
+    from: "page",
+  });
 });
