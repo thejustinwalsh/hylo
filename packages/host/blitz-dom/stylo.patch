@@ -1,0 +1,30 @@
+--- a/servo/animation.rs
++++ b/servo/animation.rs
+@@ -1294,6 +1294,8 @@
+         for animation in self.animations.iter_mut() {
+             if animation.is_cancelled_in_new_style(new_style) {
+                 animation.state = AnimationState::Canceled;
++                // Its values must leave the style now.
++                self.dirty = true;
+             }
+         }
+ 
+@@ -1816,7 +1818,7 @@
+     E: TElement,
+ {
+     let style = new_style.get_ui();
+-    for (i, name) in style.animation_name_iter().enumerate() {
++    'names: for (i, name) in style.animation_name_iter().enumerate() {
+         let name = match name.as_atom() {
+             Some(atom) => atom,
+             None => continue,
+@@ -1921,7 +1923,8 @@
+             if new_animation.name == existing_animation.name {
+                 existing_animation
+                     .update_from_other(&new_animation, context.current_time_for_animations);
+-                return;
++                // Those after it in the list can be new.
++                continue 'names;
+             }
+         }
+ 

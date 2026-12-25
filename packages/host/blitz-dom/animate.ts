@@ -602,17 +602,8 @@ export class Animations {
         continue;
       }
       const list = [...animations];
-      // Without this, an animation that ended would still color the values below.
-      // The style engine drops it from the look only with the second change.
-      if (entry.names.length && !list.some(({ name }) => entry.names.includes(name))) {
-        this.document.mark(element, null);
-        this.document.computed(element, "opacity");
-        this.document.mark(element, "0");
-      }
-      // The style engine starts no animation that comes after one that already runs.
-      // The one that started last is still the one that counts.
-      const isNew = ({ name }: ScriptAnimation) => !entry.names.includes(name);
-      const ordered = [...list.filter(isNew), ...list.filter((animation) => !isNew(animation))];
+      // An animation that ended must not color the values below.
+      if (!list.some(({ name }) => entry.names.includes(name))) this.document.mark(element, null);
       entry.names = list.map(({ name }) => name);
       for (const { effect } of list) {
         if (effect!.base) continue;
@@ -625,8 +616,8 @@ export class Animations {
       const rules = list.map(({ effect, name }) => effect!.rule(name));
       for (const pseudo of new Set(list.map(({ effect }) => effect!.pseudoElement ?? ""))) {
         const own = pseudo ? "" : this.#own(element);
-        const mine = ordered.filter(({ effect }) => (effect!.pseudoElement ?? "") === pseudo);
-        const value = [...mine.map(({ css }) => css), ...(own ? [own] : [])].join(", ");
+        const mine = list.filter(({ effect }) => (effect!.pseudoElement ?? "") === pseudo);
+        const value = [...(own ? [own] : []), ...mine.map(({ css }) => css)].join(", ");
         rules.push(`[hylo-animated="${id}"]${pseudo} { animation: ${value} !important }`);
       }
       sheet.textContent = rules.join("\n");

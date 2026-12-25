@@ -41,6 +41,7 @@ fontique = { path = "../blitz-dom/vendor/fontique" }
 blitz-dom = { path = "../blitz-dom/vendor/blitz-dom" }
 blitz-paint = { path = "../blitz-dom/vendor/blitz-paint" }
 parley_engine = { path = "../blitz-dom/vendor/parley_engine" }
+stylo = { path = "../blitz-dom/vendor/stylo" }
 wgpu = { path = "vendor/wgpu" }
 
 [profile.release]

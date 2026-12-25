@@ -69,6 +69,8 @@ export const cases = Object.entries({
     "const a = one.animate({ opacity: [0, 1, 0], marginLeft: [\"1px\", \"2px\"] }, { duration: 100, easing: \"ease\" }); const k = a.effect.getKeyframes().map((f) => [f.offset, f.computedOffset, f.easing, f.opacity ?? null, f.marginLeft ?? null]); const t = a.effect.getTiming(); let error; try { one.animate({}, -1) } catch (e) { error = e.name } return [k, t.duration, t.easing, t.fill, t.iterations, error]",
   "an animation without play":
     "const a = new Animation(new KeyframeEffect(one, { opacity: [0, 0] }, 100), document.timeline); const idle = [a.playState, a.currentTime]; a.play(); await a.ready; return [idle, a.playState, document.getAnimations().length]",
+  "a second animation in a list":
+    "const s = document.createElement(\"style\"); s.textContent = \"@keyframes a{from,to{opacity:.5}} @keyframes b{from,to{width:40px}} .on{animation:a 9s} .on.two{animation:a 9s,b 9s}\"; document.head.append(s); one.className = \"on\"; await wait(60); one.classList.add(\"two\"); await wait(60); const c = getComputedStyle(one); const both = [c.opacity, c.width]; one.className = \"\"; return [both, c.opacity, c.width === \"40px\"]",
   "an animation's events":
     'const log = []; for (const t of ["start", "iteration", "end", "cancel"]) main.addEventListener("animation" + t, (e) => log.push([e.type, e.animationName, +e.elapsedTime.toFixed(2), e.pseudoElement, e.target.id, e.bubbles, e instanceof AnimationEvent])); const s = document.createElement("style"); s.textContent = "@keyframes m{to{opacity:0}}"; document.head.append(s); one.style.animation = "m .1s 2"; await wait(400); return log',
   "nodes' names and kinds":
