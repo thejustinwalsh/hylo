@@ -11,6 +11,7 @@ import {
 import { configureNativeLibraries, platform as native } from "./host-paths.ts";
 import { Gamepads } from "./gamepads.ts";
 import { NativeWindow, type Metrics } from "./native-window.ts";
+import { ProgressEvent } from "./progress-event.ts";
 import { SurfaceContext } from "./surface-context.ts";
 
 // The application host owns SDL, the WebGPU instance, the compatible adapter,
@@ -179,7 +180,7 @@ export function createHost(
         fetch: fetch as Platform["net"]["fetch"],
         TextDecoder,
         XMLHttpRequest: UnsupportedXhr,
-        ProgressEvent: class {},
+        ProgressEvent,
       },
     };
     const optional: Optional = {

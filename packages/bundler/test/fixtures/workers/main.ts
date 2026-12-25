@@ -2,6 +2,7 @@
 // verify-workers.ts compares the lines of Chrome, the app and the dev host.
 import Asked from "./module.ts?worker";
 import Inline from "./inline.ts?worker&inline";
+import { progress } from "./shared.ts";
 
 const blob = (code: string) => URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
 const module = () => new Worker(new URL("./module.ts", import.meta.url), { type: "module" });
@@ -52,6 +53,13 @@ self.onmessage = ({ data }) => self.postMessage([data[0] * factor, data[1].size]
     const answer = nextOf(worker);
     worker.postMessage("scope");
     return (await answer).data;
+  },
+  // three.js's FileLoader makes these, in the page and in workers.
+  "progress events": async () => {
+    const worker = module();
+    const answer = nextOf(worker);
+    worker.postMessage("progress");
+    return [progress(), (await answer).data];
   },
   "an asset": async () => {
     const worker = module();
