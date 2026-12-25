@@ -1,5 +1,6 @@
---- a/src/render.rs
-+++ b/src/render.rs
+diff -ru a/src/render.rs b/src/render.rs
+--- a/src/render.rs	2026-12-24 23:33:50
++++ b/src/render.rs	2026-12-24 23:33:50
 @@ -669,41 +669,43 @@
                  // Save it so that the mask can be drawn untransformed by scroll offsets.
                  let unscrolled_transform = cx.transform;
@@ -30,12 +31,6 @@
 -                    .as_ref()
 -                    .map(|f| f.expansion_rect())
 -                    .unwrap_or(Rect::ZERO);
--
--                let mut effect_layer_clip = border_box;
--                effect_layer_clip.x0 += filter_expansion_area.x0;
--                effect_layer_clip.y0 += filter_expansion_area.y0;
--                effect_layer_clip.x1 += filter_expansion_area.x1;
--                effect_layer_clip.y1 += filter_expansion_area.y1;
 +                // The backdrop filter applies inside the rounded border box, and the content is
 +                // not clipped to it. So it has a layer of its own, below the content.
 +                let backdrop_layer_pushed = self.layer_manager.maybe_push_layer(
@@ -50,6 +45,12 @@
 +                );
 +                self.layer_manager.maybe_pop_layer(scene, backdrop_layer_pushed);
  
+-                let mut effect_layer_clip = border_box;
+-                effect_layer_clip.x0 += filter_expansion_area.x0;
+-                effect_layer_clip.y0 += filter_expansion_area.y0;
+-                effect_layer_clip.x1 += filter_expansion_area.x1;
+-                effect_layer_clip.y1 += filter_expansion_area.y1;
+-
                  // Opacity/Filter layer if box has opacity or a filter.
 -                // Clipped to border-box as it needs to include the background and borders.
                  self.layer_manager.maybe_with_layer(
@@ -76,7 +77,34 @@
                                  cx.draw_image(scene);
                                  #[cfg(feature = "svg")]
                                  cx.draw_svg(scene);
-@@ -1225,7 +1229,7 @@
+@@ -1147,16 +1151,23 @@
+                 };
+             }
+ 
+-            // Render text
++            // Render the text, or the placeholder of an empty input
++            let placeholder = input_data
++                .placeholder
++                .as_ref()
++                .filter(|_| input_data.editor.displayed_text().is_empty())
++                .and_then(|(editor, color)| Some((editor.try_layout()?, Some(color.as_srgb_color()))));
++            let (layout, color) =
++                placeholder.unwrap_or_else(|| (input_data.editor.try_layout().unwrap(), None));
+             let mut draw_text_context = self.context.draw_text_context.borrow_mut();
+             crate::text::stroke_text(
+                 scene,
+-                input_data.editor.try_layout().unwrap().lines(),
++                layout.lines(),
+                 self.context.dom,
+                 transform,
+                 TextPaintOptions {
+                     scale: self.scale,
+-                    brush_override: None,
++                    brush_override: color,
+                     hint: self.visual_zoom == 1.0,
+                 },
+                 self.node.id,
+@@ -1225,7 +1236,7 @@
          }
      }
  
@@ -85,7 +113,7 @@
          &self,
          scene: &mut impl PaintScene,
          parent_style_transform: Affine,
-@@ -1248,7 +1252,14 @@
+@@ -1248,7 +1259,14 @@
                  );
              }
          }

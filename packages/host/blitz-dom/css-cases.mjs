@@ -94,6 +94,8 @@ export const cases = [
   ["zoom", ".t{zoom:1.5;width:60px;height:40px;background:red}", box],
   ["first-line", ".t{width:90px;font:20px sans-serif}.t::first-line{color:red}", '<div class="t">A long line of text that goes on</div>'],
   ["placeholder", ".t{width:140px;height:40px;border:0;background:#333;font:24px sans-serif}.t::placeholder{color:red;opacity:1}", '<input class="t" placeholder="Name">'],
+  ["text field", ".t{width:140px;height:30px;border:0;font:24px sans-serif}", '<input class="t" value="Name">'],
+  ["text area", ".t{width:140px;height:70px;border:0;font:24px sans-serif;resize:none}", '<textarea class="t">Two\nlines</textarea>'],
   ["fixed background", ".t{width:120px;height:70px;background:linear-gradient(90deg,red,blue) fixed}", box],
   ["repeating-conic-gradient", ".t{width:120px;height:70px;background:repeating-conic-gradient(red 0 15deg,blue 15deg 30deg)}", box],
   ["dotted outline", ".t{width:80px;height:40px;margin:8px;outline:6px dotted red}", box],

@@ -84,6 +84,8 @@ test("the dev server opens one app, tells it about changes and closes it", async
   const [address, cache] = openDevApp.mock.calls[0]!;
   expect(address).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/game\/$/);
   expect(cache).toMatch(/\.vite\/hylo$/);
+  // The system can also report the files that the test has just written.
+  app.changed.mockClear();
   server.watcher.emit("change", join(root, "main.js"));
   expect(app.changed).toHaveBeenCalledOnce();
   await server.close();

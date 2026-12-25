@@ -8,6 +8,7 @@ function setup() {
   const host = {
     document: { querySelector: (selector: string) => (selector === "#go" ? button : null) },
     key: (...values: unknown[]) => void log.push(["key", ...values]),
+    type: () => {},
     point: (...values: unknown[]) => void log.push(["point", ...values]),
     pipelines: () => pipelines,
   } as unknown as ScriptHost;

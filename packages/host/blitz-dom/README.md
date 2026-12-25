@@ -16,13 +16,15 @@ node bake.mjs path/to/dist/index.html
 
 Options: `--offscreen` composes frames without presenting them, `--play=script.ts` drives the input, `--record=out.mp4` needs ffmpeg, `--shot=out.png` writes the last frame, and `--seconds=N` ends the run. Anything that the page or a library logs as an error fails the run.
 
-`patch-crates.sh` applies `blitz-paint.patch` and `blitz-dom.patch` to the pinned Blitz crates. The first makes effects look as they do in a browser. The second gives inline SVG the colors and strokes of the page's CSS. `src/filters.rs` draws the filters that the renderer lacks.
+`patch-crates.sh` applies `blitz-paint.patch` and `blitz-dom.patch` to the pinned Blitz crates. The first makes effects look as they do in a browser. The second gives inline SVG the colors and strokes of the page's CSS, and text fields their placeholders. `src/filters.rs` draws the filters that the renderer lacks.
 
-`css-support.ts` compares Blitz with Chrome for each CSS feature in `css-cases.mjs`. [native-css.mjs](../dom-composition/native-css.mjs) rewrites the CSS that differs. `dom-support.ts` runs the scripts in `dom-cases.mjs` in both and fails if a result differs. Run them with `./run.sh --compare-css` and `./run.sh --compare-dom`.
+`css-support.ts` compares Blitz with Chrome for each CSS feature in `css-cases.mjs`. [native-css.mjs](../dom-composition/native-css.mjs) rewrites the CSS that differs. `dom-support.ts` runs the scripts in `dom-cases.mjs` in both and fails if a result differs. `input-support.ts` clicks and presses the same keys in both, and compares the events and the values of `input-cases.mjs`. Run them with `./run.sh` and `--compare-css`, `--compare-dom` or `--compare-input`.
+
+Blitz handles the input: it finds the target of a click or a key, types, selects, moves the focus and submits forms. `src/events.rs` passes the input to it and calls the page's listeners.
 
 ## Limits
 
-- The player cannot type in a text field.
+- An input method shows its unfinished text in its own window, not in the text field.
 - `scrollTo` and `scrollIntoView` always scroll at once.
 - The document is painted by its own GPU device and copied through memory each frame.
 - `backdrop-filter` does nothing inside a group with opacity, a filter or a blend mode.

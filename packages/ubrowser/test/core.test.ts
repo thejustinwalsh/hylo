@@ -23,6 +23,20 @@ import {
   type WheelEventInit,
 } from "ubrowser/core";
 
+describe("makeEventTarget", () => {
+  test("runs a `once` listener once, and stops at the signal", () => {
+    const target = makeEventTarget();
+    const seen: string[] = [];
+    const stop = new AbortController();
+    target.addEventListener("a", () => seen.push("once"), { once: true });
+    target.addEventListener("a", () => seen.push("signal"), { signal: stop.signal });
+    target.dispatchEvent(makeEvent("a", {}));
+    stop.abort();
+    target.dispatchEvent(makeEvent("a", {}));
+    expect(seen).toEqual(["once", "signal"]);
+  });
+});
+
 describe("makeRaf", () => {
   test("queues callbacks and drain runs them with the timestamp", () => {
     const raf = makeRaf();

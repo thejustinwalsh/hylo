@@ -12,7 +12,7 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 use anyrender::{AntiAliasing, PaintScene, RenderContext, Scene};
 use blitz_dom::{
     Attribute, DocumentConfig, LocalName, NodeId, QualName, ScrollBehavior, Widget,
-    node::ComputedStyles, ns,
+    node::{ComputedStyles, TextBrush, TextInputData}, ns,
 };
 use blitz_html::{HtmlDocument, HtmlProvider};
 use blitz_paint::paint_scene;
@@ -27,11 +27,17 @@ use peniko::{
     kurbo::{Affine, Rect},
 };
 
+use parley_web::TextEditorDriver;
+use style_dom::ElementState;
+
 mod backdrop;
+mod events;
 mod filters;
 mod renderer;
 #[cfg(feature = "shared-gpu")]
 mod shared;
+use blitz_traits::events::BlitzPointerId;
+use events::{Listener, Shell};
 use backdrop::{Backdrop, Layer};
 use filters::Filters;
 use renderer::Renderer;
@@ -143,6 +149,10 @@ pub struct Dom {
     handles: HashMap<NodeId, u32>,
     next: u32,
     text: String,
+    listener: Option<Listener>,
+    shell: Arc<Shell>,
+    /// Whether the player last used the keyboard, so that focus shows.
+    keyboard: bool,
 }
 
 fn html_name(name: &str) -> QualName {
@@ -187,6 +197,28 @@ impl Dom {
             hit = node.parent;
         }
         0
+    }
+
+    fn text_input(&self, handle: u32) -> Option<&TextInputData> {
+        self.doc.get_node(self.node(handle)?)?.element_data()?.text_input_data()
+    }
+
+    /// Change the text or the selection of a text field, and keep the caret in view.
+    fn edit(&mut self, handle: u32, change: impl FnOnce(&mut TextEditorDriver<TextBrush>)) {
+        self.layout();
+        let Some(id) = self.node(handle) else { return };
+        self.doc.with_text_input(id, |mut driver| {
+            change(&mut driver);
+            driver.refresh_layout();
+        });
+        let Some(node) = self.doc.get_node_mut(id) else { return };
+        let layout = node.final_layout();
+        let (width, height) = (layout.content_box_width(), layout.content_box_height());
+        if let Some(input) = node.element_data_mut().and_then(|el| el.text_input_data_mut()) {
+            input.clamp_scroll_offset(width, height);
+        }
+        // Only the pixels change.
+        self.dirty = true;
     }
 
     fn touch(&mut self) {
@@ -262,7 +294,9 @@ pub unsafe extern "C" fn dom_new(
     style_config::set_pref!("layout.css.has-selector.enabled", true);
     style_config::set_pref!("layout.css.nth-child-of.enabled", true);
     style_config::set_pref!("layout.css.at-scope.enabled", true);
+    let shell = Arc::new(Shell::default());
     let config = DocumentConfig {
+        shell_provider: Some(shell.clone()),
         viewport: Some(Viewport::new(width, height, scale, ColorScheme::Dark)),
         html_parser_provider: Some(Arc::new(HtmlProvider)),
         net_provider: Some(Arc::new(PageFiles { root })),
@@ -287,6 +321,9 @@ pub unsafe extern "C" fn dom_new(
         handles: HashMap::new(),
         next: 1,
         text: String::new(),
+        listener: None,
+        shell,
+        keyboard: true,
     }))
 }
 
@@ -611,29 +648,111 @@ api! {
         unsafe { std::ptr::copy_nonoverlapping(rect.as_ptr(), out, 4) };
     }
 
-    /// Move the pointer, update `:hover` and `:active`, and return the element hit.
-    fn dom_pointer(dom, x: f32, y: f32, pressed: bool) -> u32 {
-        dom.layout();
-        let mut changed = dom.doc.set_hover_to(x, y);
-        changed |= if pressed { dom.doc.active_node() } else { dom.doc.unactive_node() };
-        if changed {
-            dom.touch();
-        }
-        dom.element_at(x, y)
-    }
-
     /// The element at a point, without a change to the hover state.
     fn dom_hit(dom, x: f32, y: f32) -> u32 {
         dom.layout();
         dom.element_at(x, y)
     }
 
-    fn dom_focus(dom, handle: u32) {
-        match dom.node(handle) {
-            Some(node) => { dom.doc.set_focus_to(node); }
-            None => dom.doc.clear_focus(),
+    /// The text of a text field, or null for an element that has no editor.
+    fn dom_value(dom, handle: u32, len: *mut usize) -> *const u8 {
+        dom.layout();
+        match dom.text_input(handle).map(|input| input.editor.raw_text().to_owned()) {
+            Some(value) => dom.return_text(value, len),
+            None => std::ptr::null(),
         }
+    }
+
+    /// Replace the text of a text field. The caret moves to its end.
+    fn dom_set_value(dom, handle: u32, value: *const u8, len: usize) {
+        let value = unsafe { str_arg(value, len) };
+        dom.edit(handle, |driver| {
+            driver.select_all();
+            driver.insert_or_replace_selection(value);
+        });
+    }
+
+    /// The start and end of the selection in UTF-16 units, as JavaScript counts.
+    fn dom_selection(dom, handle: u32, out: *mut u32) {
+        dom.layout();
+        let Some(input) = dom.text_input(handle) else { return };
+        let range = input.selection_data().utf16_range;
+        // SAFETY: the caller supplies two words.
+        unsafe { *out = range.start as u32; *out.add(1) = range.end as u32 };
+    }
+
+    fn dom_select(dom, handle: u32, start: u32, end: u32) {
+        dom.layout();
+        let Some(input) = dom.text_input(handle) else { return };
+        let text = input.editor.raw_text();
+        let byte = |units: u32| {
+            let mut count = 0;
+            text.char_indices()
+                .find(|(_, c)| { let at = count; count += c.len_utf16() as u32; at >= units })
+                .map_or(text.len(), |(index, _)| index)
+        };
+        let (start, end) = (byte(start), byte(end));
+        dom.edit(handle, |driver| driver.select_byte_range(start, end));
+    }
+
+    /// Whether a checkbox or radio button is on, or -1 for another element.
+    fn dom_checked(dom, handle: u32) -> i32 {
+        dom.node(handle)
+            .and_then(|node| dom.doc.get_node(node)?.element_data()?.checkbox_input_checked())
+            .map_or(-1, i32::from)
+    }
+
+    fn dom_set_checked(dom, handle: u32, on: bool) {
+        let Some(node) = dom.node(handle) else { return };
+        dom.doc.snapshot_node_and(node, ElementState::CHECKED, |node| {
+            if let Some(element) = node.element_data_mut() {
+                element.set_checkbox_input_checked(on);
+            }
+            node.mark_ancestors_dirty();
+        });
         dom.touch();
+    }
+
+    /// The element that has the focus, or 0.
+    fn dom_focused(dom) -> u32 {
+        match dom.focused() {
+            Some(node) => dom.hold(node),
+            None => 0,
+        }
+    }
+
+    /// Whether the player can type in the focused element.
+    fn dom_typing(dom) -> bool {
+        dom.focused().is_some_and(|node| dom.is_text_field(node))
+    }
+
+    /// Whether the player asked to paste since the last call.
+    fn dom_wants_paste(dom) -> bool {
+        dom.shell.paste.swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The text that the player copied since the last call, or null.
+    fn dom_copied(dom, len: *mut usize) -> *const u8 {
+        let copied = dom.shell.copied.lock().unwrap().take();
+        match copied {
+            Some(text) => dom.return_text(text, len),
+            None => std::ptr::null(),
+        }
+    }
+
+    /// Send the pointer's events to an element, wherever the pointer is.
+    fn dom_capture(dom, handle: u32, on: bool) {
+        let Some(node) = dom.node(handle) else { return };
+        if on {
+            dom.doc.set_pointer_capture(node, BlitzPointerId::MOUSE);
+        } else {
+            dom.doc.release_pointer_capture(BlitzPointerId::MOUSE, Some(node));
+        }
+    }
+
+    fn dom_has_capture(dom, handle: u32) -> bool {
+        dom.node(handle)
+            .is_some_and(|node| dom.doc.has_pointer_capture(node, BlitzPointerId::MOUSE))
     }
 
     /// Present this canvas's pixels underneath the document.

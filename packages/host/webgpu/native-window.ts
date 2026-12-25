@@ -33,7 +33,8 @@ export class NativeWindow {
   #sizes = new Int32Array(4);
   #xy = new Float32Array(2);
   #texture = new BigUint64Array(1);
-  #key = new Uint32Array(5);
+  #key = new Uint32Array(16);
+  #typing = "undefined";
 
   constructor(
     instance: Pointer,
@@ -102,11 +103,33 @@ export class NativeWindow {
   }
 
   /** Take the keys received by the last pump, oldest first. */
-  *keys(): Generator<NativeKey> {
-    while (native.hylo_window_next_key(this.handle, ptr(this.#key))) {
+  *keys(): Generator<NativeKey | { text: string }> {
+    for (let kind; (kind = native.hylo_window_next_key(this.handle, ptr(this.#key))); ) {
+      if (kind === 2) {
+        const bytes = new Uint8Array(this.#key.buffer, 4, this.#key[0]);
+        yield { text: new TextDecoder().decode(bytes) };
+        continue;
+      }
       const [scancode, keycode, modifiers, down, repeat] = this.#key;
       yield keyFromSdl(scancode!, keycode!, modifiers!, down !== 0, repeat !== 0);
     }
+  }
+
+  /** Receive typed text, for a field at `area`, or stop. */
+  setTextInput(area?: { x: number; y: number; width: number; height: number }): void {
+    const values = area && [area.x, area.y, area.width, area.height].map(Math.round);
+    // The page asks in each frame.
+    if (String(values) === this.#typing) return;
+    this.#typing = String(values);
+    const [x, y, width, height] = values ?? [0, 0, 0, 0];
+    check(native.hylo_window_text_input(this.handle, !!area, x!, y!, width!, height!));
+  }
+
+  get clipboard(): string {
+    return String(native.hylo_window_clipboard(this.handle));
+  }
+  set clipboard(text: string) {
+    check(native.hylo_window_set_clipboard(this.handle, ptr(Buffer.from(text + "\0"))));
   }
 
   /** Queue a key press or release through SDL, for scripted runs. */

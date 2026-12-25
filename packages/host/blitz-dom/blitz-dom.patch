@@ -1,6 +1,202 @@
+diff -ru a/assets/default.css b/assets/default.css
+--- a/assets/default.css
++++ b/assets/default.css
+@@ -86,10 +86,15 @@
+ input,
+ textarea {
+     border: 1px solid #999;
+-    padding: 2px;
++    padding: 1px 2px;
+     background-color: white;
++    color: black;
+ }
+ 
++::placeholder {
++    color: #757575;
++}
++
+ input,
+ select,
+ button {
+@@ -98,6 +103,7 @@
+ 
+ textarea {
+     font-family: monospace;
++    padding: 2px;
+ }
+ 
+ /* https://html.spec.whatwg.org/multipage/rendering.html#form-controls */
+diff -ru a/src/events/queue.rs b/src/events/queue.rs
+--- a/src/events/queue.rs
++++ b/src/events/queue.rs
+@@ -15,18 +15,20 @@
+ impl EventQueue {
+     /// Queue an event.
+     ///
+-    /// Coalesce adjacent scroll and resize notifications with the same kind, target, and source.
++    /// A scroll or resize notification replaces a pending one with the same kind, target and source.
+     pub(crate) fn push(&mut self, event: DomEvent) {
+         if matches!(
+             event.data,
+-            DomEventData::Scroll(_) | DomEventData::Resize(_) | DomEventData::WindowResize(_)
+-        ) && let Some(last) = self.events.back_mut()
+-            && std::mem::discriminant(&last.data) == std::mem::discriminant(&event.data)
+-            && last.target == event.target
+-            && last.source == event.source
+-        {
+-            *last = event;
+-            return;
++            DomEventData::Scroll(_)
++                | DomEventData::ScrollEnd(_)
++                | DomEventData::Resize(_)
++                | DomEventData::WindowResize(_)
++        ) {
++            self.events.retain(|pending| {
++                std::mem::discriminant(&pending.data) != std::mem::discriminant(&event.data)
++                    || pending.target != event.target
++                    || pending.source != event.source
++            });
+         }
+ 
+         if self.events.len() >= MAX_PENDING_EVENTS {
+diff -ru a/src/layout/construct.rs b/src/layout/construct.rs
+--- a/src/layout/construct.rs
++++ b/src/layout/construct.rs
+@@ -931,6 +931,8 @@
+         node.attr(local_name!("value")).unwrap_or("").to_string()
+     };
+     let is_focussed = node.is_focussed();
++    let placeholder = placeholder_style(doc, input_element_id);
++    let node = &mut doc.nodes[input_element_id];
+     let element = &mut node.data.downcast_element_mut().unwrap();
+     if !matches!(element.special_data, SpecialElementData::TextInput(_)) {
+         let mut text_input_data = TextInputData::new(is_multiline);
+@@ -950,10 +952,67 @@
+         unreachable!();
+     };
+ 
++    text_input_data.placeholder = placeholder.map(|(text, style, color)| {
++        let mut editor = Box::new(parley_web::TextEditor::new(16.0));
++        editor.set_text(&text);
++        style_text_editor(&mut editor, style);
++        editor.set_alignment(alignment);
++        editor.set_base_direction(base_direction);
++        (editor, color)
++    });
+     text_input_data.set_scale(doc.viewport.scale());
+     text_input_data.set_wrap_width(None);
+     let editor = &mut text_input_data.editor;
++    style_text_editor(editor, parley_style);
++    editor.set_alignment(alignment);
++    editor.set_base_direction(base_direction);
+ 
++    // This runs again when the `type` attribute changes, which is what masks or reveals the value.
++    editor
++        .driver(&mut doc.font_ctx.lock().unwrap(), &mut doc.layout_ctx)
++        .set_masked(is_password);
++
++    // A single-line input never wraps, so its text is laid out now. A textarea's is laid out once
++    // layout knows its width.
++    if !is_multiline {
++        text_input_data.refresh_layout(&mut doc.font_ctx.lock().unwrap(), &mut doc.layout_ctx);
++    }
++}
++
++/// The text of a text control's `placeholder` attribute, with its `::placeholder` style.
++fn placeholder_style(
++    doc: &BaseDocument,
++    node_id: NodeId,
++) -> Option<(
++    String,
++    parley::TextStyle<'static, 'static, crate::node::TextBrush>,
++    style::color::AbsoluteColor,
++)> {
++    let node = &doc.nodes[node_id];
++    let text = node.attr(local_name!("placeholder"))?.replace(['\r', '\n'], "");
++    if text.is_empty() {
++        return None;
++    }
++    let element_style = node.primary_styles()?;
++    let guard = doc.guard.read();
++    let style = doc.stylist.lazily_compute_pseudo_element_style::<BlitzNode>(
++        &StylesheetGuards::same(&guard),
++        BlitzNode(node),
++        &style::selector_parser::PseudoElement::Placeholder,
++        style::stylist::RuleInclusion::All,
++        &element_style,
++        false,
++        None,
++    )?;
++    let mut color = style.clone_color();
++    color.alpha *= style.get_effects().opacity;
++    Some((text, stylo_to_parley::style(node_id, &style), color))
++}
++
++fn style_text_editor(
++    editor: &mut parley_web::TextEditor<crate::node::TextBrush>,
++    parley_style: parley::TextStyle<'static, 'static, crate::node::TextBrush>,
++) {
+     let styles = editor.edit_styles();
+     styles.retain(|_| false);
+     styles.insert(StyleProperty::FontFamily(parley_style.font_family));
+@@ -973,19 +1032,6 @@
+         parley_style.white_space_collapse,
+     ));
+     styles.insert(StyleProperty::Brush(parley_style.brush));
+-    editor.set_alignment(alignment);
+-    editor.set_base_direction(base_direction);
+-
+-    // This runs again when the `type` attribute changes, which is what masks or reveals the value.
+-    editor
+-        .driver(&mut doc.font_ctx.lock().unwrap(), &mut doc.layout_ctx)
+-        .set_masked(is_password);
+-
+-    // A single-line input never wraps, so its text is laid out now. A textarea's is laid out once
+-    // layout knows its width.
+-    if !is_multiline {
+-        editor.refresh_layout(&mut doc.font_ctx.lock().unwrap(), &mut doc.layout_ctx);
+-    }
+ }
+ 
+ fn create_checkbox_input(doc: &mut BaseDocument, input_element_id: NodeId) {
+diff -ru a/src/layout/damage.rs b/src/layout/damage.rs
+--- a/src/layout/damage.rs
++++ b/src/layout/damage.rs
+@@ -521,7 +521,7 @@
+                 // A textarea's text is laid out again once layout knows its width.
+                 if !input.is_multiline {
+                     let mut font_ctx = font_ctx.lock().unwrap();
+-                    input.editor.refresh_layout(&mut font_ctx, layout_ctx);
++                    input.refresh_layout(&mut font_ctx, layout_ctx);
+                 }
+                 node.insert_damage(ONLY_RELAYOUT);
+             }
+diff -ru a/src/layout/mod.rs b/src/layout/mod.rs
+--- a/src/layout/mod.rs
++++ b/src/layout/mod.rs
+@@ -367,7 +367,7 @@
+                             .and_then(|el| el.text_input_data_mut())
+                         {
+                             input.set_wrap_width(Some(content_width));
+-                            input.editor.refresh_layout(
++                            input.refresh_layout(
+                                 &mut doc.font_ctx.lock().unwrap(),
+                                 &mut doc.layout_ctx,
+                             );
+diff -ru a/src/mutator.rs b/src/mutator.rs
+--- a/src/mutator.rs
++++ b/src/mutator.rs
+@@ -757,6 +757,7 @@
+                 *attr,
+                 local_name!("type")
+                     | local_name!("value")
++                    | local_name!("placeholder")
+                     | local_name!("checked")
+                     | local_name!("width")
+                     | local_name!("height")
 diff -ru a/src/node/serialize.rs b/src/node/serialize.rs
---- a/src/node/serialize.rs	2026-12-24 13:37:24
-+++ b/src/node/serialize.rs	2026-12-24 13:37:24
+--- a/src/node/serialize.rs
++++ b/src/node/serialize.rs
 @@ -169,9 +169,122 @@
              skip_root_background: true,
          };
@@ -200,3 +396,58 @@ diff -ru a/src/node/serialize.rs b/src/node/serialize.rs
                  }
                  if !has_children {
                      writer.push_str(" /");
+diff -ru a/src/node/text.rs b/src/node/text.rs
+--- a/src/node/text.rs
++++ b/src/node/text.rs
+@@ -34,6 +34,8 @@
+ pub struct TextInputData {
+     /// The editor holding the input's value, selection and text layout
+     pub editor: Box<TextEditor<TextBrush>>,
++    /// The laid-out `placeholder` text with its color, shown while the value is empty
++    pub placeholder: Option<(Box<TextEditor<TextBrush>>, style::color::AbsoluteColor)>,
+     wrap_width: Option<f32>,
+     /// Whether the input is a singleline or multiline input
+     pub is_multiline: bool,
+@@ -61,6 +63,7 @@
+         let editor = Box::new(TextEditor::new(16.0));
+         Self {
+             editor,
++            placeholder: None,
+             wrap_width: None,
+             is_multiline,
+             scroll_offset: 0.0,
+@@ -115,16 +118,32 @@
+ 
+     pub(crate) fn set_scale(&mut self, scale: f32) {
+         self.editor.set_scale(scale);
+-        if let Some(width) = self.wrap_width {
+-            self.editor.set_width(Some(width * scale));
++        if let Some((placeholder, _)) = &mut self.placeholder {
++            placeholder.set_scale(scale);
+         }
++        self.set_wrap_width(self.wrap_width);
+     }
+ 
++    /// Bring the layout of the value and of the placeholder up to date.
++    pub(crate) fn refresh_layout(
++        &mut self,
++        font_ctx: &mut FontContext,
++        layout_ctx: &mut LayoutContext<TextBrush>,
++    ) {
++        self.editor.refresh_layout(font_ctx, layout_ctx);
++        if let Some((placeholder, _)) = &mut self.placeholder {
++            placeholder.refresh_layout(font_ctx, layout_ctx);
++        }
++    }
++
+     /// Sets the editor's wrap width in CSS pixels.
+     pub(crate) fn set_wrap_width(&mut self, width: Option<f32>) {
+         self.wrap_width = width;
+         self.editor
+             .set_width(width.map(|width| width * self.editor.scale()));
++        if let Some((placeholder, _)) = &mut self.placeholder {
++            placeholder.set_width(width.map(|width| width * placeholder.scale()));
++        }
+     }
+ 
+     /// Returns the CSS-pixel offset that centers a single line in the content box.

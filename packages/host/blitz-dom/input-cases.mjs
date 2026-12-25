@@ -1,0 +1,140 @@
+// The player's input, whose events and results must be the same in Chrome and in
+// the native document. A step clicks an element, presses a key, runs code
+// or waits for the next frame.
+export const page = `<!doctype html><style>
+body{margin:0;font:16px/20px sans-serif}input,textarea,button{display:block;margin:4px;width:200px;height:24px;box-sizing:border-box}
+input[type=checkbox],input[type=radio]{width:16px;height:16px}textarea{height:60px}label{display:block;width:200px}
+#menu{width:100px;height:40px;overflow:auto}#menu p{height:30px;margin:0}
+</style><form id="form"><input id="name" value="Ada"><input id="code" maxlength="4"><input id="fixed" readonly value="x">
+<input id="count" type="number"><button id="go">Go</button></form>
+<textarea id="notes">one two
+three</textarea><input id="box" type="checkbox"><label id="label" for="box">Box</label>
+<input id="r1" type="radio" name="r" checked><input id="r2" type="radio" name="r">
+<button id="plain" type="button">Plain</button><button id="off" disabled>Off</button><div id="menu"><p id="p0">0</p><p>1</p><p>2</p></div>`;
+
+// `select` is left out: Chrome sends it a moment later than Blitz.
+const types =
+  "pointerdown mousedown pointerup mouseup click dblclick keydown keypress keyup beforeinput input change focusin focusout submit";
+export const setup = `
+const $ = (id) => document.getElementById(id), log = (globalThis.eventLog = []);
+for (const type of "${types}".split(" "))
+  document.body.addEventListener(type, (e) => {
+    const more = /^key/.test(type) ? [e.key, e.keyCode, e.charCode]
+      : /input$/.test(type) ? [e.inputType, e.data ?? null]
+      : /click$/.test(type) ? [e.detail] : [];
+    log.push([type, e.target.id, ...more].join(" "));
+    if (type === "submit") e.preventDefault();
+  });`;
+
+const state =
+  "const a = document.activeElement; return [a.id, a.value ?? null, a.selectionStart ?? null, a.selectionEnd ?? null]";
+const click = (id) => ({ click: id });
+const keys = (...names) => names.map((key) => ({ key }));
+const run = (code) => ({ run: code });
+const typed = [click("name"), ...keys("End")];
+
+export const cases = Object.entries({
+  "click a button": [click("plain")],
+  "click a disabled button": [click("off")],
+  "type in a field": [...typed, ...keys("!", "Shift+B")],
+  "leave a changed field": [...typed, ...keys("x"), click("plain")],
+  "leave an unchanged field": [...typed, click("plain")],
+  Backspace: [...typed, ...keys("Backspace", "Backspace")],
+  Delete: [...typed, ...keys("Home", "Delete")],
+  "select with the keyboard": [...typed, ...keys("Shift+ArrowLeft", "Shift+ArrowLeft", "z")],
+  "select all": [...typed, ...keys("ControlOrMeta+a", "q")],
+  "Enter submits": [...typed, ...keys("Enter")],
+  "click on a submit button": [click("go")],
+  maxlength: [click("code"), ...keys("1", "2", "3", "4", "5")],
+  readonly: [click("fixed"), ...keys("a")],
+  "a number field": [click("count"), ...keys("1", "x", "2")],
+  "lines of text": [click("notes"), ...keys("ControlOrMeta+a", "a", "Enter", "b")],
+  Tab: [...typed, ...keys("Tab")],
+  "Shift+Tab": [click("code"), ...keys("Shift+Tab")],
+  "a checkbox": [click("box"), run("return $('box').checked")],
+  "a checkbox, twice": [click("box"), click("box"), run("return $('box').checked")],
+  "a checkbox in its click listener": [
+    run("$('box').addEventListener('click', () => log.push('checked ' + $('box').checked))"),
+    click("box"),
+  ],
+  "a prevented checkbox": [
+    run("$('box').addEventListener('click', (e) => e.preventDefault())"),
+    click("box"),
+    run("return $('box').checked"),
+  ],
+  "a label": [click("label"), run("return $('box').checked")],
+  "a radio button": [click("r2"), run("return [$('r1').checked, $('r2').checked]")],
+  "keys on a button": [run("$('plain').focus()"), ...keys("Enter", "Space")],
+  "Space on a checkbox": [run("$('box').focus()"), ...keys("Space")],
+  "a prevented keydown": [
+    run("$('name').addEventListener('keydown', (e) => e.preventDefault())"),
+    ...typed,
+    ...keys("a"),
+  ],
+  "a prevented beforeinput": [
+    run("$('name').addEventListener('beforeinput', (e) => e.preventDefault())"),
+    ...typed,
+    ...keys("a"),
+  ],
+  "a prevented mousedown": [
+    run("$('name').addEventListener('mousedown', (e) => e.preventDefault())"),
+    click("name"),
+  ],
+  "a double click": [click("name"), click("name")],
+  "set the value": [run("$('name').value = 'Grace'; return $('name').value"), ...typed, ...keys("!")],
+  "set the selection": [
+    run("$('name').focus(); $('name').setSelectionRange(1, 2)"),
+    ...keys("-"),
+  ],
+  "select()": [run("$('name').select()"), ...keys("-")],
+  "focus and blur": [run("$('name').focus(); $('code').focus(); $('code').blur()")],
+  "click() on a checkbox": [run("$('box').click(); return $('box').checked")],
+  "click() on a submit button": [run("$('go').click()")],
+  "a click event from code": [
+    run("$('box').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); return $('box').checked"),
+  ],
+  "scroll from code": [
+    run("$('menu').addEventListener('scroll', () => log.push('scroll ' + $('menu').scrollTop)); $('menu').scrollTop = 10; $('menu').scrollTop = 20; log.push('set')"),
+    { frame: true },
+  ],
+  "hide the focused button": [
+    click("plain"),
+    run("$('plain').hidden = true; $('plain').style.display = 'none'"),
+    { frame: true },
+    ...keys("Space"),
+  ],
+  "make the focused button invisible": [
+    click("plain"),
+    run("$('plain').style.visibility = 'hidden'"),
+    { frame: true },
+    ...keys("Space"),
+  ],
+  "disable the focused button": [
+    click("plain"),
+    run("$('plain').disabled = true"),
+    { frame: true },
+    ...keys("Space"),
+  ],
+  "remove the focused button": [
+    click("plain"),
+    run("$('plain').remove()"),
+    { frame: true },
+    ...keys("Space"),
+  ],
+  "replace the focused button": [
+    run("$('menu').innerHTML = '<button id=in>In</button>'; $('in').focus(); $('menu').innerHTML = ''"),
+    { frame: true },
+    ...keys("a"),
+  ],
+  "move the focused button": [
+    click("plain"),
+    run("document.body.append($('plain'))"),
+    { frame: true },
+    ...keys("a"),
+  ],
+  "a new field": [
+    run("const i = document.createElement('input'); i.id = 'new'; i.value = 'hi'; $('form').prepend(i); i.focus(); return i.value"),
+    ...keys("End", "!"),
+  ],
+}).map(([name, steps]) => [name, [...steps, run(state)]]);
+export const code = (source) => `const $ = (id) => document.getElementById(id), log = globalThis.eventLog; ${source}`;

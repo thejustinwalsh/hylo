@@ -30,7 +30,7 @@ it("leaves CSS that the app draws like a browser", () => {
 
 it("finds elements, and the styles and scripts of a page", () => {
   const html = `<!-- <select> -->
-<select></select><input type="range"><input placeholder="Name"><input type="text">
+<select></select><input type="range"><input placeholder="Name"><input type="checkbox"><textarea></textarea>
 <p style="text-overflow: ellipsis">
 <style>
   p::first-line { color: red }
@@ -39,8 +39,6 @@ it("finds elements, and the styles and scripts of a page", () => {
     [
       '2:18 <input type="range">',
       "2:1 <select>",
-      "2:38 text fields",
-      "2:64 text fields",
       "3:1 text-overflow: ellipsis",
       "5:3 ::first-line",
       "6:35 FileReader",
@@ -55,14 +53,14 @@ element.requestFullscreen();
 canvas.getContext("webgl2");
 row.innerHTML = \`<div>
   <progress value="\${n}"></progress></div>\`;
-navigator.clipboard.writeText("a");`;
+navigator.share({ text: "a" });`;
   expect(found(scriptGaps(code, "a.ts")).sort()).toEqual([
     "1:10 WebGLRenderer",
     "2:25 indexedDB",
     "3:9 requestFullscreen()",
     "4:19 a webgl2 context",
     "6:3 <progress>",
-    "7:1 navigator.clipboard",
+    "7:1 navigator.share",
   ]);
   expect(found(scriptGaps("export const a = <select><option /></select>", "a.jsx"))).toEqual([
     "1:18 <select>",

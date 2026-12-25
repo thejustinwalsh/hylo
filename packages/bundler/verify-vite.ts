@@ -91,6 +91,12 @@ if (!navigator.userAgent.includes("Chrome")) {
   console.log("missing APIs checked");
 }
 console.log("panel styled");
+// The native library calls the listener.
+const field = document.createElement("input");
+field.addEventListener("focus", () => console.log("field focused"));
+document.body.append(field);
+field.focus();
+field.remove();
 localStorage.setItem("runs", Number(localStorage.getItem("runs")) + 1);
 console.log("run " + localStorage.getItem("runs"));
 `,
@@ -133,6 +139,7 @@ await import("./panel/panel.js");
     };
     if (report.errors.length) throw new Error(report.errors.join("\n"));
     if (!output.includes("missing APIs checked")) throw new Error("The APIs were not checked");
+    if (!output.includes("field focused")) throw new Error("The app got no focus event");
     if (!output.includes("panel styled")) throw new Error("The game's lazy styles did not load");
     if (!report.presented) throw new Error("The app drew no frame");
     console.log(

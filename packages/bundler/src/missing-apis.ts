@@ -27,7 +27,6 @@ export const missingApis: Readonly<Record<string, string>> = {
   visualViewport: missing + " Use innerWidth and innerHeight.",
   "navigator.getGamepads": missing + " Gamepads don't work.",
   "navigator.vibrate": missing,
-  "navigator.clipboard": missing,
   "navigator.serviceWorker": missing + " The app's files are already on the disk.",
   "navigator.share": missing,
   "navigator.wakeLock": missing,

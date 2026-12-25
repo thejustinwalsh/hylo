@@ -1,5 +1,6 @@
 // Runs a page in the native window: Blitz owns the document, the page's WebGPU
 // canvas renders to the window surface, and the painted document is drawn over it.
+import { documentKeyboard, documentPointer } from "./input.ts";
 import {
   install,
   makeEventTarget,
@@ -217,22 +218,16 @@ export function openPage(options: PageOptions) {
   }
   const events = makeEventTarget();
   host.platform.document = Object.assign(document, events) as never;
-  let pressed = false;
-  const canvas = host.platform.canvas;
-  canvas.dispatchEvent = (event: UbEvent) => {
-    const { clientX, clientY } = event as UbEvent & { clientX: number; clientY: number };
-    if (event.type === "pointerdown") pressed = true;
-    if (event.type === "pointerup") pressed = false;
-    const target = document.pointerTarget(clientX, clientY, pressed);
-    const proceed = target ? target.dispatchEvent(event as DomEvent) : true;
-    if (proceed && event.type === "wheel" && target) scrollByWheel(target, event as never);
-    return proceed;
+  document.bubble = (event) => {
+    event.currentTarget = document;
+    events.dispatchEvent(event);
+    const handler = (document as unknown as Record<string, unknown>)["on" + event.type];
+    if (typeof handler === "function") handler.call(document, event);
+    if (event.cancelBubble) return;
+    event.currentTarget = host.platform.window;
+    host.platform.window.dispatchEvent(event);
   };
-
-  function scrollByWheel(target: DomElement, event: { deltaX?: number; deltaY?: number }) {
-    for (let node: unknown = target; node instanceof DomElement; node = node.parentNode)
-      if (node.scrolls()) return node.scrollBy(event.deltaX ?? 0, event.deltaY ?? 0);
-  }
+  const canvas = host.platform.canvas;
 
   const local = openStorage(options.storage);
   const exit = (code: number) => {
@@ -276,6 +271,7 @@ export function openPage(options: PageOptions) {
   let overlay: Overlay | undefined;
   let recorder: Recorder | undefined;
   canvas.present = () => {
+    document.flush();
     checkSizes(document, scale());
     if (!rendered) return;
     rendered = false;
@@ -309,6 +305,26 @@ export function openPage(options: PageOptions) {
       () => scripted.pointer ?? { clientX: 0, clientY: 0, buttons: 0 },
     );
   }
+  const input = host.optional.input!;
+  input.pointer = documentPointer(document, input.pointer!);
+  // A run without a window leaves the player's clipboard alone.
+  let copied = "";
+  const clipboard = {
+    get text() {
+      return offscreen ? copied : host.window.clipboard;
+    },
+    set text(value) {
+      if (offscreen) copied = value;
+      else host.window.clipboard = value;
+    },
+  };
+  input.keyboard = documentKeyboard(document, host.window, clipboard);
+  Object.assign(host.platform.navigator, {
+    clipboard: {
+      readText: async () => clipboard.text,
+      writeText: async (value: string) => void (clipboard.text = String(value)),
+    },
+  });
   const Audio = audio.AudioContext as new (...args: unknown[]) => { resume(): Promise<void> };
   // It runs in real time without a sound device.
   class SilentAudio extends Audio {
@@ -431,6 +447,7 @@ export function openPage(options: PageOptions) {
     const scripting = createScriptApi({
       document: document as unknown as Document,
       key: (scancode, down) => host.pushKey(scancode, down),
+      type: (text) => document.textInput(text),
       point: (clientX, clientY, buttons) => void (scripted.pointer = { clientX, clientY, buttons }),
       pipelines: () => pipelines?.counts().pipelines ?? 0,
     });

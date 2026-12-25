@@ -1,11 +1,12 @@
 // The DOM interfaces a game uses, backed by a Blitz document. Blitz owns the
 // tree, styles and layout. These wrappers hold handles and event listeners.
-import { CString, dlopen, ptr, toArrayBuffer, type Pointer } from "bun:ffi";
+import { CString, dlopen, JSCallback, ptr, toArrayBuffer, type Pointer } from "bun:ffi";
 import { domLibrary } from "../webgpu/host-paths.ts";
 import { asPointer } from "../webgpu/ffi-pointer.ts";
 import { existsSync } from "node:fs";
 import { sharedGpu } from "./shared-gpu.ts";
 import type { MutationObserver, ResizeObserver } from "./observers.ts";
+import { eventClasses } from "./browser-state.ts";
 import type { UbEvent } from "ubrowser/core";
 
 const { symbols: native } = dlopen(
@@ -38,8 +39,32 @@ const { symbols: native } = dlopen(
     dom_hit: { args: ["ptr", "f32", "f32"], returns: "u32" },
     dom_visible: { args: ["ptr", "u32", "u32"], returns: "bool" },
     dom_rect: { args: ["ptr", "u32", "ptr"], returns: "void" },
-    dom_pointer: { args: ["ptr", "f32", "f32", "bool"], returns: "u32" },
+    dom_listen: { args: ["ptr", "ptr"], returns: "void" },
+    dom_pointer: {
+      args: ["ptr", "u32", "f32", "f32", "u32", "u32", "u32", "f64"],
+      returns: "void",
+    },
+    dom_wheel: { args: ["ptr", "f32", "f32", "f64", "f64", "u32", "f64"], returns: "void" },
+    dom_key: {
+      args: ["ptr", "ptr", "usize", "ptr", "usize", "ptr", "usize", "u32", "bool", "bool", "f64"],
+      returns: "void",
+    },
+    dom_text: { args: ["ptr", "ptr", "usize", "bool", "f64"], returns: "void" },
+    dom_click: { args: ["ptr", "u32", "f64"], returns: "void" },
     dom_focus: { args: ["ptr", "u32"], returns: "void" },
+    dom_flush: { args: ["ptr"], returns: "void" },
+    dom_focused: { args: ["ptr"], returns: "u32" },
+    dom_typing: { args: ["ptr"], returns: "bool" },
+    dom_wants_paste: { args: ["ptr"], returns: "bool" },
+    dom_copied: { args: ["ptr", "ptr"], returns: "ptr" },
+    dom_capture: { args: ["ptr", "u32", "bool"], returns: "void" },
+    dom_has_capture: { args: ["ptr", "u32"], returns: "bool" },
+    dom_value: { args: ["ptr", "u32", "ptr"], returns: "ptr" },
+    dom_set_value: { args: ["ptr", "u32", "ptr", "usize"], returns: "void" },
+    dom_selection: { args: ["ptr", "u32", "ptr"], returns: "void" },
+    dom_select: { args: ["ptr", "u32", "u32", "u32"], returns: "void" },
+    dom_checked: { args: ["ptr", "u32"], returns: "i32" },
+    dom_set_checked: { args: ["ptr", "u32", "bool"], returns: "void" },
     dom_cutout: { args: ["ptr", "u32"], returns: "void" },
     image_decode: { args: ["ptr", "usize", "ptr"], returns: "ptr" },
     image_free: { args: ["ptr", "usize"], returns: "void" },
@@ -88,6 +113,9 @@ type Listener = ((event: UbEvent) => void) | { handleEvent(event: UbEvent): void
 export interface DomEvent extends UbEvent {
   currentTarget?: unknown;
   defaultPrevented?: boolean;
+  /** Missing in the events that μBrowser makes, which all bubble. */
+  bubbles?: boolean;
+  cancelBubble?: boolean;
 }
 
 export class DomNode {
@@ -174,6 +202,7 @@ export class DomNode {
   /** Replace this node's content, and tell the observers. */
   protected replaced(change: () => void): void {
     const { observers } = this.ownerDocument;
+    this.ownerDocument.leaves(this, false);
     if (!observers.size) return change();
     const isText = this instanceof DomText;
     const removedNodes = isText ? [] : this.childNodes;
@@ -194,6 +223,7 @@ export class DomNode {
       return child;
     }
     const { observers } = this.ownerDocument;
+    this.ownerDocument.leaves(child);
     if (observers.size) child.detached();
     native.dom_insert(this.ownerDocument.pointer, this.handle, child.handle, anchor?.handle ?? 0);
     for (const observer of [...observers])
@@ -262,6 +292,7 @@ export class DomNode {
   }
   remove(): void {
     if (this.ownerDocument.observers.size) this.detached();
+    this.ownerDocument.leaves(this);
     native.dom_remove(this.ownerDocument.pointer, this.handle);
   }
   contains(node: DomNode | null): boolean {
@@ -269,8 +300,14 @@ export class DomNode {
     return false;
   }
 
-  addEventListener(type: string, listener: Listener, options?: { once?: boolean } | boolean) {
-    if (!listener) return;
+  addEventListener(
+    type: string,
+    listener: Listener,
+    options?: { once?: boolean; signal?: AbortSignal } | boolean,
+  ) {
+    const signal = typeof options === "object" ? options?.signal : undefined;
+    if (!listener || signal?.aborted) return;
+    signal?.addEventListener("abort", () => this.removeEventListener(type, listener));
     let group = this.#listeners.get(type);
     if (!group) this.#listeners.set(type, (group = new Map()));
     group.set(listener, typeof options === "object" && options?.once === true);
@@ -283,9 +320,10 @@ export class DomNode {
     if (!this.#listeners.size) this.ownerDocument.pinned.delete(this);
   }
   /** Run this node's own listeners. */
-  invoke(event: DomEvent): void {
+  invoke(event: DomEvent, stopped = () => false): void {
     event.currentTarget = this;
     for (const [listener, once] of [...(this.#listeners.get(event.type) ?? [])]) {
+      if (stopped()) return;
       if (once) this.removeEventListener(event.type, listener);
       if (typeof listener === "function") listener.call(this, event);
       else listener.handleEvent(event);
@@ -293,19 +331,38 @@ export class DomNode {
     const handler = (this as Record<string, unknown>)["on" + event.type];
     if (typeof handler === "function") handler.call(this, event);
   }
-  /** Bubble from this node to the root element. */
+  /** Bubble from this node to the window. A click also has its default action. */
   dispatchEvent(event: DomEvent): boolean {
+    if (event.type !== "click" || !(this instanceof DomElement)) return this.send(event);
+    this.ownerDocument.clickFromScript(this, event);
+    return !event.defaultPrevented;
+  }
+  /** Run the listeners for an event, without its default action. */
+  send(event: DomEvent): boolean {
     let stopped = false;
+    let now = false;
     // A standard Event has these as read-only accessors.
     const set = (name: keyof DomEvent, value: unknown) =>
       Object.defineProperty(event, name, { value, writable: true, configurable: true });
     set("target", this);
     set("currentTarget", this);
     set("defaultPrevented", event.defaultPrevented ?? false);
-    set("stopPropagation", () => void (stopped = true));
+    set("cancelBubble", false);
+    set("stopPropagation", () => {
+      stopped = true;
+      event.cancelBubble = true;
+    });
+    set("stopImmediatePropagation" as keyof DomEvent, () => {
+      event.stopPropagation();
+      now = true;
+    });
     set("preventDefault", () => void (event.defaultPrevented = true));
-    for (let node: DomNode | null = this; node && !stopped; node = node.parentNode)
-      node.invoke(event);
+    const bubbles = event.bubbles ?? true;
+    for (let node: DomNode | null = this; node && !stopped; node = node.parentNode) {
+      node.invoke(event, () => now);
+      if (!bubbles) return !event.defaultPrevented;
+    }
+    if (!stopped && this.isConnected) this.ownerDocument.bubble(event);
     return !event.defaultPrevented;
   }
 }
@@ -330,6 +387,7 @@ export class DomFragment extends DomNode {
   }
 }
 
+const controls = /^(button|input|select|textarea)$/;
 const voidElements =
   /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
 const escapeHtml = (value: string) =>
@@ -451,6 +509,141 @@ export class DomElement extends DomNode {
       },
     };
   }
+  // Every element has the properties of form controls, for one class of elements.
+  get type() {
+    const type = this.getAttribute("type")?.toLowerCase();
+    if (this.localName === "input") return type || "text";
+    return this.localName === "button" ? type || "submit" : (type ?? "");
+  }
+  set type(value: string) {
+    this.setAttribute("type", value);
+  }
+  get htmlFor() {
+    return this.getAttribute("for") ?? "";
+  }
+  set htmlFor(value: string) {
+    this.setAttribute("for", value);
+  }
+  get tabIndex() {
+    const value = Number.parseInt(this.getAttribute("tabindex") ?? "", 10);
+    return Number.isNaN(value) ? (this.isFocusable ? 0 : -1) : value;
+  }
+  set tabIndex(value: number) {
+    this.setAttribute("tabindex", value);
+  }
+  get maxLength() {
+    return Number.parseInt(this.getAttribute("maxlength") ?? "-1", 10);
+  }
+  set maxLength(value: number) {
+    this.setAttribute("maxlength", value);
+  }
+  /** Whether the player can type in this element. */
+  get isTextField(): boolean {
+    if (this.localName === "textarea") return true;
+    return (
+      this.localName === "input" &&
+      !/^(button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/.test(this.type)
+    );
+  }
+  get isFocusable(): boolean {
+    if (controls.test(this.localName)) return !this.disabled && this.type !== "hidden";
+    return this.hasAttribute("tabindex") || (this.localName === "a" && this.hasAttribute("href"));
+  }
+  /** The text in Blitz's editor. An element outside the page has none yet. */
+  #typed(): string | null {
+    return this.ownerDocument.read((len) =>
+      native.dom_value(this.ownerDocument.pointer, this.handle, len),
+    );
+  }
+  get value(): string {
+    const typed = this.isTextField ? this.#typed() : null;
+    if (typed !== null) return typed;
+    if (this.localName === "textarea") return this.textContent;
+    const value = this.getAttribute("value");
+    if (value !== null) return value;
+    if (this.localName === "option") return this.textContent;
+    // Only controls have a value.
+    if (!controls.test(this.localName)) return undefined as unknown as string;
+    return /^(checkbox|radio)$/.test(this.type) ? "on" : "";
+  }
+  set value(value: string) {
+    if (!this.isTextField) {
+      this.setAttribute("value", value);
+      return;
+    }
+    const multiline = this.localName === "textarea";
+    const wanted = multiline ? String(value ?? "") : String(value ?? "").replace(/[\r\n]/g, "");
+    const typed = this.#typed();
+    if (typed !== null) {
+      if (typed !== wanted)
+        native.dom_set_value(this.ownerDocument.pointer, this.handle, ...text(wanted));
+    } else if (multiline) this.textContent = wanted;
+    else this.setAttribute("value", wanted);
+  }
+  get checked(): boolean {
+    const state = native.dom_checked(this.ownerDocument.pointer, this.handle);
+    return state < 0 ? this.hasAttribute("checked") : state === 1;
+  }
+  set checked(on: boolean) {
+    const { pointer } = this.ownerDocument;
+    if (on && this.type === "radio")
+      for (const other of this.radios()) if (other !== this) other.checked = false;
+    if (native.dom_checked(pointer, this.handle) < 0) this.toggleAttribute("checked", Boolean(on));
+    else native.dom_set_checked(pointer, this.handle, Boolean(on));
+  }
+  /** The radio buttons of which one can be on. */
+  radios(): DomElement[] {
+    const { form, name } = this;
+    if (!name) return [];
+    return this.ownerDocument
+      .query("input")
+      .filter((other) => other.type === "radio" && other.name === name && other.form === form);
+  }
+  get form(): DomElement | null {
+    const id = this.getAttribute("form");
+    return id ? this.ownerDocument.getElementById(id) : this.closest("form");
+  }
+  /** The control that a label belongs to. */
+  get control(): DomElement | null {
+    if (this.localName !== "label") return null;
+    if (this.htmlFor) return this.ownerDocument.getElementById(this.htmlFor);
+    return this.querySelector("button,input,select,textarea");
+  }
+  get elements(): DomElement[] {
+    return this.querySelectorAll("button,input,select,textarea");
+  }
+  requestSubmit(submitter: DomElement | null = null): void {
+    this.send(makeEvent("submit", { submitter }));
+  }
+  #selection(): Uint32Array {
+    const out = new Uint32Array(2);
+    native.dom_selection(this.ownerDocument.pointer, this.handle, out);
+    return out;
+  }
+  get #selectable() {
+    return this.isTextField && this.type !== "number" && this.type !== "email";
+  }
+  get selectionStart(): number | null {
+    return this.#selectable ? this.#selection()[0]! : null;
+  }
+  set selectionStart(start: number | null) {
+    this.setSelectionRange(start ?? 0, Math.max(start ?? 0, this.selectionEnd ?? 0));
+  }
+  get selectionEnd(): number | null {
+    return this.#selectable ? this.#selection()[1]! : null;
+  }
+  set selectionEnd(end: number | null) {
+    this.setSelectionRange(Math.min(this.selectionStart ?? 0, end ?? 0), end ?? 0);
+  }
+  setSelectionRange(start: number, end: number): void {
+    native.dom_select(this.ownerDocument.pointer, this.handle, Math.min(start, end), end);
+  }
+  select(): void {
+    if (!this.isTextField) return;
+    this.focus();
+    this.setSelectionRange(0, this.value.length);
+  }
+
   get hidden() {
     return this.hasAttribute("hidden");
   }
@@ -611,15 +804,12 @@ export class DomElement extends DomNode {
   get scrollHeight() {
     return Math.round(this.#scroll()[3]!);
   }
-  /** Scrolls at once, also with `behavior: "smooth"`. */
+  /** Scrolls at once, also with `behavior: "smooth"`. The event follows with the next frame. */
   scrollTo(x: number | { left?: number; top?: number } = {}, y?: number): void {
     const [left, top] = this.#scroll() as [number, number];
     const to = typeof x === "object" ? x : { left: x, top: y };
     const { pointer } = this.ownerDocument;
     native.dom_scroll_to(pointer, this.handle, Number(to.left ?? left), Number(to.top ?? top));
-    const [newLeft, newTop] = this.#scroll();
-    if (newLeft !== left || newTop !== top)
-      this.invoke({ type: "scroll", target: this, preventDefault() {}, stopPropagation() {} });
   }
   scrollBy(x: number | { left?: number; top?: number } = {}, y?: number): void {
     const by = typeof x === "object" ? x : { left: x, top: y };
@@ -660,21 +850,22 @@ export class DomElement extends DomNode {
   }
 
   focus(_options?: unknown) {
-    this.ownerDocument.activeElement = this;
-    native.dom_focus(this.ownerDocument.pointer, this.handle);
+    if (this.isFocusable && this.isConnected) this.ownerDocument.setFocus(this);
   }
   blur() {
-    if (this.ownerDocument.activeElement !== this) return;
-    this.ownerDocument.activeElement = null;
-    native.dom_focus(this.ownerDocument.pointer, 0);
+    if (this.ownerDocument.activeElement === this) this.ownerDocument.setFocus(null);
   }
   click() {
-    this.dispatchEvent({ type: "click", preventDefault() {}, stopPropagation() {} });
+    if (!this.disabled) this.dispatchEvent(makeEvent("click"));
   }
-  setPointerCapture() {}
-  releasePointerCapture() {}
-  hasPointerCapture() {
-    return false;
+  setPointerCapture(_id?: number) {
+    native.dom_capture(this.ownerDocument.pointer, this.handle, true);
+  }
+  releasePointerCapture(_id?: number) {
+    native.dom_capture(this.ownerDocument.pointer, this.handle, false);
+  }
+  hasPointerCapture(_id?: number) {
+    return native.dom_has_capture(this.ownerDocument.pointer, this.handle);
   }
   /**
    * Blitz reads a linked stylesheet when the link enters the page, and tells no
@@ -711,13 +902,350 @@ export function getComputedStyle(element: DomElement): Record<string, unknown> {
   });
 }
 
+// Properties that only read and write an attribute.
+for (const name of ["name", "placeholder", "title", "alt", "min", "max", "step", "autocomplete"])
+  Object.defineProperty(DomElement.prototype, name, {
+    configurable: true,
+    get(this: DomElement) {
+      return this.getAttribute(name) ?? "";
+    },
+    set(this: DomElement, value: unknown) {
+      this.setAttribute(name, value);
+    },
+  });
+for (const name of ["disabled", "readOnly", "required", "autofocus"])
+  Object.defineProperty(DomElement.prototype, name, {
+    configurable: true,
+    get(this: DomElement) {
+      return this.hasAttribute(name);
+    },
+    set(this: DomElement, on: unknown) {
+      this.toggleAttribute(name, Boolean(on));
+    },
+  });
+export interface DomElement {
+  name: string;
+  placeholder: string;
+  title: string;
+  alt: string;
+  min: string;
+  max: string;
+  step: string;
+  autocomplete: string;
+  disabled: boolean;
+  readOnly: boolean;
+  required: boolean;
+  autofocus: boolean;
+}
+
+const quiet = /^(pointer|mouse)(enter|leave)$|^(focus|blur|scroll|scrollend|load|error)$/;
+const eventClass = (type: string) => {
+  if (/^(pointer|gotpointer|lostpointer|click|auxclick|contextmenu)/.test(type))
+    return eventClasses.PointerEvent;
+  if (/^(mouse|dblclick)/.test(type)) return eventClasses.MouseEvent;
+  if (type === "wheel") return eventClasses.WheelEvent;
+  if (type.startsWith("key")) return eventClasses.KeyboardEvent;
+  if (/^(focus|blur)/.test(type)) return eventClasses.FocusEvent;
+  if (/^(before)?input$/.test(type)) return eventClasses.InputEvent;
+  return eventClasses.UIEvent;
+};
+/** An event as a browser makes it. */
+function makeEvent(type: string, fields: object = {}): DomEvent {
+  const Class = eventClass(type);
+  const init = { ...fields, bubbles: !quiet.test(type), cancelable: true };
+  return new Class(type, init) as unknown as DomEvent;
+}
+
+/** A box changes before its listeners run. Returns how to change it back. */
+function toggleBox(box: DomElement): (() => void) | undefined {
+  if (box.localName !== "input" || box.disabled) return;
+  const { type, checked } = box;
+  if (type === "checkbox") {
+    box.checked = !checked;
+    return () => void (box.checked = checked);
+  }
+  if (type !== "radio" || checked) return;
+  const before = box.radios().find((other) => other.checked);
+  box.checked = true;
+  return () => {
+    box.checked = false;
+    if (before) before.checked = true;
+  };
+}
+
+const modifierBits = (e: Modifiers) =>
+  Number(!!e.shiftKey) | (Number(!!e.ctrlKey) << 1) | (Number(!!e.altKey) << 2) | (Number(!!e.metaKey) << 3);
+type Modifiers = { shiftKey?: boolean; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean };
+type PointerFields = Modifiers & {
+  clientX: number;
+  clientY: number;
+  button: number;
+  buttons: number;
+};
+type WheelFields = Modifiers & {
+  clientX: number;
+  clientY: number;
+  deltaX: number;
+  deltaY: number;
+};
+type KeyFields = Modifiers & { key: string; code: string; repeat: boolean };
+/** `keyCode` of the keys that print a sign, from their place on the keyboard. */
+const legacyKeyCodes: Record<string, number> = {
+  Semicolon: 186,
+  Equal: 187,
+  Comma: 188,
+  Minus: 189,
+  Period: 190,
+  Slash: 191,
+  Backquote: 192,
+  BracketLeft: 219,
+  Backslash: 220,
+  BracketRight: 221,
+  Quote: 222,
+};
+for (let digit = 0; digit < 10; digit++) legacyKeyCodes["Digit" + digit] = 48 + digit;
+const pointerKinds = ["move", "down", "up", "cancel"] as const;
+
 export class DomDocument {
   readonly pointer: Pointer;
   readonly pinned = new Set<DomNode>();
   readonly observers = new Set<MutationObserver>();
   readonly resizeObservers = new Set<ResizeObserver>();
   readonly root: DomNode;
-  activeElement: DomElement | null = null;
+  /** Pass an event on to the listeners of the document and the window. */
+  bubble: (event: DomEvent) => void = () => {};
+  /** The player's input that Blitz is handling. */
+  #input: object = {};
+  #clicks = { count: 0, time: 0, x: 0, y: 0 };
+  /** The element whose focus the page knows of. */
+  #focused: DomElement | undefined;
+  /** A click that the page's code makes. */
+  #made: { target: DomElement; event: DomEvent } | undefined;
+  #errors: unknown[] = [];
+  #depth = 0;
+  // Blitz calls this only while one of the functions below runs.
+  #listener = new JSCallback(
+    (name: Pointer, size: number, handle: number, other: number, detail: Pointer, length: number) => {
+      try {
+        const type = new CString(name, 0, Number(size)).toString();
+        const data = Number(length) ? new CString(detail, 0, Number(length)).toString() : "";
+        return this.#receive(type, handle, other, data);
+      } catch (error) {
+        this.#errors.push(error);
+        return false;
+      }
+    },
+    { args: ["ptr", "usize", "u32", "u32", "ptr", "usize"], returns: "bool" },
+  );
+  /** Call Blitz. An error in a listener must not pass through native code. */
+  #drive(input: object, call: () => void): void {
+    const outer = this.#input;
+    this.#input = input;
+    this.#depth++;
+    try {
+      call();
+    } finally {
+      this.#input = outer;
+      this.#depth--;
+    }
+    if (!this.#depth && this.#errors.length) throw this.#errors.splice(0)[0];
+  }
+
+  /** Send an event of Blitz to the page. Returns whether the page prevented its action. */
+  #receive(type: string, handle: number, other: number, data: string): boolean {
+    let target = this.wrap(handle);
+    // Without a focused element, Blitz sends the keys to the root and browsers to the body.
+    if (type.startsWith("key") && target === this.documentElement) target = this.body;
+    if (!(target instanceof DomElement)) return false;
+    // Blitz can focus an element that a browser does not, such as a canvas.
+    if (/^(focus|blur)/.test(type) && !target.isFocusable) return false;
+    if (type === "focus") this.#focused = target;
+    if (type === "blur") this.#focused = undefined;
+    const control = target.closest("button,input,select,textarea");
+    if (control?.disabled && /^(mouse|click|dblclick|auxclick)/.test(type)) return true;
+    const made = type === "click" && this.#made?.target === target ? this.#made.event : undefined;
+    if (made) this.#made = undefined;
+    const { key, repeat } = this.#input as Partial<KeyFields>;
+    if (type === "submit" && key === "Enter" && !this.#submitting) {
+      // Enter in a field clicks the form's button, if there is one.
+      const button = target.elements.find((element) => element.type === "submit");
+      if (button) {
+        this.#submitting = true;
+        button.click();
+        this.#submitting = false;
+        return true;
+      }
+    }
+    const undo = type === "click" ? toggleBox(target) : undefined;
+    const event = made ?? makeEvent(type, this.#fields(type, target, other, data));
+    if (!target.send(event)) {
+      undo?.();
+      return true;
+    }
+    if (undo) {
+      this.#typed = { inputType: "", data: null };
+      target.send(makeEvent("input"));
+      target.send(makeEvent("change"));
+    }
+    if (type === "click") {
+      if (/^(checkbox|radio)$/.test(target.type) && target.localName === "input") {
+        if (!made && this.#clicks.count === 2 && !key)
+          target.send(makeEvent("dblclick", this.#fields("dblclick", target, 0, "")));
+        return true;
+      }
+      const labelled = target.closest("label")?.control;
+      if (labelled && !labelled.contains(target)) {
+        if (!labelled.disabled) {
+          labelled.focus();
+          const { detail } = event as { detail?: number };
+          labelled.dispatchEvent(makeEvent("click", { detail }));
+        }
+        return true;
+      }
+    }
+    // As in browsers, Tab selects the text of the field that it moves to.
+    if (type === "focusin" && key === "Tab" && target.localName === "input") target.select();
+    if (target.isFocusable && !target.isTextField && !repeat) {
+      const link = target.localName === "a";
+      const box = /^(checkbox|radio)$/.test(target.type);
+      const presses = link || /^(button|input|summary)$/.test(target.localName);
+      if (presses && type === "keypress" && key === "Enter" && !box) target.click();
+      if (presses && type === "keyup" && key === " " && !link) target.click();
+    }
+    // Browsers also announce the line break that a single-line field does not take.
+    if (type === "keypress" && key === "Enter" && target.isTextField && target.localName === "input")
+      return !target.send(makeEvent("beforeinput", { inputType: "insertLineBreak", data: null }));
+    return false;
+  }
+  #fields(type: string, target: DomElement, other: number, data: string): object {
+    if (type === "beforeinput" || type === "input") {
+      // Blitz tells what is typed before it is, and not again after.
+      if (type === "beforeinput") {
+        const at = data.indexOf("\n");
+        this.#typed = { inputType: data.slice(0, at), data: data.slice(at + 1) || null };
+      }
+      return this.#typed;
+    }
+    if (type === "submit") return { submitter: this.wrap(other) };
+    if (type.startsWith("composition")) return { data };
+    if (/^(copy|cut|paste)$/.test(type)) return { clipboardData: { getData: () => data } };
+    if (type.startsWith("key")) {
+      const charCode = type === "keypress" ? other : 0;
+      // Blitz knows the keys that print no character, letters and digits.
+      const keyCode = other || legacyKeyCodes[(this.#input as KeyFields).code] || 0;
+      return { ...this.#input, keyCode, which: keyCode, charCode };
+    }
+    if (!/^(pointer|gotpointer|lostpointer|mouse|wheel|click|auxclick|contextmenu|dblclick)/.test(type))
+      return {};
+    const input = this.#input as PointerFields;
+    const { clientX = 0, clientY = 0, button } = input;
+    let area: DOMRect | undefined;
+    const box = () => (area ??= target.getBoundingClientRect() as DOMRect);
+    const fields: Record<string, unknown> = {
+      ...input,
+      pageX: clientX,
+      pageY: clientY,
+      screenX: clientX,
+      screenY: clientY,
+      button: type === "pointermove" ? -1 : Math.max(0, button ?? 0),
+      detail: /click$|^mouse(down|up)$/.test(type) ? this.#clicks.count : 0,
+      relatedTarget: /(over|out|enter|leave)$/.test(type) ? this.wrap(other) : null,
+    };
+    Object.defineProperties(fields, {
+      offsetX: { enumerable: true, get: () => clientX - box().left },
+      offsetY: { enumerable: true, get: () => clientY - box().top },
+    });
+    return fields;
+  }
+  #submitting = false;
+  #typed: { inputType: string; data: string | null } = { inputType: "", data: null };
+
+  /** The player moved, pressed or lifted the pointer. */
+  pointerInput(kind: (typeof pointerKinds)[number], fields: PointerFields): void {
+    const { clientX: x, clientY: y, button, buttons } = fields;
+    if (kind === "down") {
+      const last = this.#clicks;
+      const now = performance.now();
+      const again = now - last.time < 500 && Math.hypot(x - last.x, y - last.y) < 4;
+      this.#clicks = { count: again ? last.count + 1 : 1, time: now, x, y };
+    }
+    this.#drive({ isPrimary: true, ...fields }, () =>
+      native.dom_pointer(
+        this.pointer,
+        pointerKinds.indexOf(kind),
+        x,
+        y,
+        Math.max(0, button),
+        buttons,
+        modifierBits(fields),
+        performance.now(),
+      ),
+    );
+  }
+  wheelInput(fields: WheelFields): void {
+    const { clientX, clientY, deltaX, deltaY } = fields;
+    const [bits, now] = [modifierBits(fields), performance.now()];
+    this.#drive(fields, () =>
+      native.dom_wheel(this.pointer, clientX, clientY, deltaX, deltaY, bits, now),
+    );
+  }
+  /** `typed` is the text that the system gave for the key, when it gave any. */
+  keyInput(down: boolean, fields: KeyFields, typed = ""): void {
+    const { key, code, repeat } = fields;
+    const [bits, now] = [modifierBits(fields), performance.now()];
+    this.#drive(fields, () =>
+      native.dom_key(this.pointer, ...text(key), ...text(code), ...text(typed), bits, down, repeat, now),
+    );
+  }
+  /** Text from the clipboard, or from an input method. */
+  textInput(value: string, paste = false): void {
+    this.#drive({}, () =>
+      native.dom_text(this.pointer, ...text(value), paste, performance.now()),
+    );
+  }
+  /** Whether the player can type in the focused element. */
+  get typing(): boolean {
+    return native.dom_typing(this.pointer);
+  }
+  get wantsPaste(): boolean {
+    return native.dom_wants_paste(this.pointer);
+  }
+  /** The text that the player copied since the last call. */
+  takeCopied(): string | null {
+    return this.read((len) => native.dom_copied(this.pointer, len));
+  }
+  clickFromScript(target: DomElement, event: DomEvent): void {
+    this.#made = { target, event };
+    this.#drive({}, () => native.dom_click(this.pointer, target.handle, performance.now()));
+  }
+  /** An element that leaves the page loses the focus first. */
+  leaves(node: DomNode, itself = true): void {
+    const held = this.#focused;
+    if (held && (itself || held !== node) && node.contains(held)) this.setFocus(null);
+  }
+  /** Send the events that scrolling, layout and animations queued. */
+  flush(): void {
+    // As in browsers, an element that is hidden or disabled loses the focus with
+    // the next frame. Its keys would still work otherwise.
+    const held = this.#focused;
+    if (held && (held.disabled || !native.dom_visible(this.pointer, held.handle, 1))) {
+      this.setFocus(null);
+      // Blitz has already dropped the focus of a disabled element, without an event.
+      if (this.#focused === held) {
+        this.#focused = undefined;
+        held.send(makeEvent("blur"));
+        held.send(makeEvent("focusout"));
+      }
+    }
+    this.#drive({}, () => native.dom_flush(this.pointer));
+  }
+  get activeElement(): DomElement {
+    const focused = this.wrap(native.dom_focused(this.pointer)) as DomElement | null;
+    return focused?.isFocusable && focused.isConnected ? focused : this.body;
+  }
+  setFocus(next: DomElement | null): void {
+    this.#drive({}, () => native.dom_focus(this.pointer, next?.handle ?? 0));
+  }
   #wrappers = new Map<number, WeakRef<DomNode>>();
   #length = new BigUint64Array(1);
   #released = new FinalizationRegistry<number>((handle) => {
@@ -771,6 +1299,7 @@ export class DomDocument {
     );
     if (!pointer) throw new Error("Blitz could not create the document");
     this.pointer = pointer;
+    native.dom_listen(pointer, this.#listener.ptr);
     let top = this.documentElement as DomNode;
     while (top.parentNode) top = top.parentNode;
     this.root = top;
@@ -838,10 +1367,6 @@ export class DomDocument {
   elementFromPoint = (x: number, y: number): DomElement | null =>
     this.wrap(native.dom_hit(this.pointer, x, y)) as DomElement | null;
 
-  /** Update hover and press state, then return the element under the pointer. */
-  pointerTarget(x: number, y: number, pressed: boolean): DomElement | null {
-    return this.wrap(native.dom_pointer(this.pointer, x, y, pressed)) as DomElement | null;
-  }
   /** Present this canvas's pixels underneath the document. */
   cutout(element: DomElement) {
     native.dom_cutout(this.pointer, element.handle);
@@ -891,5 +1416,6 @@ export class DomDocument {
     if (this.#closed) return;
     this.#closed = true;
     native.dom_free(this.pointer);
+    this.#listener.close();
   }
 }

@@ -183,7 +183,9 @@ export function createHost(
         pointer: pointerFromState(() => nativeWindow.pointer()),
         keyboard: {
           drain(emit) {
-            for (const { down, ...key } of nativeWindow.keys()) {
+            for (const event of nativeWindow.keys()) {
+              if ("text" in event) continue;
+              const { down, ...key } = event;
               if (down) emit.down(key);
               else emit.up(key);
             }
@@ -258,6 +260,8 @@ export function createHost(
       resize(width: number, height: number) {
         nativeWindow.resize(width, height);
       },
+      /** The window's keys, typed text and clipboard. */
+      window: nativeWindow,
       pushKey(scancode: number, down: boolean) {
         nativeWindow.pushKey(scancode, down);
       },
