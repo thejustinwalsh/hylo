@@ -440,7 +440,9 @@ function drive(kind: "move" | "down" | "up" | "cancel", { x, y }: Contact, answe
   try {
     const keys = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
     const buttons = { button: kind === "move" ? -1 : 0, buttons: kind === "down" ? 1 : 0 };
-    page!.document.pointerInput(kind, { clientX: x, clientY: y, ...buttons, ...keys });
+    // The list of a select has higher rows for a finger.
+    const type = kind === "down" ? { pointerType: "touch" } : {};
+    page!.document.pointerInput(kind, { clientX: x, clientY: y, ...buttons, ...keys, ...type });
   } finally {
     gate = undefined;
   }
