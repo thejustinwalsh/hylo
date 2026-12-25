@@ -9,6 +9,8 @@
 # app's link, and HERMES_LLVM=1 only changes the compiler. For those two <output folder>/llvm is
 # there, and target.sh uses the same compiler.
 # The compilers are always built, for the Mac.
+# HERMES_OPTIONS has more options for CMake, for experiments. libhermesvm-config.h keeps those that
+# change the VM's layout.
 # JOBS is the number of compiler processes, 3 without it.
 set -eu
 source=$(cd "$1" && pwd)
@@ -23,7 +25,7 @@ type=Release debugger=OFF
 [ "${HERMES_DEV:-0}" = 0 ] || type=RelWithDebInfo debugger=ON
 options="-G Ninja -DCMAKE_BUILD_TYPE=$type -DHERMES_ENABLE_DEBUGGER=$debugger -DHERMES_ENABLE_TEST_SUITE=OFF
   -DHERMES_ENABLE_NAPI=OFF -DHERMES_ENABLE_INTL=OFF -DHERMESVM_ALLOW_JIT=${HERMES_JIT:-0}
-  -DJSI_UNSTABLE=ON"
+  -DJSI_UNSTABLE=ON ${HERMES_OPTIONS:-}"
 # JSI_UNSTABLE has the structured clone with a transfer list, which workers need.
 defines="-DJSI_UNSTABLE"
 [ "$debugger" = OFF ] || defines="$defines -DHERMES_ENABLE_DEBUGGER"

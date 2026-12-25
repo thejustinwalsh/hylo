@@ -306,6 +306,24 @@ The 900 frames of match-3d, with WebGPU calls that do nothing, three runs of eac
 
 **Android uses the JIT, and iOS static code.** With (d) on Android the JIT takes 6% less CPU time than static code, its START is 6 ms shorter, its APK 9.5 MB smaller, and it links in 7 s instead of 67. Static code needs 21 MB less memory (111 and 132; both rise by 25 when a collection has just run). On iOS, without a JIT, static code is 1.7 times as fast as bytecode. A real phone still has to confirm this: `test/phone.ts` compares the APKs over USB.
 
+### Other compiler flags
+
+Each row changes one thing in (d) above, for Hermes and for our own C. The numbers are the change of all CPU time and of the main thread's median frame (**measured**, the same 900 frames without a GPU, five runs of each in turn on Android and six on iOS, eight for the hardening; load average 4 to 7; every run has the same game state and texts). Medians of one build differ by 1 to 2% from round to round, so smaller changes say nothing.
+
+| Change                                                        | Android, JIT | Android, static | iOS, static | Decision |
+| ------------------------------------------------------------- | ------------ | --------------- | ----------- | -------- |
+| `-O3` for the generated C and our C (Hermes has it)           | not measured | +1%, +3%        | 0%, 0%      | no       |
+| `-march=armv8.2-a`                                            | +1%, +1%     | +2%, +5%        | -           | no       |
+| 32-bit values in the heap (`HERMESVM_HEAP_HV_MODE`)           | +4%, +10%    | +5%, +12%       | -1%, +9%    | no       |
+| `-fstack-protector-strong -D_FORTIFY_SOURCE=2`, as in the NDK | +4%, +3%     | +3%, +3%        | -           | no       |
+| `-fstack-protector -D_FORTIFY_SOURCE=2`                       | -1%, +1%     | -2%, 0%         | default     | **yes**  |
+
+- **Hardening:** the LTO build of Hermes does not use the NDK's file for CMake, so it had lost the stack protector and the checked string functions. [llvm.sh](llvm.sh) and [target.sh](experiments/target.sh) add them again. The plain form protects functions with character arrays, the strong one all with any array or an address taken. Clang has the plain form on for iOS by itself. The table of LTO above was measured before: its first row has the strong form and the others none, so about 3% of the gain of LLVM 22 came from that. The libraries also have read-only relocations and bind all symbols at the start.
+- **Android 8 phones without armv8.2 stay supported,** because dropping them gains nothing here. The emulator runs on the Mac's processor, so it cannot judge `-mtune` for a phone's cores. That needs a real phone.
+- **32-bit values** make numbers with a fraction objects of their own, and three.js is full of them. The JIT also calls a function for each element of an array then. START takes 14 ms more on iOS. But iOS needs 161 MB instead of 240, and Android has a third fewer collections with the same memory. So keep it in mind for an app whose limit is memory. A program with the wrong header does not link, because the VM's layout is in a symbol's name.
+- **wgpu:** phones do not use the released wgpu-native, which has no LTO. The library with wgpu, Blitz and audio has `opt-level` 3, fat LTO and one codegen unit.
+- `-ffast-math` stays off. Profile-guided optimization comes later.
+
 ### Size
 
 | match-3d                        | Bytes                                       |
