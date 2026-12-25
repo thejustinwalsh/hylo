@@ -64,7 +64,7 @@ function exported(source: string) {
       .map((arg) => arg.trim())
       .filter(Boolean)
       // The macro gives `dom` its type.
-      .map((arg) => (arg === "dom" ? "ptr" : native(arg.split(": ")[1] ?? "")));
+      .map((arg) => (/^_?dom$/.test(arg) ? "ptr" : native(arg.split(": ")[1] ?? "")));
     found.set(name!, { args: types, returns: returns ? native(returns) : "void" });
   }
   return found;
@@ -73,7 +73,8 @@ function exported(source: string) {
 describe("the tables of the document's functions", () => {
   const read = (name: string) =>
     exported(readFileSync(new URL("../../host/blitz-dom/src/" + name, import.meta.url), "utf8"));
-  const functions = new Map([...read("lib.rs"), ...read("events.rs"), ...read("shared.rs")]);
+  const files = ["lib.rs", "cssom.rs", "events.rs", "shared.rs"];
+  const functions = new Map(files.flatMap((name) => [...read(name)]));
 
   it.each(Object.entries({ ...domSymbols, ...sharedSymbols }))(
     "declares %s as the Rust code does",

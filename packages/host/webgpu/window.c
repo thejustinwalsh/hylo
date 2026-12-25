@@ -419,7 +419,7 @@ uint32_t hylo_window_take_drop(HyloWindow *host, float *at) {
 }
 
 // The dropped files, until the next drop.
-const char *hylo_window_dropped(HyloWindow *host, uint64_t *size) {
+const void *hylo_window_dropped(HyloWindow *host, uint64_t *size) {
     if (!host || !size) return NULL;
     *size = host->dropped.size;
     return host->dropped.data;
@@ -450,7 +450,7 @@ int32_t hylo_window_choose_files(HyloWindow *host, const char *types, bool many,
 }
 
 // The chosen files, until the next call. Returns NULL while the dialog is open.
-const char *hylo_window_chosen(HyloWindow *host, uint64_t *size) {
+const void *hylo_window_chosen(HyloWindow *host, uint64_t *size) {
     HyloPaths *paths = host && size ? SDL_SetAtomicPointer(&answer, NULL) : NULL;
     if (!paths) return NULL;
     SDL_free(host->chosen.data);
