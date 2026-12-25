@@ -15,7 +15,9 @@ three</textarea><input id="box" type="checkbox"><label id="label" for="box">Box<
 <canvas id="board" tabindex="0" style="position:absolute;left:250px;top:80px;width:100px;height:60px"></canvas>
 <input id="volume" type="range" max="200" value="100" style="position:absolute;left:150px;top:150px;width:216px;height:16px;margin:0">
 <progress id="load" value="3" max="4"></progress>
-<select id="level" style="position:absolute;left:250px;top:170px"><option disabled>Zero<option value="1">Easy<option value="2">Hard<option>Expert</select>`;
+<select id="level" style="position:absolute;left:250px;top:170px"><option disabled>Zero<option value="1">Easy<option value="2">Hard<option>Expert</select>
+<details id="more" style="position:absolute;left:250px;top:200px"><summary id="head">More</summary>text</details>
+<meter id="gauge" value="3" max="10" low="4" optimum="20"></meter>`;
 
 // `select` is left out: Chrome sends it a moment later than Blitz.
 const types =
@@ -47,6 +49,23 @@ export const cases = Object.entries({
   "click a button": [click("plain")],
   "point below a scroll box": [
     run("const { left, bottom } = $('menu').getBoundingClientRect(); return document.elementFromPoint(left + 5, bottom + 20)?.id ?? ''"),
+  ],
+  "read a meter": [run("const m = $('gauge'); return [m.value, m.min, m.max, m.low, m.high, m.optimum]")],
+  "open and close details": [
+    click("head"),
+    run("return $('more').open"),
+    { frame: true },
+    ...keys("Enter"),
+    { frame: true },
+    ...keys("Space"),
+    run("return [$('more').open, $('more').getAttribute('open'), document.activeElement.id]"),
+  ],
+  "toggle events": [
+    run("$('more').addEventListener('toggle', (e) => log.push(e.oldState + ' ' + e.newState + ' ' + e.bubbles)); $('more').open = true"),
+    { frame: true },
+    run("$('more').open = false; $('more').open = true"),
+    { frame: true },
+    run("$('head').addEventListener('click', (e) => e.preventDefault()); $('head').click(); return $('more').open"),
   ],
   "select, first choice": [run("const s = $('level'); return [s.selectedIndex, s.value, s.type, s.length, s.options[1].text, s.options[1].index]")],
   "select, choose from code": [

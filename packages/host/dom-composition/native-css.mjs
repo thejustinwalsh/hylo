@@ -46,6 +46,26 @@ const parts = `
   background: var(--hylo-value); top: var(--hylo-top); left: calc(100% * var(--hylo-ratio));
   translate: calc(-100% * var(--hylo-ratio)) var(--hylo-shift);
 }
+:where(meter) {
+  --hylo-gauge: #efefef; --hylo-edge: 1px; --hylo-round: 99px;
+  --hylo-good: #107c10; --hylo-fair: #ffb900; --hylo-poor: #d83b01; --hylo-level: var(--hylo-good);
+  --hylo-low: attr(min type(<number>), 0); --hylo-high: attr(max type(<number>), 1);
+  --hylo-ratio: clamp(0, (attr(value type(<number>), 0) - var(--hylo-low)) / (var(--hylo-high) - var(--hylo-low)), 1);
+  display: inline-block; position: relative; box-sizing: border-box; text-indent: -9999px;
+  width: 5em; height: 1em; vertical-align: -0.2em;
+}
+:where(meter[hylo-level="2"]) { --hylo-level: var(--hylo-fair) }
+:where(meter[hylo-level="3"]) { --hylo-level: var(--hylo-poor) }
+:where(meter)::before {
+  content: ""; position: absolute; box-sizing: border-box; inset: 25% 0;
+  background: var(--hylo-gauge); border: var(--hylo-edge) solid rgb(0 0 0 / 0.2); border-radius: var(--hylo-round);
+}
+:where(meter)::after {
+  content: ""; position: absolute; box-sizing: border-box; inset: calc(25% + var(--hylo-edge)) auto calc(25% + var(--hylo-edge)) var(--hylo-edge);
+  width: calc((100% - 2 * var(--hylo-edge)) * var(--hylo-ratio)); background: var(--hylo-level);
+  --hylo-end: clamp(0px, (var(--hylo-ratio) - 0.98) * 1000px, var(--hylo-round));
+  border-radius: var(--hylo-round) var(--hylo-end) var(--hylo-end) var(--hylo-round);
+}
 :where(select) {
   --hylo-mark: 7px; --hylo-room: 17px; --hylo-pad: 4px; --hylo-line: 1px;
   display: inline-grid; position: relative; align-items: center; overflow: hidden; white-space: pre; cursor: default;
@@ -73,6 +93,10 @@ const plain = {
   "--hylo-round": "0px",
   "--hylo-value": "green",
   "--hylo-fill": "none",
+  "--hylo-gauge": "linear-gradient(#ddd, #eee 20%, #ccc 45%, #ccc 55%, #ddd)",
+  "--hylo-good": "linear-gradient(#ad7, #cea 20%, #7a3 45%, #7a3 55%, #ad7)",
+  "--hylo-fair": "linear-gradient(#fe7, #ffc 20%, #db3 45%, #db3 55%, #fe7)",
+  "--hylo-poor": "linear-gradient(#f77, #fcc 20%, #d44 45%, #d44 55%, #f77)",
   "--hylo-mark": "0px",
   "--hylo-room": "0px",
   "--hylo-pad": "0px",
@@ -83,6 +107,10 @@ const plain = {
 const partOf = {
   "-webkit-progress-bar": ":where(progress)::before",
   "-webkit-progress-value": ":where(progress)::after",
+  "-webkit-meter-bar": ":where(meter)::before",
+  "-webkit-meter-optimum-value": ":where(meter:not([hylo-level]))::after",
+  "-webkit-meter-suboptimum-value": ':where(meter[hylo-level="2"])::after',
+  "-webkit-meter-even-less-good-value": ':where(meter[hylo-level="3"])::after',
   "-webkit-slider-runnable-track": `:where(${range})::before`,
   "-webkit-slider-thumb": `:where(${range})::after`,
 };
@@ -182,7 +210,7 @@ export function transformNativeCss(css) {
       "sized form controls by their border box",
       ...(clamps ? [`replaced ${clamps} -webkit-line-clamp with line-clamp`] : []),
       ...(options ? [`gave the colors of options in ${options} rules to the open list`] : []),
-      ...(styled ? [`moved the parts of progress bars and sliders in ${styled} rules`] : []),
+      ...(styled ? [`moved the parts of bars and sliders in ${styled} rules`] : []),
     ],
   };
 }

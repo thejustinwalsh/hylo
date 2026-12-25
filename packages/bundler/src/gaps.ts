@@ -162,8 +162,6 @@ export function cssGaps(css: string, place: Place | string): Gap[] {
 
 const notDrawn = "The app does not draw it.";
 const elements: Record<string, string> = {
-  meter: notDrawn + " Use a div with a width in %.",
-  details: "Its content always shows. Toggle a class instead.",
   video: notDrawn + " Use an image, or draw the scene in the canvas.",
   audio: "It does not play. Use Web Audio.",
   iframe: notDrawn + " Open the page with a link.",
@@ -223,7 +221,18 @@ export function htmlGaps(source: string, place: Place | string): Gap[] {
       return found ? (found[1] ?? found[2] ?? found[3] ?? "") : undefined;
     };
     const at = placeAt(source, tag.index, start);
-    const gap = elementGap(tag[1]!.toLowerCase(), attribute);
+    const name = tag[1]!.toLowerCase();
+    if (
+      name === "details" &&
+      !/^[^]*?<summary\b/i.test(html.slice(tag.index).split(/<\/details/i)[0]!)
+    )
+      reporter(at, gaps)(
+        1,
+        1,
+        "<details> without a <summary>",
+        "Nothing opens it. Add a <summary>.",
+      );
+    const gap = elementGap(name, attribute);
     if (gap) reporter(at, gaps)(1, 1, ...gap);
     const style = attribute("style");
     if (style)

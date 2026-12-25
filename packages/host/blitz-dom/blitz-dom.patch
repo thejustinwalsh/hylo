@@ -137,7 +137,47 @@ diff -ru a/src/events/queue.rs b/src/events/queue.rs
 diff -ru a/src/layout/construct.rs b/src/layout/construct.rs
 --- a/src/layout/construct.rs
 +++ b/src/layout/construct.rs
-@@ -931,6 +931,8 @@
+@@ -278,6 +278,26 @@
+     }
+ }
+ 
++/// The summary of a closed `<details>` that has text of its own around it.
++fn summary_without_text(doc: &BaseDocument, node_id: NodeId) -> Option<NodeId> {
++    let node = &doc.nodes[node_id];
++    if !node.data.is_element_with_tag_name(&local_name!("details"))
++        || node.data.has_attr(local_name!("open"))
++    {
++        return None;
++    }
++    let mut children = node.children.iter().map(|&id| &doc.nodes[id]);
++    if !children
++        .clone()
++        .any(|child| child.is_text_node() && !child.is_whitespace_node())
++    {
++        return None;
++    }
++    let summary =
++        children.find(|child| child.data.is_element_with_tag_name(&local_name!("summary")))?;
++    (summary.display_style()?.outside() == DisplayOutside::Block).then_some(summary.id)
++}
++
+ fn push_non_whitespace_children_and_pseudos(layout_children: &mut ThinVec<NodeId>, node: &Node) {
+     if let Some(before) = node.before() {
+         layout_children.push(before);
+@@ -526,6 +546,12 @@
+         },
+     );
+ 
++    // CSS cannot hide the text of a closed <details>, so lay out its summary alone.
++    if let Some(summary) = summary_without_text(doc, container_node_id) {
++        out.push(summary, doc);
++        return;
++    }
++
+     match container_display.inside() {
+         DisplayInside::None => {}
+         DisplayInside::Contents => {
+@@ -931,6 +957,8 @@
          node.attr(local_name!("value")).unwrap_or("").to_string()
      };
      let is_focussed = node.is_focussed();
@@ -146,7 +186,7 @@ diff -ru a/src/layout/construct.rs b/src/layout/construct.rs
      let element = &mut node.data.downcast_element_mut().unwrap();
      if !matches!(element.special_data, SpecialElementData::TextInput(_)) {
          let mut text_input_data = TextInputData::new(is_multiline);
-@@ -950,10 +952,67 @@
+@@ -950,10 +978,67 @@
          unreachable!();
      };
  
@@ -214,7 +254,7 @@ diff -ru a/src/layout/construct.rs b/src/layout/construct.rs
      let styles = editor.edit_styles();
      styles.retain(|_| false);
      styles.insert(StyleProperty::FontFamily(parley_style.font_family));
-@@ -973,19 +1032,6 @@
+@@ -973,19 +1058,6 @@
          parley_style.white_space_collapse,
      ));
      styles.insert(StyleProperty::Brush(parley_style.brush));
@@ -246,6 +286,31 @@ diff -ru a/src/layout/damage.rs b/src/layout/damage.rs
                  }
                  node.insert_damage(ONLY_RELAYOUT);
              }
+diff -ru a/src/layout/inline/build.rs b/src/layout/inline/build.rs
+--- a/src/layout/inline/build.rs
++++ b/src/layout/inline/build.rs
+@@ -85,8 +85,20 @@
+             // disclosure-closed (U+25B8) falls back to the element's own font and
+             // renders as a missing glyph.
+             Marker::Char(char) => {
++                // Browsers draw the triangle of a <summary> larger than this glyph.
++                let size = root_node_style
++                    .as_deref()
++                    .filter(|_| matches!(char, '▸' | '▾'))
++                    .map(|style| style.get_font().font_size.used_size().px() * 1.25);
+                 builder.push_modified_span(
+-                    [parley::StyleProperty::FontFamily(BULLET_FONT_FAMILY.into())],
++                    std::iter::once(parley::StyleProperty::FontFamily(BULLET_FONT_FAMILY.into()))
++                        .chain(size.map(parley::StyleProperty::FontSize))
++                        // It must not make the line higher.
++                        .chain(size.map(|_| {
++                            parley::StyleProperty::LineHeight(
++                                parley::LineHeight::FontSizeRelative(0.5),
++                            )
++                        })),
+                     CaseTransform::NONE,
+                 );
+                 builder.push_generated_text(marker_id, &format!("{char} "));
 diff -ru a/src/layout/inline/layout.rs b/src/layout/inline/layout.rs
 --- a/src/layout/inline/layout.rs
 +++ b/src/layout/inline/layout.rs
@@ -290,7 +355,31 @@ diff -ru a/src/layout/mod.rs b/src/layout/mod.rs
 diff -ru a/src/mutator.rs b/src/mutator.rs
 --- a/src/mutator.rs
 +++ b/src/mutator.rs
-@@ -757,6 +757,7 @@
+@@ -383,6 +383,11 @@
+ 
+         if name.local == local_name!("open") {
+             element.flush_open_state();
++            // Its text appears or goes without a change of any style.
++            if element.name.local == local_name!("details") {
++                node.insert_damage(ALL_DAMAGE);
++                return;
++            }
+         }
+ 
+         let tag = &element.name.local;
+@@ -552,6 +557,11 @@
+ 
+         if name.local == local_name!("open") {
+             element.flush_open_state();
++            // Its text appears or goes without a change of any style.
++            if element.name.local == local_name!("details") {
++                node.insert_damage(ALL_DAMAGE);
++                return;
++            }
+         }
+ 
+         let mut selection_changed = false;
+@@ -757,6 +767,7 @@
                  *attr,
                  local_name!("type")
                      | local_name!("value")

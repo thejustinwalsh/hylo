@@ -30,13 +30,19 @@ it("leaves CSS that the app draws like a browser", () => {
 
 it("finds elements, and the styles and scripts of a page", () => {
   const html = `<!-- <select> -->
-<select></select><select id="a" multiple></select><select size="1"></select><input type="range"><input placeholder="Name"><input type="checkbox"><textarea></textarea>
-<p style="border-image: url(a.png) 9">
+<select></select><select id="a" multiple></select><select size="1"></select><details><summary></summary></details><input type="range"><input placeholder="Name"><input type="checkbox"><textarea></textarea>
+<p style="border-image: url(a.png) 9"><details>a</details><meter></meter>
 <style>
   p::first-line { color: red }
 </style><script type="module">new FileReader()</script>`;
   expect(found(htmlGaps(html, "index.html")).sort()).toEqual(
-    ["2:18 <select> as a list", "3:1 border-image", "5:3 ::first-line", "6:35 FileReader"].sort(),
+    [
+      "2:18 <select> as a list",
+      "3:1 border-image",
+      "3:39 <details> without a <summary>",
+      "5:3 ::first-line",
+      "6:35 FileReader",
+    ].sort(),
   );
 });
 
@@ -46,14 +52,14 @@ const key: IDBFactory = window.indexedDB;
 element.requestFullscreen();
 canvas.getContext("webgl2");
 row.innerHTML = \`<div>
-  <meter value="\${n}"></meter></div>\`;
+  <video src="\${n}"></video></div>\`;
 navigator.share({ text: "a" });`;
   expect(found(scriptGaps(code, "a.ts")).sort()).toEqual([
     "1:10 WebGLRenderer",
     "2:25 indexedDB",
     "3:9 requestFullscreen()",
     "4:19 a webgl2 context",
-    "6:3 <meter>",
+    "6:3 <video>",
     "7:1 navigator.share",
   ]);
   expect(
