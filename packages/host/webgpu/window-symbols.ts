@@ -9,6 +9,7 @@ export const windowSymbols = {
   hylo_window_metrics: { args: ["ptr", "ptr"], returns: "i32" },
   hylo_window_resize: { args: ["ptr", "i32", "i32"], returns: "i32" },
   hylo_window_set_visible: { args: ["ptr", "bool"], returns: "i32" },
+  hylo_window_set_icon: { args: ["ptr", "ptr"], returns: "i32" },
   hylo_window_set_opacity: { args: ["ptr", "f32"], returns: "i32" },
   hylo_window_hidden: { args: ["ptr"], returns: "i32" },
   hylo_window_pointer: { args: ["ptr", "ptr"], returns: "u32" },

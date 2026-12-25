@@ -86,6 +86,7 @@ import { moduleOf } from "./worker-table.ts";`
     : ""
 }
 const { resources, shaders } = appFolders;
+const icon = join(resources, "hylo-icon.png");
 const baseUrl = pathToFileURL(join(resources, "index.html")).href;
 const seconds = process.argv.find((arg) => arg.startsWith("--hylo-seconds="));
 const record = process.argv.find((arg) => arg.startsWith("--hylo-record-shaders="));
@@ -97,6 +98,7 @@ const packed =
   !recording && !process.argv.includes("--hylo-no-shaders") && existsSync(join(shaders, "pipelines.json"));
 const page = openPage({
   title: ${JSON.stringify(named ?? title)},
+  ...(existsSync(icon) && { icon }),
   html: ${JSON.stringify(html)},
   baseUrl,
   drawing(name) {

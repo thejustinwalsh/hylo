@@ -24,6 +24,8 @@ export function createHost(
     offscreen?: boolean;
     /** Open the window at the first `setVisible(true)`. Until then the page runs without it. */
     hidden?: boolean;
+    /** A PNG file for the window's icon. */
+    icon?: string;
   } = { title: "Hylo WebGPU", width: 320, height: 240 },
 ) {
   configureNativeLibraries();
