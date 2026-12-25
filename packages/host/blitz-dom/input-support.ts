@@ -1,10 +1,11 @@
 // Runs input-cases.mjs in Chrome and in the native document, and compares the results.
 import { eventClasses } from "./browser-state.ts";
 import { DomDocument } from "./dom.ts";
+import { transformNativeCss } from "../dom-composition/native-css.mjs";
 // @ts-expect-error the cases are plain JavaScript, which Node also runs
 import { cases, code, page, setup } from "./input-cases.mjs";
 
-type Step = { key?: string; click?: string; button?: number; run?: string; frame?: boolean };
+type Step = { key?: string; click?: string; button?: number; drag?: string; at?: number[]; run?: string; frame?: boolean };
 const chrome = Bun.spawnSync(["node", new URL("input-browser.mjs", import.meta.url).pathname], {
   stderr: "inherit",
 });
@@ -56,16 +57,27 @@ function play(document: DomDocument, steps: Step[]): string[] {
       const button = step.button ?? 0;
       document.pointerInput("down", { ...at, button, buttons: button === 2 ? 2 : 1 });
       document.pointerInput("up", { ...at, button, buttons: 0 });
+    } else if (step.drag) {
+      const { left, top } = document.getElementById(step.drag)!.getBoundingClientRect();
+      const [from, ...to] = step.at!.map((x) => ({ clientX: left + x, clientY: top + 8, ...buttons }));
+      document.pointerInput("move", { ...from!, button: -1, buttons: 0 });
+      document.pointerInput("down", { ...from!, button: 0, buttons: 1 });
+      for (const at of to) document.pointerInput("move", { ...at, button: -1, buttons: 1 });
+      document.pointerInput("up", { ...(to.at(-1) ?? from!), button: 0, buttons: 0 });
     } else results.push(evaluate(code(step.run!)) ?? null);
   }
   const { eventLog } = globalThis as unknown as { eventLog: string[] };
   return [...eventLog, ...results.map((value) => JSON.stringify(value))];
 }
 
+const native = (page as string).replace(
+  /(<style>)([^]*?)<\/style>/,
+  (_, open, css) => `${open}${transformNativeCss(css).css}</style>`,
+);
 let failed = 0;
 for (const [index, [name, steps]] of (cases as [string, Step[]][]).entries()) {
   if (only && name !== only) continue;
-  const document = new DomDocument(page, { pixelWidth: 400, pixelHeight: 500, scale: 1 });
+  const document = new DomDocument(native, { pixelWidth: 400, pixelHeight: 500, scale: 1 });
   // As `getContext("webgpu")` does.
   for (const canvas of document.querySelectorAll("canvas")) document.cutout(canvas);
   let result: string[];

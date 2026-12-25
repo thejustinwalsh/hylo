@@ -8,6 +8,7 @@ import {
   toArrayBuffer,
   type Pointer,
 } from "../runtime/bun.ts";
+import { progressOf, sliderOf } from "./slider.ts";
 import { domSymbols } from "./dom-symbols.ts";
 import { domLibrary } from "../webgpu/host-paths.ts";
 import { asPointer } from "../webgpu/ffi-pointer.ts";
@@ -495,6 +496,39 @@ export class DomElement extends DomNode {
     if (controls.test(this.localName)) return !this.disabled && this.type !== "hidden";
     return this.hasAttribute("tabindex") || (this.localName === "a" && this.hasAttribute("href"));
   }
+  get isSlider(): boolean {
+    return this.localName === "input" && this.type === "range";
+  }
+  /** The value in the page's HTML, from the first time that the slider moved. */
+  #start?: string | null;
+  get slider() {
+    return sliderOf(this, this.#start === undefined ? this.getAttribute("value") : this.#start);
+  }
+  /** The player moved the slider. Returns whether its value changed. */
+  slide(value: number): boolean {
+    const before = this.value;
+    this.value = String(value);
+    if (this.value === before) return false;
+    this.send(makeEvent("input"));
+    return true;
+  }
+  get valueAsNumber(): number {
+    return this.value === "" ? NaN : Number(this.value);
+  }
+  set valueAsNumber(value: number) {
+    this.value = String(value);
+  }
+  get max(): string {
+    if (this.localName === "progress") return progressOf(this).max as unknown as string;
+    return this.getAttribute("max") ?? "";
+  }
+  set max(value: unknown) {
+    this.setAttribute("max", value);
+  }
+  /** How full a progress bar is. */
+  get position(): number | undefined {
+    return this.localName === "progress" ? progressOf(this).position : undefined;
+  }
   /** The text in Blitz's editor. An element outside the page has none yet. */
   #typed(): string | null {
     return this.ownerDocument.read((len) =>
@@ -505,6 +539,8 @@ export class DomElement extends DomNode {
     const typed = this.isTextField ? this.#typed() : null;
     if (typed !== null) return typed;
     if (this.localName === "textarea") return this.textContent;
+    if (this.localName === "progress") return progressOf(this).value as unknown as string;
+    if (this.isSlider) return String(this.slider.parse(this.getAttribute("value")));
     const value = this.getAttribute("value");
     if (value !== null) return value;
     if (this.localName === "option") return this.textContent;
@@ -513,6 +549,12 @@ export class DomElement extends DomNode {
     return /^(checkbox|radio)$/.test(this.type) ? "on" : "";
   }
   set value(value: string) {
+    if (this.isSlider) {
+      const { slider } = this;
+      if (this.#start === undefined) this.#start = this.getAttribute("value");
+      this.setAttribute("value", slider.parse(value));
+      return;
+    }
     if (!this.isTextField) {
       this.setAttribute("value", value);
       return;
@@ -833,11 +875,26 @@ export class DomElement extends DomNode {
 }
 
 /** The styles that apply to an element. They stay current, as in a browser. */
-export function getComputedStyle(element: DomElement): Record<string, unknown> {
+/** Where the middle of a slider's thumb can be: `room` pixels from half a thumb after `left`. */
+function track(slider: DomElement) {
+  const style = getComputedStyle(slider);
+  const side = (name: string) => Number.parseFloat(String(style[name])) || 0;
+  const box = slider.getBoundingClientRect();
+  const edges = side("borderLeftWidth") + side("borderRightWidth");
+  const thumb = Number.parseFloat(String(getComputedStyle(slider, "::after").width)) || 0;
+  return { left: box.left + side("borderLeftWidth"), room: box.width - edges - thumb, thumb };
+}
+
+export function getComputedStyle(
+  element: DomElement,
+  pseudo?: string | null,
+): Record<string, unknown> {
   const { ownerDocument, handle } = element;
+  const part = /^::?(before|after)$/.exec(pseudo ?? "")?.[1];
+  const prefix = part ? `::${part} ` : "";
   const value = (name: string) =>
     ownerDocument.read((len) =>
-      native.dom_computed(ownerDocument.pointer, handle, ...text(name), len),
+      native.dom_computed(ownerDocument.pointer, handle, ...text(prefix + name), len),
     ) ?? "";
   return new Proxy({} as Record<string, unknown>, {
     get: (_, key) =>
@@ -850,7 +907,7 @@ export function getComputedStyle(element: DomElement): Record<string, unknown> {
 }
 
 // Properties that only read and write an attribute.
-for (const name of ["name", "placeholder", "title", "alt", "min", "max", "step", "autocomplete"])
+for (const name of ["name", "placeholder", "title", "alt", "min", "step", "autocomplete"])
   Object.defineProperty(DomElement.prototype, name, {
     configurable: true,
     get(this: DomElement) {
@@ -1034,6 +1091,20 @@ export class DomDocument {
       target.send(makeEvent("input"));
       target.send(makeEvent("change"));
     }
+    if (type === "pointerdown" && target.isSlider) {
+      const { clientX, clientY } = this.#input as PointerFields;
+      this.#pressed = { x: clientX, y: clientY };
+    }
+    if (type === "mousedown" && target.isSlider && (this.#input as PointerFields).button === 0)
+      this.#grab(target, (this.#input as PointerFields).clientX);
+    if (type === "mouseup") this.#letGo();
+    if (type === "keydown" && target.isSlider) {
+      const value = target.slider.after(key!, target.valueAsNumber);
+      if (value !== undefined) {
+        if (target.slide(value)) target.send(makeEvent("change"));
+        return true;
+      }
+    }
     if (type === "click") {
       if (/^(checkbox|radio)$/.test(target.type) && target.localName === "input") {
         if (!made && this.#clicks.count === 2 && !key)
@@ -1107,9 +1178,40 @@ export class DomDocument {
   #submitting = false;
   #typed: { inputType: string; data: string | null } = { inputType: "", data: null };
 
+  /** The slider that the player drags, and where in its thumb the pointer took it. */
+  #sliding?: { slider: DomElement; from: string; offset: number };
+  /** Where the player pressed a slider. */
+  #pressed?: { x: number; y: number };
+  #slideTo(x: number): void {
+    const { slider, offset } = this.#sliding!;
+    const { left, room, thumb } = track(slider);
+    const { min, max } = slider.slider;
+    if (room > 0) slider.slide(min + ((x - offset - left - thumb / 2) / room) * (max - min));
+  }
+  #letGo(): void {
+    const { slider, from } = this.#sliding ?? {};
+    this.#sliding = undefined;
+    if (slider && slider.value !== from) slider.send(makeEvent("change"));
+  }
+  #grab(slider: DomElement, x: number): void {
+    const { left, room, thumb } = track(slider);
+    const { min, max } = slider.slider;
+    const ratio = max > min ? (slider.valueAsNumber - min) / (max - min) : 0;
+    const offset = x - (left + thumb / 2 + ratio * room);
+    // A press beside the thumb moves its middle to the pointer.
+    const held = Math.abs(offset) <= thumb / 2;
+    this.#sliding = { slider, from: slider.value, offset: held ? offset : 0 };
+    if (!held) this.#slideTo(x);
+  }
+
   /** The player moved, pressed or lifted the pointer. */
   pointerInput(kind: (typeof pointerKinds)[number], fields: PointerFields): void {
     const { clientX: x, clientY: y, button, buttons } = fields;
+    // As in browsers, a slider moves before the page hears of the pointer.
+    if (kind === "move" && this.#sliding) this.#slideTo(x);
+    if (kind === "cancel") this.#sliding = undefined;
+    // A slider keeps the pointer until it lifts, so Blitz sees it stay on the slider.
+    const at = this.#pressed ?? { x, y };
     if (kind === "down") {
       const last = this.#clicks;
       const now = performance.now();
@@ -1120,14 +1222,16 @@ export class DomDocument {
       native.dom_pointer(
         this.pointer,
         pointerKinds.indexOf(kind),
-        x,
-        y,
+        at.x,
+        at.y,
         Math.max(0, button),
         buttons,
         modifierBits(fields),
         performance.now(),
       ),
     );
+    if (kind === "up") this.#letGo();
+    if (kind === "up" || kind === "cancel") this.#pressed = undefined;
   }
   wheelInput(fields: WheelFields): void {
     const { clientX, clientY, deltaX, deltaY } = fields;

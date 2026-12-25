@@ -36,13 +36,7 @@ it("finds elements, and the styles and scripts of a page", () => {
   p::first-line { color: red }
 </style><script type="module">new FileReader()</script>`;
   expect(found(htmlGaps(html, "index.html")).sort()).toEqual(
-    [
-      '2:18 <input type="range">',
-      "2:1 <select>",
-      "3:1 border-image",
-      "5:3 ::first-line",
-      "6:35 FileReader",
-    ].sort(),
+    ["2:1 <select>", "3:1 border-image", "5:3 ::first-line", "6:35 FileReader"].sort(),
   );
 });
 
@@ -52,14 +46,14 @@ const key: IDBFactory = window.indexedDB;
 element.requestFullscreen();
 canvas.getContext("webgl2");
 row.innerHTML = \`<div>
-  <progress value="\${n}"></progress></div>\`;
+  <meter value="\${n}"></meter></div>\`;
 navigator.share({ text: "a" });`;
   expect(found(scriptGaps(code, "a.ts")).sort()).toEqual([
     "1:10 WebGLRenderer",
     "2:25 indexedDB",
     "3:9 requestFullscreen()",
     "4:19 a webgl2 context",
-    "6:3 <progress>",
+    "6:3 <meter>",
     "7:1 navigator.share",
   ]);
   expect(found(scriptGaps("export const a = <select><option /></select>", "a.jsx"))).toEqual([

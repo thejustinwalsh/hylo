@@ -163,7 +163,6 @@ export function cssGaps(css: string, place: Place | string): Gap[] {
 const notDrawn = "The app does not draw it.";
 const elements: Record<string, string> = {
   select: notDrawn + " Use buttons.",
-  progress: notDrawn + " Use a div with a width in %.",
   meter: notDrawn + " Use a div with a width in %.",
   details: "Its content always shows. Toggle a class instead.",
   video: notDrawn + " Use an image, or draw the scene in the canvas.",
@@ -171,7 +170,6 @@ const elements: Record<string, string> = {
   iframe: notDrawn + " Open the page with a link.",
 };
 const inputs: Record<string, string> = {
-  range: "Its handle is not drawn. Use a div that the pointer drags.",
   color: notDrawn + " Use buttons.",
   date: notDrawn + " Use a text field.",
   file: "It cannot choose a file.",
