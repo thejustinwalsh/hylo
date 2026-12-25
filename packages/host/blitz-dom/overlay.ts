@@ -90,6 +90,14 @@ const over: GPUBlendState = {
   alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
 };
 
+/** The shaders that only some pages and window sizes need. */
+const occasional: [code: string, blend?: GPUBlendState][] = [
+  [stretch],
+  [shrink],
+  [blur],
+  [restore, over],
+];
+
 interface Step {
   pipeline: GPURenderPipeline;
   group: GPUBindGroup;
@@ -131,6 +139,14 @@ export class Overlay {
     this.#device = native as unknown as GPUDevice;
     this.#format = format as GPUTextureFormat;
     this.#pipeline = this.#makePipeline(shader, this.#format, over);
+  }
+
+  /**
+   * Make every pipeline once, for a build that records them. The page may need
+   * some only on a player's screen.
+   */
+  makeAll(): void {
+    for (const [code, blend] of occasional) this.#makePipeline(code, this.#format, blend);
   }
 
   #makePipeline(code: string, format: GPUTextureFormat, blend?: GPUBlendState) {

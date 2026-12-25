@@ -278,7 +278,10 @@ export function openPage(options: PageOptions) {
     checkSizes(document, scale());
     if (!rendered) return;
     rendered = false;
-    overlay ??= new Overlay(host.device!, host.gpu.getPreferredCanvasFormat());
+    if (!overlay) {
+      overlay = new Overlay(host.device!, host.gpu.getPreferredCanvasFormat());
+      if (pipelines) overlay.makeAll();
+    }
     const drawable = onscreen && host.context.prepareFrame();
     type Target = ReturnType<typeof host.context.getCurrentTexture>;
     let texture = drawable ? host.context.getCurrentTexture() : (spare as unknown as Target);
