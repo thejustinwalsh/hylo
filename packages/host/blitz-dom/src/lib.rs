@@ -10,7 +10,7 @@
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use anyrender::{AntiAliasing, PaintScene, RenderContext, Scene};
-use blitz_dom::{
+use blitz_dom::{ NodeData,
     Attribute, DocumentConfig, LocalName, NodeId, QualName, ScrollBehavior, Widget,
     node::{ComputedStyles, TextBrush, TextInputData}, ns,
 };
@@ -412,6 +412,11 @@ api! {
         dom.hold(node)
     }
 
+    fn dom_create_comment(dom, text: *const u8, len: usize) -> u32 {
+        let node = dom.doc.mutate().create_comment_node(unsafe { str_arg(text, len) });
+        dom.hold(node)
+    }
+
     /// Insert before `anchor`, or append when it is 0.
     fn dom_insert(dom, parent: u32, child: u32, anchor: u32) {
         let (Some(parent), Some(child)) = (dom.node(parent), dom.node(child)) else { return };
@@ -463,8 +468,11 @@ api! {
     fn dom_tag(dom, handle: u32, len: *mut usize) -> *const u8 {
         let tag = dom.node(handle)
             .and_then(|node| dom.doc.get_node(node))
-            .and_then(|node| node.element_data())
-            .map_or(String::new(), |element| element.name.local.to_string());
+            .map_or(String::new(), |node| match (&node.data, node.element_data()) {
+                (NodeData::Comment { .. }, _) => "#comment".into(),
+                (_, Some(element)) => element.name.local.to_string(),
+                _ => String::new(),
+            });
         dom.return_text(tag, len)
     }
 
@@ -473,9 +481,15 @@ api! {
         let Some(node) = dom.node(handle) else { return };
         let text = unsafe { str_arg(text, len) };
         let is_text = |dom: &Dom, id| dom.doc.get_node(id).is_some_and(|n| n.is_text_node());
+        let is_comment = |dom: &Dom, id| {
+            dom.doc.get_node(id).is_some_and(|n| matches!(n.data, NodeData::Comment { .. }))
+        };
         let children = dom.doc.mutate().child_ids(node);
         let target = match children[..] {
             _ if is_text(dom, node) => Some(node),
+            _ if is_comment(dom, node) => {
+                return dom.doc.mutate().set_node_text(node, text);
+            }
             [only] if !text.is_empty() && is_text(dom, only) => Some(only),
             _ => None,
         };
@@ -501,7 +515,10 @@ api! {
     fn dom_get_text(dom, handle: u32, len: *mut usize) -> *const u8 {
         let text = dom.node(handle)
             .and_then(|node| dom.doc.get_node(node))
-            .map_or(String::new(), |node| node.text_content());
+            .map_or(String::new(), |node| match &node.data {
+                NodeData::Comment { contents } => contents.to_string(),
+                _ => node.text_content(),
+            });
         dom.return_text(text, len)
     }
 

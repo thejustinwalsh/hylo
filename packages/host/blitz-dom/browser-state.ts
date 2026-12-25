@@ -38,7 +38,7 @@ export function openStorage(file?: string): { storage: object; save(): void } {
       writeFileSync(file + ".new", JSON.stringify(Object.fromEntries(items)));
       renameSync(file + ".new", file);
     } catch (error) {
-      console.warn("localStorage was not saved:", String(error));
+      console.warn("The page's data was not saved:", String(error));
     }
   };
   // A game can set many items in a row, or some in each frame.
@@ -129,6 +129,45 @@ export function createHistory(location: Place, popped: (state: unknown) => void)
   };
 }
 
+/** `document.cookie`. A cookie with an end date is kept in `file` for the next run. */
+export function openCookies(file?: string): { read(): string; write(cookie: string): void; save(): void } {
+  const { storage, save } = openStorage(file) as unknown as { storage: Storage; save(): void };
+  const session = new Map<string, string>();
+  return {
+    save,
+    read() {
+      const all = new Map(session);
+      for (const name of Object.keys(storage)) {
+        const [end, value] = JSON.parse(storage.getItem(name)!) as [number, string];
+        if (end > Date.now()) all.set(name, value);
+        else storage.removeItem(name);
+      }
+      return [...all].map(([name, value]) => (name ? `${name}=${value}` : value)).join("; ");
+    },
+    write(cookie) {
+      const [pair = "", ...options] = String(cookie).split(";");
+      const at = pair.indexOf("=");
+      const name = pair.slice(0, Math.max(at, 0)).trim();
+      const value = pair.slice(at + 1).trim();
+      if (!name && !value) return;
+      let end: number | undefined;
+      for (const option of options) {
+        const [, key, text = ""] = /^\s*([\w-]+)\s*(?:=\s*(.*?))?\s*$/.exec(option) ?? [];
+        if (/^max-age$/i.test(key ?? "") && /^-?\d+$/.test(text)) {
+          end = Date.now() + Number(text) * 1000;
+          break;
+        }
+        const date = /^expires$/i.test(key ?? "") ? Date.parse(text) : NaN;
+        if (!Number.isNaN(date)) end = date;
+      }
+      session.delete(name);
+      storage.removeItem(name);
+      if (end === undefined) session.set(name, value);
+      else if (end > Date.now()) storage.setItem(name, JSON.stringify([end, value]));
+    },
+  };
+}
+
 /** An event class whose instances have the fields of their options. */
 class UiEvent extends Event {
   constructor(type: string, options: EventInit & Record<string, unknown> = {}) {
@@ -151,4 +190,12 @@ export const eventClasses = {
   FocusEvent: class FocusEvent extends UiEvent {},
   InputEvent: class InputEvent extends UiEvent {},
   ToggleEvent: class ToggleEvent extends UiEvent {},
+  TransitionEvent: class TransitionEvent extends UiEvent {},
+  AnimationEvent: class AnimationEvent extends UiEvent {},
+  CompositionEvent: class CompositionEvent extends UiEvent {},
+  ClipboardEvent: class ClipboardEvent extends UiEvent {},
+  DragEvent: class DragEvent extends UiEvent {},
+  PopStateEvent: class PopStateEvent extends UiEvent {},
+  HashChangeEvent: class HashChangeEvent extends UiEvent {},
+  StorageEvent: class StorageEvent extends UiEvent {},
 };

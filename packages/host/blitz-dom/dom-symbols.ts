@@ -8,6 +8,7 @@ export const domSymbols = {
   dom_resize: { args: ["ptr", "u32", "u32", "f32"], returns: "void" },
   dom_create_element: { args: ["ptr", "ptr", "usize"], returns: "u32" },
   dom_create_text: { args: ["ptr", "ptr", "usize"], returns: "u32" },
+  dom_create_comment: { args: ["ptr", "ptr", "usize"], returns: "u32" },
   dom_insert: { args: ["ptr", "u32", "u32", "u32"], returns: "void" },
   dom_remove: { args: ["ptr", "u32"], returns: "void" },
   dom_set_attribute: { args: ["ptr", "u32", "ptr", "usize", "ptr", "usize"], returns: "void" },

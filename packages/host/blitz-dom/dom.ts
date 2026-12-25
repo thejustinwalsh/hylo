@@ -243,6 +243,48 @@ export class DomNode {
     this.ownerDocument.leaves(this);
     native.dom_remove(this.ownerDocument.pointer, this.handle);
   }
+  get nodeValue(): string | null {
+    return null;
+  }
+  set nodeValue(_: string | null) {}
+  getRootNode(): unknown {
+    let node: DomNode = this;
+    while (node.parentNode) node = node.parentNode;
+    return node === this.ownerDocument.root ? this.ownerDocument : node;
+  }
+  isSameNode(node: DomNode | null): boolean {
+    return node === this;
+  }
+  /** Join the texts that lie side by side, and drop the empty ones. */
+  normalize(): void {
+    let before: DomText | undefined;
+    for (const node of this.childNodes) {
+      if (!(node instanceof DomText) || node instanceof DomComment) {
+        before = undefined;
+        node.normalize();
+      } else if (!node.data) node.remove();
+      else if (before) {
+        before.data += node.data;
+        node.remove();
+      } else before = node;
+    }
+  }
+  compareDocumentPosition(other: DomNode): number {
+    if (other === this) return 0;
+    const path = (node: DomNode) => {
+      const nodes = [node];
+      while (nodes[0]!.parentNode) nodes.unshift(nodes[0]!.parentNode);
+      return nodes;
+    };
+    const [a, b] = [path(this), path(other)];
+    if (a[0] !== b[0]) return 1 | 32 | (this.handle < other.handle ? 4 : 2);
+    let at = 0;
+    while (a[at] && a[at] === b[at]) at++;
+    if (!a[at]) return 16 | 4;
+    if (!b[at]) return 8 | 2;
+    const siblings = a[at - 1]!.childNodes;
+    return siblings.indexOf(a[at]!) < siblings.indexOf(b[at]!) ? 4 : 2;
+  }
   contains(node: DomNode | null): boolean {
     for (let at = node; at; at = at.parentNode) if (at === this) return true;
     return false;
@@ -316,11 +358,31 @@ export class DomNode {
 }
 
 export class DomText extends DomNode {
+  readonly nodeType: number = 3;
+  get nodeName() {
+    return "#text";
+  }
+  override get nodeValue(): string {
+    return this.textContent;
+  }
+  override set nodeValue(value: string) {
+    this.textContent = value;
+  }
+  get length() {
+    return this.textContent.length;
+  }
   get data() {
     return this.textContent;
   }
   set data(value: string) {
     this.textContent = value;
+  }
+}
+
+export class DomComment extends DomText {
+  override readonly nodeType = 8;
+  override get nodeName() {
+    return "#comment";
   }
 }
 
@@ -341,6 +403,7 @@ const voidElements =
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 function serialize(node: DomNode): string {
+  if (node instanceof DomComment) return `<!--${node.data}-->`;
   if (!(node instanceof DomElement))
     return /^(style|script)$/.test((node.parentElement as DomElement | null)?.localName ?? "")
       ? node.textContent
@@ -836,18 +899,77 @@ export class DomElement extends DomNode {
     const opacity = options.opacityProperty || options.checkOpacity ? 2 : 0;
     return native.dom_visible(this.ownerDocument.pointer, this.handle, visibility | opacity);
   }
-  // Border widths are not subtracted from the client size.
+  getClientRects() {
+    const box = this.getBoundingClientRect();
+    return this.checkVisibility() ? [box] : [];
+  }
+  #computed(name: string): string {
+    return this.ownerDocument.computed(this, name);
+  }
+  get #isInline(): boolean {
+    return this.#computed("display") === "inline" && !/^(canvas|img|svg)$/.test(this.localName);
+  }
+  /** The size inside the borders. For the root, that is the window's. */
   get clientWidth() {
-    return Math.round(this.getBoundingClientRect().width);
+    if (this.localName === "html") return this.ownerDocument.width;
+    return this.#isInline ? 0 : Math.round(this.#scroll()[4]!);
   }
   get clientHeight() {
-    return Math.round(this.getBoundingClientRect().height);
+    if (this.localName === "html") return this.ownerDocument.height;
+    return this.#isInline ? 0 : Math.round(this.#scroll()[5]!);
+  }
+  get clientLeft() {
+    return this.#isInline ? 0 : Math.round(parseFloat(this.#computed("border-left-width")) || 0);
+  }
+  get clientTop() {
+    return this.#isInline ? 0 : Math.round(parseFloat(this.#computed("border-top-width")) || 0);
   }
   get offsetWidth() {
-    return this.clientWidth;
+    return Math.round(this.getBoundingClientRect().width);
   }
   get offsetHeight() {
-    return this.clientHeight;
+    return Math.round(this.getBoundingClientRect().height);
+  }
+  /** The element that `offsetLeft` and `offsetTop` count from. */
+  get offsetParent(): DomElement | null {
+    if (/^(html|body)$/.test(this.localName) || !this.isConnected) return null;
+    if (!this.checkVisibility() || this.#computed("position") === "fixed") return null;
+    const isStatic = this.#computed("position") === "static";
+    let node = this.parentNode;
+    while (node instanceof DomElement) {
+      if (node.localName === "body" || node.#computed("position") !== "static") return node;
+      if (isStatic && /^(td|th|table)$/.test(node.localName)) return node;
+      node = node.parentNode;
+    }
+    return null;
+  }
+  #offset(side: "left" | "top"): number {
+    const parent = this.offsetParent;
+    const at = this.getBoundingClientRect()[side];
+    if (!parent || parent.localName === "body") {
+      const root = this.ownerDocument.documentElement;
+      return Math.round(at + (side === "left" ? root.scrollLeft : root.scrollTop));
+    }
+    const [border, scroll] =
+      side === "left" ? [parent.clientLeft, parent.scrollLeft] : [parent.clientTop, parent.scrollTop];
+    return Math.round(at - parent.getBoundingClientRect()[side] - border + scroll);
+  }
+  get offsetLeft() {
+    return this.#offset("left");
+  }
+  get offsetTop() {
+    return this.#offset("top");
+  }
+  get isSvg(): boolean {
+    const shapes = /^(svg|g|path|circle|ellipse|line|polyline|polygon|rect|use|defs|symbol|tspan)$/;
+    return shapes.test(this.localName) || !!this.closest("svg");
+  }
+  get namespaceURI(): string {
+    return this.isSvg ? "http://www.w3.org/2000/svg" : "http://www.w3.org/1999/xhtml";
+  }
+  /** The attributes as they are now. */
+  get attributes(): { name: string; value: string }[] {
+    return this.getAttributeNames().map((name) => ({ name, value: this.getAttribute(name)! }));
   }
 
   #scroll(): number[] {
@@ -1045,6 +1167,8 @@ const eventClass = (type: string) => {
   if (/^(focus|blur)/.test(type)) return eventClasses.FocusEvent;
   if (/^(before)?input$/.test(type)) return eventClasses.InputEvent;
   if (type === "toggle") return eventClasses.ToggleEvent;
+  if (type.startsWith("transition")) return eventClasses.TransitionEvent;
+  if (type.startsWith("animation")) return eventClasses.AnimationEvent;
   return eventClasses.UIEvent;
 };
 /** An event as a browser makes it. */
@@ -1262,6 +1386,11 @@ export class DomDocument {
     }
     if (type === "submit") return { submitter: this.wrap(other) };
     if (type.startsWith("composition")) return { data };
+    if (/^(transition|animation)/.test(type)) {
+      const [name, elapsedTime, pseudoElement] = data.split("\n");
+      const key = type.startsWith("transition") ? "propertyName" : "animationName";
+      return { [key]: name, elapsedTime: Number(elapsedTime), pseudoElement };
+    }
     if (/^(copy|cut|paste)$/.test(type)) return { clipboardData: { getData: () => data } };
     if (type.startsWith("key")) {
       const charCode = type === "keypress" ? other : 0;
@@ -1296,6 +1425,7 @@ export class DomDocument {
 
   /** Of the window, in CSS pixels. */
   height: number;
+  width: number;
   /** Changed `<details>`, with whether each was open when the page last heard. */
   #toggles = new Map<DomElement, boolean>();
   toggled(details: DomElement): void {
@@ -1526,6 +1656,7 @@ export class DomDocument {
     this.#create = createElement;
     const { pixelWidth, pixelHeight, scale } = viewport;
     this.height = pixelHeight / scale;
+    this.width = pixelWidth / scale;
     const pointer = asPointer(
       native.dom_new(...text(html), ...text(baseUrl), pixelWidth, pixelHeight, scale),
     );
@@ -1543,7 +1674,11 @@ export class DomDocument {
     const existing = this.#wrappers.get(handle)?.deref();
     if (existing) return existing;
     const tag = this.read((len) => native.dom_tag(this.pointer, handle, len));
-    const node = tag ? this.#create(this, handle, tag) : new DomText(this, handle);
+    const node = !tag
+      ? new DomText(this, handle)
+      : tag === "#comment"
+        ? new DomComment(this, handle)
+        : this.#create(this, handle, tag);
     this.#wrappers.set(handle, new WeakRef(node));
     this.#released.register(node, handle);
     return node;
@@ -1577,6 +1712,63 @@ export class DomDocument {
   };
   createTextNode = (data: string): DomText =>
     this.wrap(native.dom_create_text(this.pointer, ...text(data))) as DomText;
+  createComment = (data: string): DomComment =>
+    this.wrap(native.dom_create_comment(this.pointer, ...text(data))) as DomComment;
+  importNode = (node: DomNode, deep = false): DomNode => node.cloneNode(deep);
+  adoptNode = <T extends DomNode>(node: T): T => {
+    node.remove();
+    return node;
+  };
+  /** The old way to make an event. */
+  createEvent = (_: string) => {
+    const init = (type: string, bubbles = false, cancelable = false, detail: unknown = null) => {
+      const made = new CustomEvent(type, { bubbles, cancelable, detail });
+      Object.defineProperties(event, {
+        type: { value: made.type },
+        bubbles: { value: made.bubbles },
+        cancelable: { value: made.cancelable },
+        detail: { value: detail },
+      });
+    };
+    const event = Object.assign(new Event(""), { initEvent: init, initCustomEvent: init });
+    return event;
+  };
+  readonly nodeType = 9;
+  readonly nodeName = "#document";
+  readonly characterSet = "UTF-8";
+  readonly compatMode = "CSS1Compat";
+  readonly referrer = "";
+  readonly fullscreenElement = null;
+  readonly pointerLockElement = null;
+  get URL() {
+    return this.baseURI;
+  }
+  get documentURI() {
+    return this.baseURI;
+  }
+  get scrollingElement() {
+    return this.documentElement;
+  }
+  get forms() {
+    return this.query("form");
+  }
+  get images() {
+    return this.query("img");
+  }
+  get links() {
+    return this.query("a[href]");
+  }
+  get scripts() {
+    return this.query("script");
+  }
+  getElementsByName = (name: string) =>
+    this.query(`[name="${name.replace(/["\\]/g, "\\$&")}"]`);
+  contains(node: DomNode | null): boolean {
+    return !!node?.isConnected;
+  }
+  computed(element: DomElement, name: string): string {
+    return this.read((len) => native.dom_computed(this.pointer, element.handle, ...text(name), len)) ?? "";
+  }
   query(selector: string, scope = 0): DomElement[] {
     return this.handles((out, capacity) =>
       native.dom_query(this.pointer, scope, ...text(selector), out, capacity),
@@ -1605,6 +1797,7 @@ export class DomDocument {
   }
   resize(pixelWidth: number, pixelHeight: number, scale: number) {
     this.height = pixelHeight / scale;
+    this.width = pixelWidth / scale;
     this.#closeList();
     native.dom_resize(this.pointer, pixelWidth, pixelHeight, scale);
   }

@@ -6,7 +6,7 @@ body{margin:0}#list{width:100px;height:60px;overflow:auto}#list p{height:30px;ma
 <div id="list"><p>0</p><p>1</p><p>2</p><p>3</p><p>4</p></div>`;
 
 const ids = "const ids = (nodes) => [...nodes].map((n) => n.id || n.nodeName || n.textContent);";
-const setup = `const $ = (id) => document.getElementById(id); const main = $("main"), one = $("one"), two = $("two"), list = $("list"); ${ids}`;
+const setup = `const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)); const $ = (id) => document.getElementById(id); const main = $("main"), one = $("one"), two = $("two"), list = $("list"); ${ids}`;
 
 export const cases = Object.entries({
   siblings:
@@ -41,10 +41,51 @@ export const cases = Object.entries({
     'list.children[2].scrollIntoView({ block: "center" }); return list.scrollTop',
   elementFromPoint:
     "const { left, top } = list.getBoundingClientRect(); return [document.elementFromPoint(left + 5, top + 5).textContent, document.elementFromPoint(-1, -1)]",
+  "a transition's events":
+    'const log = []; for (const t of ["run", "start", "end", "cancel"]) main.addEventListener("transition" + t, (e) => log.push([e.type, e.propertyName, +e.elapsedTime.toFixed(2), e.pseudoElement, e.target.id, e.bubbles, e instanceof TransitionEvent])); one.style.cssText = "opacity:1;transition:opacity .1s"; getComputedStyle(one).opacity; await wait(50); one.style.opacity = "0"; await wait(300); return log',
+  "a transition that stops":
+    'const log = []; for (const t of ["run", "start", "end", "cancel"]) main.addEventListener("transition" + t, (e) => log.push(e.type)); one.style.cssText = "opacity:1;transition:opacity 1s"; getComputedStyle(one).opacity; await wait(50); one.style.opacity = "0"; await wait(150); one.style.display = "none"; await wait(100); return log',
+  "an animation's events":
+    'const log = []; for (const t of ["start", "iteration", "end", "cancel"]) main.addEventListener("animation" + t, (e) => log.push([e.type, e.animationName, +e.elapsedTime.toFixed(2), e.pseudoElement, e.target.id, e.bubbles, e instanceof AnimationEvent])); const s = document.createElement("style"); s.textContent = "@keyframes m{to{opacity:0}}"; document.head.append(s); one.style.animation = "m .1s 2"; await wait(400); return log',
+  "nodes' names and kinds":
+    'const c = document.createComment("note"); main.append(c); const t = one.firstChild; return [main.innerHTML, c.nodeType, c.nodeName, c.nodeValue, t.nodeType, t.nodeName, t.nodeValue, t.length, one.nodeValue, main.childNodes.length, main.textContent, main.children.length]',
+  "a comment's text":
+    'main.innerHTML = "a<!--b-->c"; const c = main.childNodes[1]; c.data = "d"; return [main.innerHTML, main.textContent, c.data]',
+  "node classes":
+    'const t = one.firstChild, i = document.createElement("input"); return [one instanceof Node, one instanceof Element, one instanceof HTMLElement, one instanceof HTMLParagraphElement, one instanceof HTMLDivElement, t instanceof Node, t instanceof Text, t instanceof Element, i instanceof HTMLInputElement, document.createDocumentFragment() instanceof DocumentFragment, document.createComment("") instanceof Comment, Node.TEXT_NODE]',
+  "a method on a class":
+    'HTMLElement.prototype.shout = function () { return this.id + "!"; }; const said = one.shout(); delete HTMLElement.prototype.shout; return said',
+  normalize:
+    'one.append("a", "", "b"); const before = one.childNodes.length; one.normalize(); return [before, one.childNodes.length, one.textContent]',
+  compareDocumentPosition:
+    "[one.compareDocumentPosition(two), two.compareDocumentPosition(one), main.compareDocumentPosition(one), one.compareDocumentPosition(main), one.compareDocumentPosition(one)]",
+  getRootNode:
+    'const loose = document.createElement("i"); return [one.getRootNode() === document, loose.getRootNode() === loose, one.isSameNode(one), document.contains(one), document.contains(loose)]',
+  "offsets and client sizes":
+    'one.style.cssText = "position:relative;margin:7px;border:3px solid;padding:5px;width:80px;height:50px"; one.innerHTML = "<b style=\\"position:absolute;left:11px;top:13px;width:20px;height:9px\\"></b><i>x</i>"; const b = one.firstChild, i = one.lastChild; return [b.offsetLeft, b.offsetTop, b.offsetParent.id, one.offsetLeft, one.offsetParent.localName, one.clientLeft, one.clientTop, one.clientWidth, one.clientHeight, one.offsetWidth, one.offsetHeight, i.clientWidth, document.documentElement.clientWidth, document.body.offsetParent]',
+  "offsets inside a scrolled element":
+    'list.style.position = "relative"; list.scrollTop = 40; return [list.children[3].offsetTop, list.children[3].offsetParent.id]',
+  "a hidden element's boxes":
+    'one.style.display = "none"; return [one.offsetParent, one.getClientRects().length, one.offsetWidth, two.getClientRects().length]',
+  "CSS.escape":
+    '["a b", "1a", "-1", "-", "é", "a.b#c", "\\0", "\\x01"].map((v) => CSS.escape(v))',
+  "CSS.supports":
+    '[CSS.supports("display", "grid"), CSS.supports("display", "nope"), CSS.supports("(display: flex) and (color: red)"), CSS.supports("not (display: flex)"), CSS.supports("color: red"), CSS.supports("nope: 1")]',
+  cookie:
+    'document.cookie = "a=1"; document.cookie = "b=2; max-age=100; path=/"; const first = document.cookie; document.cookie = "a=3"; document.cookie = "b=; max-age=0"; const second = document.cookie; document.cookie = "a=; expires=Thu, 01 Jan 1970 00:00:00 GMT"; return [first.split("; ").sort(), second, document.cookie]',
+  createEvent:
+    'const e = document.createEvent("Event"); e.initEvent("go", true, true); let seen; main.addEventListener("go", (e) => { e.preventDefault(); seen = [e.type, e.target.id, e.bubbles]; }); const sent = one.dispatchEvent(e); return [seen, sent]',
+  "document lists":
+    'main.innerHTML = "<form name=f></form><img><a href=x>1</a><a>2</a>"; return [document.forms.length, document.images.length, document.links.length, document.getElementsByName("f").length, document.nodeType, document.nodeName, document.characterSet, document.compatMode, document.scrollingElement.localName]',
+  "a list of attributes": '[...one.attributes].map((a) => [a.name, a.value])',
+  namespaces:
+    'main.innerHTML = "<svg><path/></svg>"; const svg = main.firstChild; return [svg.namespaceURI, svg.firstChild.namespaceURI, one.namespaceURI, svg instanceof SVGElement, svg instanceof HTMLElement]',
+  DOMRect:
+    "const r = new DOMRect(10, 20, -5, 6); return [r.left, r.right, r.top, r.bottom, JSON.stringify(r)]",
   title: 'const before = document.title; document.title = "New"; return [before, document.title]',
   "event options":
     'let seen; one.addEventListener("keydown", (e) => (seen = [e.key, e.shiftKey, e instanceof KeyboardEvent, e.target.id])); one.dispatchEvent(new KeyboardEvent("keydown", { key: "a", shiftKey: true })); return seen',
 }).map(([name, code]) => [
   name,
-  `${setup} ${/^(const|let|try|one|main|list|document)\b.*\breturn\b/s.test(code) ? code : "return " + code}`,
+  `${setup} ${/^(const|let|try|one|main|list|document|HTMLElement)\b.*\breturn\b/s.test(code) ? code : "return " + code}`,
 ]);
