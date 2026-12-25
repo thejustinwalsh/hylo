@@ -1,4 +1,4 @@
-// matchMedia on a phone: a finger, no hover, and the page's size.
+// matchMedia on a phone: a finger, no hover, and the page's size. The style engine answers the rest.
 import { makeEventTarget } from "ubrowser/core";
 
 interface Page {
@@ -6,6 +6,8 @@ interface Page {
   innerHeight: number;
   devicePixelRatio: number;
 }
+/** What the engine takes from a desktop's mouse. */
+const ofPointer = /^\((?:any-)?(?:pointer|hover)\b|^\(display-mode\b/;
 const yes = new Set([
   "all",
   "screen",
@@ -16,10 +18,11 @@ const yes = new Set([
   "(hover:none)",
   "(any-hover:none)",
   "(prefers-reduced-motion:no-preference)",
-  "(prefers-color-scheme:light)",
 ]);
 
-function feature(text: string, page: Page, display: string): boolean {
+/** Whether the style engine says that one media feature matches. */
+type Engine = (feature: string) => boolean;
+function feature(text: string, page: Page, display: string, engine?: Engine): boolean {
   const query = text.replace(/\s+/g, "");
   if (yes.has(query)) return true;
   if (query === `(display-mode:${display})`) return true;
@@ -29,7 +32,7 @@ function feature(text: string, page: Page, display: string): boolean {
     /^\((min|max)-(width|height|device-width|device-height|resolution):([\d.]+)(px|em|rem|dppx)?\)$/.exec(
       query,
     ) ?? [];
-  if (!edge) return false;
+  if (!edge) return !ofPointer.test(query) && !!engine?.(text);
   const limit = Number(number) * (unit === "em" || unit === "rem" ? 16 : 1);
   const size =
     name === "resolution"
@@ -40,7 +43,7 @@ function feature(text: string, page: Page, display: string): boolean {
   return edge === "min" ? size >= limit : size <= limit;
 }
 /** Whether a list of media queries matches. An unknown feature does not. */
-export function matches(media: string, page: Page, display: string): boolean {
+export function matches(media: string, page: Page, display: string, engine?: Engine): boolean {
   return media
     .toLowerCase()
     .split(",")
@@ -48,19 +51,19 @@ export function matches(media: string, page: Page, display: string): boolean {
       const text = query.trim().replace(/^only\s+/, "");
       const not = /^not\s+/.test(text);
       const all = text.replace(/^not\s+/, "").split(/\s+and\s+/);
-      return all.every((part) => feature(part, page, display)) !== not;
+      return all.every((part) => feature(part, page, display, engine)) !== not;
     });
 }
 
 /** `matchMedia`, whose lists follow the page's size. */
-export function createMatchMedia(page: Page, display: string) {
+export function createMatchMedia(page: Page, display: string, engine?: Engine) {
   type List = { media: string; matches: boolean; onchange: ((event: unknown) => void) | null };
   const lists = new Set<WeakRef<List & ReturnType<typeof makeEventTarget>>>();
   const matchMedia = (media: string) => {
     const target = makeEventTarget();
     const list = {
       media,
-      matches: matches(media, page, display),
+      matches: matches(media, page, display, engine),
       onchange: null as List["onchange"],
       ...target,
       addListener: (listener: () => void) => target.addEventListener("change", listener),
@@ -73,7 +76,7 @@ export function createMatchMedia(page: Page, display: string) {
     for (const reference of lists) {
       const list = reference.deref();
       if (!list) lists.delete(reference);
-      else if (matches(list.media, page, display) !== list.matches) {
+      else if (matches(list.media, page, display, engine) !== list.matches) {
         list.matches = !list.matches;
         const event = Object.assign(new Event("change"), {
           media: list.media,

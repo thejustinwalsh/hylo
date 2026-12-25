@@ -2,7 +2,7 @@
 // while the app is in the background.
 import { override, type PointerFeed } from "ubrowser/core";
 import { createHost as create } from "../../../webgpu/host.ts";
-import type { NativeWindow } from "../../../webgpu/native-window.ts";
+import { NativeWindow } from "../../../webgpu/native-window.ts";
 import { phone, run, visibleArea } from "./app.ts";
 import { preparePipelines } from "./pipeline-recorder.ts";
 import { drainTouches } from "./touch.ts";
@@ -47,9 +47,27 @@ export const createHost: typeof create = (options) => {
     host.platform.window.dispatchEvent(new Event("resize") as never);
   };
   let paused = false;
+  const { get: ownState } = Object.getOwnPropertyDescriptor(NativeWindow.prototype, "state")!;
   // page.ts compares these with the document. Its own part tells the page when the app leaves.
   Object.defineProperties(host.window, {
-    state: { get: () => ({ hidden: paused, focused: !paused, fullscreen: false }) },
+    state: {
+      get: () => ({
+        hidden: paused,
+        focused: !paused,
+        fullscreen: false,
+        dark: (ownState!.call(host.window) as NativeWindow["state"]).dark,
+      }),
+    },
+    // The page gets a `cancel` event, as when the player closes the dialog.
+    chooseFiles: {
+      value() {
+        console.warn("A phone app cannot choose files yet, so the page gets none");
+      },
+    },
+    chosenFiles: { value: () => [] },
+    drops: { value: () => [] },
+    // No phone shows it.
+    setTitle: { value() {} },
     // The app already has the whole screen, and there is no pointer to show or to hold.
     setFullscreen: { value() {} },
     openUrl: { value: openUrl },
