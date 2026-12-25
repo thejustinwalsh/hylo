@@ -9,7 +9,7 @@ export function navigatorFields(): Record<string, unknown> {
     language: locale,
     languages: locale === language ? [locale] : [locale, language],
     platform: native.system === "android" ? "Linux armv81" : "iPhone",
-    onLine: true,
+    onLine: !native.net.refusal(),
     maxTouchPoints: 5,
     vendor: "",
     cookieEnabled: true,

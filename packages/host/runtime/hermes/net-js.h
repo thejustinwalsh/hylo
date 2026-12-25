@@ -45,7 +45,7 @@ struct NetRequest {
   std::deque<std::vector<uint8_t>> parts;
   size_t held = 0;
   /** `told`: the thread will look. `gone`: nobody wants the rest. */
-  bool hasHead = false, ended = false, told = false, holds = false, gone = false;
+  bool hasHead = false, ended = false, told = false, gone = false;
 
   void tell(uint32_t id) {
     if (!told) bell->tell(id);
@@ -150,11 +150,7 @@ void installNet(Runtime &rt, jsi::Object &native) {
       part->bytes = std::move(request->parts.front());
       request->parts.pop_front();
       request->held -= part->bytes.size();
-      if (request->held <= mostHeld / 2) {
-        if (request->holds) hyloNetHold(id, false);
-        request->holds = false;
-        request->room.notify_all();
-      }
+      if (request->held <= mostHeld / 2) request->room.notify_all();
       guard.unlock();
       return Value(rt, jsi::ArrayBuffer(rt, std::move(part)));
     }
@@ -178,13 +174,11 @@ void hyloNetHead(uint32_t id, int status, std::string text, std::vector<std::str
   request->hasHead = true;
   request->tell(id);
 }
-bool hyloNetBody(uint32_t id, const void *data, size_t size, bool waits) {
+bool hyloNetBody(uint32_t id, const void *data, size_t size) {
   auto request = requestAt(id);
   if (!request) return false;
   std::unique_lock guard(request->lock);
-  if (waits) request->room.wait(guard, [&] { return request->gone || request->held < mostHeld; });
   if (request->gone) return false;
-  if (!size) return true;
   auto *bytes = static_cast<const uint8_t *>(data);
   auto &parts = request->parts;
   if (parts.empty() || parts.back().size() + size > partSize) {
@@ -193,12 +187,10 @@ bool hyloNetBody(uint32_t id, const void *data, size_t size, bool waits) {
   }
   parts.back().insert(parts.back().end(), bytes, bytes + size);
   request->held += size;
-  if (!waits && !request->holds && request->held >= mostHeld) {
-    request->holds = true;
-    hyloNetHold(id, true);
-  }
   request->tell(id);
-  return true;
+  if (request->held >= mostHeld)
+    request->room.wait(guard, [&] { return request->gone || request->held <= mostHeld / 2; });
+  return !request->gone;
 }
 void hyloNetEnd(uint32_t id, std::string error) {
   auto request = requestAt(id);

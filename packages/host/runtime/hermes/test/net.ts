@@ -103,7 +103,7 @@ test("redirects", async () => {
   print("20", await (await fetch(testServer + "/count?left=19")).text());
 });
 test("stream", async () => {
-  const response = await fetch(testServer + "/slow?parts=5&every=60");
+  const response = await fetch(testServer + "/slow?parts=5&every=60&type=text/event-stream");
   const start = performance.now();
   const times: number[] = [];
   let text = "";

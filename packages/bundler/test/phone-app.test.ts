@@ -208,3 +208,19 @@ test("finds the parts of a debug build in a program", () => {
   expect(partsOfDev(Buffer.from("\0a release\0"))).toEqual([]);
   expect(partsOfDev(Buffer.from("\0HYLO_DEV\0"))).toEqual(["the connection to hylo dev"]);
 });
+
+test("an Android app asks for the network, unless the build leaves it out", () => {
+  const app = {
+    id: "com.example.game",
+    label: "Game",
+    debug: false,
+    version: "1.0.0",
+    orientation: "any",
+    icon: false,
+  } as const;
+  const release = androidManifest({ ...app, network: true });
+  expect(release).toContain("android.permission.INTERNET");
+  // The system's own list of issuers, and nothing that is not encrypted.
+  expect(release).not.toMatch(/networkSecurityConfig|usesCleartextTraffic/);
+  expect(androidManifest({ ...app, network: false })).not.toContain("INTERNET");
+});
