@@ -3,6 +3,7 @@
 #include "native.h"
 #include "ada.h"
 #include "net.h"
+#include "stream.h"
 #include "system.h"
 #include <utility>
 #include <atomic>
@@ -191,6 +192,7 @@ void add(Runtime &rt, jsi::Object &object, const char *name, unsigned count, Hos
 #endif
 
 #include "net-js.h"
+#include "stream-js.h"
 
 void install(Runtime &rt) {
   jsi::Object native(rt);

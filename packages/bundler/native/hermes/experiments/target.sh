@@ -14,7 +14,7 @@ target() {
       cc="clang -mmacosx-version-min=15.0"
       cxx="clang++ -mmacosx-version-min=15.0"
       swift="xcrun --sdk macosx swiftc -target arm64-apple-macosx15.0"
-      link="-Wl,-dead_strip -framework Foundation -L/usr/lib/swift"
+      link="-Wl,-dead_strip -framework Foundation -framework Network -L/usr/lib/swift"
       strip="strip -x" ;;
     ios | ios-sim)
       case $1 in ios) name=iphoneos triple=arm64-apple-ios16.0 ;; *) name=iphonesimulator triple=arm64-apple-ios16.0-simulator ;; esac
@@ -22,7 +22,7 @@ target() {
       cc="xcrun --sdk $name clang -target $triple -isysroot $sdk"
       cxx="xcrun --sdk $name clang++ -target $triple -isysroot $sdk"
       swift="xcrun --sdk $name swiftc -target $triple"
-      link="-Wl,-dead_strip -framework Foundation -L/usr/lib/swift"
+      link="-Wl,-dead_strip -framework Foundation -framework Network -L/usr/lib/swift"
       strip="strip -x" ;;
     android)
       ndk="${ANDROID_NDK_HOME:-$HOME/Library/Android/sdk/ndk/28.2.13676358}/toolchains/llvm/prebuilt/darwin-x86_64/bin"

@@ -110,6 +110,7 @@ export const MessageEvent = eventClass("MessageEvent", {
   source: null,
   ports: [],
 });
+export const CloseEvent = eventClass("CloseEvent", { wasClean: false, code: 0, reason: "" });
 export const ProgressEvent = eventClass("ProgressEvent", {
   lengthComputable: false,
   loaded: 0,

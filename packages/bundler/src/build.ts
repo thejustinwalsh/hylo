@@ -110,7 +110,7 @@ export interface BuildOptions {
   readonly safeArea?: boolean;
   /**
    * Whether a phone app may use the network. The default is true, which gives an Android app the
-   * INTERNET permission. With false, a fetch of another address fails.
+   * INTERNET permission. With false, a fetch of another address and a WebSocket fail.
    */
   readonly network?: boolean;
 }

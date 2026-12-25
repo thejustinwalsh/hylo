@@ -57,6 +57,19 @@ export interface Native {
     take(
       id: number,
     ): [status: number, text: string, headers: string[]] | ArrayBuffer | string | null | undefined;
+    /** A WebSocket (stream-js.h), which sends this request when it is connected. */
+    connect(
+      host: string,
+      port: number,
+      encrypted: boolean,
+      request: string,
+    ): [id: number, keeper: object];
+    /** 1 is a text, 2 is binary, and 8 closes. */
+    say(id: number, kind: 1 | 2 | 8, data: string | ArrayBuffer): void;
+    /** `now`: without a close for the server, which is no WebSocket. */
+    leave(id: number, now: boolean): void;
+    /** The next event of a WebSocket: see `Heard` there. */
+    hear(id: number): [kind: number, value: string | ArrayBuffer | number, text: string] | undefined;
   };
   /** Only in the dev variant (dev-channel.h). */
   readonly dev?: {

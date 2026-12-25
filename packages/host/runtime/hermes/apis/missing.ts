@@ -2,8 +2,7 @@
 // that a program's error names it. `hylo check` will need the same list.
 // MessageChannel is not here: React tests for it, and does without.
 const reasons = {
-  WebSocket: "It will come. Until then use fetch.",
-  EventSource: "Read the body of a fetch response.",
+  EventSource: "Use a WebSocket, or read the body of a fetch response.",
   XMLHttpRequest: "Use fetch.",
   Worker: "This app was built without workers.",
   SharedWorker: "An app has one page. Use a Worker.",

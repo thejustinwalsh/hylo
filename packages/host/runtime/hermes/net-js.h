@@ -84,6 +84,7 @@ struct NetKeeper : jsi::NativeState {
   ~NetKeeper() override { endRequest(id, true); }
 };
 
+void installSockets(Runtime &rt, jsi::Object &net);
 void installNet(Runtime &rt, jsi::Object &native) {
   jsi::Object net(rt);
 #ifdef HYLO_TEST_NET
@@ -160,6 +161,7 @@ void installNet(Runtime &rt, jsi::Object &native) {
     endRequest(id, false);
     return error.empty() ? Value(nullptr) : Value(rt, text(rt, error));
   });
+  installSockets(rt, net);
   native.setProperty(rt, "net", net);
 }
 }  // namespace

@@ -820,12 +820,12 @@ Translation libraries often want `PluralRules`. Android's ICU has the rules, and
 
 ### What `hylo check` needs to know
 
-`missing-apis.ts` has one list for the desktop, and it recommends `Worker` and `WebSocket`. On Hermes that advice is wrong. A list for a Hermes target needs the desktop's entries with other advice, and these:
+`missing-apis.ts` has one list for the desktop, and it recommends `Worker` and `WebSocket`. Both work on Hermes, but only with `wss:` addresses. A list for a Hermes target needs the desktop's entries with other advice, and these:
 
 | API                                                                                                             | On Hermes                                                                                                 |
 | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `SharedWorker`                                                                                                  | Throws. An app has one page, so use a `Worker`                                                            |
-| `WebSocket`, `EventSource`, `XMLHttpRequest`                                                                    | Throws. `fetch` works, also with `text/event-stream` read from `response.body`                            |
+| `EventSource`, `XMLHttpRequest`                                                                                 | Throws. `fetch` works, also with `text/event-stream` read from `response.body`                            |
 | `fetch` of an `http:` address                                                                                   | Rejects. An app gets only `https:` addresses                                                              |
 | A WebAssembly module that the build did not find, or one with threads                                           | Throws. The build finds files and base64, so Draco, Basis and Rapier run                                  |
 | `Intl.PluralRules`, `RelativeTimeFormat`, `ListFormat`, `DisplayNames`, `Locale`, `Segmenter`, `DurationFormat` | `undefined`, so that libraries can test for them. The build names the places that use them without a test |
@@ -941,7 +941,7 @@ Three things were wrong in the first run. SDL's Metal view is in the window only
 | Fifth frame, median                        | 376 ms           | 472 ms                |
 | Memory after 1, 10 and 50 reloads          | 51, 67 and 54 MB | 116 MB after 1 and 50 |
 
-**Links.** A link and `window.open` open `https:`, `http:`, `mailto:` and `tel:` addresses in the player's own apps, and only after a press: a tap counts as one for five seconds. Other schemes are refused in the page and again in the host. When no app can open an address, the log says so. SDL's own function asks iOS first whether an app can open it, and iOS refuses that question for `tel:`, so [window-ios.m](../../../host/runtime/hermes/window-ios.m) opens it without asking. `location.reload()` does nothing yet in a release.
+**Links.** A link and `window.open` open `https:`, `http:`, `mailto:` and `tel:` addresses in the player's own apps, and only after a press: a tap counts as one for five seconds. Other schemes are refused in the page and again in the host. When no app can open an address, the log says so. SDL's own function asks iOS first whether an app can open it, and iOS refuses that question for `tel:`, so [window-ios.m](../../../host/runtime/hermes/window-ios.m) opens it without asking.
 
 ### The network
 
@@ -966,9 +966,20 @@ There are no cookies, no cache and no CORS: the page is the app's own, as on the
 | A slow `text/plain` answer, or one without a type | iOS holds back the first 512 bytes to guess the type. Send events as `text/event-stream` or JSON | Arrives at once  |
 | A request body that is a stream                   | Is read whole first                                                                              | Is sent in parts |
 
+**WebSocket.** Each system gives only an encrypted connection: Network.framework on iOS ([stream-apple.mm](../../../host/runtime/hermes/stream-apple.mm)), and an `SSLSocket` on Android ([HyloStream.java](../../../host/runtime/hermes/android/HyloStream.java)), which gets the check of the host name that it does not do by itself. The handshake and the frames are written once, in [stream-js.h](../../../host/runtime/hermes/stream-js.h) and [web-socket.ts](../../../host/runtime/hermes/apis/web-socket.ts).
+
+- **It does what Chrome does.** [web-socket.ts](../../../host/runtime/hermes/test/web-socket.ts) prints the events of 60 connections, with wrong frames and wrong answers among them. macOS, the simulator and the emulator print the same lines. The page sees them as in Chrome, with two exceptions, where Hylo follows RFC 6455: a close with the code 999 is an error, and a good close is clean also when the server sends more after it. Some close codes for a faulty server differ: Hylo sends 1007 for a text that is not UTF-8 where Chrome sends 1002, and 1009 for a message above its limit of 256 MB.
+- **Order.** Each message is a task of its own, so promises settle before the next one. 3,000 messages, 1,000 messages of a worker and a timer at the same time each kept their order (**measured** on both systems).
+- **Only `wss:`.** `ws:` throws a `SecurityError` in the page, and the system's half refuses it again. On Android a certificate that has expired, is for another host, is signed by itself or has an unknown issuer is refused, and a valid one of the test's issuer is accepted. On iOS the four are refused in a simulator that does not know the issuer, so the checks of the date and of the host name are **not tested** there. A server with a public certificate is accepted.
+- **Memory.** After 1 MB that the page has not read, the connection is read no further, and the server has to wait.
+- **In the background** a connection stays open on both systems: what a server sent in 45 to 68 s arrived after the return, whole and in order (**measured** in the simulator and the emulator). A real phone or its network can end it, so a game should connect again after a `close`.
+- **`location.reload()`** and the end of a worker close it with the code 1001.
+- **Speed**, with a server on the same Mac: 100 bytes go there and back in 0.13 ms in the simulator, without TLS, and 0.94 ms in the emulator with it, and 1 MB in 1.8 and 8.9 ms (**measured** once).
+- **What it has not:** compression, an `Origin` header (Bun sends none either), and an HTTP proxy on Android. `hylo dev` gives a page's connection to the dev server itself only text messages.
+
 ### What is left
 
-- `WebSocket`, and web fonts from addresses other than Google's.
+- Web fonts from addresses other than Google's.
 - Momentum after a drag that scrolls, and a menu after a long press.
 - **Symbols that the page's fonts lack.** match-3d's "⟳" and "⤓" were boxes on Android, and "⟳" was a striped box on iOS. Both systems have them, in Noto Sans Symbols and Apple Symbols. But fontique, which finds Blitz's fonts, looks for another font by script, and a symbol has the script of the text around it. iOS's `.LastResort` font also claims every character and draws only the striped box. A patch of fontique for phones adds all fonts of the system after the script's own, those with many symbols first, and leaves `.LastResort` out. Then the text layout takes the first font that has the character. Both buttons are right on both phones, and also "∑ ⇄ ⌘ ⚙" and Japanese, Korean, Arabic and Hindi text ([fonts.ts](../../../host/runtime/hermes/test/fonts.ts), seen in screenshots). A line with a character that no font has takes 0.05 to 0.11 ms for a layout instead of 0.014 (**measured**, once on each). The patch is [fontique.patch](../../../host/blitz-dom/fontique.patch). It also reads the font files in a fixed order: before, iOS drew the same page in two versions, 5 runs of 8 against 3, and now 8 of 8 are the same (**measured**).
 - **Characters that no phone has:** the build can compare the characters of the page with a list of those that the fonts of Android 8 and iOS 16 have, and warn. For the rest it can add a subset of an open font such as Noto Sans Symbols 2 (OFL, with its notice). The game needs none.

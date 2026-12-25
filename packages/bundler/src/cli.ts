@@ -69,8 +69,8 @@ key's in HYLO_KEY_PASSWORD when it is another one, and the key's name in HYLO_KE
 Without --sign a release has no signature, and a phone does not install it. The build never looks for a key by itself.
 A release for a phone has no compiler for JavaScript, so eval and new Function throw there.
 --safe-area keeps the page clear of the camera cutout, also when it has viewport-fit=cover.
-A phone app gets files and data from https addresses with fetch, so an Android app has the INTERNET permission.
---no-network makes an app without it, on both systems, where such a fetch fails.
+A phone app gets files and data from https addresses with fetch and WebSocket, so an Android app has the INTERNET permission.
+--no-network makes an app without it, on both systems, where both fail.
 --dev makes a debug variant: readable code with source maps, and an app id that ends with .dev, so that it can be
 installed beside the release. On Android it is signed with a key for tests. A Linux build with --target stops with an
 error, because its container makes releases only.

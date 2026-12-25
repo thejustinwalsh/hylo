@@ -20,6 +20,7 @@ import * as streams from "./streams.ts";
 import * as timers from "./timers.ts";
 import { URL, URLSearchParams } from "./url.ts";
 import { makeWasm } from "./wasm.ts";
+import { WebSocket } from "./web-socket.ts";
 
 const started = Date.now();
 const { globalTarget } = events;
@@ -70,6 +71,7 @@ const apis: Record<string, unknown> = {
   ErrorEvent: events.ErrorEvent,
   MessageEvent: events.MessageEvent,
   ProgressEvent: events.ProgressEvent,
+  CloseEvent: events.CloseEvent,
   DOMException: events.DOMException,
   AbortController: events.AbortController,
   AbortSignal: events.AbortSignal,
@@ -84,6 +86,7 @@ const apis: Record<string, unknown> = {
   Request,
   Response,
   fetch,
+  WebSocket,
   ReadableStream: streams.ReadableStream,
   ReadableStreamDefaultController: streams.ReadableStreamDefaultController,
   ReadableByteStreamController: streams.ReadableByteStreamController,
