@@ -4,8 +4,10 @@
 #   build-engine.sh <source folder> <output folder> macos|ios-sim|ios|android...
 # HERMES_JIT=1 includes the JIT, except on iOS, which does not allow one.
 # HERMES_DEV=1 is for development: it has the debugger, and symbols beside the optimizations.
-# HERMES_LLVM=1 builds the targets with the LLVM 22 of llvm.sh, and HERMES_LTO=1 writes bitcode for
-# link-time optimization (-flto=thin). Then <output folder>/llvm is there, and target.sh links the same way.
+# HERMES_LTO=1 optimizes Hermes at link time with the LLVM 22 of llvm.sh, and writes machine code,
+# so an app needs no special compiler. For experiments, HERMES_LTO=bitcode leaves that step to the
+# app's link, and HERMES_LLVM=1 only changes the compiler. For those two <output folder>/llvm is
+# there, and target.sh uses the same compiler.
 # The compilers are always built, for the Mac.
 # JOBS is the number of compiler processes, 3 without it.
 set -eu
@@ -92,5 +94,23 @@ for target in "$@"; do
   else
     xcrun libtool -static -no_warning_for_no_symbols -o "$out/$target/libhermes.a" $libraries
   fi
+  if [ "${HERMES_LTO:-0}" = 1 ]; then
+    # One object of machine code, optimized as a whole. Every compiler and linker takes it.
+    # Our own code calls functions that Hermes hides.
+    all="-Wl,-force_load,$out/$target/libhermes.a -Wl,-keep_private_externs"
+    [ "$target" != android ] || all="-Wl,--whole-archive $out/$target/libhermes.a"
+    "$root/.reports/llvm/$target-clang++" -flto=thin -O3 -r -nostdlib $all -o "$out/$target/hermes.o"
+    if [ "$target" != android ]; then
+      # That also shows the names that LTO gave to its own data, such as .str, many times.
+      "$root/.reports/llvm/nm" --defined-only --extern-only --format=just-symbols "$out/$target/hermes.o" |
+        sort | uniq -d >"$out/$target/local"
+      "$root/.reports/llvm/objcopy" "--localize-symbols=$out/$target/local" "$out/$target/hermes.o"
+      rm "$out/$target/local"
+    fi
+    rm "$out/$target/libhermes.a"
+    "$root/.reports/llvm/ar" rcs "$out/$target/libhermes.a" "$out/$target/hermes.o"
+    rm "$out/$target/hermes.o"
+  fi
   echo "built $target"
 done
+[ "${HERMES_LTO:-0}" != 1 ] || rm "$out/llvm"

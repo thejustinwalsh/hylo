@@ -178,7 +178,7 @@ audio=-lhylo_audio
 if [ -n "${HYLO_RUST:-}" ]; then
   # Without a GPU the functions that do nothing come first.
   [ -n "${HYLO_NO_GPU:-}" ] && webgpu="$webgpu $HYLO_RUST -Wl,--allow-multiple-definition" || webgpu=$HYLO_RUST
-  audio=
+  audio=-laaudio
 fi
 objects="$to/$program-main.o $app $to/externs.o $to/image.o $to/wgpu-shim.o $to/gpu-queue.o $to/window.o
   $to/surface.o $to/vm.o $to/wasm.o $to/native.o $to/system.o $to/ada.o"

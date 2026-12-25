@@ -42,4 +42,4 @@ END
   done
 done
 ln -sfn "$llvm/bin/llvm-libtool-darwin" "$out/libtool"
-for name in ar ranlib nm strip; do ln -sfn "$llvm/bin/llvm-$name" "$out/$name"; done
+for name in ar ranlib nm strip objcopy; do ln -sfn "$llvm/bin/llvm-$name" "$out/$name"; done
