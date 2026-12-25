@@ -58,6 +58,42 @@ it("keeps only what is new, with the shaders it needs", () => {
   expect(newPipelines(session("a"), session("a", "b"))).toEqual(emptyRecording());
 });
 
+const marked = (recording: Recording): Recording => ({
+  ...recording,
+  pipelines: Object.fromEntries(
+    Object.entries(recording.pipelines).map(([key, record]) => [key, { ...record, later: true }]),
+  ),
+});
+const later = (recording: Recording) =>
+  Object.values(recording.pipelines).map((record) => !!record.later);
+
+it("keeps a later mark only when every recording with the pipeline has it", () => {
+  const press = marked(session("a", "b"));
+  expect(later(mergeRecordings([press, marked(session("b"))]))).toEqual([true, true]);
+  // In either order, and an old recording has no marks.
+  expect(later(mergeRecordings([press, session("b")]))).toEqual([true, false]);
+  expect(later(mergeRecordings([session("b"), press]))).toEqual([false, true]);
+  expect(Object.keys(mergeRecordings([press, session("a", "b")]).pipelines)).toHaveLength(2);
+});
+
+it("records a pipeline again when a session needs it earlier", () => {
+  const press = marked(session("a", "b"));
+  expect(sources(newPipelines(session("b"), press))).toEqual(["b"]);
+  expect(newPipelines(press, press)).toEqual(emptyRecording());
+  expect(newPipelines(press, session("a", "b"))).toEqual(emptyRecording());
+  const path = folder();
+  writeRecording(path, press);
+  writeRecording(path, newPipelines(session("b"), press));
+  expect(later(readRecordings(path).recording).sort()).toEqual([false, true]);
+});
+
+it("rejects a later mark that is not true", () => {
+  const press = marked(session("a"));
+  expect(parseRecording(JSON.stringify(press), "x")).toEqual(press);
+  const wrong = JSON.stringify(press).replace('"later":true', '"later":"no"');
+  expect(() => parseRecording(wrong, "x")).toThrow("later");
+});
+
 it("writes files that read back as one recording", () => {
   const path = folder();
   expect(readRecordings(join(path, "none")).sessions).toBe(0);
