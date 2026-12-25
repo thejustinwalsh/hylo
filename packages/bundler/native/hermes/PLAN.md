@@ -170,12 +170,12 @@ In that build on iOS a frame of play is (static code, load average 8 to 10):
 
 The main thread is busy for 5 to 6 ms of the 16.7, and for 15 to 16 ms in the slowest 1%. START takes 102 ms without the sampler.
 
-**The first START after an installation.** The system has no compiled shaders then, and the driver compiles them in the frame that needs them. The desktop app avoids this: it makes the recorded pipelines behind the splash page. The phone tests passed neither the recordings nor the splash page to the host. Now they do. match-3d as bytecode, frame work in ms (**measured**, load average 4 to 6, one run of each):
+**The first START after an installation.** The system has no compiled shaders then, and the driver compiles them in the frame that needs them. The desktop app avoids this: it makes the recorded pipelines behind the splash page. The phone tests passed neither the recordings nor the splash page to the host. Now they do. match-3d as bytecode, frame work in ms (**measured**, three first starts of each in turn, each after a new installation, load average 5 to 8):
 
-|                                       | iOS Simulator, START | First frame | Android emulator, START | First frame |
-| ------------------------------------- | -------------------- | ----------- | ----------------------- | ----------- |
-| No shader is cached, nothing recorded | 753                  | 1,846       | 642                     | 1,469       |
-| No shader is cached, recorded         | 146                  | 235         | 160                     | 231 to 266  |
+|                                       | iOS Simulator, START | First frame    | Android emulator, START | First frame    |
+| ------------------------------------- | -------------------- | -------------- | ----------------------- | -------------- |
+| No shader is cached, nothing recorded | 750 to 803           | 1,845 to 2,010 | 635 to 770              | 1,464 to 1,921 |
+| No shader is cached, recorded         | 145 to 153           | 227 to 233     | 160 to 163              | 236 to 284     |
 
 So the driver's part of the freeze is gone on both, and the rest of START is the work of three.js. The price is a longer splash page on the first start: about 3 s for 54 pipelines, and 0.2 s on later starts of iOS.
 
