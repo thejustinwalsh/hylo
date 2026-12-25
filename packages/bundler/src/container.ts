@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostFolder } from "./native-app.ts";
+import { checkOutput } from "./output.ts";
+import { platforms } from "./platforms.ts";
 
 export const containerTargets = {
   "linux-x64": "linux/amd64",
@@ -85,6 +87,7 @@ export function containerCommands(
 export function buildInContainer(build: ContainerBuild): void {
   const root = resolve(build.root);
   const out = resolve(build.out);
+  checkOutput(out, platforms.find(({ key }) => key === build.target)!);
   const docker = (args: readonly string[], stdin: number | "ignore" = "ignore") => {
     const { status, error } = spawnSync("docker", args, { stdio: [stdin, "inherit", "inherit"] });
     if (error)
