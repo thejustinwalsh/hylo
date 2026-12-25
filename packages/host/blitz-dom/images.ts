@@ -55,7 +55,10 @@ export class ImageBitmap {
 /** The pixels of an image source, or undefined for another value. */
 export function sourcePixels(source: unknown, find: DrawingLookup): Pixels | undefined {
   if (source instanceof ImageBitmap) return pixelsOf(source);
-  if (source instanceof ImageElement) return source.pixels;
+  if (source instanceof ImageElement) {
+    if (source.pixels || !source.naturalWidth) return source.pixels;
+    throw new Error(`${source.src.slice(0, 200)} is an SVG file, which only the page can draw. Use a PNG file.`);
+  }
   if (source instanceof ImageData) {
     const { width, height, data } = source;
     return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.length) };

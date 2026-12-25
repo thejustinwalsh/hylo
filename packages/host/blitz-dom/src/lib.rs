@@ -42,6 +42,8 @@ use backdrop::{Backdrop, Layer};
 use filters::Filters;
 use renderer::Renderer;
 use style::computed_values::visibility::T as Visibility;
+use style::url::ComputedUrl;
+use style::values::computed::Image;
 
 /// A canvas whose pixels are presented underneath the document. It erases what
 /// was painted before it, so the host sees the game exactly where the canvas is
@@ -477,9 +479,21 @@ api! {
     }
 
     /// The CSS name of the pointer's shape at its place, or `none`.
+    ///
+    /// Each image of the cursor has a line after the name: its hotspot and its address.
     fn dom_cursor(dom, len: *mut usize) -> *const u8 {
         let name = dom.doc.get_cursor().map_or("none", |cursor| cursor.name());
-        dom.return_text(name.into(), len)
+        let mut text = name.to_owned();
+        let node = dom.doc.get_hover_node_id().and_then(|id| dom.doc.get_node(id));
+        if let Some(style) = node.and_then(|node| node.primary_styles()) {
+            for cursor in style.get_cursor().images.iter() {
+                if let Image::Url(ComputedUrl::Valid(url)) = &cursor.image {
+                    let (x, y) = (cursor.hotspot_x, cursor.hotspot_y);
+                    text += &format!("\n{x} {y} {}", url.as_str());
+                }
+            }
+        }
+        dom.return_text(text, len)
     }
 
     /// `textContent`: replace the children of an element, or the data of a text node.

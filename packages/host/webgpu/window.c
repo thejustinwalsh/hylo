@@ -58,6 +58,7 @@ typedef struct {
     uint32_t pointer_count;
     uint32_t held; // MouseEvent.buttons
     SDL_Cursor *cursors[SDL_SYSTEM_CURSOR_COUNT];
+    SDL_Cursor *image_cursor;
     bool gamepads_on;
     SDL_Gamepad *gamepads[GAMEPADS];
     char *clipboard;
@@ -89,6 +90,7 @@ void hylo_window_close(HyloWindow *host) {
     if (host->window) SDL_DestroyWindow(host->window);
     SDL_free(host->clipboard);
     for (int i = 0; i < SDL_SYSTEM_CURSOR_COUNT; ++i) SDL_DestroyCursor(host->cursors[i]);
+    SDL_DestroyCursor(host->image_cursor);
     for (int i = 0; i < GAMEPADS; ++i) SDL_CloseGamepad(host->gamepads[i]);
     if (host->gamepads_on) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
 #ifdef __APPLE__
@@ -357,6 +359,24 @@ int32_t hylo_window_set_cursor(HyloWindow *host, int32_t shape) {
     if (!host->cursors[shape]) host->cursors[shape] = SDL_CreateSystemCursor((SDL_SystemCursor)shape);
     if (!host->cursors[shape] || !SDL_SetCursor(host->cursors[shape]) || !SDL_ShowCursor())
         return fail("cursor", SDL_GetError());
+    return 1;
+}
+
+// Show straight-alpha RGBA pixels as the pointer. `x` and `y` are the pixel that points.
+int32_t hylo_window_set_image_cursor(HyloWindow *host, const void *pixels, int32_t width, int32_t height, int32_t x, int32_t y) {
+    if (!host) return fail("cursor", "closed window");
+    // The surface only borrows the pixels, and the cursor copies them.
+    SDL_Surface *surface = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32, (void *)pixels, width * 4);
+    SDL_Cursor *cursor = surface ? SDL_CreateColorCursor(surface, x, y) : NULL;
+    if (!cursor || !SDL_SetCursor(cursor) || !SDL_ShowCursor()) {
+        fail("cursor", SDL_GetError());
+        SDL_DestroySurface(surface);
+        SDL_DestroyCursor(cursor);
+        return 0;
+    }
+    SDL_DestroySurface(surface);
+    SDL_DestroyCursor(host->image_cursor);
+    host->image_cursor = cursor;
     return 1;
 }
 

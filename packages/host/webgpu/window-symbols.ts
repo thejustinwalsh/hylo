@@ -17,6 +17,10 @@ export const windowSymbols = {
   hylo_window_set_fullscreen: { args: ["ptr", "bool"], returns: "i32" },
   hylo_window_lock_pointer: { args: ["ptr", "bool"], returns: "i32" },
   hylo_window_set_cursor: { args: ["ptr", "i32"], returns: "i32" },
+  hylo_window_set_image_cursor: {
+    args: ["ptr", "ptr", "i32", "i32", "i32", "i32"],
+    returns: "i32",
+  },
   hylo_window_start_gamepads: { args: ["ptr"], returns: "i32" },
   hylo_window_gamepad: { args: ["ptr", "u32", "ptr"], returns: "u32" },
   hylo_window_gamepad_name: { args: ["ptr", "u32"], returns: "cstring" },

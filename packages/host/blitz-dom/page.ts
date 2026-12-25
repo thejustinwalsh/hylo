@@ -18,6 +18,7 @@ import { quit } from "./quit.ts";
 import { DomDocument, DomElement, DomText, type DomEvent, getComputedStyle } from "./dom.ts";
 import { cssFunctions, DOMPoint, DOMRect, navigatorFields, nodeClasses } from "./browser-basics.ts";
 import { createHistory, eventClasses, openCookies, openStorage } from "./browser-state.ts";
+import { Cursors } from "./cursor.ts";
 import { patchWgpuBun } from "./gpu.ts";
 import { KeyframeEffect, ScriptAnimation } from "./animate.ts";
 import { AudioElement, newAudio, setAudioContext, supportMediaElements } from "./audio-element.ts";
@@ -545,8 +546,9 @@ export function openPage(options: PageOptions) {
     // The system has its own ways to leave fullscreen.
     if (wasFullscreen && !fullscreen) void document.showFullscreen(null);
     wasFullscreen = fullscreen;
-    host.window.setCursor(document.cursor);
+    cursors.show(document.cursor);
   };
+  const cursors = new Cursors(host.window);
   const input = host.optional.input!;
   input.pointer = documentPointer(document, input.pointer!);
   // A run without a window leaves the player's clipboard alone.
