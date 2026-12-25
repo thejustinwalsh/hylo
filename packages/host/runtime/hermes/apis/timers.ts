@@ -10,8 +10,8 @@ interface Timer {
   readonly every: number;
   due: number;
   live: boolean;
-  /** It starts a frame of the page. */
-  readonly frame?: boolean;
+  /** It waits for the display, because it can start a frame of the page. */
+  frame?: boolean;
 }
 /** By the time they are due, and by the order they were set in. */
 const queue: Timer[] = [];
@@ -107,6 +107,17 @@ setTurn(() => {
       timer.due = now + early;
       insert(timer);
       return 0;
+    }
+    // All that wait now belong to this frame. Each would else take a frame of the display for
+    // itself, and one that always waits again, like a loading screen, could keep the others out.
+    if (timer.frame) {
+      const others = queue.filter((other) => other.frame);
+      for (const other of others) {
+        queue.splice(queue.indexOf(other), 1);
+        other.frame = false;
+        other.due = now;
+        insert(other);
+      }
     }
     if (timer.every < 0) timers.delete(timer.id);
     try {
