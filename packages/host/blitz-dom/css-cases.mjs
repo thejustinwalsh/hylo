@@ -197,6 +197,9 @@ export const cases = [
   ["svg colors on the svg", ".t{width:80px;height:80px;color:#f80;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round}", '<svg class="t" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg>'],
   ["svg use with its own color", ".t{width:80px;height:80px;color:lime;fill:currentColor}", '<svg width="0" height="0" style="position:absolute"><symbol id="s" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8" stroke="red" stroke-width="3"/></symbol></svg><svg class="t"><use href="#s"/></svg>'],
   ["svg gradient fill", ".t{width:80px;height:80px}.t circle{stroke:#fff;stroke-width:2;opacity:.6}", '<svg class="t" viewBox="0 0 24 24"><defs><linearGradient id="g"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><circle cx="12" cy="12" r="9" fill="url(#g)"/></svg>'],
+  ["selected text", ".t{font:700 24px/30px sans-serif;width:150px;background:#222}", '<div class="t">one <b data-select>two three</b> four</div>'],
+  ["selected text, own colors", ".t{font:700 24px/40px sans-serif;width:150px;background:#222}.t ::selection{background:#fc0;color:#c00}", '<div class="t">one <b data-select>two three</b> four</div>'],
+  ["selected text, color only", ".t{font:700 24px/40px sans-serif;background:#222}::selection{color:#0f0}", '<div class="t" data-select>one two</div>'],
   ["focus-visible", ".t:focus-visible{outline:4px solid cyan}.t{width:80px;height:40px;border:0;background:#333}", '<button class="t" autofocus></button>'],
 ];
 export const document = (css, body) =>

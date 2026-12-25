@@ -38,6 +38,7 @@ for (const [index, [name, code]] of (cases as [string, string][]).entries()) {
   );
   Object.assign(globalThis, {
     CSS: cssFunctions(document),
+    getSelection: document.getSelection,
     HTMLImageElement: ImageElement,
     Image: function (width?: number, height?: number) {
       return newImage(document, width, height);

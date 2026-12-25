@@ -1,24 +1,43 @@
-diff -ru a/src/shape/shaper.rs b/src/shape/shaper.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/shape/shaped_text.rs b/src/shape/shaped_text.rs
+--- a/src/shape/shaped_text.rs
++++ b/src/shape/shaped_text.rs
+@@ -321,7 +321,8 @@
+             });
+ 
+         let scale_factor = options.font_size / f32::from(font_instance.units_per_em());
+-        let font_metrics = FontMetrics::from_harfrust_font(font_instance, options.font_size);
++        let mut font_metrics = FontMetrics::from_harfrust_font(font_instance, options.font_size);
++        font_metrics.add_browser_ascent(font.font.data.as_ref(), font.font.index);
+ 
+         // Push all characters.
+         let characters_start = self.characters.len();
+diff -ruN -x .cargo-ok -x *.orig a/src/shape/shaper.rs b/src/shape/shaper.rs
 --- a/src/shape/shaper.rs
 +++ b/src/shape/shaper.rs
-@@ -153,7 +153,12 @@
+@@ -153,7 +153,9 @@
                      .build()
              },
          );
 -        FontMetrics::from_harfrust_font(instance, font_size)
 +        let mut metrics = FontMetrics::from_harfrust_font(instance, font_size);
-+        if cfg!(target_os = "macos") && has_browser_ascent(font.data.as_ref(), font.index) {
-+            let (ascent, descent) = (metrics.ascent.round(), metrics.descent.round());
-+            metrics.ascent = ascent + ((ascent + descent) * 0.15).round();
-+        }
++        metrics.add_browser_ascent(font.data.as_ref(), font.index);
 +        metrics
      }
  
      /// Shape text into glyphs, overwriting `shaped_text`.
-@@ -541,4 +546,34 @@
+@@ -541,4 +543,43 @@
          options: &ShapeOptions<'_>,
          cluster: &mut CharCluster,
      ) -> Option<FontInstanceRef<'_>>;
++}
++
++impl FontMetrics {
++    pub(crate) fn add_browser_ascent(&mut self, data: &[u8], index: u32) {
++        if cfg!(target_os = "macos") && has_browser_ascent(data, index) {
++            let (ascent, descent) = (self.ascent.round(), self.descent.round());
++            self.ascent = ascent + ((ascent + descent) * 0.15).round();
++        }
++    }
 +}
 +
 +/// Whether browsers on macOS add 15% to the ascent of this font, which brings its lines closer to

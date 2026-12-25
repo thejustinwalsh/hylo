@@ -19,7 +19,8 @@ three</textarea><input id="box" type="checkbox"><label id="label" for="box">Box<
 <details id="more" style="position:absolute;left:250px;top:200px"><summary id="head">More</summary>text</details>
 <dialog id="ask"><p id="text">Sure?</p><form method="dialog"><input id="why" value="so"><button id="yes" value="y">Yes</button><button id="no" value="n" autofocus>No</button></form></dialog>
 <dialog id="two">Two <button id="in2">In</button></dialog>
-<meter id="gauge" value="3" max="10" low="4" optimum="20"></meter>`;
+<meter id="gauge" value="3" max="10" low="4" optimum="20"></meter>
+<p id="prose" style="position:absolute;left:200px;top:470px;width:200px;margin:0;font:20px/24px monospace">one <b>two</b> three</p>`;
 
 // `select` is left out: Chrome sends it a moment later than Blitz.
 const types =
@@ -48,6 +49,8 @@ const chosen = (code) => `const s = $('level'); ${code}; return [s.selectedIndex
 const watch = `for (const id of ["ask", "two"]) for (const type of ["beforetoggle", "toggle", "cancel", "close"])
   $(id).addEventListener(type, (e) => log.push([type, id, e.oldState ?? "", e.newState ?? "", e.cancelable, e.bubbles].join(" ")))`;
 const typed = [click("name"), ...keys("End")];
+
+const selected = `const selected = () => { const s = getSelection(); return [s.type, s.anchorNode?.data, s.anchorOffset, s.focusNode?.data, s.focusOffset, String(s)] }`;
 
 export const cases = Object.entries({
   "click a button": [click("plain")],
@@ -150,6 +153,31 @@ export const cases = Object.entries({
   "a prevented mousedown": [
     run("$('name').addEventListener('mousedown', (e) => e.preventDefault())"),
     click("name"),
+  ],
+  "select text with the pointer": [
+    drag("prose", 25, 60, 109),
+    run(`${selected}; return selected()`),
+    click("plain"),
+    run(`${selected}; return selected().at(-1)`),
+  ],
+  "select text backward": [drag("prose", 109, 60, 25), run(`${selected}; return selected()`)],
+  "text that cannot be selected": [
+    run("$('prose').style.userSelect = 'none'"),
+    drag("prose", 25, 60, 109),
+    run("return String(getSelection())"),
+  ],
+  "hear of a selection": [
+    run("document.onselectionchange = () => log.push('selectionchange')"),
+    run("getSelection().selectAllChildren($('prose'))"),
+    { frame: 1 },
+    run("return [log.includes('selectionchange'), String(getSelection())]"),
+  ],
+  "slide off a button before the release": [drag("plain", 20, 100, 230)],
+  "slide onto a button before the release": [drag("plain", 230, 100, 20)],
+  "slide from one button to another": [
+    run("$('plain').innerHTML = '<b id=x>one</b><i id=y style=\"margin-left:30px\">two</i>'"),
+    drag("x", 4, 75),
+    drag("game", 20, 180),
   ],
   "press on a slider": [drag("volume", 30)],
   "press on the thumb of a slider": [drag("volume", 108)],

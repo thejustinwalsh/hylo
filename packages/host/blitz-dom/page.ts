@@ -468,6 +468,7 @@ export function openPage(options: PageOptions) {
     FileReader,
     XMLSerializer,
     getComputedStyle,
+    getSelection: document.getSelection,
   };
   Object.assign(globalThis, pageApis);
 

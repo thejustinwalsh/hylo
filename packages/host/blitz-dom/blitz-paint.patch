@@ -1,7 +1,17 @@
-diff -ru -x .cargo-ok -x *.orig a/src/lib.rs b/src/lib.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -123,8 +123,9 @@
+@@ -28,7 +28,8 @@
+ ));
+ 
+ /// The default color for text selection highlights
+-const SELECTION_COLOR: Color = Color::from_rgb8(180, 213, 255);
++// Lets what is under it show, as in Chrome. It looks like #b4d5ff over white.
++const SELECTION_COLOR: Color = Color::from_rgba8(130, 185, 255, 153);
+ 
+ /// Pre-computed `Scene`s for each CustomWidget, keyed by `(document id, node id)`
+ type CustomWidgetSceneMap = HashMap<(usize, NodeId), Scene>;
+@@ -123,8 +124,9 @@
      use blitz_dom::node::{CustomWidgetStatus, ProxyRenderContext};
  
      let node = doc.get_node_mut(node_id)?;
@@ -13,7 +23,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/lib.rs b/src/lib.rs
  
      if width == 0 || height == 0 {
          return None;
-diff -ru -x .cargo-ok -x *.orig a/src/render/form_controls.rs b/src/render/form_controls.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/render/form_controls.rs b/src/render/form_controls.rs
 --- a/src/render/form_controls.rs
 +++ b/src/render/form_controls.rs
 @@ -1,166 +1,149 @@
@@ -307,9 +317,18 @@ diff -ru -x .cargo-ok -x *.orig a/src/render/form_controls.rs b/src/render/form_
 +    });
 +    0.2126 * r + 0.7152 * g + 0.0722 * b
  }
-diff -ru -x .cargo-ok -x *.orig a/src/render.rs b/src/render.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/render.rs b/src/render.rs
 --- a/src/render.rs
 +++ b/src/render.rs
+@@ -19,7 +19,7 @@
+ use crate::layers::LayerManager;
+ use crate::sizing::compute_object_fit;
+ use crate::text::{DrawTextContext, TextPaintOptions};
+-use crate::{CustomWidgetSceneMap, SELECTION_COLOR};
++use crate::CustomWidgetSceneMap;
+ use anyrender::{AntiAliasing, PaintScene, Scene};
+ use blitz_dom::node::{
+     ListItemLayout, ListItemLayoutPosition, Marker, NodeData, RasterImageData, TextInputData,
 @@ -434,6 +434,8 @@
                          scale: self.scale,
                          brush_override: Some(Color::BLACK),
@@ -413,16 +432,93 @@ diff -ru -x .cargo-ok -x *.orig a/src/render.rs b/src/render.rs
                                  cx.draw_image(scene);
                                  #[cfg(feature = "svg")]
                                  cx.draw_svg(scene);
-@@ -1083,6 +1090,8 @@
-                     scale: self.scale,
-                     brush_override: None,
-                     hint: self.visual_zoom == 1.0,
-+                    ellipsis_width: ellipsis_width(self.node, self.scale),
-+                    clamp: clamp(self.node, self.scale),
-                 },
-                 self.node.id,
-                 &mut draw_text_context,
-@@ -1147,17 +1156,26 @@
+@@ -1062,31 +1069,36 @@
+             );
+ 
+             // Render text selection highlight (if any) using cached selection ranges
+-            if let Some(&(sel_start, sel_end)) = self.context.selection_ranges.get(&self.node.id) {
+-                crate::text::draw_text_selection(
+-                    scene,
+-                    &text_layout.layout,
+-                    transform,
+-                    sel_start,
+-                    sel_end,
+-                );
+-            }
++            let selected = self.context.selection_ranges.get(&self.node.id);
++            let selected = selected.map_or(Vec::new(), |&(start, end)| {
++                let layout = &text_layout.layout;
++                crate::text::selected_parts(self.context.dom, layout, self.node, start, end)
++            });
++            crate::text::draw_selection(scene, transform, &selected);
+ 
+             // Render text
+             let mut draw_text_context = self.context.draw_text_context.borrow_mut();
+-            crate::text::stroke_text(
+-                scene,
+-                text_layout.layout.lines(),
+-                self.context.dom,
+-                transform,
+-                TextPaintOptions {
+-                    scale: self.scale,
+-                    brush_override: None,
+-                    hint: self.visual_zoom == 1.0,
+-                },
+-                self.node.id,
+-                &mut draw_text_context,
+-            );
++            let mut paint = |scene: &mut _, brush_override| {
++                crate::text::stroke_text(
++                    scene,
++                    text_layout.layout.lines(),
++                    self.context.dom,
++                    transform,
++                    TextPaintOptions {
++                        scale: self.scale,
++                        brush_override,
++                        hint: self.visual_zoom == 1.0,
++                        ellipsis_width: ellipsis_width(self.node, self.scale),
++                        clamp: clamp(self.node, self.scale),
++                    },
++                    self.node.id,
++                    &mut draw_text_context,
++                );
++            };
++            paint(scene, None);
++            crate::text::recolor_selection(scene, transform, &selected, |scene, color| {
++                paint(scene, Some(color));
++            });
+         }
+     }
+ 
+@@ -1115,18 +1127,16 @@
+             let transform = self.transform
+                 * Affine::translate((pos.x * self.scale - scroll_x, pos.y * self.scale - scroll_y));
+ 
++            let mut selected = Vec::new();
+             if self.node.is_focussed() {
+                 // Render selection/caret
+-                for (rect, _line_idx) in input_data.editor.selection_geometry().iter() {
+-                    scene.fill(
+-                        Fill::NonZero,
+-                        transform,
+-                        SELECTION_COLOR,
+-                        None,
+-                        &convert_rect(rect),
+-                        AntiAliasing::Enabled,
+-                    );
+-                }
++                let geometry = input_data.editor.selection_geometry();
++                let colors = crate::text::selection_colors(self.context.dom, self.node);
++                selected.extend(geometry.iter().map(|(rect, _)| crate::text::SelectedPart {
++                    rect: convert_rect(rect),
++                    colors,
++                }));
++                crate::text::draw_selection(scene, transform, &selected);
+                 if input_data.editor.selection_is_collapsed()
+                     && let Some(cursor) = input_data.editor.cursor_geometry(1.5)
+                 {
+@@ -1147,21 +1157,36 @@
                  };
              }
  
@@ -436,23 +532,44 @@ diff -ru -x .cargo-ok -x *.orig a/src/render.rs b/src/render.rs
 +            let (layout, color) =
 +                placeholder.unwrap_or_else(|| (input_data.editor.try_layout().unwrap(), None));
              let mut draw_text_context = self.context.draw_text_context.borrow_mut();
-             crate::text::stroke_text(
-                 scene,
+-            crate::text::stroke_text(
+-                scene,
 -                input_data.editor.try_layout().unwrap().lines(),
-+                layout.lines(),
-                 self.context.dom,
-                 transform,
-                 TextPaintOptions {
-                     scale: self.scale,
+-                self.context.dom,
+-                transform,
+-                TextPaintOptions {
+-                    scale: self.scale,
 -                    brush_override: None,
-+                    brush_override: color,
-                     hint: self.visual_zoom == 1.0,
-+                    ellipsis_width: None,
-+                    clamp: None,
-                 },
-                 self.node.id,
-                 &mut draw_text_context,
-@@ -1218,6 +1236,8 @@
+-                    hint: self.visual_zoom == 1.0,
+-                },
+-                self.node.id,
+-                &mut draw_text_context,
+-            );
++            let mut paint = |scene: &mut _, brush_override| {
++                crate::text::stroke_text(
++                    scene,
++                    layout.lines(),
++                    self.context.dom,
++                    transform,
++                    TextPaintOptions {
++                        scale: self.scale,
++                        brush_override,
++                        hint: self.visual_zoom == 1.0,
++                        ellipsis_width: None,
++                        clamp: None,
++                    },
++                    self.node.id,
++                    &mut draw_text_context,
++                );
++            };
++            paint(scene, color);
++            crate::text::recolor_selection(scene, transform, &selected, |scene, color| {
++                paint(scene, Some(color));
++            });
+         }
+     }
+ 
+@@ -1218,6 +1243,8 @@
                      scale: self.scale,
                      brush_override: None,
                      hint: self.visual_zoom == 1.0,
@@ -461,7 +578,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/render.rs b/src/render.rs
                  },
                  self.node.id,
                  &mut draw_text_context,
-@@ -1225,7 +1245,7 @@
+@@ -1225,7 +1252,7 @@
          }
      }
  
@@ -470,7 +587,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/render.rs b/src/render.rs
          &self,
          scene: &mut impl PaintScene,
          parent_style_transform: Affine,
-@@ -1248,7 +1268,14 @@
+@@ -1248,7 +1275,14 @@
                  );
              }
          }
@@ -485,7 +602,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/render.rs b/src/render.rs
          // Regular children
          if let Some(children) = &*self.node.paint_children.borrow() {
              for child_id in children {
-@@ -1617,4 +1644,29 @@
+@@ -1617,4 +1651,29 @@
          }
          _ => frame.padding_box_shape(),
      }
@@ -515,18 +632,25 @@ diff -ru -x .cargo-ok -x *.orig a/src/render.rs b/src/render.rs
 +    let edges = layout.padding.left + layout.padding.right + layout.border.left + layout.border.right;
 +    (layout.size.width - edges) as f64 * scale
  }
-diff -ru -x .cargo-ok -x *.orig a/src/text/parley.rs b/src/text/parley.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/text/parley.rs b/src/text/parley.rs
 --- a/src/text/parley.rs
 +++ b/src/text/parley.rs
-@@ -4,6 +4,7 @@
- use kurbo::{Affine, Rect};
+@@ -1,10 +1,12 @@
+ use anyrender::{AntiAliasing, GlyphPixelSnap, PaintScene};
+ use blitz_dom::CopyStyleGetters;
+-use blitz_dom::{BaseDocument, NodeId, node::TextBrush};
+-use kurbo::{Affine, Rect};
++use blitz_dom::{BaseDocument, Node, NodeId, node::TextBrush};
++use kurbo::{Affine, Rect, Shape as _};
  use parley::{Affinity, Cursor, GlyphRun, Layout, Line, PositionedLayoutItem, Selection};
  use peniko::Fill;
 +use skrifa::MetadataProvider as _;
  use std::sync::Arc;
++use style::selector_parser::PseudoElement;
  
  use crate::color::{Color, ToColorColor as _};
-@@ -98,8 +99,73 @@
+ use crate::text_decorations::{
+@@ -98,8 +100,73 @@
      pub scale: f64,
      pub brush_override: Option<Color>,
      pub hint: bool,
@@ -600,7 +724,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/text/parley.rs b/src/text/parley.rs
  pub(crate) fn stroke_text<'a>(
      scene: &mut impl PaintScene,
      lines: impl Iterator<Item = Line<'a, TextBrush>>,
-@@ -113,6 +179,8 @@
+@@ -113,6 +180,8 @@
          scale,
          brush_override,
          hint,
@@ -609,7 +733,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/text/parley.rs b/src/text/parley.rs
      } = options;
      let DrawTextContext {
          stack,
-@@ -133,7 +201,12 @@
+@@ -133,7 +202,12 @@
      // ancestor chain on every run, we cache each node's resolved values here and,
      // for each run, only resolve styles for the nodes newly descended into (popping
      // as we ascend). `path_scratch` is a reusable buffer for the run's node path.
@@ -623,7 +747,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/text/parley.rs b/src/text/parley.rs
          // Decorations accumulated for this line, keyed by decorating box, so each box is
          // painted once (spanning all its runs) using its own font — matching Firefox, which
          // draws one decoration per box rather than one stepped segment per differently-sized
-@@ -141,6 +214,10 @@
+@@ -141,6 +215,10 @@
          deco_boxes.clear();
          run_records.clear();
          let mut line_has_shadows = false;
@@ -634,7 +758,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/text/parley.rs b/src/text/parley.rs
          // The underline of the text an input method is composing on this line, spanning its runs.
          let mut composing: Option<LineDecoration> = None;
  
-@@ -217,10 +294,10 @@
+@@ -217,10 +295,10 @@
              };
              let run_node_id = style.brush.id;
              let run_x0 = glyph_run.offset() as f64;
@@ -647,7 +771,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/text/parley.rs b/src/text/parley.rs
                      continue;
                  }
                  let idx = match deco_boxes.iter().position(|d| d.node_id == entry.node_id) {
-@@ -277,13 +354,22 @@
+@@ -277,13 +355,22 @@
                  transform,
                  options,
                  inline_root_id,
@@ -671,7 +795,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/text/parley.rs b/src/text/parley.rs
  
          // Pass 4: decorations, on top of the glyphs.
          flush_line_decorations(
-@@ -321,14 +407,35 @@
+@@ -321,14 +408,35 @@
      })
  }
  
@@ -708,7 +832,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/text/parley.rs b/src/text/parley.rs
      let run = glyph_run.run();
      let font_size = run.font_size();
      // Zero-size text is invisible, but hinting can give its glyphs ink. Fully
-@@ -367,11 +474,7 @@
+@@ -367,11 +475,7 @@
          1.0,
          transform,
          glyph_xform,
@@ -721,7 +845,149 @@ diff -ru -x .cargo-ok -x *.orig a/src/text/parley.rs b/src/text/parley.rs
          AntiAliasing::Enabled,
      );
  }
-diff -ru -x .cargo-ok -x *.orig a/src/text_decorations.rs b/src/text_decorations.rs
+@@ -388,30 +492,124 @@
+     Rect::new(x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1))
+ }
+ 
+-/// Draw selection highlight rectangles for the given byte range in a layout.
++/// A box of selected text with the colors of `::selection` there.
++pub(crate) struct SelectedPart {
++    pub rect: Rect,
++    pub colors: SelectionColors,
++}
++
++/// The background of selected text, and its color when that differs from the text's.
++pub(crate) type SelectionColors = (Color, Option<Color>);
++
++/// The boxes of the given byte range in a layout. Each element can have its own colors.
+ /// Uses Parley's Selection type for accurate geometry calculation.
+-pub(crate) fn draw_text_selection(
+-    scene: &mut impl PaintScene,
++pub(crate) fn selected_parts(
++    doc: &BaseDocument,
+     layout: &Layout<TextBrush>,
+-    transform: Affine,
++    inline_root: &Node,
+     selection_start: usize,
+     selection_end: usize,
+-) {
++) -> Vec<SelectedPart> {
+     let anchor = Cursor::from_byte_index(layout, selection_start, Affinity::Downstream);
+     let focus = Cursor::from_byte_index(layout, selection_end, Affinity::Downstream);
+-    let selection = Selection::new(anchor, focus);
+-
+-    selection.geometry_with(layout, |rect, _line_idx| {
+-        let rect = kurbo::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
+-        scene.fill(
+-            Fill::NonZero,
+-            transform,
+-            SELECTION_COLOR,
+-            None,
+-            &rect,
+-            AntiAliasing::Enabled,
+-        );
++    let root_colors = selection_colors(doc, inline_root);
++    let mut parts: Vec<SelectedPart> = Vec::new();
++    Selection::new(anchor, focus).geometry_with(layout, |rect, line_index| {
++        let mut at = rect.x0;
++        let mut colors = root_colors;
++        let mut add = |x1: f64, colors: SelectionColors| {
++            if x1 <= at {
++                return;
++            }
++            let part = Rect::new(at, rect.y0, x1, rect.y1);
++            match parts.last_mut() {
++                Some(last)
++                    if last.colors == colors
++                        && last.rect.x1 == part.x0
++                        && last.rect.y0 == part.y0 =>
++                {
++                    last.rect.x1 = part.x1;
++                }
++                _ => parts.push(SelectedPart { rect: part, colors }),
++            }
++            at = x1;
++        };
++        for item in layout.get(line_index).iter().flat_map(|line| line.items()) {
++            let PositionedLayoutItem::GlyphRun(run) = item else { continue };
++            let start = f64::from(run.offset());
++            let end = start + f64::from(run.advance());
++            if end <= rect.x0 || start >= rect.x1 {
++                continue;
++            }
++            add(start.min(rect.x1), root_colors);
++            colors = doc
++                .get_node(run.style().brush.id)
++                .map_or(root_colors, |node| selection_colors(doc, node));
++            add(end.min(rect.x1), colors);
++        }
++        // The space at the end of the line, and what shows the selected line break.
++        add(rect.x1, colors);
+     });
++    parts
++}
++
++/// How `::selection` paints the selected text of an element.
++pub(crate) fn selection_colors(doc: &BaseDocument, node: &Node) -> SelectionColors {
++    // An anonymous block has the text of its parent.
++    let mut node = node;
++    while node.is_anonymous()
++        && let Some(parent) = node.parent.and_then(|id| doc.get_node(id))
++    {
++        node = parent;
++    }
++    let style = node
++        .try_stylo_element_data()
++        .and_then(|data| data.get()?.styles.pseudos.get(&PseudoElement::Selection).cloned());
++    let (Some(style), Some(own)) = (style, node.primary_styles()) else {
++        return (SELECTION_COLOR, None);
++    };
++    let color = style.clone_color();
++    let background = style.get_background().background_color.resolve_to_absolute(&color);
++    let text = (color != own.clone_color()).then(|| color.as_srgb_color());
++    (background.as_srgb_color(), text)
++}
++
++/// Fill the boxes of selected text.
++pub(crate) fn draw_selection(
++    scene: &mut impl PaintScene,
++    transform: Affine,
++    parts: &[SelectedPart],
++) {
++    for SelectedPart { rect, colors } in parts {
++        scene.fill(Fill::NonZero, transform, colors.0, None, rect, AntiAliasing::Enabled);
++    }
++}
++
++/// Paint selected text again, inside its boxes, where `::selection` gives it a color.
++pub(crate) fn recolor_selection<S: PaintScene>(
++    scene: &mut S,
++    transform: Affine,
++    parts: &[SelectedPart],
++    mut paint_text: impl FnMut(&mut S, Color),
++) {
++    let mut done: Vec<Color> = Vec::new();
++    for color in parts.iter().filter_map(|part| part.colors.1) {
++        if done.contains(&color) {
++            continue;
++        }
++        done.push(color);
++        let mut area = kurbo::BezPath::new();
++        let same = parts.iter().filter(|part| part.colors.1 == Some(color));
++        for part in same.clone() {
++            area.extend(part.rect.path_elements(0.1));
++        }
++        scene.push_clip_layer(Fill::NonZero, transform, &area);
++        for SelectedPart { rect, colors } in same {
++            scene.fill(Fill::NonZero, transform, colors.0, None, rect, AntiAliasing::Enabled);
++        }
++        paint_text(scene, color);
++        scene.pop_layer();
++    }
+ }
+ 
+ /// Approximates macOS font smoothing (stem dilation). CoreGraphics dilates each side by an amount
+diff -ruN -x .cargo-ok -x *.orig a/src/text_decorations.rs b/src/text_decorations.rs
 --- a/src/text_decorations.rs
 +++ b/src/text_decorations.rs
 @@ -14,7 +14,7 @@

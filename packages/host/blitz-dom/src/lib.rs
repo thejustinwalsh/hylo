@@ -27,7 +27,7 @@ use peniko::{
     kurbo::{Affine, Rect},
 };
 
-use parley_web::TextEditorDriver;
+use parley_web::{Affinity, TextEditorDriver};
 use style_dom::ElementState;
 
 mod backdrop;
@@ -183,6 +183,14 @@ unsafe fn str_arg<'a>(ptr: *const u8, len: usize) -> &'a str {
     std::str::from_utf8(unsafe { std::slice::from_raw_parts(ptr, len) }).unwrap_or("")
 }
 
+/// The byte offset of an offset in UTF-16 units.
+fn byte_at(text: &str, units: u32) -> usize {
+    let mut count = 0;
+    text.char_indices()
+        .find(|(_, c)| { let at = count; count += c.len_utf16() as u32; at >= units })
+        .map_or(text.len(), |(index, _)| index)
+}
+
 impl Dom {
     fn hold(&mut self, node: NodeId) -> u32 {
         if let Some(handle) = self.handles.get(&node) {
@@ -213,6 +221,26 @@ impl Dom {
             at = node.parent;
         }
         false
+    }
+
+    /// The inline root around a text, and where in the root's text an offset is.
+    fn text_place(&self, handle: u32, units: u32) -> Option<(NodeId, usize)> {
+        let id = self.node(handle)?;
+        let node = self.doc.get_node(id)?;
+        let NodeData::Text(data) = &node.data else { return None };
+        let root = node.inline_root_ancestor()?;
+        let layout = root.element_data()?.inline_layout_data.as_ref()?;
+        Some((root.id, layout.offset_map.layout_offset(id.as_u64(), byte_at(&data.content, units))?))
+    }
+
+    /// The handle of the text at a place in an inline root, and the UTF-16 offset in it.
+    fn text_source(&mut self, root: NodeId, offset: usize, side: Affinity) -> Option<(u32, u32)> {
+        let layout = self.doc.get_node(root)?.element_data()?.inline_layout_data.as_ref()?;
+        let (id, at) = layout.offset_map.source_position(offset, side)?;
+        let id = NodeId::from_u64(id);
+        let NodeData::Text(data) = &self.doc.get_node(id)?.data else { return None };
+        let units = data.content.get(..at)?.encode_utf16().count() as u32;
+        Some((self.hold(id), units))
     }
 
     fn element_at(&mut self, x: f32, y: f32) -> u32 {
@@ -824,6 +852,63 @@ api! {
         });
     }
 
+    /// Select the page's text between two places. Selects nothing when one is not shown.
+    fn dom_select_text(dom, anchor: u32, anchor_at: u32, focus: u32, focus_at: u32) {
+        dom.layout();
+        match (dom.text_place(anchor, anchor_at), dom.text_place(focus, focus_at)) {
+            (Some(a), Some(b)) => dom.doc.set_text_selection(a.0, a.1, b.0, b.1),
+            _ => dom.doc.clear_text_selection(),
+        }
+        dom.touch();
+    }
+
+    /// The text and offset where the selection starts and ends, in the player's direction.
+    /// Returns false when nothing is selected.
+    fn dom_selected_text(dom, out: *mut u32) -> bool {
+        dom.layout();
+        let Some([anchor, focus]) = dom.doc.text_selection_endpoints() else { return false };
+        let ranges = dom.doc.get_text_selection_ranges();
+        // The start of a selection belongs to the text after it, the end to that before.
+        let forward = ranges.first().is_none_or(|first| *first == (anchor.0, anchor.1, first.2));
+        let (a, b) = match (anchor == focus, forward) {
+            (true, _) => (Affinity::Upstream, Affinity::Upstream),
+            (_, true) => (Affinity::Downstream, Affinity::Upstream),
+            _ => (Affinity::Upstream, Affinity::Downstream),
+        };
+        let Some(from) = dom.text_source(anchor.0, anchor.1, a) else { return false };
+        let Some(to) = dom.text_source(focus.0, focus.1, b) else { return false };
+        // SAFETY: the caller supplies four words.
+        unsafe { std::slice::from_raw_parts_mut(out, 4) }
+            .copy_from_slice(&[from.0, from.1, to.0, to.1]);
+        true
+    }
+
+    /// The text at a point and the offset in it. Returns false when there is none.
+    fn dom_text_at(dom, x: f32, y: f32, out: *mut u32) -> bool {
+        dom.layout();
+        let Some((root, offset)) = dom.doc.find_text_position(x, y) else { return false };
+        let Some(at) = dom.text_source(root, offset, Affinity::Upstream) else { return false };
+        // SAFETY: the caller supplies two words.
+        unsafe { *out = at.0; *out.add(1) = at.1 };
+        true
+    }
+
+    /// The boxes of a part of a text, one per line, as four doubles each. Returns their
+    /// number, which can be larger than `capacity`.
+    fn dom_text_rects(dom, handle: u32, start: u32, end: u32, out: *mut f64, capacity: u32) -> u32 {
+        dom.layout();
+        let (Some(a), Some(b)) = (dom.text_place(handle, start), dom.text_place(handle, end)) else {
+            return 0;
+        };
+        let rects = dom.doc.text_range_rects(a.0, a.1, b.1);
+        for (i, rect) in rects.iter().take(capacity as usize).enumerate() {
+            let values = [rect.x, rect.y, rect.width, rect.height];
+            // SAFETY: the caller supplies room for `capacity` boxes.
+            unsafe { std::ptr::copy_nonoverlapping(values.as_ptr(), out.add(i * 4), 4) };
+        }
+        rects.len() as u32
+    }
+
     /// The start and end of the selection in UTF-16 units, as JavaScript counts.
     fn dom_selection(dom, handle: u32, out: *mut u32) {
         dom.layout();
@@ -837,13 +922,7 @@ api! {
         dom.layout();
         let Some(input) = dom.text_input(handle) else { return };
         let text = input.editor.raw_text();
-        let byte = |units: u32| {
-            let mut count = 0;
-            text.char_indices()
-                .find(|(_, c)| { let at = count; count += c.len_utf16() as u32; at >= units })
-                .map_or(text.len(), |(index, _)| index)
-        };
-        let (start, end) = (byte(start), byte(end));
+        let (start, end) = (byte_at(text, start), byte_at(text, end));
         dom.edit(handle, |driver| driver.select_byte_range(start, end));
     }
 

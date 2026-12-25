@@ -219,6 +219,13 @@ impl EventHandler for Handler {
         }
         // An enter or leave event does not bubble, so it is for one element only.
         let target = match dom.doc.get_node(event.target) {
+            // The document has no handle. The page sends this event there.
+            Some(node)
+                if matches!(event.data, DomEventData::SelectionChange) && !node.is_element() =>
+            {
+                let root = dom.doc.try_root_element().map(|root| root.id);
+                dom.element_of(root)
+            }
             Some(node) if !event.bubbles && !node.is_element() => return,
             _ => dom.element_of(Some(event.target)),
         };

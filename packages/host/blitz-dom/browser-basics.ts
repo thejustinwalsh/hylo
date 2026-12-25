@@ -10,6 +10,7 @@ import {
   NodeList,
 } from "./dom.ts";
 import { CssSheet } from "./style-sheets.ts";
+import { Range, Selection } from "./selection.ts";
 import { NodeFilter } from "./tree-walker.ts";
 
 /** A class that only answers `instanceof`, as pages cannot make such objects. */
@@ -72,6 +73,8 @@ const tagsOf: Record<string, string> = {
 export function nodeClasses(): Record<string, unknown> {
   const classes: Record<string, unknown> = {
     NodeFilter,
+    Range,
+    Selection,
     NodeList,
     HTMLCollection: NodeList,
     CSSStyleSheet: CssSheet,
