@@ -60,3 +60,25 @@ export async function checkLifetimes(): Promise<void> {
   const want = '{"opacity":"0.5","note":1,"clicks":3,"removed":2,"freed":200}';
   if (got !== want) throw new Error(`After garbage collection\n  expected: ${want}\n  got:      ${got}`);
 }
+
+/** Work with nodes must not take longer on a page with many of them. */
+export function checkLargePage(): void {
+  const document = new DomDocument("<!doctype html><p id=first></p>", {
+    pixelWidth: 400,
+    pixelHeight: 300,
+    scale: 1,
+  });
+  const start = performance.now();
+  for (let i = 0; i < 20_000; i++) document.body.append(document.createElement("i"));
+  const { body } = document;
+  for (let node = body.firstChild; node; node = node.nextSibling) document.getElementById("first");
+  for (let i = 0; i < 2_000; i++) {
+    body.prepend(document.createElement("i"));
+    if (!body.lastChild!.isConnected || !document.querySelector("i")) throw new Error("A node is lost");
+    body.lastChild!.remove();
+  }
+  const time = performance.now() - start;
+  document.close();
+  // It takes 0.1 s. When each step looked at every node it took minutes.
+  if (time > 3000) throw new Error(`Work on a page with 20,000 elements took ${Math.round(time)} ms`);
+}

@@ -34,14 +34,17 @@ it("finds elements, and the styles and scripts of a page", () => {
 <p style="border-image: url(a.png) 9"><details>a</details><meter></meter>
 <style>
   p::first-line { color: red }
-</style><script type="module">new FileReader()</script>`;
+</style><script type="module">new EventSource("a")</script>
+<a href="b" contenteditable="false"></a><a href="b" download></a><p contenteditable></p>`;
   expect(found(htmlGaps(html, "index.html")).sort()).toEqual(
     [
       "2:18 <select> as a list",
       "3:1 border-image",
       "3:39 <details> without a <summary>",
       "5:3 ::first-line",
-      "6:35 FileReader",
+      "6:35 EventSource",
+      "7:41 a link that saves a file",
+      "7:66 contenteditable",
     ].sort(),
   );
 });
@@ -72,7 +75,7 @@ it("leaves names that the script declares or tests for", () => {
 new Notification(1);
 if (navigator.vibrate) navigator.vibrate(10);
 navigator.share?.({});
-const seen = typeof FileReader === "undefined" ? 0 : new FileReader();
+const seen = typeof EventSource === "undefined" ? 0 : new EventSource("a");
 if ("caches" in window) caches.open("a");
 const state = { indexedDB: 1 };
 state.indexedDB;

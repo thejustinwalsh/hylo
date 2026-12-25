@@ -5,7 +5,10 @@ import { eventClasses, openCookies } from "./browser-state.ts";
 // @ts-expect-error the cases are plain JavaScript, which Node also runs
 import { cases, page } from "./dom-cases.mjs";
 import { DomDocument, DomElement, getComputedStyle } from "./dom.ts";
+import { FileReader } from "./file-reader.ts";
+import { IntersectionObserver } from "./intersection-observer.ts";
 import { ImageElement, newImage } from "./media.ts";
+import { checkSizes } from "./observers.ts";
 import { bitmapFactory, ImageBitmap, ImageData, sourcePixels } from "./images.ts";
 
 const chrome = Bun.spawnSync(["node", new URL("dom-browser.mjs", import.meta.url).pathname], {
@@ -22,6 +25,8 @@ Object.assign(globalThis, eventClasses, { location: new URL("http://page.test/")
   createImageBitmap: bitmapFactory(() => undefined),
   pixels: (source: unknown) => [...sourcePixels(source, () => undefined)!.data],
   KeyframeEffect,
+  FileReader,
+  IntersectionObserver,
 });
 let failed = 0;
 for (const [index, [name, code]] of (cases as [string, string][]).entries()) {
@@ -42,9 +47,12 @@ for (const [index, [name, code]] of (cases as [string, string][]).entries()) {
   Object.defineProperty(document, "cookie", { get: cookies.read, set: cookies.write });
   const frames = setInterval(() => {
     document.flush();
+    checkSizes(document, 1);
     document.paint(performance.now());
   }, 16);
-  const result = await new Function("document", `return (async () => { ${code} })()`)(document).then(
+  const run = new Function("document", `return (async () => { ${code} })()`)(document);
+  const late = Bun.sleep(10_000).then(() => "It did not end within 10 s");
+  const result = await Promise.race([run, late]).then(
     (value: unknown) => JSON.stringify(value) ?? "undefined",
     String,
   );

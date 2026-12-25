@@ -1,6 +1,16 @@
 // Small browser APIs that pages and libraries read without a test: the classes
 // of nodes, the language, the screen and the state of the window.
-import { DomComment, type DomDocument, DomElement, DomFragment, DomNode, DomText } from "./dom.ts";
+import {
+  DomComment,
+  DomDocument,
+  DomElement,
+  DomFragment,
+  DomNode,
+  DomText,
+  NodeList,
+} from "./dom.ts";
+import { CssSheet } from "./style-sheets.ts";
+import { NodeFilter } from "./tree-walker.ts";
 
 /** A class that only answers `instanceof`, as pages cannot make such objects. */
 function nodeClass(name: string, base: { prototype: object }, test: (node: DomNode) => boolean) {
@@ -61,6 +71,17 @@ const tagsOf: Record<string, string> = {
 /** `Node`, `Element`, `HTMLInputElement` and the others. */
 export function nodeClasses(): Record<string, unknown> {
   const classes: Record<string, unknown> = {
+    NodeFilter,
+    NodeList,
+    HTMLCollection: NodeList,
+    CSSStyleSheet: CssSheet,
+    Document: DomDocument,
+    HTMLDocument: DomDocument,
+    SVGSVGElement: nodeClass(
+      "SVGSVGElement",
+      DomElement,
+      (node) => node instanceof DomElement && node.localName === "svg",
+    ),
     Node: Object.assign(
       nodeClass("Node", DomNode, () => true),
       {

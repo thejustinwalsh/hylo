@@ -12,7 +12,7 @@ import "../workers/embind.ts";
 import { installWorkers } from "../workers/worker.ts";
 import { serveModules, withMeta } from "./dev-modules.ts";
 import { withBaseStyles } from "./inline-page.ts";
-import { openPage } from "./page.ts";
+import { joinWindow, openPage } from "./page.ts";
 import "../webgpu/wgpu-source.ts";
 import { quit } from "./quit.ts";
 
@@ -126,13 +126,7 @@ const { run } = openPage({
   storage: join(folder, "local-storage.json"),
   offscreen: flags.includes("--offscreen"),
 });
-Object.assign(globalThis, {
-  window: globalThis,
-  self: globalThis,
-  parent: globalThis,
-  top: globalThis,
-  frames: globalThis,
-});
+joinWindow();
 const workerModule = new URL("../workers/dev-worker.ts", import.meta.url).href;
 Object.assign(globalThis.window, builtins);
 installWorkers({ href: base.href, base: base.href, module: () => workerModule });

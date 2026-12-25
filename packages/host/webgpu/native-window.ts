@@ -9,6 +9,8 @@ const native = openLibrary(windowLibrary(), windowSymbols);
 export type SurfaceFormat = "bgra8unorm" | "rgba8unorm";
 export type AlphaMode = "opaque" | "premultiplied";
 export interface Metrics {
+  /** The part that the page can show, when something such as a keyboard covers the rest. */
+  visible?: { left: number; top: number; width: number; height: number };
   width: number;
   height: number;
   pixelWidth: number;
@@ -240,6 +242,15 @@ export class NativeWindow {
   }
   set clipboard(text: string) {
     check(native.hylo_window_set_clipboard(this.handle, ptr(Buffer.from(text + "\0"))));
+  }
+
+  /** Open an address in the player's browser. */
+  openUrl(url: string): void {
+    check(native.hylo_window_open_url(ptr(Buffer.from(url + "\0"))));
+  }
+  /** Start a program that goes on without this one. */
+  startProgram(...command: string[]): void {
+    check(native.hylo_window_start_program(ptr(Buffer.from(command.join("\n") + "\0"))));
   }
 
   /** Queue a key press or release through SDL, for scripted runs. */

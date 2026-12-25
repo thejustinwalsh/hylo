@@ -98,7 +98,14 @@ const data = process.argv.find((arg) => arg.startsWith("--hylo-data="));
 const stopOnError = Boolean(seconds || recording || replay || ${!!play});
 const packed =
   !recording && !process.argv.includes("--hylo-no-shaders") && existsSync(join(shaders, "pipelines.json"));
+// The page loaded itself again, and says where it was.
+const resume = process.argv.find((arg) => arg.startsWith("--hylo-resume="));
+const isTest = stopOnError || process.argv.includes("--hylo-offscreen");
 const page = openPage({
+  resume: resume && JSON.parse(resume.slice(14)),
+  restart: isTest
+    ? undefined
+    : [process.execPath, ...process.argv.slice(2).filter((arg) => arg !== resume)],
   title: ${JSON.stringify(named ?? title)},
   ...(existsSync(icon) && { icon }),
   html: ${JSON.stringify(html)},

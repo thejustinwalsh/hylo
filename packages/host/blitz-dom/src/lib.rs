@@ -585,6 +585,46 @@ api! {
         count
     }
 
+    /// The first match under `scope`, or 0. An invalid selector returns `u32::MAX`.
+    fn dom_query_first(dom, scope: u32, selector: *const u8, len: usize) -> u32 {
+        let scope = dom.node(scope).unwrap_or(dom.doc.root_node().id);
+        match dom.doc.query_selector_in(scope, unsafe { str_arg(selector, len) }) {
+            Ok(found) => found.map_or(0, |node| dom.hold(node)),
+            Err(_) => u32::MAX,
+        }
+    }
+
+    fn dom_by_id(dom, id: *const u8, len: usize) -> u32 {
+        let Some(found) = dom.doc.get_element_by_id(unsafe { str_arg(id, len) }) else { return 0 };
+        // Blitz also knows the nodes that are not in the page.
+        let mut root = found;
+        while let Some(parent) = dom.doc.get_node(root).and_then(|node| node.parent) {
+            root = parent;
+        }
+        if root == dom.doc.root_node().id { dom.hold(found) } else { 0 }
+    }
+
+    /// A node beside this one: the first or last child, or the next or previous sibling.
+    /// Skips what is not an element with `elements`.
+    fn dom_near(dom, handle: u32, place: u32, elements: bool) -> u32 {
+        let Some(node) = dom.node(handle).and_then(|node| dom.doc.get_node(node)) else { return 0 };
+        let fits = |node: &&blitz_dom::Node| !elements || node.is_element();
+        let child = |id: &NodeId| dom.doc.get_node(*id);
+        let found = match place {
+            0 => node.children.iter().filter_map(child).find(fits),
+            1 => node.children.iter().rev().filter_map(child).find(fits),
+            _ => {
+                let step = |node: &blitz_dom::Node| {
+                    let next = if place == 2 { node.forward(1) } else { node.backward(1) };
+                    next.and_then(|node| dom.doc.get_node(node.id))
+                };
+                std::iter::successors(step(node), |node| step(node)).find(fits)
+            }
+        };
+        let found = found.map(|node| node.id);
+        found.map_or(0, |node| dom.hold(node))
+    }
+
     /// Write up to `capacity` child handles and return the child count.
     fn dom_children(dom, handle: u32, out: *mut u32, capacity: usize) -> usize {
         let Some(node) = dom.node(handle) else { return 0 };

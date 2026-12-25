@@ -80,55 +80,6 @@ export function openStorage(file?: string): { storage: object; save(): void } {
   return { storage, save };
 }
 
-interface Place {
-  href: string;
-  search: string;
-  hash: string;
-  pathname: string;
-}
-
-/** The session's history. `location` follows it, and no page loads. */
-export function createHistory(location: Place, popped: (state: unknown) => void) {
-  const entries: { state: unknown; href: string }[] = [{ state: null, href: location.href }];
-  let at = 0;
-  const show = (href: string) => {
-    const { search, hash, pathname } = new URL(href);
-    Object.assign(location, { href, search, hash, pathname });
-  };
-  const entry = (state: unknown, url?: string | URL | null) => {
-    const href = url == null ? location.href : new URL(url, location.href).href;
-    show(href);
-    return { state: structuredClone(state), href };
-  };
-  const go = (by = 0) => {
-    const next = entries[at + by];
-    if (!next || !by) return;
-    at += by;
-    setTimeout(() => {
-      show(next.href);
-      popped(next.state);
-    });
-  };
-  return {
-    scrollRestoration: "auto",
-    get length() {
-      return entries.length;
-    },
-    get state() {
-      return entries[at]!.state;
-    },
-    pushState(state: unknown, _title?: string, url?: string | URL | null) {
-      entries.splice(++at, Infinity, entry(state, url));
-    },
-    replaceState(state: unknown, _title?: string, url?: string | URL | null) {
-      entries[at] = entry(state, url);
-    },
-    go,
-    back: () => go(-1),
-    forward: () => go(1),
-  };
-}
-
 /** `document.cookie`. A cookie with an end date is kept in `file` for the next run. */
 export function openCookies(file?: string): { read(): string; write(cookie: string): void; save(): void } {
   const { storage, save } = openStorage(file) as unknown as { storage: Storage; save(): void };
@@ -199,5 +150,9 @@ export const eventClasses = {
   DragEvent: class DragEvent extends UiEvent {},
   PopStateEvent: class PopStateEvent extends UiEvent {},
   HashChangeEvent: class HashChangeEvent extends UiEvent {},
+  SubmitEvent: class SubmitEvent extends UiEvent {},
+  PageTransitionEvent: class PageTransitionEvent extends UiEvent {},
+  GamepadEvent: class GamepadEvent extends UiEvent {},
+  PromiseRejectionEvent: class PromiseRejectionEvent extends UiEvent {},
   StorageEvent: class StorageEvent extends UiEvent {},
 };

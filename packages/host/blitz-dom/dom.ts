@@ -8,6 +8,10 @@ import {
   toArrayBuffer,
   type Pointer,
 } from "../runtime/bun.ts";
+import type { IntersectionObserver } from "./intersection-observer.ts";
+import { reflectAttributes } from "./reflect.ts";
+import { type CssSheet, StyleSheets } from "./style-sheets.ts";
+import { NodeIterator, TreeWalker } from "./tree-walker.ts";
 import { choiceOf, chosenOf, choose, markControls, OptionList, optionAfter, optionsOf, textOf } from "./select.ts";
 import { Animations, KeyframeEffect, ScriptAnimation, type AnimateOptions, type Keyframes } from "./animate.ts";
 import { Dialogs, supportDialog } from "./dialog.ts";
@@ -94,9 +98,7 @@ export class DomNode {
   #listeners = new Map<string, Map<Listener, boolean>>();
 
   get isConnected(): boolean {
-    let node: DomNode | null = this;
-    while (node?.parentNode) node = node.parentNode;
-    return node === this.ownerDocument.root;
+    return this.kin.root === this.ownerDocument.root;
   }
   get parentNode(): DomNode | null {
     return this.ownerDocument.wrap(native.dom_parent(this.ownerDocument.pointer, this.handle));
@@ -113,17 +115,23 @@ export class DomNode {
   get children(): DomNode[] {
     return this.childNodes.filter((node) => node instanceof DomElement);
   }
+  #near(place: number, elements: boolean): DomNode | null {
+    const { ownerDocument } = this;
+    return ownerDocument.wrap(
+      native.dom_near(ownerDocument.pointer, this.handle, place, elements),
+    );
+  }
   get firstChild(): DomNode | null {
-    return this.childNodes[0] ?? null;
+    return this.#near(0, false);
   }
   get lastChild(): DomNode | null {
-    return this.childNodes.at(-1) ?? null;
+    return this.#near(1, false);
   }
   get firstElementChild(): DomNode | null {
-    return this.children[0] ?? null;
+    return this.#near(0, true);
   }
   get lastElementChild(): DomNode | null {
-    return this.children.at(-1) ?? null;
+    return this.#near(1, true);
   }
   get childElementCount(): number {
     return this.children.length;
@@ -131,25 +139,17 @@ export class DomNode {
   hasChildNodes(): boolean {
     return this.firstChild !== null;
   }
-  #sibling(step: number, elements: boolean): DomNode | null {
-    const parent = this.parentNode;
-    if (!parent) return null;
-    const siblings = parent.childNodes;
-    let at = siblings.indexOf(this) + step;
-    while (elements && siblings[at] && !(siblings[at] instanceof DomElement)) at += step;
-    return siblings[at] ?? null;
-  }
   get nextSibling() {
-    return this.#sibling(1, false);
+    return this.#near(2, false);
   }
   get previousSibling() {
-    return this.#sibling(-1, false);
+    return this.#near(3, false);
   }
   get nextElementSibling() {
-    return this.#sibling(1, true);
+    return this.#near(2, true);
   }
   get previousElementSibling() {
-    return this.#sibling(-1, true);
+    return this.#near(3, true);
   }
   /** A copy without listeners, as in a browser. */
   cloneNode(deep = false): DomNode {
@@ -288,6 +288,15 @@ export class DomNode {
     while (node.parentNode) node = node.parentNode;
     return node === this.ownerDocument.root ? this.ownerDocument : node;
   }
+  get baseURI(): string {
+    return this.ownerDocument.baseURI;
+  }
+  isEqualNode(node: DomNode | null): boolean {
+    return !!node && (node === this || serialize(node) === serialize(this));
+  }
+  moveBefore(node: DomNode, anchor: DomNode | null): void {
+    this.insertBefore(node, anchor);
+  }
   isSameNode(node: DomNode | null): boolean {
     return node === this;
   }
@@ -421,11 +430,21 @@ export class DomComment extends DomText {
   }
 }
 
+/** What a search gives. It does not change with the page. */
+export class NodeList extends Array<DomNode> {
+  static get [Symbol.species]() {
+    return Array;
+  }
+  item(index: number): DomNode | null {
+    return this[index] ?? null;
+  }
+}
+
 /** Holds nodes until an insertion moves them into the page. */
 export class DomFragment extends DomNode {
   readonly nodeType = 11;
   querySelector(selector: string) {
-    return this.ownerDocument.query(selector, this.handle)[0] ?? null;
+    return this.ownerDocument.first(selector, this.handle);
   }
   querySelectorAll(selector: string) {
     return this.ownerDocument.query(selector, this.handle);
@@ -450,6 +469,8 @@ function serialize(node: DomNode): string {
   const open = `<${tag}${attributes.join("")}>`;
   return voidElements.test(tag) ? open : `${open}${node.innerHTML}</${tag}>`;
 }
+
+const localPart = (name: string) => name.replace(/^xlink:/, "");
 
 export class DomElement extends DomNode {
   readonly nodeType = 1;
@@ -478,6 +499,19 @@ export class DomElement extends DomNode {
     return this.ownerDocument.read((len) =>
       native.dom_get_attribute(this.ownerDocument.pointer, this.handle, ...text(name), len),
     );
+  }
+  // SVG code gives a namespace, which can be null. A prefix has no meaning here.
+  getAttributeNS(_: string | null, name: string) {
+    return this.getAttribute(localPart(name));
+  }
+  hasAttributeNS(_: string | null, name: string) {
+    return this.hasAttribute(localPart(name));
+  }
+  removeAttributeNS(_: string | null, name: string) {
+    return this.removeAttribute(localPart(name));
+  }
+  setAttributeNS(_: string | null, name: string, value: unknown) {
+    this.setAttribute(localPart(name), value);
   }
   hasAttribute(name: string) {
     return this.getAttribute(name) !== null;
@@ -527,8 +561,11 @@ export class DomElement extends DomNode {
   set rel(value: string) {
     this.setAttribute("rel", value);
   }
+  /** A link gives the whole address, and other elements what the page wrote. */
   get href() {
-    return this.getAttribute("href") ?? "";
+    const href = this.getAttribute("href") ?? "";
+    if (this.localName !== "a" || !this.hasAttribute("href")) return href;
+    return URL.parse(href, this.ownerDocument.baseURI)?.href ?? href;
   }
   set href(value: string) {
     this.setAttribute("href", value);
@@ -881,6 +918,9 @@ export class DomElement extends DomNode {
   set innerText(value: string) {
     this.textContent = value;
   }
+  insertAdjacentText(position: string, data: string): void {
+    this.insertAdjacentElement(position, this.ownerDocument.createTextNode(data) as never);
+  }
   insertAdjacentHTML(position: string, html: string): void {
     const holder = this.ownerDocument.createElement("div");
     holder.innerHTML = html;
@@ -912,13 +952,14 @@ export class DomElement extends DomNode {
   }
 
   querySelector(selector: string) {
-    return this.ownerDocument.query(selector, this.handle)[0] ?? null;
+    return this.ownerDocument.first(selector, this.handle);
   }
   querySelectorAll(selector: string) {
     return this.ownerDocument.query(selector, this.handle);
   }
 
   getBoundingClientRect() {
+    this.ownerDocument.styles.apply();
     const out = new Float64Array(4);
     native.dom_rect(this.ownerDocument.pointer, this.handle, out);
     const [x, y, width, height] = out as unknown as [number, number, number, number];
@@ -1034,6 +1075,7 @@ export class DomElement extends DomNode {
 
   #scroll(): number[] {
     const out = new Float64Array(6);
+    this.ownerDocument.styles.apply();
     native.dom_scroll(this.ownerDocument.pointer, this.handle, out);
     return [...out];
   }
@@ -1130,11 +1172,17 @@ export class DomElement extends DomNode {
       this.invoke({ type, target: this, preventDefault() {}, stopPropagation() {} }),
     );
   }
+  get sheet(): CssSheet | null {
+    if (this.localName !== "style" || !this.isConnected) return null;
+    return this.ownerDocument.styles.of(this);
+  }
   /** Vite's preload helper asks a link element for this before polyfilling. */
   get relList() {
     return { supports: (token: string) => token === "modulepreload" };
   }
 }
+
+reflectAttributes(DomElement.prototype);
 
 /** Where the middle of a slider's thumb can be: `room` pixels from half a thumb after `left`. */
 function track(slider: DomElement) {
@@ -1308,6 +1356,7 @@ const pointerKinds = ["move", "down", "up", "cancel"] as const;
 export class DomDocument {
   readonly pointer: Pointer;
   readonly observers = new Set<MutationObserver>();
+  readonly intersectionObservers = new Set<IntersectionObserver>();
   readonly resizeObservers = new Set<ResizeObserver>();
   readonly root: DomNode;
   /** Pass an event on to the listeners of the document and the window. */
@@ -1441,6 +1490,11 @@ export class DomDocument {
       }
     }
     if (type === "click") {
+      const link = target.closest("a") as DomElement | null;
+      if (link?.hasAttribute("href") && this.follow) {
+        this.follow(link);
+        return true;
+      }
       const button = target.closest("button");
       if (button && this.dialogs.command(button)) return true;
       const summary = target.closest("a,button,input,label,select,textarea,summary");
@@ -1615,9 +1669,21 @@ export class DomDocument {
     if (!held) this.#slideTo(x);
   }
 
+  #activated = -Infinity;
+  /** Whether the player pressed something a moment ago, as `navigator.userActivation` tells. */
+  get isActivated(): boolean {
+    return performance.now() - this.#activated < 5000;
+  }
+  /** Use the press for something that it allows only once, such as a new window. */
+  takeActivation(): boolean {
+    const { isActivated } = this;
+    this.#activated = -Infinity;
+    return isActivated;
+  }
   /** The player moved, pressed or lifted the pointer. */
   pointerInput(kind: (typeof pointerKinds)[number], fields: PointerFields): void {
     const { clientX: x, clientY: y, button, buttons } = fields;
+    if (kind === "down") this.#activated = performance.now();
     if (this.pointerLockElement) {
       const names = kind === "down" || kind === "up" ? ["pointer" + kind, "mouse" + kind] : [];
       if (kind === "move") names.push("pointermove", "mousemove");
@@ -1670,6 +1736,7 @@ export class DomDocument {
   /** `typed` is the text that the system gave for the key, when it gave any. */
   keyInput(down: boolean, fields: KeyFields, typed = ""): void {
     const { key, code, repeat } = fields;
+    if (down && key !== "Escape") this.#activated = performance.now();
     // As in browsers, Escape is for the window first.
     if (down && key === "Escape" && (this.pointerLockElement || this.fullscreenElement)) {
       void this.lockPointer(null);
@@ -1787,6 +1854,38 @@ export class DomDocument {
     removeEventListener() {},
   };
   /** Pages resolve their relative URLs against this. */
+  readonly contentType = "text/html";
+  readonly currentScript = null;
+  readonly doctype = { name: "html", publicId: "", systemId: "", nodeType: 10, nodeName: "html" };
+  readonly styles = new StyleSheets(this);
+  get styleSheets(): CssSheet[] {
+    return this.query("style").map((element) => element.sheet!);
+  }
+  get children(): DomNode[] {
+    return this.root.children;
+  }
+  get childNodes(): DomNode[] {
+    return this.root.childNodes;
+  }
+  get firstElementChild(): DomNode | null {
+    return this.root.firstElementChild;
+  }
+  get location() {
+    return location;
+  }
+  get domain() {
+    return location.hostname;
+  }
+  get dir() {
+    return (this.documentElement as DomElement & { dir: string }).dir;
+  }
+  set dir(value: string) {
+    this.documentElement.setAttribute("dir", value);
+  }
+  createTreeWalker = (root: DomNode | DomDocument, show?: number, filter?: never) =>
+    new TreeWalker(root instanceof DomDocument ? root.root : root, show, filter);
+  createNodeIterator = (root: DomNode | DomDocument, show?: number, filter?: never) =>
+    new NodeIterator(root instanceof DomDocument ? root.root : root, show, filter);
   get baseURI() {
     return this.baseUrl || location.href;
   }
@@ -1847,7 +1946,9 @@ export class DomDocument {
       count = Number(call(out, out.length));
     }
     if (count >= 2 ** 32) throw new SyntaxError("Invalid selector");
-    return [...out.subarray(0, count)].map((handle) => this.wrap(handle)!);
+    const nodes = new NodeList();
+    for (let i = 0; i < count; i++) nodes.push(this.wrap(out[i]!)!);
+    return nodes;
   }
 
   createElement = (tag: string): DomElement =>
@@ -1890,6 +1991,8 @@ export class DomDocument {
   readonly compatMode = "CSS1Compat";
   readonly referrer = "";
   /** What the page asks of the window, when there is one. */
+  /** Goes where a link leads. */
+  follow?: (link: DomElement) => void;
   shell?: { setFullscreen(on: boolean): void; lockPointer(on: boolean): void };
   readonly fullscreenEnabled = true;
   fullscreenElement: DomElement | null = null;
@@ -1981,18 +2084,28 @@ export class DomDocument {
       native.dom_query(this.pointer, scope, ...text(matchStates(selector)), out, capacity),
     ) as DomElement[];
   }
-  querySelector = (selector: string) => this.query(selector)[0] ?? null;
+  first(selector: string, scope = 0): DomElement | null {
+    const handle = native.dom_query_first(this.pointer, scope, ...text(matchStates(selector)));
+    if (handle === 2 ** 32 - 1) throw new SyntaxError("Invalid selector");
+    return this.wrap(handle) as DomElement | null;
+  }
+  querySelector = (selector: string) => this.first(selector);
   querySelectorAll = (selector: string) => this.query(selector);
-  getElementById = (id: string) => this.querySelector(`[id="${id.replace(/["\\]/g, "\\$&")}"]`);
+  getElementById = (id: string) =>
+    this.wrap(native.dom_by_id(this.pointer, ...text(id))) as DomElement | null;
   getElementsByTagName = (tag: string) => this.query(tag);
   get documentElement() {
     return this.querySelector("html")!;
   }
   get head() {
-    return this.querySelector("head")!;
+    return this.#part("head");
   }
   get body() {
-    return this.querySelector("body")!;
+    return this.#part("body");
+  }
+  #part(name: string): DomElement {
+    const parts = this.documentElement.children as DomElement[];
+    return parts.find(({ localName }) => localName === name)!;
   }
 
   elementFromPoint = (x: number, y: number): DomElement | null => {
@@ -2015,6 +2128,7 @@ export class DomDocument {
    * pixels are current. A layer starts at each element with a `backdrop-filter`.
    */
   paint(time: number): number {
+    this.styles.apply();
     markControls(this);
     return native.dom_paint(this.pointer, time);
   }

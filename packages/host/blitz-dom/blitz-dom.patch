@@ -528,6 +528,15 @@ diff -ru -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
  };
  use blitz_traits::node_id::NodeId;
  use blitz_traits::shell::ShellProvider;
+@@ -17,7 +18,7 @@
+ use std::fmt::Write;
+ use std::ops::Deref;
+ use std::sync::Arc;
+-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
++use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+ use style::computed_values::flex_direction::T as FlexDirection;
+ use style::computed_values::isolation::T as Isolation;
+ use style::computed_values::overflow_x::T as Overflow;
 @@ -31,7 +32,7 @@
  use style::shared_lock::SharedRwLock;
  use style::stylesheets::UrlExtraData;
@@ -537,7 +546,16 @@ diff -ru -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
  use style::values::generics::transform::{Scale, Translate};
  use style::values::specified::box_::{DisplayInside, DisplayOutside};
  use style_dom::ElementState;
-@@ -328,6 +329,17 @@
+@@ -99,6 +100,8 @@
+     pub parent: Option<NodeId>,
+     // What are our children?
+     pub children: ThinVec<NodeId>,
++    /// Where `parent.children` had this node last. A hint: other children can come and go.
++    index_hint: AtomicU32,
+     /// Our parent in the layout hierachy: a separate list that includes anonymous collections of inline elements
+     pub layout_parent: Cell<Option<NodeId>>,
+     /// A separate child list that includes anonymous collections of inline elements
+@@ -328,6 +331,17 @@
  
      #[inline]
      /// The data of a `scroll` or `scrollend` event for this node
@@ -555,7 +573,64 @@ diff -ru -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
      pub fn scroll_event_data(&self) -> BlitzScrollEvent {
          let offset = *self.scroll_offset();
          let layout = *self.final_layout();
-@@ -1511,6 +1523,65 @@
+@@ -469,6 +483,7 @@
+             id,
+             parent: None,
+             children: ThinVec::new(),
++            index_hint: AtomicU32::new(0),
+             layout_parent: Cell::new(None),
+             oof_containing_block: Cell::new(None),
+             layout_children: RefCell::new(None),
+@@ -1101,19 +1116,28 @@
+ 
+     // Get the index of the current node in the parents child list
+     pub fn child_index(&self) -> Option<usize> {
+-        self.tree()[self.parent?]
+-            .children
+-            .iter()
+-            .position(|id| *id == self.id)
++        // Looking at every sibling would make a walk over them quadratic.
++        let children = &self.tree()[self.parent?].children;
++        let hint = self.index_hint.load(Ordering::Relaxed) as usize;
++        if children.get(hint) == Some(&self.id) {
++            return Some(hint);
++        }
++        let index = children.iter().position(|id| *id == self.id)?;
++        self.index_hint.store(index as u32, Ordering::Relaxed);
++        Some(index)
+     }
+ 
++    /// The child of our parent at an index, which it then knows.
++    fn sibling_at(&self, index: usize) -> Option<&Node> {
++        let sibling = self.with(*self.tree()[self.parent?].children.get(index)?);
++        sibling.index_hint.store(index as u32, Ordering::Relaxed);
++        Some(sibling)
++    }
++
+     // Get the nth node in the parents child list
+     pub fn forward(&self, n: usize) -> Option<&Node> {
+         let child_idx = self.child_index().unwrap_or(0);
+-        self.tree()[self.parent?]
+-            .children
+-            .get(child_idx + n)
+-            .map(|id| self.with(*id))
++        self.sibling_at(child_idx + n)
+     }
+ 
+     pub fn backward(&self, n: usize) -> Option<&Node> {
+@@ -1122,10 +1146,7 @@
+             return None;
+         }
+ 
+-        self.tree()[self.parent?]
+-            .children
+-            .get(child_idx - n)
+-            .map(|id| self.with(*id))
++        self.sibling_at(child_idx - n)
+     }
+ 
+     pub fn is_element(&self) -> bool {
+@@ -1511,6 +1532,65 @@
          self.hit_inner(x, y, scale, &mut None)
      }
  
@@ -621,7 +696,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
      /// [`hit`](Self::hit), also resolving the innermost overlay scrollbar
      /// thumb under the point into `scrollbar` during the same descent (so
      /// thumb hit-testing shares the exact coordinate handling — transforms
-@@ -1541,24 +1612,24 @@
+@@ -1541,24 +1621,24 @@
              .primary_styles()
              .is_some_and(|style| style.clone_pointer_events() == PointerEvents::None);
  
@@ -655,7 +730,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
  
          let layout = self.final_layout();
          let overflow_rect = layout.scrollable_overflow_rect;
-@@ -1619,12 +1690,7 @@
+@@ -1619,12 +1699,7 @@
  
          // Descendants overwrite, so the innermost scroll container's thumb
          // wins. Thumb coords are border-box relative (unscrolled).
@@ -669,7 +744,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
              *scrollbar = Some(sb);
          }
  
-@@ -1643,6 +1709,24 @@
+@@ -1643,6 +1718,24 @@
              taffy::Point { x: 0.0, y: 0.0 }
          };
  
@@ -694,7 +769,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
          // Positive z_index hoisted children
          if matches_hoisted_content {
              if let Some(hoisted) = &self.stacking_context {
-@@ -1706,16 +1790,6 @@
+@@ -1706,16 +1799,6 @@
              }
          }
  
@@ -711,7 +786,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
          // Inline children
          if self.flags.is_inline_root() {
              let x = x - content_box_offset.x;
-@@ -1726,9 +1800,8 @@
+@@ -1726,9 +1809,8 @@
                  let scale = layout.scale();
                  let y = y - ild.block_offset;
  
@@ -723,7 +798,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
                  {
                      let node_id = cluster.style().brush.id;
                      if let Some(text_node) = self.tree().get(node_id)
-@@ -1747,17 +1820,7 @@
+@@ -1747,17 +1829,7 @@
              }
          }
  
@@ -742,7 +817,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
      }
  
      /// Find the inline root ancestor of this node (or self if this is an inline root).
-@@ -1768,8 +1831,7 @@
+@@ -1768,8 +1840,7 @@
              if node.flags.is_inline_root() {
                  return Some(node);
              }
@@ -752,7 +827,7 @@ diff -ru -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
          }
      }
  
-@@ -1834,10 +1896,15 @@
+@@ -1834,10 +1905,15 @@
      /// The node whose box this node's `Layout.location` is relative to: the
      /// `oof_containing_block` for a hoisted out-of-flow box, otherwise the
      /// `layout_parent`.

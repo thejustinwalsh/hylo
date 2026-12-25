@@ -245,6 +245,10 @@ export function htmlGaps(source: string, place: Place | string): Gap[] {
       );
     if (attribute("popover") !== undefined)
       reporter(at, gaps)(1, 1, "the popover attribute", "It never opens. Use a dialog element.");
+    if (/^(true|plaintext-only|)$/.test(attribute("contenteditable") ?? "false"))
+      reporter(at, gaps)(1, 1, "contenteditable", "Nobody can type in it. Use a text area.");
+    if (name === "a" && attribute("download") !== undefined)
+      reporter(at, gaps)(1, 1, "a link that saves a file", "The app cannot save the file.");
     const gap = elementGap(name, attribute);
     if (gap) reporter(at, gaps)(1, 1, ...gap);
     const style = attribute("style");
