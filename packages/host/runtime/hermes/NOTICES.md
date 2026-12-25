@@ -19,7 +19,7 @@
 
 The tests also fetch the [Web Platform Tests](https://github.com/web-platform-tests/wpt) (3-Clause BSD, Copyright web-platform-tests contributors). An app does not have them.
 
-The Rust libraries contain more crates. `rust/Cargo.lock` names them, and an app's own notice must list them.
+The Rust libraries contain more crates. `packages/bundler/native/hermes/licenses.mjs` writes the licenses of all of these parts into each kit. `hylo build` adds those of the npm packages in the game, and puts the text into the app as `licenses.txt`, and beside it for the game's credits.
 
 ## The MIT License
 

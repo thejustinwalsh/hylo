@@ -746,7 +746,7 @@ Not there:
 - `AudioWorklet`, which needs workers, and the microphone. Both fail with a reason.
 - `setSinkId` and `renderCapacity`.
 - On iOS the library compiles, and has not run. The category is "ambient": the mute switch silences the game, and other apps' music goes on. Calls that interrupt the sound are not handled.
-- cpal is Apache-2.0, and the decoder Symphonia is MPL-2.0. [NOTICES.md](../../../host/runtime/hermes/NOTICES.md) has them. An app's own notice must also list the smaller crates.
+- cpal is Apache-2.0, and the decoder Symphonia is MPL-2.0. [NOTICES.md](../../../host/runtime/hermes/NOTICES.md) has them, and the smaller crates are in each app's `licenses.txt`.
 
 **Android page size.** Google Play needs 16 KB alignment, and [refuses updates without it from 1 February 2027](https://developer.android.com/guide/practices/page-sizes). NDK 28 does it by default. Check the prebuilt libraries in the build.
 
@@ -967,7 +967,8 @@ There are no cookies, no cache and no CORS: the page is the app's own, as on the
 - [recordings.ts](../../src/recordings.ts) imports `node:crypto`, and `page.ts` imports it. An app never records on a phone, so the page could take the recorder as an option.
 - `page.ts` calls `Bun.inspect`, `process.memoryUsage` and `setImmediate`. The preset imitates them.
 - `window.c` asks for things that phones do not have. [window-phone.c](../../../host/runtime/hermes/window-phone.c) replaces them when the preset compiles it. They belong in `window.c`: accept the alpha mode "inherit" when a surface offers nothing else, do nothing for the opacity, and divide the pixel size by `SDL_GetWindowDisplayScale` on Android, where SDL's window size is in pixels. With a scale such as 2.625 the size in points times `devicePixelRatio` can miss the surface by a pixel. `page.ts` handles that, and a program that draws straight to the surface must use the size in pixels.
-- `stage.mjs` must pack the C files, and the list of third-party licenses must include NOTICES.md.
+- `stage.mjs` must pack the C files.
+- **Licenses in the app.** `licenses.mjs` writes the texts of all native parts into each kit, for the phone's own list of crates. It stops when a part has no license text. `hylo build` adds the npm packages that the source maps of the page name, and puts `licenses.txt` into the app and beside it. In match-3d it has 700 KB, and 81 KB of that in the APK. The desktop apps have no such file yet.
 
 ## 6. Building the app
 

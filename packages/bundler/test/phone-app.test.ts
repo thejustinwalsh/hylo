@@ -16,6 +16,7 @@ import {
   phoneId,
   versionCode,
 } from "../src/phone-app.ts";
+import { licensesOf } from "../src/phone-licenses.ts";
 import { phoneTools, type Machine } from "../src/phone-tools.ts";
 
 let folder: string;
@@ -223,4 +224,22 @@ test("an Android app asks for the network, unless the build leaves it out", () =
   // The system's own list of issuers, and nothing that is not encrypted.
   expect(release).not.toMatch(/networkSecurityConfig|usesCleartextTraffic/);
   expect(androidManifest({ ...app, network: false })).not.toContain("INTERNET");
+});
+
+test("an app has the licenses of the kit and of the page's packages", () => {
+  expect(message(() => licensesOf(folder, folder))).toContain("no licenses.txt");
+  writeFileSync(join(folder, "licenses.txt"), "Hermes: MIT\n");
+  expect(licensesOf(folder, folder)).toBe("Hermes: MIT\n");
+  const three = join(folder, "node_modules/three");
+  mkdirSync(join(three, "src"), { recursive: true });
+  mkdirSync(join(folder, "dist/assets"), { recursive: true });
+  const about = { name: "three", version: "0.184.0", license: "MIT" };
+  writeFileSync(join(three, "package.json"), JSON.stringify(about));
+  writeFileSync(join(three, "LICENSE"), "Copyright three.js authors");
+  const sources = ["../../src/main.ts", "../../node_modules/three/src/Three.js"];
+  writeFileSync(join(folder, "dist/assets/main.js.map"), JSON.stringify({ sources }));
+  const text = licensesOf(folder, join(folder, "dist"));
+  expect(text).toMatch(
+    /^Hermes: MIT\n[^]*three 0\.184\.0: MIT\n=+\n\nCopyright three\.js authors\n$/,
+  );
 });
