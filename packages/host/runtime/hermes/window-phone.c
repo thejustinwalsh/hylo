@@ -25,6 +25,33 @@ bool hylo_phone_window_opacity(SDL_Window *target, float opacity) {
   return true;
 }
 
+// --- Frames ---
+
+// The display's ticks. A frame starts after one, and the page's loop waits for it: a worker's
+// message or a timer can end that wait, and a wait inside of wgpu or Metal cannot be ended.
+static _Atomic(uint32_t) ticks;
+static _Atomic(uint64_t) ticked_at, between = 16666667;
+static _Atomic(uint32_t) taken;
+
+void hylo_phone_ticked(uint64_t nanoseconds_between) {
+  if (nanoseconds_between) between = nanoseconds_between;
+  ticked_at = SDL_GetTicksNS();
+  ticks++;
+}
+bool hylo_phone_idle(void) { return ticks - taken > 10; }
+
+/** Milliseconds until the next frame can start, or 0. */
+double hylo_phone_frame_wait(void) {
+  if (paused || !current) return 0;
+  // After a slow frame the tick is already there.
+  if (ticks != taken) return 0;
+  hylo_phone_watch_display();
+  uint64_t age = SDL_GetTicksNS() - ticked_at;
+  // The display can also stop to tick.
+  if (age > 100 * SDL_NS_PER_MS) return 0;
+  return age < between ? (double)(between - age) / SDL_NS_PER_MS + 0.1 : 0.2;
+}
+
 // --- The surface ---
 
 static void drop_surface(void) {
@@ -113,7 +140,9 @@ void hylo_phone_surface_texture(WGPUSurface surface, WGPUSurfaceTexture *frame) 
     frame->status = WGPUSurfaceGetCurrentTextureStatus_Outdated;
     return;
   }
-  hylo_phone_wait_frame();
+  // Only for a frame that did not wait in the loop.
+  for (double wait; (wait = hylo_phone_frame_wait()) > 0;) SDL_DelayNS((Uint64)(wait * SDL_NS_PER_MS));
+  taken = ticks;
   wgpuSurfaceGetCurrentTexture(current, frame);
   bool lost = frame->status == WGPUSurfaceGetCurrentTextureStatus_Lost ||
               frame->status == WGPUSurfaceGetCurrentTextureStatus_Error;

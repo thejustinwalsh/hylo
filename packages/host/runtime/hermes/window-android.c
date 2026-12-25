@@ -1,7 +1,10 @@
 // window-phone-system.h for Android. HyloActivity.java places SDL's view, so the
 // window is the page. SDL's sizes are in pixels here.
 #include "window-phone-system.h"
+#include <android/choreographer.h>
+#include <android/looper.h>
 #include <jni.h>
+#include <pthread.h>
 
 /** The activity's method, or NULL when it is not a HyloActivity. */
 static jmethodID method(JNIEnv *env, jobject activity, const char *name, const char *type) {
@@ -76,8 +79,46 @@ void hylo_phone_insets(SDL_Window *window, float *out) {
   for (int i = 0; i < 4; i++) out[i] = (float)pixels[i] / scale;
 }
 
-// Vulkan's "fifo" waits for the display.
-void hylo_phone_wait_frame(void) {}
+static pthread_mutex_t display_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t display_wanted = PTHREAD_COND_INITIALIZER;
+static bool wanted;
+
+static void tick(long nanoseconds, void *data) {
+  static long last;
+  (void)data;
+  long passed = nanoseconds - last;
+  last = nanoseconds;
+  // After a pause or a late callback the time between two ticks is not the display's.
+  hylo_phone_ticked(passed > 4000000 && passed < 40000000 ? (uint64_t)passed : 0);
+}
+static void *display_thread(void *data) {
+  ALooper_prepare(0);
+  for (;;) {
+    pthread_mutex_lock(&display_lock);
+    while (!wanted) pthread_cond_wait(&display_wanted, &display_lock);
+    pthread_mutex_unlock(&display_lock);
+    AChoreographer_postFrameCallback(AChoreographer_getInstance(), tick, NULL);
+    ALooper_pollOnce(1000, NULL, NULL, NULL);
+    pthread_mutex_lock(&display_lock);
+    if (hylo_phone_idle()) wanted = false;
+    pthread_mutex_unlock(&display_lock);
+  }
+  return data;
+}
+void hylo_phone_watch_display(void) {
+  static bool started;
+  pthread_mutex_lock(&display_lock);
+  if (!started) {
+    pthread_t thread;
+    started = !pthread_create(&thread, NULL, display_thread, NULL);
+    if (started) pthread_detach(thread);
+  }
+  if (!wanted) {
+    wanted = true;
+    pthread_cond_signal(&display_wanted);
+  }
+  pthread_mutex_unlock(&display_lock);
+}
 
 /** Of the audio library, which finds the device through Java. */
 void hylo_audio_android(void *vm, void *activity);

@@ -125,18 +125,13 @@ void hylo_phone_insets(SDL_Window *window, float *out) {
 
 // --- Frames ---
 
-/** The display's ticks, on a thread of its own, because the main thread waits for them.
- *  A Metal layer waits only when all its pictures are in use, and in the simulator it
- *  never does: the page then ran at up to 146 frames in a second. */
+// A Metal layer waits only when all its pictures are in use, and in the simulator it
+// never does: the page then ran at up to 146 frames in a second.
 @interface HyloTicks : NSObject
 @end
-static dispatch_semaphore_t ticked;
-static _Atomic(uint32_t) ticks;
 @implementation HyloTicks
 - (void)tick:(CADisplayLink *)link {
-  (void)link;
-  ticks++;
-  dispatch_semaphore_signal(ticked);
+  hylo_phone_ticked((uint64_t)((link.targetTimestamp - link.timestamp) * NSEC_PER_SEC));
 }
 - (void)run {
   CADisplayLink *link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
@@ -145,19 +140,15 @@ static _Atomic(uint32_t) ticks;
 }
 @end
 
-void hylo_phone_wait_frame(void) {
-  static uint32_t last;
-  if (!ticked) {
-    ticked = dispatch_semaphore_create(0);
-    NSThread *thread = [[NSThread alloc] initWithTarget:[HyloTicks new] selector:@selector(run) object:nil];
-    thread.name = @"Hylo display link";
-    thread.qualityOfService = NSQualityOfServiceUserInteractive;
-    [thread start];
-  }
-  // After a slow frame the tick is already there. The display may also stop ticking.
-  while (ticks == last)
-    if (dispatch_semaphore_wait(ticked, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC))) break;
-  last = ticks;
+// iOS stops the link in the background by itself.
+void hylo_phone_watch_display(void) {
+  static bool watched;
+  if (watched) return;
+  watched = true;
+  NSThread *thread = [[NSThread alloc] initWithTarget:[HyloTicks new] selector:@selector(run) object:nil];
+  thread.name = @"Hylo display link";
+  thread.qualityOfService = NSQualityOfServiceUserInteractive;
+  [thread start];
 }
 
 /** The sound obeys the mute switch and mixes with other apps' music, as Web Audio's

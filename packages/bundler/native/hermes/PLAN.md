@@ -783,7 +783,7 @@ A page can ask for `viewport-fit=cover` and then forget the inset at the top, as
 
 [play-touch.ts](../../../host/runtime/hermes/test/play-touch.ts) plays the game with the system's touches, and [record.sh](../../../host/runtime/hermes/test/record.sh) records the screen meanwhile. [apk-run.sh](../../../host/runtime/hermes/test/apk-run.sh) fails when the app is not in front before and after a screenshot, or when the picture is the launcher's. Earlier pictures were taken after the app had ended, and showed the launcher.
 
-**Workers.** A page's workers are threads with a Hermes of their own, compiled into the app, and three.js's Draco and KTX2 loaders work in them without a change. [workers/DESIGN.md](../../../host/workers/DESIGN.md) has the build steps and the measurements on both phones.
+**Workers.** A page's workers are threads with a Hermes of their own, compiled into the app, and three.js's Draco and KTX2 loaders work in them without a change. [workers/DESIGN.md](../../../host/workers/DESIGN.md) has the build steps and the measurements on both phones. While a page waits for the display's next tick, its loop runs timers and the workers' messages.
 
 **iOS.** All of this runs in the simulator of an iPhone 17 with iOS 27.2 (**measured**):
 
