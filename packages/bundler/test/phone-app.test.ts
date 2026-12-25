@@ -1,0 +1,156 @@
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { displayOf, orientationOf, shortNameOf } from "../../host/runtime/hermes/phone/manifest.ts";
+import { fromRoot } from "../src/build.ts";
+import { checkOutput } from "../src/output.ts";
+import { androidManifest, checkPhone, phoneId, versionCode } from "../src/phone-app.ts";
+import { phoneTools, type Machine } from "../src/phone-tools.ts";
+
+let folder: string;
+beforeEach(() => void (folder = mkdtempSync(join(tmpdir(), "hylo-phone-"))));
+afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+/** A Mac with these files, on which no command works. */
+const mac = (files: string[] = [], env = {}): Machine => ({
+  platform: "darwin",
+  arch: "arm64",
+  env: { HYLO_KITS: "/kits", ...env },
+  home: "/home",
+  exists: (path) => files.some((file) => file === path || file.startsWith(path + "/")),
+  list: (path) => [
+    ...new Set(
+      files
+        .filter((file) => file.startsWith(path + "/"))
+        .map((file) => file.slice(path.length + 1).split("/")[0]!),
+    ),
+  ],
+  ask: () => undefined,
+});
+const message = (run: () => unknown) => {
+  try {
+    run();
+  } catch (error) {
+    return (error as Error).message;
+  }
+  throw new Error("nothing was thrown");
+};
+
+test("one message names everything that a build for Android needs", () => {
+  const text = message(() => phoneTools({ target: "android", debug: false }, mac()));
+  expect(text).toContain("android-release");
+  expect(text).toContain('sdkmanager "build-tools;36.0.0" "platforms;android-36" "platform-tools"');
+  expect(text).toContain("JAVA_HOME");
+});
+
+test("the message leaves out what is installed", () => {
+  const sdk = "/home/Library/Android/sdk/";
+  const files = [
+    "build-tools/9.0.0/aapt2",
+    "build-tools/36.0.0/aapt2",
+    "platforms/android-36/android.jar",
+    "platform-tools/adb",
+  ].map((file) => sdk + file);
+  const text = message(() =>
+    phoneTools(
+      { target: "android", debug: true },
+      mac([...files, "/java/bin/java"], { JAVA_HOME: "/java" }),
+    ),
+  );
+  expect(text).toContain("android-dev");
+  expect(text).not.toMatch(/sdkmanager|JAVA_HOME/);
+});
+
+test("a build for iOS asks for Xcode, and another system hears that it cannot", () => {
+  expect(message(() => phoneTools({ target: "ios", debug: false }, mac()))).toContain("Xcode");
+  expect(
+    message(() => phoneTools({ target: "ios", debug: false }, { ...mac(), platform: "linux" })),
+  ).toContain("needs a Mac with Apple silicon");
+});
+
+test("signing needs a keystore that exists, and its password", () => {
+  const phone = { target: "android", debug: false, safeArea: false, name: "game", root: folder };
+  const keystore = join(folder, "release.jks");
+  const check = () => checkPhone({ ...phone, target: "android", app: { android: { keystore } } });
+  const before = process.env.HYLO_KEYSTORE_PASSWORD;
+  delete process.env.HYLO_KEYSTORE_PASSWORD;
+  try {
+    expect(message(check)).toContain("there is no " + keystore);
+    writeFileSync(keystore, "");
+    expect(message(check)).toContain("HYLO_KEYSTORE_PASSWORD");
+  } finally {
+    if (before !== undefined) process.env.HYLO_KEYSTORE_PASSWORD = before;
+  }
+  expect(
+    message(() => checkPhone({ ...phone, target: "ios", app: { ios: { identity: "Someone" } } })),
+  ).toContain("only for the simulator");
+});
+
+test("the app id fits the system, and a debug build has its own", () => {
+  expect(phoneId("ios", "my_game", undefined, false)).toBe("local.my-game");
+  expect(phoneId("android", "my-game", undefined, false)).toBe("local.my_game");
+  expect(phoneId("android", "3d", undefined, true)).toBe("local.app3d.dev");
+  expect(phoneId("ios", "game", "com.example.my-game", true)).toBe("com.example.my-game.dev");
+  expect(message(() => phoneId("android", "game", "com.example.my-game", false))).toContain(
+    "letters, digits and _",
+  );
+});
+
+test("a later version has a larger number on Android", () => {
+  expect(["1", "1.0.1", "1.2.0", "1.10.0", "2.0.0"].map(versionCode)).toEqual([
+    1000000, 1000001, 1002000, 1010000, 2000000,
+  ]);
+  expect(versionCode("0.0.0")).toBe(1);
+  expect(() => versionCode("1.1000.0")).toThrow("too large");
+});
+
+test("only a debug build can be debugged on Android", () => {
+  const app = {
+    id: "com.example.game",
+    label: `Q & "A"`,
+    version: "1.2.3",
+    orientation: "landscape",
+    icon: true,
+  } as const;
+  const release = androidManifest({ ...app, debug: false });
+  expect(release).not.toContain("debuggable");
+  expect(release).toContain('android:label="Q &amp; &quot;A&quot;"');
+  expect(release).toContain('android:screenOrientation="sensorLandscape"');
+  expect(release).not.toContain("uses-permission");
+  expect(androidManifest({ ...app, debug: true })).toContain('android:debuggable="true"');
+});
+
+test("the web app manifest gives the orientation, the bars and the name", () => {
+  const page = join(folder, "index.html");
+  writeFileSync(page, `<link rel="manifest" href="app.webmanifest">`);
+  const write = (manifest: object) =>
+    writeFileSync(join(folder, "app.webmanifest"), JSON.stringify(manifest));
+  write({ orientation: "landscape-primary", display: "standalone", short_name: " ", name: "Game" });
+  expect([orientationOf(page), displayOf(page), shortNameOf(page)]).toEqual([
+    "landscape",
+    "standalone",
+    "Game",
+  ]);
+  write({ orientation: "natural" });
+  expect([orientationOf(page), displayOf(page), shortNameOf(page)]).toEqual([
+    "any",
+    "fullscreen",
+    undefined,
+  ]);
+});
+
+test("a build replaces an earlier phone app, and no other folder", () => {
+  mkdirSync(join(folder, "game.app"));
+  expect(() => checkOutput(folder)).toThrow("not a native build");
+  writeFileSync(join(folder, "hylo-build.json"), "{}");
+  expect(() => checkOutput(folder)).not.toThrow();
+});
+
+test("the plugin's paths start at the game's folder", () => {
+  const { app } = fromRoot("/game", {
+    target: "android",
+    app: { android: { keystore: "keys/release.jks" } },
+  });
+  expect(app).toEqual({ android: { keystore: "/game/keys/release.jks" } });
+});

@@ -13,7 +13,7 @@ export type PlistValue =
   | { readonly [key: string]: PlistValue };
 
 export interface AppOptions {
-  /** The macOS app's identifier, such as com.example.game. Set your own before you share the app. */
+  /** The app's identifier, such as com.example.game. Set your own before you share the app. */
   readonly id?: string;
   /** The default is the version in the game's package.json. */
   readonly version?: string;
@@ -33,6 +33,23 @@ export interface AppOptions {
     readonly entitlements?: { readonly [key: string]: PlistValue };
     /** The certificate to sign with. The default signs for use on this Mac only. */
     readonly identity?: string;
+  };
+  /** Settings of the iPhone and iPad app. */
+  readonly ios?: {
+    /** More entries for Info.plist. They replace the ones that the build writes. */
+    readonly infoPlist?: { readonly [key: string]: PlistValue };
+    /** The certificate to sign with. Not supported yet: builds are for the simulator. */
+    readonly identity?: string;
+  };
+  /** Settings of the Android app. */
+  readonly android?: {
+    /**
+     * The keystore file to sign with. HYLO_KEYSTORE_PASSWORD has its password, and
+     * HYLO_KEY_PASSWORD the key's when it is another one. Without it a release has no signature.
+     */
+    readonly keystore?: string;
+    /** The key in that file, when it has more than one. */
+    readonly keyAlias?: string;
   };
 }
 

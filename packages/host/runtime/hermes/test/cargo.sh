@@ -18,7 +18,7 @@ rust_library() {
     export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ndk/aarch64-linux-android26-clang"
     options="-Wl,-z,max-page-size=16384,-soname,$file"
   fi
-  kind="-C link-arg=$options" type=
+  kind="-C link-arg=$options" type="--crate-type cdylib"
   [ "$1" != ios-sim ] || { kind= type="--crate-type staticlib" && export IPHONEOS_DEPLOYMENT_TARGET=16.0; }
   # shellcheck disable=SC2086
   (cd "$2" && cargo rustc --lib --release --locked "-j${JOBS:-3}" $type ${triple:+--target "$triple"} -- -C strip=none $kind)

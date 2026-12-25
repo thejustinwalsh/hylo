@@ -84,3 +84,31 @@ export function appIcon(dist: string, target: string, work: string, wanted?: str
   if (mac) execFileSync("iconutil", ["-c", "icns", drawn, "-o", target]);
   return true;
 }
+
+/**
+ * Write the icon of a phone app: a PNG file of 1024 pixels without transparent parts. It returns
+ * the color behind the art, or undefined when there is no icon.
+ */
+export function phoneIcon(
+  dist: string,
+  target: string,
+  work: string,
+  wanted?: string,
+): string | undefined {
+  const page = pageIcon(readFileSync(join(dist, "index.html"), "utf8"));
+  const icon = wanted ?? favicon(dist, page.href, work);
+  if (!icon) return undefined;
+  execFileSync(
+    process.execPath,
+    [
+      join(hostFolder, "blitz-dom/icon.mjs"),
+      icon,
+      target,
+      page.background,
+      "--phone",
+      ...(wanted ? ["--finished"] : []),
+    ],
+    { stdio: ["ignore", "ignore", "inherit"] },
+  );
+  return page.background;
+}

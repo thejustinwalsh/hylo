@@ -32,6 +32,22 @@ const entries = [
   "packages/host/webgpu/audio/native-binding.ts",
   "packages/host/blitz-dom/bake.mjs",
   "packages/host/blitz-dom/icon.mjs",
+  // A phone app. bundle.ts and the kit name these files by path.
+  "packages/bundler/src/phone-compile.ts",
+  "packages/host/runtime/hermes/wasm-build.ts",
+  "packages/host/workers/hermes/ready.ts",
+  "packages/host/workers/hermes/polls.awk",
+  "packages/host/runtime/hermes/bundle.ts",
+  "packages/host/runtime/hermes/start.ts",
+  "packages/host/runtime/hermes/bun-ffi.ts",
+  "packages/host/runtime/hermes/host-paths.ts",
+  "packages/host/runtime/hermes/audio/native.ts",
+  "packages/host/runtime/hermes/audio/worklet.ts",
+  "packages/host/runtime/hermes.ts",
+  "packages/host/runtime/hermes/phone/run-app.ts",
+  "packages/host/runtime/hermes/phone/host.ts",
+  "packages/host/runtime/hermes/phone/provider.ts",
+  "packages/host/runtime/hermes/phone/pipeline-recorder.ts",
 ];
 
 /** What Node or Bun runs: the command, the plugins, and the modules that the Vite plugin loads by address. */

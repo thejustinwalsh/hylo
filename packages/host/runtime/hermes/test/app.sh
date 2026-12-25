@@ -18,9 +18,11 @@
 # HYLO_NO_GPU=1 links WebGPU functions that do nothing (profile/no-gpu.c), in place of wgpu-native.
 # On a phone it links the library of ../../one-wgpu, where Blitz paints on the game's device.
 # An empty HYLO_ONE_WGPU links wgpu-native and Blitz's own library, as on macOS. one-wgpu/build-static.sh made it in .reports/one-wgpu/<target>.
-# HYLO_RUST is a static library with everything of the app that is in Rust, for Android: one-wgpu
+# HYLO_RUST is a static library with everything of the app that is in Rust, for phones: one-wgpu
 # and audio/. It takes the place of both.
 # HYLO_FAST=1 compiles the script with the fast paths of experiments/lower.
+# HYLO_KIT=1 leaves everything of the program but the page for ../../../../bundler/native/hermes/kit.sh:
+# the lists <target>/kit-objects, kit-libraries and kit-flags say what it was linked from.
 # With HYLO_BYTECODE=1 the program is bytecode in <name>.hbc, which builds fast.
 set -eu
 root=$(cd "$(dirname "$0")/../../../../.." && pwd)
@@ -119,6 +121,14 @@ END
   $cxx $flags -std=c++20 -c "$own/table.cpp" -o "$own/table.o"
   app="$app $own/table.o"
 fi
+if [ -n "${HYLO_KIT:-}" ]; then
+  # An app without workers has an empty table.
+  threads="$root/packages/host/workers/hermes"
+  native="$threads/workers.cpp"
+  printf '#include "native.h"\nstruct Unit { const char *name; HyloUnit unit; };\nconst struct Unit hylo_worker_units[] = {{0, 0}};\n' >"$to/no-workers.c"
+  $cc $flags -c "$to/no-workers.c" -o "$to/no-workers.o"
+  app="$app $to/no-workers.o"
+fi
 window=
 if [ "$1" != macos ]; then
   case $1 in android) phone=window-android.c ;; *) phone=window-ios.m ;; esac
@@ -182,7 +192,14 @@ if [ -n "${HYLO_RUST:-}" ]; then
 fi
 objects="$to/$program-main.o $app $to/externs.o $to/image.o $to/wgpu-shim.o $to/gpu-queue.o $to/window.o
   $to/surface.o $to/vm.o $to/wasm.o $to/native.o $to/system.o $to/ada.o"
+kit() { # libraries, flags
+  [ -n "${HYLO_KIT:-}" ] || return 0
+  printf '%s\n' $objects >"$to/kit-objects"
+  printf '%s\n' $1 >"$to/kit-libraries"
+  printf '%s\n' $2 >"$to/kit-flags"
+}
 if [ "$1" = android ]; then
+  kit "$library $webgpu $gpu/lib/libSDL3.so" "$link $audio -landroid -lvulkan -lm -ldl"
   # Phones with 16 KB pages need the alignment. The linker drops what neither
   # SDL_main nor JNI_OnLoad reaches.
   printf '{ global: SDL_main; JNI_OnLoad; local: *; };\n' >"$to/exports"
@@ -197,10 +214,12 @@ if [ "$1" = macos ]; then
     -Wl,-rpath,$gpu -Wl,-rpath,$dom"
   kits="$kits AppKit"
 else
-  libraries="$blitz $dom/libhylo_audio.a $gpu/lib/libSDL3.a"
+  libraries="$blitz $gpu/lib/libSDL3.a"
+  [ -n "${HYLO_RUST:-}" ] || libraries="$libraries $dom/libhylo_audio.a"
   kits="$kits UIKit AVFAudio AVFoundation AudioToolbox CoreAudio CoreFoundation CoreText CoreHaptics
     CoreMotion CoreVideo CoreMedia GameController OpenGLES IOSurface Security SystemConfiguration UniformTypeIdentifiers"
 fi
 frameworks=
 for each in $kits; do frameworks="$frameworks -framework $each"; done
+kit "$library $libraries $webgpu" "$link $frameworks -liconv"
 $cxx $objects "$library" ${HYLO_TEST_LINK:-} $libraries $webgpu $link $frameworks -liconv -o "$to/$program"

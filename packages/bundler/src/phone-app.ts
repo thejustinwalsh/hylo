@@ -1,0 +1,674 @@
+// `hylo build --target ios|android`: turns a built page into an app for a phone. The app's own
+// parts are prebuilt in a kit (native/hermes/kit.sh). A release for iOS compiles the game to
+// machine code. Android has Hermes' JIT, and a debug build starts faster to build, so those
+// two run the game as bytecode.
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { appId, appVersion, NO_ICON, phoneIcon } from "./app-info.ts";
+import { hostFolder } from "./native-app.ts";
+import { plist, type AppOptions, type PlistValue } from "./mac-app.ts";
+import { NO_NDK, phoneTools, type PhoneTarget, type PhoneTools } from "./phone-tools.ts";
+import type { Recording } from "./recordings.ts";
+import { stageWorkers, writeAddresses } from "./worker-stage.ts";
+import type { Workers } from "./workers.ts";
+
+/** What phone-compile.ts gets. */
+export interface PhoneScriptsOptions {
+  readonly page: string;
+  readonly stage: string;
+  readonly kit: string;
+  readonly id: string;
+  readonly title: string | null;
+  readonly splash: string | null;
+  readonly safeArea: boolean;
+  readonly workers: readonly string[];
+  /** The page's and the workers' own scripts, which it prepares for the app. */
+  readonly code: readonly string[];
+}
+/** What it says about the page. */
+export interface PhoneScripts {
+  /** The app's name under its icon: the build's title, or the web app manifest's short name. */
+  readonly label: string | null;
+  readonly orientation: "any" | "landscape" | "portrait";
+  /** The color before the first picture: #rgb or #rrggbb. */
+  readonly background: string;
+  /** The WebAssembly modules, one file for each. */
+  readonly wasm: { readonly file: string; readonly from: string }[];
+  readonly warning: string | null;
+}
+
+export interface PhoneOptions {
+  readonly target: PhoneTarget;
+  readonly debug: boolean;
+  readonly safeArea: boolean;
+  readonly name: string;
+  readonly title?: string;
+  readonly root: string;
+  readonly app: AppOptions;
+}
+
+/** What the build checks before it starts, so that a mistake costs no time. */
+export function checkPhone(options: PhoneOptions): PhoneTools {
+  const { target, debug, app, name } = options;
+  if (target === "ios" && app.ios?.identity !== undefined)
+    throw new Error(
+      "Hylo cannot make an app for a real iPhone or iPad yet, only for the simulator. Build without --sign.",
+    );
+  const keystore = app.android?.keystore;
+  if (target === "android" && keystore !== undefined) {
+    if (!existsSync(keystore))
+      throw new Error(`--sign is the keystore file for Android, and there is no ${keystore}`);
+    if (!process.env.HYLO_KEYSTORE_PASSWORD)
+      throw new Error("Set HYLO_KEYSTORE_PASSWORD to the password of the keystore");
+  }
+  phoneId(target, name, app.id, debug);
+  return phoneTools({ target, debug });
+}
+
+/** The app's identifier. A debug build has its own, so that both can be on one phone. */
+export function phoneId(
+  target: PhoneTarget,
+  name: string,
+  wanted: string | undefined,
+  debug: boolean,
+): string {
+  const own = appId(name, wanted);
+  // Android allows no hyphen, and no part that starts with a digit.
+  const id =
+    target === "android" && !wanted ? own.replaceAll("-", "_").replace(/\.(?=\d)/g, ".app") : own;
+  const valid =
+    target === "android"
+      ? /^[A-Za-z]\w*(?:\.[A-Za-z]\w*)+$/
+      : /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
+  if (!valid.test(id))
+    throw new Error(
+      `The app id ${id} must look like com.example.game` +
+        (target === "android" ? ", with letters, digits and _ only" : ""),
+    );
+  return debug ? id + ".dev" : id;
+}
+
+const run = (command: string, args: readonly string[], env: NodeJS.ProcessEnv = process.env) => {
+  const { status, stdout, stderr, error } = spawnSync(command, args, {
+    encoding: "utf8",
+    env,
+    maxBuffer: 2 ** 28,
+  });
+  if (status !== 0)
+    throw new Error(
+      `${basename(command)} failed: ${error?.message ?? (stderr.trim() || stdout.trim()).slice(-2000)}`,
+    );
+  return stdout;
+};
+
+const threads = (path: string) => join(hostFolder, "workers/hermes", path);
+
+export interface PhoneBuild extends PhoneOptions {
+  readonly tools: PhoneTools;
+  /** The built page. */
+  readonly dist: string;
+  /** An empty folder. */
+  readonly stage: string;
+  /** Where the finished files go. */
+  readonly out: string;
+  readonly scripts: ReadonlySet<string>;
+  readonly workers: Workers;
+  readonly splash: string | null;
+  readonly recorded: Recording;
+  /** Copies what the page reads as files. */
+  copyFiles(into: string, compiled: ReadonlySet<string>): void;
+}
+export interface PhoneResult {
+  /** The .app folder or the .apk file, in `out`. */
+  readonly app: string;
+  readonly id: string;
+  readonly notes: string[];
+  /** The number of recorded pipelines. */
+  readonly pipelines: number;
+}
+
+export function buildPhone(build: PhoneBuild): PhoneResult {
+  const { target, debug, tools, dist, stage, out, name, root, app, workers, splash } = build;
+  const { kit } = tools;
+  const id = phoneId(target, name, app.id, debug);
+  const notes: string[] = [];
+  const machineCode = target === "ios" && !debug;
+
+  // The scripts.
+  const scripts = join(stage, "scripts");
+  mkdirSync(scripts, { recursive: true });
+  const names = workers.entries.length
+    ? stageWorkers({
+        workers: workers.entries,
+        page: dist,
+        stage: scripts,
+        target: "hermes",
+        interpret: false,
+      })
+    : [];
+  writeAddresses(dist);
+  const compiled = new Set([
+    ...build.scripts,
+    ...workers.entries.flatMap(({ file }) => [file, file + ".cjs"]),
+  ]);
+  for (const file of workers.dynamic)
+    notes.push(
+      `warning: ${file} can start a worker from text or a run-time address. A phone app has only ` +
+        'the code of the build, so give it a file: new Worker(new URL("./worker.js", import.meta.url))',
+    );
+  const page = JSON.parse(
+    run(tools.bun, [
+      fileURLToPath(new URL("phone-compile.ts", import.meta.url)),
+      JSON.stringify({
+        page: join(dist, "index.html"),
+        stage: scripts,
+        kit: kit.folder,
+        id,
+        title: build.title ?? null,
+        splash,
+        safeArea: build.safeArea,
+        workers: names,
+        code: [...compiled].map((file) => join(dist, file)).filter((file) => existsSync(file)),
+      } satisfies PhoneScriptsOptions),
+    ])
+      .trim()
+      .split("\n")
+      .at(-1)!,
+  ) as PhoneScripts;
+  if (page.warning && !build.safeArea) notes.push("warning: " + page.warning);
+
+  // The files beside the program.
+  const files = join(stage, "files");
+  mkdirSync(files);
+  build.copyFiles(join(files, "web"), compiled);
+  const pipelines = Object.keys(build.recorded.pipelines).length;
+  if (pipelines) {
+    mkdirSync(join(files, "shaders"));
+    writeFileSync(join(files, "shaders/pipelines.json"), JSON.stringify(build.recorded));
+  }
+
+  // The program.
+  const symbols = join(out, "symbols");
+  mkdirSync(symbols, { recursive: true });
+  const bytecode = (script: string, file: string, worker: boolean) => {
+    const map = join(scripts, script + ".js.map");
+    run(join(kit.folder, "bin/hermesc"), [
+      "-w",
+      ...(debug ? ["-Og", "-g"] : ["-O"]),
+      "-Xes6-block-scoping",
+      ...(worker ? ["-emit-async-break-check"] : []),
+      "-emit-binary",
+      "-output-source-map",
+      ...(existsSync(map) ? ["-source-map=" + map] : []),
+      "-out",
+      file,
+      join(scripts, script + ".js"),
+    ]);
+    // Not in the app: it has the game's source.
+    if (existsSync(file + ".map"))
+      renameSync(file + ".map", join(symbols, basename(file) + ".map"));
+  };
+  let program: string;
+  if (machineCode || page.wasm.length) {
+    if (!tools.cc) throw new Error(NO_NDK);
+    program = link(build, scripts, names, page.wasm, machineCode);
+  } else program = join(kit.folder, "program", target === "ios" ? "HyloApp" : "libmain.so");
+  if (!machineCode) {
+    bytecode("app", join(files, "app.hbc"), false);
+    for (const worker of names) bytecode(worker, join(files, worker), true);
+  }
+  if (!kit.linkTimeOptimization && !debug)
+    notes.push(
+      "Hermes in this app was built without link-time optimization, so it is a bit slower",
+    );
+
+  const label = (page.label ?? name) + (debug ? " dev" : "");
+  const common = { ...build, id, label, files, program, symbols, page, notes };
+  const finished = target === "ios" ? makeIosApp(common) : makeApk(common);
+  writeFileSync(
+    join(out, "hylo-build.json"),
+    JSON.stringify(
+      {
+        target: kit.system,
+        variant: kit.variant,
+        id,
+        version: appVersion(root, app.version),
+        hermes: kit.hermes,
+        linkTimeOptimization: kit.linkTimeOptimization,
+        code: machineCode ? "machine code" : "bytecode",
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  if (!app.id) notes.push(`the app id is ${id}; set your own before you share the app`);
+  return {
+    app: finished,
+    id,
+    notes,
+    pipelines,
+  };
+}
+
+/** Links the kit's parts with the game's machine code or its WebAssembly. */
+function link(
+  { tools, stage, target }: PhoneBuild,
+  scripts: string,
+  workers: readonly string[],
+  wasm: PhoneScripts["wasm"],
+  machineCode: boolean,
+): string {
+  const { kit } = tools;
+  const [cc, ...system] = tools.cc!;
+  const [cxx] = tools.cxx!;
+  const compile = (source: string, more: readonly string[] = []) => {
+    const object = source.replace(/\.c$/, ".o");
+    run(cc!, [
+      ...system,
+      ...kit.compile,
+      "-I" + join(kit.folder, "include"),
+      ...more,
+      "-c",
+      source,
+      "-o",
+      object,
+    ]);
+    return object;
+  };
+  const unit = (script: string, exported: string) => {
+    const source = join(scripts, script + ".c");
+    run(join(kit.folder, "bin/shermes"), [
+      "-w",
+      "-O",
+      "-Xes6-block-scoping",
+      "-emit-c",
+      "-exported-unit=" + exported,
+      join(scripts, script + ".js"),
+      "-o",
+      source,
+    ]);
+    return source;
+  };
+  const objects: string[] = [];
+  const table: string[] = [];
+  if (machineCode) {
+    objects.push(compile(unit("app", "app")));
+    workers.forEach((worker, index) => {
+      const source = unit(worker, "worker" + index);
+      // Lets terminate() stop a loop.
+      writeFileSync(source, run("awk", ["-f", threads("polls.awk"), source]));
+      objects.push(compile(source));
+      table.push(`{"${worker}", sh_export_worker${index}}`);
+    });
+    const file = join(scripts, "worker-units.c");
+    writeFileSync(
+      file,
+      `#include "native.h"
+${workers.map((_, index) => `SHUnit *sh_export_worker${index}(void);`).join("\n")}
+struct Unit { const char *name; HyloUnit unit; };
+const struct Unit hylo_worker_units[] = {${[...table, "{0, 0}"].join(", ")}};
+`,
+    );
+    objects.push(compile(file));
+  }
+  for (const { file } of wasm) {
+    const name = run(tools.bun, [
+      join(hostFolder, "runtime/hermes/wasm-build.ts"),
+      join(kit.folder, "bin/wasm2c"),
+      file,
+      scripts,
+      "3",
+    ]).trim();
+    // WebAssembly rounds a * b + c twice, and an endless recursion must fill the stack.
+    const exact = ["-std=gnu11", "-ffp-contract=off", "-fno-optimize-sibling-calls"];
+    for (const part of ["_0", "_1", "_2", "-hylo"])
+      if (existsSync(join(scripts, name + part + ".c")))
+        objects.push(compile(join(scripts, name + part + ".c"), [...exact, "-I" + scripts]));
+  }
+  const left = new Set([
+    machineCode ? "main-bytecode.o" : "main-static.o",
+    ...(machineCode ? ["no-workers.o"] : []),
+  ]);
+  const own = (folder: string) =>
+    run("ls", [join(kit.folder, folder)])
+      .trim()
+      .split("\n")
+      .filter((file) => !left.has(file))
+      .map((file) => join(kit.folder, folder, file));
+  const program = join(stage, target === "ios" ? "HyloApp" : "libmain.so");
+  const shared: string[] = [];
+  if (target === "android") {
+    const exports = join(stage, "exports");
+    writeFileSync(exports, "{ global: SDL_main; JNI_OnLoad; local: *; };\n");
+    // Phones with 16 KB pages need the alignment.
+    shared.push(
+      "-shared",
+      "-Wl,-soname,libmain.so",
+      "-Wl,-z,max-page-size=16384",
+      "-Wl,-z,defs",
+      "-Wl,--version-script=" + exports,
+    );
+  }
+  run(cxx!, [
+    ...system,
+    ...objects,
+    ...own("objects"),
+    ...own("libraries"),
+    ...kit.link,
+    ...shared,
+    "-o",
+    program,
+  ]);
+  return program;
+}
+
+interface Packing extends PhoneBuild {
+  readonly id: string;
+  readonly label: string;
+  readonly files: string;
+  readonly program: string;
+  readonly symbols: string;
+  readonly page: PhoneScripts;
+  readonly notes: string[];
+}
+
+const orientations = {
+  any: ["Portrait", "LandscapeLeft", "LandscapeRight"],
+  portrait: ["Portrait"],
+  landscape: ["LandscapeLeft", "LandscapeRight"],
+};
+
+/** #rgb or #rrggbb as red, green and blue from 0 to 1. */
+function channels(color: string): number[] {
+  const hex = color.slice(1);
+  const full = hex.length === 3 ? hex.replace(/./g, "$&$&") : hex;
+  return [0, 2, 4].map((at) => parseInt(full.slice(at, at + 2), 16) / 255);
+}
+
+function makeIosApp(build: Packing): string {
+  const { app, name, stage, out, root, dist, tools, notes, page } = build;
+  const bundle = join(out, name + ".app");
+  mkdirSync(bundle, { recursive: true });
+  const executable = join(bundle, name);
+  copyFileSync(build.program, executable);
+  if (dirname(build.program) === stage) {
+    copyFileSync(build.program, join(build.symbols, name));
+    run(tools.strip!, [executable]);
+  }
+  cpSync(build.files, bundle, { recursive: true });
+
+  // The icon, and the color of the launch screen.
+  const assets = join(stage, "Assets.xcassets");
+  const set = (folder: string, contents: object) => {
+    mkdirSync(join(assets, folder), { recursive: true });
+    const info = { author: "hylo", version: 1 };
+    writeFileSync(join(assets, folder, "Contents.json"), JSON.stringify({ ...contents, info }));
+  };
+  set(".", {});
+  const [red, green, blue] = channels(page.background);
+  set("LaunchBackground.colorset", {
+    colors: [
+      {
+        idiom: "universal",
+        color: { "color-space": "srgb", components: { red, green, blue, alpha: 1 } },
+      },
+    ],
+  });
+  set("AppIcon.appiconset", {
+    images: [{ filename: "icon.png", idiom: "universal", platform: "ios", size: "1024x1024" }],
+  });
+  const icon = phoneIcon(dist, join(assets, "AppIcon.appiconset/icon.png"), stage, app.icon);
+  if (!icon) {
+    notes.push(NO_ICON);
+    rmSync(join(assets, "AppIcon.appiconset"), { recursive: true });
+  }
+  const partial = join(stage, "assets.plist");
+  run("xcrun", [
+    "actool",
+    assets,
+    "--compile",
+    bundle,
+    "--platform",
+    "iphonesimulator",
+    "--minimum-deployment-target",
+    "16.0",
+    "--target-device",
+    "iphone",
+    "--target-device",
+    "ipad",
+    "--output-partial-info-plist",
+    partial,
+    ...(icon ? ["--app-icon", "AppIcon"] : []),
+  ]);
+  const version = appVersion(root, app.version);
+  const drawn = JSON.parse(run("plutil", ["-convert", "json", "-o", "-", partial])) as Record<
+    string,
+    PlistValue
+  >;
+  writeFileSync(
+    join(bundle, "Info.plist"),
+    plist({
+      CFBundleDevelopmentRegion: "en",
+      CFBundleDisplayName: build.label,
+      CFBundleExecutable: name,
+      CFBundleIdentifier: build.id,
+      CFBundleInfoDictionaryVersion: "6.0",
+      CFBundleName: build.label,
+      CFBundlePackageType: "APPL",
+      CFBundleShortVersionString: version,
+      CFBundleVersion: version,
+      CFBundleSupportedPlatforms: ["iPhoneSimulator"],
+      LSRequiresIPhoneOS: true,
+      MinimumOSVersion: "16.0",
+      UIDeviceFamily: [1, 2],
+      UILaunchScreen: { UIColorName: "LaunchBackground" },
+      UIStatusBarHidden: true,
+      UISupportedInterfaceOrientations: orientations[page.orientation].map(
+        (each) => "UIInterfaceOrientation" + each,
+      ),
+      UIApplicationSupportsIndirectInputEvents: true,
+      ...drawn,
+      ...app.ios?.infoPlist,
+    }),
+  );
+  run("codesign", ["--force", "--sign", "-", "--timestamp=none", bundle]);
+  notes.push("for the iOS Simulator only: Hylo cannot make apps for a real iPhone yet");
+  return bundle;
+}
+
+const xml = (text: string) =>
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+
+/** Android wants a whole number that grows with each version: 1.2.3 becomes 1002003. */
+export function versionCode(version: string): number {
+  const [major = 0, minor = 0, patch = 0] = version.split(".").map(Number);
+  if (minor > 999 || patch > 999 || major > 2000)
+    throw new Error(
+      `The app version ${version} is too large for Android: up to 2000, and the other numbers up to 999`,
+    );
+  return Math.max(1, major * 1_000_000 + minor * 1000 + patch);
+}
+
+export function androidManifest(
+  app: Pick<Packing, "id" | "label" | "debug"> & {
+    readonly version: string;
+    readonly orientation: PhoneScripts["orientation"];
+    readonly icon: boolean;
+  },
+): string {
+  const turn = { any: "", portrait: "sensorPortrait", landscape: "sensorLandscape" };
+  const orientation = turn[app.orientation];
+  // allowNativeHeapPointerTagging: JavaScript holds a native address as a number, and one
+  // with a tag in its top byte does not fit.
+  return `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${app.id}"
+    android:versionCode="${versionCode(app.version)}" android:versionName="${app.version}">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
+  <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" />
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+  <application android:label="${xml(app.label)}"${app.icon ? ' android:icon="@mipmap/icon"' : ""}
+      android:appCategory="game" android:hasCode="true" android:extractNativeLibs="false"
+      android:allowNativeHeapPointerTagging="false"${app.debug ? ' android:debuggable="true"' : ""}>
+    <activity android:name="dev.hylo.app.HyloActivity" android:exported="true" android:launchMode="singleTask"
+        android:theme="@style/App"${orientation && ` android:screenOrientation="${orientation}"`}
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
+`;
+}
+
+function makeApk(build: Packing): string {
+  const { app, name, stage, out, root, dist, tools, notes, page, debug } = build;
+  const { tools: sdk, platform, java } = tools.android!;
+  const env = { ...process.env, JAVA_HOME: java, PATH: join(java, "bin") + ":" + process.env.PATH };
+  const folder = join(stage, "apk");
+  const libraries = join(folder, "lib/arm64-v8a");
+  mkdirSync(libraries, { recursive: true });
+  const own = dirname(build.program) === stage;
+  if (own) {
+    copyFileSync(build.program, join(build.symbols, "libmain.so"));
+    run(tools.strip!, ["-o", join(libraries, "libmain.so"), build.program]);
+  } else copyFileSync(build.program, join(libraries, "libmain.so"));
+  const kit = join(tools.kit.folder, "program");
+  copyFileSync(join(kit, "libSDL3.so"), join(libraries, "libSDL3.so"));
+  copyFileSync(join(kit, "classes.dex"), join(folder, "classes.dex"));
+
+  // The icon, and the color of the window before the first picture.
+  const res = join(stage, "res");
+  const resource = (path: string, text: string) => {
+    mkdirSync(dirname(join(res, path)), { recursive: true });
+    writeFileSync(join(res, path), text);
+  };
+  mkdirSync(join(res, "drawable-nodpi"), { recursive: true });
+  const icon = phoneIcon(dist, join(res, "drawable-nodpi/art.png"), stage, app.icon);
+  if (!icon) notes.push(NO_ICON);
+  else
+    // The system cuts a circle or another shape out of the middle two thirds.
+    resource(
+      "mipmap-anydpi-v26/icon.xml",
+      `<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <background android:drawable="@color/icon" />
+  <foreground><inset android:drawable="@drawable/art" android:inset="16.7%" /></foreground>
+</adaptive-icon>
+`,
+    );
+  const color = (text: string) => (/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(text) ? text : "#1c1c22");
+  resource(
+    "values/app.xml",
+    `<resources>
+  <color name="background">${color(page.background)}</color>
+  <color name="icon">${color(icon ?? "")}</color>
+  <style name="App" parent="@android:style/Theme.NoTitleBar">
+    <item name="android:windowBackground">@color/background</item>
+  </style>
+</resources>
+`,
+  );
+  const version = appVersion(root, app.version);
+  const manifest = join(stage, "AndroidManifest.xml");
+  writeFileSync(
+    manifest,
+    androidManifest({ ...build, version, orientation: page.orientation, icon: !!icon }),
+  );
+  const compiled = join(stage, "res.zip");
+  run(join(sdk, "aapt2"), ["compile", "--dir", res, "-o", compiled]);
+  const base = join(folder, "base.apk");
+  run(join(sdk, "aapt2"), [
+    "link",
+    "--manifest",
+    manifest,
+    "-I",
+    platform,
+    "-A",
+    build.files,
+    // The system maps the bytecode from the file.
+    "-0",
+    "hbc",
+    "-o",
+    base,
+    compiled,
+  ]);
+  const zip = (...args: string[]) =>
+    execFileSync("zip", ["-q", ...args], { cwd: folder, stdio: ["ignore", "ignore", "inherit"] });
+  zip("base.apk", "classes.dex");
+  zip("-0", "base.apk", "lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libSDL3.so");
+  const { keystore, keyAlias } = app.android ?? {};
+  const signed = keystore !== undefined || debug;
+  const apk = join(out, name + (signed ? "" : "-unsigned") + ".apk");
+  run(join(sdk, "zipalign"), ["-f", "-P", "16", "4", base, apk]);
+  if (!signed) {
+    notes.push(
+      "the app has no signature, so a phone does not install it. Give your keystore with --sign, " +
+        "or use --dev for an app that you can try",
+    );
+    return apk;
+  }
+  const key = keystore ?? debugKey(root, java);
+  run(
+    join(sdk, "apksigner"),
+    [
+      "sign",
+      "--ks",
+      key,
+      ...(keystore === undefined
+        ? ["--ks-pass", "pass:android"]
+        : [
+            "--ks-pass",
+            "env:HYLO_KEYSTORE_PASSWORD",
+            ...(process.env.HYLO_KEY_PASSWORD ? ["--key-pass", "env:HYLO_KEY_PASSWORD"] : []),
+            ...(keyAlias ? ["--ks-key-alias", keyAlias] : []),
+          ]),
+      "--v4-signing-enabled",
+      "false",
+      apk,
+    ],
+    env,
+  );
+  if (keystore === undefined) notes.push("signed with a key for tests, which no store accepts");
+  return apk;
+}
+
+/** A key for debug builds of this game, made once. Android replaces an app only by one with the same key. */
+function debugKey(root: string, java: string): string {
+  const file = resolve(root, "node_modules/.cache/hylo/debug.keystore");
+  if (existsSync(file)) return file;
+  mkdirSync(dirname(file), { recursive: true });
+  run(join(java, "bin/keytool"), [
+    "-genkeypair",
+    "-keystore",
+    file,
+    "-storepass",
+    "android",
+    "-keypass",
+    "android",
+    "-alias",
+    "test",
+    "-dname",
+    "CN=Hylo test",
+    "-keyalg",
+    "RSA",
+    "-validity",
+    "10000",
+  ]);
+  return file;
+}

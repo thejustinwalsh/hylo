@@ -14,8 +14,10 @@ const forBun = process.env.HYLO_FOR === "bun";
 const forPhone = process.env.HYLO_FOR === "phone";
 const here = import.meta.dir;
 const root = join(here, "../../../..");
-const shim = join(root, ".reports/hermes-apis/vendor/event-target-shim.mjs");
 const packages = new Map(folders.map((text) => text.split("=") as [string, string]));
+const shim =
+  packages.get("event-target-shim") ??
+  join(root, ".reports/hermes-apis/vendor/event-target-shim.mjs");
 
 const hermes: [RegExp, string][] = [
   [/^bun:ffi$/, join(here, "bun-ffi.ts")],

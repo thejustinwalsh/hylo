@@ -1,0 +1,59 @@
+// The main program of an app that `hylo build` makes. packages/bundler/src/phone-compile.ts
+// writes the entry that calls it with the page.
+import { Arena } from "wgpu-bun/src/desc/build.ts";
+import {
+  packComputePipelineDescriptor,
+  packRenderPipelineDescriptor,
+} from "wgpu-bun/src/desc/pipeline.ts";
+import type { Recording } from "../../../../bundler/src/recordings.ts";
+import { provideWgpuInternals } from "../../../webgpu/wgpu-internals.ts";
+import { builtins } from "../../../workers/builtins.ts";
+import { installWorkers } from "../../../workers/worker.ts";
+import "../../../workers/embind.ts";
+import { native } from "../native.ts";
+// bundle.ts swaps the shared modules for the phone's only outside of this folder.
+import { dataFolder } from "./browser-state.ts";
+import type { Display } from "./manifest.ts";
+import { openPage } from "./page.ts";
+
+export interface AppPage {
+  title: string;
+  html: string;
+  /** Names the folder of the player's data. */
+  id: string;
+  display: Display;
+  /** Keep the page clear of the display's cutouts. */
+  safeArea?: boolean;
+  splash?: string;
+  /** Runs the page's own scripts. */
+  scripts(): Promise<unknown>;
+  /** The unit or the bytecode file of a worker's script. */
+  worker?(href: string, base: string): string | undefined;
+}
+
+/** A file of the app beside the page, or undefined. */
+function file(name: string): Uint8Array | undefined {
+  const bytes = native.readFile(native.files() + name);
+  return bytes && new Uint8Array(bytes);
+}
+
+export async function runApp({ scripts, worker, id, ...page }: AppPage): Promise<void> {
+  provideWgpuInternals({ Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor });
+  const recorded = file("shaders/pipelines.json");
+  const baseUrl = "file://" + encodeURI(native.files()) + "web/index.html";
+  const { run, splash } = openPage({
+    ...page,
+    baseUrl,
+    storage: dataFolder(id) + "/local-storage.json",
+    precache: recorded && (JSON.parse(new TextDecoder().decode(recorded)) as Recording),
+    drawing: (name) => file("web/hylo-canvas/" + name),
+  });
+  if (worker)
+    installWorkers({ href: baseUrl, base: baseUrl, module: (href) => worker(href, baseUrl) });
+  Object.assign(globalThis, { window: globalThis, self: globalThis });
+  Object.assign(globalThis.window, builtins);
+  await splash();
+  await scripts();
+  const { errors } = await run();
+  for (const error of errors) console.error(error);
+}
