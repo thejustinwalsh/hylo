@@ -1798,6 +1798,10 @@ export class DomDocument {
   get isActivated(): boolean {
     return performance.now() - this.#activated < 5000;
   }
+  /** The player pressed something. A phone calls it when a finger lifts, before `pointerup`. */
+  activate(): void {
+    this.#activated = performance.now();
+  }
   /** Use the press for something that it allows only once, such as a new window. */
   takeActivation(): boolean {
     const { isActivated } = this;
@@ -1807,7 +1811,8 @@ export class DomDocument {
   /** The player moved, pressed or lifted the pointer. */
   pointerInput(kind: (typeof pointerKinds)[number], fields: PointerFields): void {
     const { clientX: x, clientY: y, button, buttons } = fields;
-    if (kind === "down") this.#activated = performance.now();
+    // As in browsers, a finger can still start to scroll, so only its end counts.
+    if (kind === ((fields.pointerType ?? "mouse") === "mouse" ? "down" : "up")) this.activate();
     if (this.pointerLockElement) {
       const names = kind === "down" || kind === "up" ? ["pointer" + kind, "mouse" + kind] : [];
       if (kind === "move") names.push("pointermove", "mousemove");
@@ -1974,7 +1979,7 @@ export class DomDocument {
   /** `typed` is the text that the system gave for the key, when it gave any. */
   keyInput(down: boolean, fields: KeyFields, typed = ""): void {
     const { key, code, repeat } = fields;
-    if (down && key !== "Escape") this.#activated = performance.now();
+    if (down && key !== "Escape") this.activate();
     // As in browsers, Escape is for the window first.
     if (down && key === "Escape" && (this.pointerLockElement || this.fullscreenElement)) {
       void this.lockPointer(null);
