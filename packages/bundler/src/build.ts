@@ -46,6 +46,7 @@ import { isPhone, type PhoneTarget } from "./phone-tools.ts";
 import { PAGE_BUILD, type ModuleTransform } from "./vite.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
 import { stageWorkers, writeAddresses } from "./worker-stage.ts";
+import { phoneGaps } from "./phone-gaps.ts";
 import { prepareWorkers, type Workers } from "./workers.ts";
 
 const host = join(hostFolder, "blitz-dom");
@@ -379,7 +380,8 @@ export async function buildPage(
   scenes = true,
   bundle = vitePage,
   debug = false,
-  maps = false,
+  /** For a phone: with source maps, and with the gaps that only phones have. */
+  phone = false,
 ): Promise<
   Pick<BuildResult, "dynamic" | "gaps" | "optimizations" | "fonts" | "workers"> & {
     /** The page's own scripts, which go into the executable. */
@@ -394,7 +396,7 @@ export async function buildPage(
     optimize,
     scenes,
     debug,
-    maps,
+    maps: phone,
     onDecisions(_, decisions) {
       for (const { status, optimization } of decisions)
         if (status === "applied")
@@ -423,7 +425,11 @@ export async function buildPage(
   }
   return {
     dynamic,
-    gaps: [...gameGaps(root, sources), ...soundGaps(dist, files(dist))],
+    gaps: [
+      ...gameGaps(root, sources),
+      ...(phone ? phoneGaps(root, sources) : []),
+      ...soundGaps(dist, files(dist)),
+    ],
     optimizations,
     fonts,
     workers: prepareWorkers(dist),
