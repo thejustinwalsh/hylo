@@ -29,6 +29,8 @@ interface Setup {
    *  "fixed" keeps the seeds and the false clock, plays for 900 frames and prints
    *  how long each took, so that two builds do the same work in each frame. */
   live?: "window" | "offscreen" | "fixed";
+  /** Print every pixel of the pictures, and not only one of 16. */
+  full?: boolean;
 }
 const page = globalThis as unknown as Record<string, any> & { gameSetup: Setup };
 const { html, drawings, live } = page.gameSetup;
@@ -105,14 +107,15 @@ const { run, splash } = openPage({
             for (const byte of pixels) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
             console.log(`frame ${at}: ${width}x${height} ${hash.toString(16)}`);
             if (fixed) return;
-            // A quarter of the pixels in each direction, for a comparison. Android's
+            const less = page.gameSetup.full ? 0 : 2;
+            // Without `full`, a quarter of the pixels in each direction, for a comparison. Android's
             // surfaces are RGBA and Apple's are BGRA.
             const order = String(texture.format).startsWith("bgra") ? [2, 1, 0, 3] : [0, 1, 2, 3];
-            const small = new Uint8Array((width >> 2) * (height >> 2) * 4);
-            for (let y = 0, to = 0; y < height >> 2; y++)
-              for (let x = 0; x < width >> 2; x++, to += 4)
+            const small = new Uint8Array((width >> less) * (height >> less) * 4);
+            for (let y = 0, to = 0; y < height >> less; y++)
+              for (let x = 0; x < width >> less; x++, to += 4)
                 for (let i = 0; i < 4; i++)
-                  small[to + i] = pixels[(y * 4 * width + x * 4) * 4 + order[i]!]!;
+                  small[to + i] = pixels[((y << less) * width + (x << less)) * 4 + order[i]!]!;
             for (let from = 0; from < small.length; from += 3072)
               console.log(
                 `PIXELS${at} ` + btoa(String.fromCharCode(...small.subarray(from, from + 3072))),
@@ -136,6 +139,12 @@ if (live) {
     });
 }
 Object.assign(globalThis, { window: globalThis, self: globalThis });
+// `play` presses keys. With an answer for a finger, the game would not listen to them.
+const { matchMedia } = page;
+page.matchMedia = (media: string) =>
+  media.includes("coarse")
+    ? { media, matches: false, addEventListener() {}, removeEventListener() {} }
+    : matchMedia(media);
 delete page.AudioContext;
 delete page.webkitAudioContext;
 await splash();
