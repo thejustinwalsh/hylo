@@ -1,4 +1,5 @@
 // Runs dom-cases.mjs in Chrome and in the native document, and compares the results.
+import { KeyframeEffect, ScriptAnimation } from "./animate.ts";
 import { cssFunctions, DOMPoint, DOMRect, nodeClasses } from "./browser-basics.ts";
 import { eventClasses, openCookies } from "./browser-state.ts";
 // @ts-expect-error the cases are plain JavaScript, which Node also runs
@@ -9,7 +10,13 @@ const chrome = Bun.spawnSync(["node", new URL("dom-browser.mjs", import.meta.url
   stderr: "inherit",
 });
 const expected = JSON.parse(chrome.stdout.toString()) as string[];
-Object.assign(globalThis, eventClasses, nodeClasses(), { DOMPoint, DOMRect, getComputedStyle });
+Object.assign(globalThis, eventClasses, nodeClasses(), {
+  Animation: ScriptAnimation,
+  DOMPoint,
+  DOMRect,
+  getComputedStyle,
+  KeyframeEffect,
+});
 let failed = 0;
 for (const [index, [name, code]] of (cases as [string, string][]).entries()) {
   const document = new DomDocument(page, { pixelWidth: 400, pixelHeight: 300, scale: 1 });

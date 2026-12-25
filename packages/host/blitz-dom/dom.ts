@@ -9,6 +9,7 @@ import {
   type Pointer,
 } from "../runtime/bun.ts";
 import { choiceOf, chosenOf, choose, markControls, OptionList, optionAfter, optionsOf, textOf } from "./select.ts";
+import { Animations, KeyframeEffect, ScriptAnimation, type AnimateOptions, type Keyframes } from "./animate.ts";
 import { Dialogs, supportDialog } from "./dialog.ts";
 import { matchStates } from "../dom-composition/states.mjs";
 import { meterOf, progressOf, sliderOf } from "./slider.ts";
@@ -904,6 +905,18 @@ export class DomElement extends DomNode {
     const opacity = options.opacityProperty || options.checkOpacity ? 2 : 0;
     return native.dom_visible(this.ownerDocument.pointer, this.handle, visibility | opacity);
   }
+  animate(keyframes: Keyframes, options: number | (AnimateOptions & { timeline?: never }) = {}): ScriptAnimation {
+    const animation = new ScriptAnimation(new KeyframeEffect(this, keyframes, options));
+    if (typeof options === "object") {
+      animation.id = options.id ?? "";
+      if (options.playbackRate !== undefined) animation.playbackRate = options.playbackRate;
+    }
+    animation.play();
+    return animation;
+  }
+  getAnimations(options: { subtree?: boolean } = {}): ScriptAnimation[] {
+    return this.ownerDocument.animations.all(this, options.subtree);
+  }
   /** Fill the window, and the window the screen. */
   requestFullscreen(): Promise<void> {
     if (!this.isConnected) return Promise.reject(new TypeError("Element is not connected"));
@@ -1109,10 +1122,14 @@ export function getComputedStyle(
   const { ownerDocument, handle } = element;
   const part = /^::?(before|after)$/.exec(pseudo ?? "")?.[1];
   const prefix = part ? `::${part} ` : "";
-  const value = (name: string) =>
-    ownerDocument.read((len) =>
-      native.dom_computed(ownerDocument.pointer, handle, ...text(prefix + name), len),
-    ) ?? "";
+  const value = (name: string) => {
+    ownerDocument.animations.apply();
+    return (
+      ownerDocument.read((len) =>
+        native.dom_computed(ownerDocument.pointer, handle, ...text(prefix + name), len),
+      ) ?? ""
+    );
+  };
   return new Proxy({} as Record<string, unknown>, {
     get: (_, key) =>
       typeof key !== "string"
@@ -1318,6 +1335,8 @@ export class DomDocument {
     if (control?.disabled && /^(mouse|click|dblclick|auxclick)/.test(type)) return true;
     const made = type === "click" && this.#made?.target === target ? this.#made.event : undefined;
     if (made) this.#made = undefined;
+    // `animate.ts` announces these itself.
+    if (type.startsWith("animation") && data.startsWith("hylo-")) return false;
     const { key, repeat } = this.#input as Partial<KeyFields>;
     if (type === "submit" && key === "Enter" && !this.#submitting) {
       // Enter in a field clicks the form's button, if there is one.
@@ -1466,6 +1485,15 @@ export class DomDocument {
   /** Of the window, in CSS pixels. */
   height: number;
   width: number;
+  readonly animations = new Animations(this);
+  readonly timeline = { get currentTime() { return performance.now(); } };
+  getAnimations = () => this.animations.all();
+  /** Give an element a mark of the host, without telling the page's observers. */
+  mark(element: DomElement, id: string | null): void {
+    const name = text("hylo-animated");
+    if (id === null) native.dom_remove_attribute(this.pointer, element.handle, ...name);
+    else native.dom_set_attribute(this.pointer, element.handle, ...name, ...text(id));
+  }
   readonly dialogs = new Dialogs(this, (target, type, fields) => target.send(makeEvent(type, fields)));
   /** Changed `<details>`, with whether each was open when the page last heard. */
   #toggles = new Map<DomElement, boolean>();
@@ -1654,6 +1682,7 @@ export class DomDocument {
     }
     if (this.#toggles.size) this.#sendToggles();
     this.dialogs.flush();
+    this.animations.flush();
     if (this.pointerLockElement?.isConnected === false) void this.lockPointer(null);
     if (this.fullscreenElement?.isConnected === false) void this.showFullscreen(null);
     this.#drive({}, () => native.dom_flush(this.pointer));
@@ -1885,6 +1914,7 @@ export class DomDocument {
     return !!node?.isConnected;
   }
   computed(element: DomElement, name: string): string {
+    this.animations.apply();
     return this.read((len) => native.dom_computed(this.pointer, element.handle, ...text(name), len)) ?? "";
   }
   query(selector: string, scope = 0): DomElement[] {

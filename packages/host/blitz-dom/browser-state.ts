@@ -192,6 +192,7 @@ export const eventClasses = {
   CommandEvent: class CommandEvent extends UiEvent {},
   ToggleEvent: class ToggleEvent extends UiEvent {},
   TransitionEvent: class TransitionEvent extends UiEvent {},
+  AnimationPlaybackEvent: class AnimationPlaybackEvent extends UiEvent {},
   AnimationEvent: class AnimationEvent extends UiEvent {},
   CompositionEvent: class CompositionEvent extends UiEvent {},
   ClipboardEvent: class ClipboardEvent extends UiEvent {},

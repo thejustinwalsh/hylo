@@ -19,6 +19,7 @@ import { DomDocument, DomElement, DomText, type DomEvent, getComputedStyle } fro
 import { cssFunctions, DOMPoint, DOMRect, navigatorFields, nodeClasses } from "./browser-basics.ts";
 import { createHistory, eventClasses, openCookies, openStorage } from "./browser-state.ts";
 import { patchWgpuBun } from "./gpu.ts";
+import { KeyframeEffect, ScriptAnimation } from "./animate.ts";
 import { AudioElement, newAudio, setAudioContext, supportMediaElements } from "./audio-element.ts";
 import { CanvasElement, ImageElement, setMeasurements } from "./media.ts";
 import { checkSizes, MutationObserver, ResizeObserver } from "./observers.ts";
@@ -350,6 +351,8 @@ export function openPage(options: PageOptions) {
     // Desktop defaults. No query of the pointer or motion preference matches.
     matchMedia: (media: string) => ({ media, matches: false, ...makeEventTarget() }),
     HTMLCanvasElement: CanvasElement,
+    Animation: ScriptAnimation,
+    KeyframeEffect,
     HTMLImageElement: ImageElement,
     HTMLMediaElement: AudioElement,
     HTMLAudioElement: AudioElement,
