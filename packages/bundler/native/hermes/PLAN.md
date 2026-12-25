@@ -111,7 +111,7 @@ Hermes compiles closures in loops wrongly by default: each sees the last value o
 
 ### Which Hermes
 
-**Use Meta's branch `static_h` of December 24, 2026, with the WebAssembly branch of Hermes' maintainer merged into it.** [source.sh](source.sh) makes that source from two pinned commits and [a patch](webassembly.patch), and [build-engine.sh](build-engine.sh) builds it. The tables above and in question 2 are from the older pin, a commit of September.
+**Use Meta's branch `static_h` of December 24, 2026.** [toolchain.sh](toolchain.sh) builds the pinned commit with [build-engine.sh](build-engine.sh). The tables above and in question 2 are from the older pin, a commit of September.
 
 The 900 frames of match-3d on macOS, in ms, five runs of each in turn (**measured**; every row has the same game state, texts and pixels):
 
@@ -132,14 +132,14 @@ The 900 frames of match-3d on macOS, in ms, five runs of each in turn (**measure
 - **The first use of a material** takes 10.2 ms in static code instead of 15.7. Bytecode takes 13.9, the JIT 9.7 and Bun 5.0 (`test/materials.ts`, median of 300).
 - **The JIT is as fast as static code with the fast paths.** Its threshold here is 32 calls. An app for iOS cannot use it.
 - **The fast paths gain 3.5% now, and make a new material 9% slower** (11.1 ms). On the September version they gained 11%. Their cache now survives a garbage collection, and that did not bring the gain back.
-- **The WebAssembly branch costs no speed** (0.5% faster, which is noise). It adds 1.7 MB to a macOS program, because the app then has the compiler for modules that arrive at run time.
-- **Same behavior:** the web APIs (34 lines equal to Bun), 3,487 Web Platform Tests (3,243 pass; the one that no longer does passed by accident, because an engine without WebAssembly threw the error that a test for shared memory expects), and 20 of 20 DOM cases.
+- These December rows are from a build that also had the WebAssembly branch below. Without it, static code took 3,631 ms, which is the same.
+- **Same behavior:** the web APIs (34 lines equal to Bun), 3,487 Web Platform Tests (3,244 pass, as before), and 20 of 20 DOM cases.
 
 | Version                  | Speed           | WebAssembly                                     | To use it                                                                                                                            |
 | ------------------------ | --------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | September pin            | Slower hitches  | No                                              | Prebuilt by deherm                                                                                                                   |
-| `static_h`, December     | The table above | No                                              | Our build                                                                                                                            |
-| `wasm-new` on `static_h` | The same        | Yes: an interpreter, a JIT and compiled C       | **Chosen.** 14 files conflicted and about 30 places needed the newer VM's classes and roots                                          |
+| `static_h`, December     | The table above | No                                              | **Chosen.** Our build                                                                                                                |
+| `wasm-new` on `static_h` | The same        | Yes: an interpreter, a JIT and compiled C       | Tried and dropped, see [WebAssembly](#webassembly). 14 files conflicted and about 30 places needed the newer VM's classes and roots  |
 | `hermes-node`            | Not built       | The same code, and a cache for compiled modules | 137 commits of its own on a base from October, 517 behind. 124 files conflict, most of them with its own changes that Meta has taken |
 
 I did not build `hermes-node` itself: its speed work is already in `static_h`. Its runtime for Node's `fs`, `tls` and `crypto` needs Node-API, which is off here, and nothing from it was copied. The other branches for regular expressions and for life without ICU are in `static_h` too.
@@ -155,6 +155,39 @@ I did not build `hermes-node` itself: its speed work is already in `static_h`. I
 
 - It works on one function at a time, and an async function or a generator goes through the normal compiler with all that is inside. A bundle inside one `async` function gains nothing (348 ms), so a development build must not wrap the program in one.
 - Its block scoping is right with `-Xes6-block-scoping`, and wrong without, as at the other levels. No level reports a use of a `let` before its declaration, unless the runtime's `EnableTDZ` is on.
+
+### WebAssembly
+
+**The build compiles a page's modules to machine code, through C.** [wasm-find.ts](../../../host/runtime/hermes/wasm-find.ts) finds them: `.wasm` files, and base64 in scripts and pages. `wasm2c` of [wabt](https://github.com/WebAssembly/wabt) makes C of each, and [wasm-build.ts](../../../host/runtime/hermes/wasm-build.ts) adds a table of its imports and exports. At run time `new WebAssembly.Module(bytes)` finds the linked module by the hash of the bytes. The game does not change.
+
+The decoders are those of three.js 0.184, with its own JavaScript around them, and Rapier 0.21 has 500 boxes (**measured** on macOS, median ms; all results have the same hashes as Bun's, except in the cell that says so):
+
+|                             | Bun 1.5 | Ours       | Hermes' own, bytecode    | Hermes' own, JIT |
+| --------------------------- | ------- | ---------- | ------------------------ | ---------------- |
+| Draco starts                | 3.9     | 0.7        | 950                      | 1,277            |
+| Draco decodes 25,764 points | 1.3     | 8.1        | 108                      | 58               |
+| Basis starts                | 3.3     | 3.7        | 967                      | 1,411            |
+| Basis decodes a small image | 0.03    | 0.03       | 0.4 to 1.8               | 0.3 to 0.9       |
+| Rapier starts               | 13      | 120        | 58,000                   | 68,000           |
+| Rapier, one step            | 0.9     | 1.1 to 1.4 | 100 to 140, wrong result | 86 to 112        |
+
+- **What is still slow is JavaScript, not the module.** Draco's wrapper copies the file byte by byte and reads `length` for each one. Rapier's decodes 4 MB of base64 in a loop.
+- **A call into a module** takes 21 ns (1.5 in Bun). About 12 of them are Hermes' own cost to call any native function. A call out takes 15 ns (5).
+- **A memory is a real ArrayBuffer, without a copy.** It detaches when the memory grows. On macOS and Android its address space is reserved, so a load has no check, and a bad address is a signal that becomes a `RuntimeError`. On iOS every access is checked, because an app gets less address space. That makes a Rapier step 40% slower (1.5 to 1.9 ms on this Mac).
+- **Works, with the same results as Bun:** growth, tables, indirect calls, `addFunction` of Emscripten, several results, bulk memory, `BigInt`, globals, traps, a stack that is too deep, vector instructions, exceptions in both directions, and memories and tables that modules share ([wasm-api.ts](../../../host/runtime/hermes/test/wasm-api.ts), 97 lines).
+- **Does not work:** threads and shared memory, references as parameters (`externref`), 64-bit memories, garbage-collected types, and imported exception tags. The build says which.
+- **Size:** machine code of 0.5 MB for Draco, 0.7 MB for Basis and 5 MB for Rapier. The part in the runtime is 55 KB. clang takes 3 s for a decoder, and 33 s and 2.3 GB for Rapier in one file, so the build uses three.
+- **A module that the build did not find** throws a `CompileError` that says so. `validate` gives false for it, so a library that looks for vector instructions takes its other form.
+
+**Why not Hermes' own WebAssembly.** The maintainer's branch `wasm-new` compiles modules at run time. I merged it into `static_h` and tested it (commit b090d361 has the merge). It is slow, as the table shows, it adds 1.7 MB, and a normal build checks no memory bounds. It is also wrong: `i32.rotl`, `rotr`, `shr_u`, `div_u` and `rem_u` can leave a result above 2^31, which is then not equal to the same number from elsewhere.
+
+```wat
+(i32.eq (i32.rotl (i32.const 1) (i32.const 31)) (i32.const 0x80000000)) ;; 1, and 0 in that branch when the first operand is a parameter
+```
+
+Rapier's wrong result can come from this. I did not prove that it is the only cause. If an app needs modules that arrive at run time, a small interpreter such as wasm3 or WAMR is the better fallback: it starts at once, and iOS allows it.
+
+[polygen](https://github.com/callstackincubator/polygen) does the same for React Native, with `wasm2c` and JSI. We took no code from it.
 
 ### Size
 
@@ -176,7 +209,7 @@ Take:
 | One pinned Hermes commit, [4947871](https://github.com/meta/hermes/tree/4947871513667919bf2fe225134af3e3a1a3772c), for the compilers and every library | `upstream.lock`                                                                  |
 | Library builds for iOS, its simulator, macOS, Android                                                                                                  | `toolchains/hermes/build-apple.sh`, `Dockerfile.android`                         |
 | The host compilers, with one patch that they need                                                                                                      | `toolchains/hermes/build-host-compilers.sh`, `patches/pass-manager-vector.patch` |
-| Published archives with checksums. [toolchain.sh](toolchain.sh) uses them                                                                              | `packages/toolchains/*.json`                                                     |
+| Published archives with checksums. The first experiments used them                                                                                     | `packages/toolchains/*.json`                                                     |
 | Compiled units and bytecode in one runtime: units first, then the bundle                                                                               | `defold/defold_hermes/src/runtime.cpp`                                           |
 | No finalizer thread through Java on Android (`ThreadRunner{}`), or Hermes stops the process                                                            | the same file. **Measured:** without either fix it stops                         |
 | The list of what Hermes lacks                                                                                                                          | `packages/polyfills/compatibility.json`                                          |
@@ -193,7 +226,7 @@ The bundle has no `eval`, `new Function`, dynamic `import()`, `Intl`, `WebAssemb
 
 - Untyped code compiles to C that calls Hermes' runtime for most operations. It keeps JavaScript's behavior.
 - Hermes does not support `with`, local `eval`, ES modules or `FinalizationRegistry` ([features](https://github.com/meta/hermes/blob/4947871513667919bf2fe225134af3e3a1a3772c/doc/Features.md)). The bundler already removes modules. It should reject the others with a clear message.
-- WebAssembly is missing. Games that load Draco, KTX2 or a physics engine through it need the JavaScript version or a native library.
+- Hermes has no WebAssembly. [Ours](#webassembly) compiles the page's modules when it builds the app.
 - clang took 6 minutes for match-3d on the loaded Mac. Development builds should use bytecode, which takes seconds.
 
 ### Types
@@ -613,20 +646,20 @@ One test file prints the same 34 lines in Bun, in Hermes on macOS and in Hermes 
 
 `missing-apis.ts` has one list for the desktop, and it recommends `Worker` and `WebSocket`. On Hermes that advice is wrong. A list for a Hermes target needs the desktop's entries with other advice, and these:
 
-| API                                                        | On Hermes                                                                                                                                                                                                                  |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Worker`, `SharedWorker`                                   | Throws. Do the work in the page                                                                                                                                                                                            |
-| `WebSocket`, `EventSource`, `XMLHttpRequest`               | Throws. No network yet. Load the app's files with `fetch`                                                                                                                                                                  |
-| `fetch` of an `http:` or `https:` address                  | Rejects with the address. The check can see it only when the address is in the code                                                                                                                                        |
-| `WebAssembly`                                              | Throws. This includes the Draco, Basis and Rapier decoders of many three.js games                                                                                                                                          |
-| `Intl`                                                     | Throws. `number.toLocaleString()` uses the user's format. Another locale gives a warning, and `style`, `currency` and other options throw. `toLocaleString` of a `Date` still ignores both. Format the text in the program |
-| `FormData`                                                 | Throws                                                                                                                                                                                                                     |
-| `MessageChannel`, `ReadableStream`, `SharedArrayBuffer`    | `undefined`, because React and three.js test for them and have another way                                                                                                                                                 |
-| `response.body`, `blob.stream()`                           | Use `arrayBuffer()` or `text()`                                                                                                                                                                                            |
-| `crypto.subtle`                                            | `undefined`                                                                                                                                                                                                                |
-| Resizable array buffers, `TextDecoder` for East Asian text | Not in Hermes                                                                                                                                                                                                              |
-| WebP and AVIF images                                       | Rejects with the format. The build can convert them                                                                                                                                                                        |
-| Async generators                                           | The compiler refuses them. The build can translate them                                                                                                                                                                    |
+| API                                                                   | On Hermes                                                                                                                                                                                                                  |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Worker`, `SharedWorker`                                              | Throws. Do the work in the page                                                                                                                                                                                            |
+| `WebSocket`, `EventSource`, `XMLHttpRequest`                          | Throws. No network yet. Load the app's files with `fetch`                                                                                                                                                                  |
+| `fetch` of an `http:` or `https:` address                             | Rejects with the address. The check can see it only when the address is in the code                                                                                                                                        |
+| A WebAssembly module that the build did not find, or one with threads | Throws. The build finds files and base64, so Draco, Basis and Rapier run                                                                                                                                                   |
+| `Intl`                                                                | Throws. `number.toLocaleString()` uses the user's format. Another locale gives a warning, and `style`, `currency` and other options throw. `toLocaleString` of a `Date` still ignores both. Format the text in the program |
+| `FormData`                                                            | Throws                                                                                                                                                                                                                     |
+| `MessageChannel`, `ReadableStream`, `SharedArrayBuffer`               | `undefined`, because React and three.js test for them and have another way                                                                                                                                                 |
+| `response.body`, `blob.stream()`                                      | Use `arrayBuffer()` or `text()`                                                                                                                                                                                            |
+| `crypto.subtle`                                                       | `undefined`                                                                                                                                                                                                                |
+| Resizable array buffers, `TextDecoder` for East Asian text            | Not in Hermes                                                                                                                                                                                                              |
+| WebP and AVIF images                                                  | Rejects with the format. The build can convert them                                                                                                                                                                        |
+| Async generators                                                      | The compiler refuses them. The build can translate them                                                                                                                                                                    |
 
 A script that Bun's or Vite's build fills with copies of Node's modules also fails to compile, so [bundle.ts](../../../host/runtime/hermes/bundle.ts) refuses a `node:` import that the preset does not cover.
 
@@ -760,7 +793,6 @@ ffi/ios-sim.sh                  # B, in a simulator that it makes and deletes
 ffi/android.sh <emulator name>  # B, starts that emulator read-only
 three/run.sh --game             # C; without --game it skips the long compile
 typed/run.sh                    # types
-../source.sh <folder>; ../build-engine.sh <folder> <engine> macos   # then set HERMES=<engine>
 lower/run.sh <match-3d> frame   # static code: also sound, boundary, kinds and coverage
 lower/android.sh <match-3d> <emulator name>
 optimizer/variant.sh <match-3d> none game   # the optimizer: one variant, then measure.py
@@ -777,6 +809,7 @@ cd packages/host/runtime/hermes/test
 ./run.sh macos                  # the web APIs, with the Web Platform Tests
 ./gpu.sh macos                  # calls to C, and a cube with wgpu-bun; ios-sim for the simulator
 ./transfer.sh                   # ArrayBuffers between two runtimes on two threads
+./wasm.sh macos <three.js>      # WebAssembly: each feature, Draco, Basis and Rapier, compared with Bun
 ./dom-library.sh macos          # the library of the HTML layer; also ios-sim and android
 ./audio-library.sh macos        # the library of Web Audio, for the same targets
 ./dom.sh macos                  # the DOM cases in Chrome, Bun and Hermes

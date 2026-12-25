@@ -1,8 +1,8 @@
 # Sourced by the experiments. `target macos|ios-sim|android` picks the compiler,
-# the flags and the libraries. $h is the fetched Hermes, or HERMES, which build-engine.sh made.
+# the flags and the libraries. $h is the Hermes of toolchain.sh, or HERMES, another one of build-engine.sh.
 root=$(cd "$(dirname "$0")/../../../../../.." && pwd)
 hermes_folder="$root/packages/bundler/native/hermes"
-h="${HERMES:-$root/.reports/hermes}"
+h="${HERMES:-$root/.reports/hermes-859a8cef}"
 case "$h" in /*) ;; *) h="$root/$h" ;; esac
 export TMPDIR="$root/.reports/tmp"
 mkdir -p "$TMPDIR"

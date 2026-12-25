@@ -1,0 +1,21 @@
+(module
+  (memory (export "memory") 1)
+  (func (export "add") (param i32 i32 i32)
+    (v128.store (local.get 2) (f32x4.add (v128.load (local.get 0)) (v128.load (local.get 1)))))
+  (func (export "dot") (param i32 i32) (result f32)
+    (local $v v128)
+    (local.set $v (f32x4.mul (v128.load (local.get 0)) (v128.load (local.get 1))))
+    (f32.add (f32.add (f32x4.extract_lane 0 (local.get $v)) (f32x4.extract_lane 1 (local.get $v)))
+             (f32.add (f32x4.extract_lane 2 (local.get $v)) (f32x4.extract_lane 3 (local.get $v)))))
+  (func (export "shuffle") (param i32 i32)
+    (v128.store (local.get 1)
+      (i8x16.shuffle 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0 (v128.load (local.get 0)) (v128.load (local.get 0)))))
+  (func (export "saturate") (param i32) (result i32)
+    (i16x8.extract_lane_s 0 (i16x8.add_sat_s (i16x8.splat (local.get 0)) (i16x8.splat (i32.const 30000)))))
+  ;; Sums n vectors, which start at 0.
+  (func (export "sum") (param $n i32) (result f32)
+    (local $v v128) (local $i i32)
+    (loop $l
+      (local.set $v (f32x4.add (local.get $v) (v128.load (i32.shl (local.get $i) (i32.const 4)))))
+      (br_if $l (i32.lt_u (local.tee $i (i32.add (local.get $i) (i32.const 1))) (local.get $n))))
+    (f32x4.extract_lane 0 (local.get $v))))
