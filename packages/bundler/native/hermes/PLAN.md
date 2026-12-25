@@ -783,6 +783,8 @@ A page can ask for `viewport-fit=cover` and then forget the inset at the top, as
 
 [play-touch.ts](../../../host/runtime/hermes/test/play-touch.ts) plays the game with the system's touches, and [record.sh](../../../host/runtime/hermes/test/record.sh) records the screen meanwhile. [apk-run.sh](../../../host/runtime/hermes/test/apk-run.sh) fails when the app is not in front before and after a screenshot, or when the picture is the launcher's. Earlier pictures were taken after the app had ended, and showed the launcher.
 
+**Workers.** A page's workers are threads with a Hermes of their own, compiled into the app, and three.js's Draco and KTX2 loaders work in them without a change. [workers/DESIGN.md](../../../host/workers/DESIGN.md) has the build steps and the measurements on both phones.
+
 **iOS.** All of this runs in the simulator of an iPhone 17 with iOS 27.2 (**measured**):
 
 - The app is one executable. Hermes, SDL, wgpu, Blitz and Web Audio are linked into it, and it loads only libraries of the system. [ios.sh](../../../host/runtime/hermes/test/ios.sh) fails if that changes. It has 41 MB without local symbols, and 17 MB as a ZIP file.
@@ -797,7 +799,7 @@ Three things were wrong in the first run. SDL's Metal view is in the window only
 
 ### What is left
 
-- The network and workers in the preset.
+- The network in the preset.
 - Momentum after a drag that scrolls, and a menu after a long press.
 - Some symbols have no glyph on Android: match-3d's "⟳" and "⤓" are boxes, because Blitz finds no fallback font for them.
 - A run on a real iPhone and a real Android phone.
