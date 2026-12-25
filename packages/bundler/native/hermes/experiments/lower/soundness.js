@@ -381,7 +381,11 @@ const pressure = [];
 const churn = (round) => {
   // Fills the old generation with holes, so that its cells move and places are used again.
   for (let i = 0; i < 400; i++)
-    pressure[(round * 131 + i * 7) % 4000] = { a: i, ["p" + (i % 50)]: [i, { round }], b: "s" + round };
+    pressure[(round * 131 + i * 7) % 4000] = {
+      a: i,
+      ["p" + (i % 50)]: [i, { round }],
+      b: "s" + round,
+    };
   if (round % 3 === 0) collect();
   else for (let i = 0; i < 3000; i++) garbage[i % 700] = [i, { i }];
 };
@@ -401,7 +405,8 @@ for (let round = 0; round < 600; round++) {
   for (let i = 0; i < 70; i++) big["m" + i] = i; // A dictionary.
   if (round % 2) big.moving = -round;
   const under = Object.create(big);
-  const all = () => [far, near, under, base].map((object) => [at(object), atKey(object, "moving"), object.none]);
+  const all = () =>
+    [far, near, under, base].map((object) => [at(object), atKey(object, "moving"), object.none]);
   attempt("moves, before", all);
   churn(round);
   attempt("moves, after", all);
@@ -457,7 +462,12 @@ for (let i = 0; i < 40; i++) {
   attempt("a RegExp", () => [one === two, one.source, one.flags, one.lastIndex, String(one)]);
   attempt("lastIndex", () => {
     const found = one.exec("ab 2024-12 É");
-    return [found && [...found], found && found.groups && { ...found.groups }, one.lastIndex, two.lastIndex];
+    return [
+      found && [...found],
+      found && found.groups && { ...found.groups },
+      one.lastIndex,
+      two.lastIndex,
+    ];
   });
   one.kept = i;
   two.lastIndex = 1;

@@ -4,6 +4,7 @@ import { override, type PointerFeed } from "ubrowser/core";
 import { createHost as create } from "../../../webgpu/host.ts";
 import type { NativeWindow } from "../../../webgpu/native-window.ts";
 import { phone, run } from "./app.ts";
+import { preparePipelines } from "./pipeline-recorder.ts";
 import { drainTouches } from "./touch.ts";
 
 /** The window of the last host, for page.ts. */
@@ -12,6 +13,22 @@ export let nativeWindow: NativeWindow | undefined;
 export const createHost: typeof create = (options) => {
   const host = create(options);
   nativeWindow = host.window;
+  const { gpu } = host;
+  const requestAdapter = gpu.requestAdapter.bind(gpu);
+  gpu.requestAdapter = async (wanted) => {
+    const adapter = await requestAdapter(wanted);
+    // The splash page is drawn meanwhile.
+    if (adapter && !Object.hasOwn(adapter, "hyloPrepares")) {
+      Object.defineProperty(adapter, "hyloPrepares", { value: true });
+      const requestDevice = adapter.requestDevice.bind(adapter);
+      adapter.requestDevice = async (descriptor) => {
+        const device = await requestDevice(descriptor);
+        await preparePipelines(device as unknown as GPUDevice, gpu.getPreferredCanvasFormat());
+        return device;
+      };
+    }
+    return adapter;
+  };
   let paused = false;
   /** Tell the page when the app has left or is back. */
   const follow = () => {

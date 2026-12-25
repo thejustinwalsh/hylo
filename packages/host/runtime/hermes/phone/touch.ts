@@ -353,12 +353,8 @@ function tap(contact: Contact): void {
       clicked = parents(target).find((node) => around.includes(node));
       return clicked ? click(clicked) : false;
     }
-    const silent = contact.quiet || !/^mouse(move|down|up)$/.test(type);
-    const free =
-      silent || mouse(type, target, type === "mousedown" ? 1 : 0, type === "mousemove" ? 0 : count);
-    // Blitz sends the click of a prevented press too, as browsers do. It sends that of a free
-    // one only when the element is not the page's WebGPU canvas.
-    return free && type !== "mouseup";
+    if (contact.quiet || !/^mouse(move|down|up)$/.test(type)) return true;
+    return mouse(type, target, type === "mousedown" ? 1 : 0, type === "mousemove" ? 0 : count);
   };
   // Blitz selects a word with its second click.
   if (count === 2) {
