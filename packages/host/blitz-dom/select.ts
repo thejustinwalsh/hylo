@@ -1,5 +1,6 @@
 // The choice of a `<select>` and the list that it opens. Blitz knows neither.
 // The `selected` attribute holds the choice; native-css.mjs shows it.
+import { meterOf } from "./slider.ts";
 import { getComputedStyle, type DomDocument, type DomElement } from "./dom.ts";
 
 /** On a select in which the page chose nothing. */
@@ -26,8 +27,13 @@ export function choose(select: DomElement, option: DomElement | null | undefined
   if (option && !option.hasAttribute("selected")) option.setAttribute("selected", "");
   if (select.hasAttribute(none) === Boolean(option)) select.toggleAttribute(none, !option);
 }
-/** Mark the options that the closed selects show. Only the page's code changes them. */
-export function showChoices(document: DomDocument): void {
+/** Mark what CSS cannot tell: the options that closed selects show, and the levels of meters. */
+export function markControls(document: DomDocument): void {
+  for (const meter of document.query("meter")) {
+    const { level } = meterOf(meter);
+    if (level === 1) meter.removeAttribute("hylo-level");
+    else if (meter.getAttribute("hylo-level") !== String(level)) meter.setAttribute("hylo-level", level);
+  }
   for (const select of document.query("select")) {
     const chosen = chosenOf(select);
     const shown = select.querySelector("option[hylo-shown]");

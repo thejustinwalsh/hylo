@@ -8,8 +8,8 @@ import {
   toArrayBuffer,
   type Pointer,
 } from "../runtime/bun.ts";
-import { choiceOf, chosenOf, choose, showChoices, OptionList, optionAfter, optionsOf, textOf } from "./select.ts";
-import { progressOf, sliderOf } from "./slider.ts";
+import { choiceOf, chosenOf, choose, markControls, OptionList, optionAfter, optionsOf, textOf } from "./select.ts";
+import { meterOf, progressOf, sliderOf } from "./slider.ts";
 import { domSymbols } from "./dom-symbols.ts";
 import { domLibrary } from "../webgpu/host-paths.ts";
 import { asPointer } from "../webgpu/ffi-pointer.ts";
@@ -399,6 +399,8 @@ export class DomElement extends DomNode {
     this.#noticed(name, oldValue);
   }
   #noticed(attributeName: string, oldValue: string | null) {
+    if (attributeName === "open" && this.localName === "details" && this.open !== (oldValue !== null))
+      this.ownerDocument.toggled(this);
     for (const observer of [...this.ownerDocument.observers])
       observer.notice({ type: "attributes", target: this, attributeName, oldValue });
   }
@@ -494,7 +496,15 @@ export class DomElement extends DomNode {
       !/^(button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/.test(this.type)
     );
   }
+  /** The `<details>` that this summary opens. */
+  get opens(): DomElement | null {
+    const details = this.localName === "summary" ? (this.parentNode as DomElement | null) : null;
+    if (details?.localName !== "details") return null;
+    const first = (details.children as DomElement[]).find((child) => child.localName === "summary");
+    return first === this ? details : null;
+  }
   get isFocusable(): boolean {
+    if (this.opens) return true;
     if (controls.test(this.localName)) return !this.disabled && this.type !== "hidden";
     return this.hasAttribute("tabindex") || (this.localName === "a" && this.hasAttribute("href"));
   }
@@ -522,6 +532,7 @@ export class DomElement extends DomNode {
   }
   get max(): string {
     if (this.localName === "progress") return progressOf(this).max as unknown as string;
+    if (this.localName === "meter") return meterOf(this).max as unknown as string;
     return this.getAttribute("max") ?? "";
   }
   set max(value: unknown) {
@@ -596,6 +607,7 @@ export class DomElement extends DomNode {
     if (typed !== null) return typed;
     if (this.localName === "textarea") return this.textContent;
     if (this.localName === "progress") return progressOf(this).value as unknown as string;
+    if (this.localName === "meter") return meterOf(this).value as unknown as string;
     if (this.isSlider) return String(this.slider.parse(this.getAttribute("value")));
     if (this.localName === "select") return (this.multiple ? this.selectedOptions![0] : chosenOf(this))?.value ?? "";
     const value = this.getAttribute("value");
@@ -967,8 +979,19 @@ export function getComputedStyle(
   });
 }
 
+for (const name of ["min", "low", "high", "optimum"] as const)
+  Object.defineProperty(DomElement.prototype, name, {
+    configurable: true,
+    get(this: DomElement) {
+      if (this.localName === "meter") return meterOf(this)[name];
+      return name === "min" ? (this.getAttribute(name) ?? "") : undefined;
+    },
+    set(this: DomElement, value: unknown) {
+      this.setAttribute(name, value);
+    },
+  });
 // Properties that only read and write an attribute.
-for (const name of ["name", "placeholder", "title", "alt", "min", "step", "autocomplete"])
+for (const name of ["name", "placeholder", "title", "alt", "step", "autocomplete"])
   Object.defineProperty(DomElement.prototype, name, {
     configurable: true,
     get(this: DomElement) {
@@ -978,7 +1001,7 @@ for (const name of ["name", "placeholder", "title", "alt", "min", "step", "autoc
       this.setAttribute(name, value);
     },
   });
-for (const name of ["disabled", "readOnly", "required", "autofocus", "multiple"])
+for (const name of ["disabled", "readOnly", "required", "autofocus", "multiple", "open"])
   Object.defineProperty(DomElement.prototype, name, {
     configurable: true,
     get(this: DomElement) {
@@ -1002,9 +1025,10 @@ export interface DomElement {
   required: boolean;
   autofocus: boolean;
   multiple: boolean;
+  open: boolean;
 }
 
-const quiet = /^(pointer|mouse)(enter|leave)$|^(focus|blur|scroll|scrollend|load|error)$/;
+const quiet = /^(pointer|mouse)(enter|leave)$|^(focus|blur|scroll|scrollend|load|error|toggle)$/;
 const eventClass = (type: string) => {
   if (/^(pointer|gotpointer|lostpointer|click|auxclick|contextmenu)/.test(type))
     return eventClasses.PointerEvent;
@@ -1013,6 +1037,7 @@ const eventClass = (type: string) => {
   if (type.startsWith("key")) return eventClasses.KeyboardEvent;
   if (/^(focus|blur)/.test(type)) return eventClasses.FocusEvent;
   if (/^(before)?input$/.test(type)) return eventClasses.InputEvent;
+  if (type === "toggle") return eventClasses.ToggleEvent;
   return eventClasses.UIEvent;
 };
 /** An event as a browser makes it. */
@@ -1193,6 +1218,14 @@ export class DomDocument {
         return true;
       }
     }
+    if (type === "click") {
+      const summary = target.closest("a,button,input,label,select,textarea,summary");
+      const details = summary?.opens;
+      if (details) {
+        details.open = !details.open;
+        return true;
+      }
+    }
     // As in browsers, Tab selects the text of the field that it moves to.
     if (type === "focusin" && key === "Tab" && target.localName === "input") target.select();
     if (target.isFocusable && !target.isTextField && !repeat) {
@@ -1252,6 +1285,24 @@ export class DomDocument {
 
   /** Of the window, in CSS pixels. */
   height: number;
+  /** Changed `<details>`, with whether each was open when the page last heard. */
+  #toggles = new Map<DomElement, boolean>();
+  toggled(details: DomElement): void {
+    if (!this.#toggles.has(details)) this.#toggles.set(details, !details.open);
+    // Of those with the same name, only one is open.
+    if (!details.open || !details.name) return;
+    for (const other of this.query("details[open]"))
+      if (other !== details && other.name === details.name) other.open = false;
+  }
+  #sendToggles(): void {
+    const state = (open: boolean) => (open ? "open" : "closed");
+    const toggles = [...this.#toggles];
+    this.#toggles.clear();
+    for (const [details, before] of toggles) {
+      const fields = { oldState: state(before), newState: state(details.open) };
+      details.send(makeEvent("toggle", fields));
+    }
+  }
   /** The open list of a select. */
   #list?: OptionList;
   #openList(select: DomElement): void {
@@ -1405,6 +1456,7 @@ export class DomDocument {
         held.send(makeEvent("focusout"));
       }
     }
+    if (this.#toggles.size) this.#sendToggles();
     this.#drive({}, () => native.dom_flush(this.pointer));
   }
   get activeElement(): DomElement {
@@ -1550,7 +1602,7 @@ export class DomDocument {
    * pixels are current. A layer starts at each element with a `backdrop-filter`.
    */
   paint(time: number): number {
-    showChoices(this);
+    markControls(this);
     return native.dom_paint(this.pointer, time);
   }
   /**

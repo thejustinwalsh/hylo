@@ -1,4 +1,4 @@
-// The numbers of `<input type="range">` and `<progress>`. Blitz knows neither;
+// The numbers of `<input type="range">`, `<progress>` and `<meter>`. Blitz knows neither;
 // native-css.mjs draws both from their attributes.
 interface Attributes {
   getAttribute(name: string): string | null;
@@ -53,6 +53,22 @@ export function sliderOf(element: Attributes, start: string | null) {
       return change === undefined ? undefined : fit(value + change);
     },
   };
+}
+
+/** Its numbers, and whether the value is good (1), fair (2) or poor (3). */
+export function meterOf(element: Attributes) {
+  const within = (value: number, low: number, high: number) =>
+    Math.min(high, Math.max(low, value));
+  const min = read(element, "min") ?? 0;
+  const max = Math.max(min, read(element, "max") ?? 1);
+  const value = within(read(element, "value") ?? 0, min, max);
+  const low = within(read(element, "low") ?? min, min, max);
+  const high = within(read(element, "high") ?? max, low, max);
+  const optimum = within(read(element, "optimum") ?? (min + max) / 2, min, max);
+  let level = value < low || value > high ? 2 : 1;
+  if (optimum < low) level = value <= low ? 1 : value <= high ? 2 : 3;
+  if (optimum > high) level = value >= high ? 1 : value >= low ? 2 : 3;
+  return { min, max, value, low, high, optimum, level };
 }
 
 export function progressOf(element: Attributes) {
