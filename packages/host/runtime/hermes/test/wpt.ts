@@ -21,7 +21,7 @@ const data = Object.fromEntries(
 const before = `
 globalThis.GLOBAL = { isWindow: () => false, isWorker: () => false, isShadowRealm: () => false };
 var self = globalThis;
-self.location ??= { search: "" };
+self.location ??= { search: "", href: "http://web-platform.test/fetch/" };
 var hyloData = ${JSON.stringify(data)};
 var hyloFetch = globalThis.fetch;
 globalThis.fetch = (address, init) => {
