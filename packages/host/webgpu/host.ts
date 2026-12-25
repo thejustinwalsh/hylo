@@ -12,6 +12,7 @@ import { configureNativeLibraries, platform as native } from "./host-paths.ts";
 import { Gamepads } from "./gamepads.ts";
 import { NativeWindow, type Metrics } from "./native-window.ts";
 import { ProgressEvent } from "./progress-event.ts";
+import { installObjectRelease } from "./release-objects.ts";
 import { SurfaceContext } from "./surface-context.ts";
 
 // The application host owns SDL, the WebGPU instance, the compatible adapter,
@@ -43,6 +44,7 @@ export function createHost(
   let shown = !options.offscreen && !options.hidden;
   try {
     window = new NativeWindow(gpu.instance, options);
+    installObjectRelease();
     adapter = new globals.GPUAdapter(window.requestAdapter(), gpu);
     // Both requests pass through the surface-compatible native adapter.
     const compatible = adapter;

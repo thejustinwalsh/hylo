@@ -4,6 +4,7 @@
 import { availableParallelism, openLibrary, type Pointer } from "../runtime/bun.ts";
 import { globals } from "./binding.ts";
 import { windowLibrary } from "./host-paths.ts";
+import { releaseWhenUnused } from "./release-objects.ts";
 import { wgpuInternals } from "./wgpu-internals.ts";
 import { pipelineSymbols } from "./window-symbols.ts";
 
@@ -76,7 +77,7 @@ export function installAsyncPipelines(): void {
             : globals.GPURenderPipeline) as unknown as Constructor;
           const result = native.hylo_pipeline_take(pointer) as Pointer | null;
           const pipeline = result ? new Class(result, label) : undefined;
-          if (pipeline && !message) return resolve(pipeline);
+          if (pipeline && !message) return resolve(releaseWhenUnused(pipeline));
           (pipeline as unknown as { release(): void } | undefined)?.release();
           reject(
             new GPUPipelineError(message || "The pipeline could not be made", {
