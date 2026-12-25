@@ -1,11 +1,8 @@
 // Prints Chrome's RGBA for each document read as a JSON array from stdin.
-import { createRequire } from "node:module";
+import { openChrome } from "./chrome.mjs";
 import { size } from "./css-cases.mjs";
-const { chromium } = createRequire(import.meta.url)("playwright-core");
 const documents = JSON.parse(await new Response(process.stdin).text());
-const browser = await chromium.launch(
-  process.env.HYLO_CHROME ? { executablePath: process.env.HYLO_CHROME } : { channel: "chrome" },
-);
+const browser = await openChrome("compare Blitz with it");
 const page = await browser.newPage({ viewport: size, colorScheme: "dark" });
 const out = [];
 for (const html of documents) {

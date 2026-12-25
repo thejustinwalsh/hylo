@@ -3,8 +3,7 @@
 // warning in css-gaps.ts, or be there as harmless. It reads the sources in `vendor`.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { harmless } from "../../bundler/src/css-gaps.ts";
-import { cssGaps } from "../../bundler/src/gaps.ts";
+import { cssGaps, harmless } from "../../bundler/src/css-gaps.ts";
 import { standardDeclaration } from "../dom-composition/names.mjs";
 import { transformNativeCss } from "../dom-composition/native-css.mjs";
 // @ts-expect-error plain JavaScript

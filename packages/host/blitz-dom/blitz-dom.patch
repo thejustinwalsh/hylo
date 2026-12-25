@@ -1,4 +1,4 @@
-diff -ruN -x .cargo-ok -x *.orig -x target a/assets/default.css b/assets/default.css
+diff -ruN -x .cargo-ok -x *.orig a/assets/default.css b/assets/default.css
 --- a/assets/default.css
 +++ b/assets/default.css
 @@ -69,27 +69,34 @@
@@ -66,7 +66,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/assets/default.css b/assets/default
  }
  
  button,
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/document.rs b/src/document.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
 --- a/src/document.rs
 +++ b/src/document.rs
 @@ -64,6 +64,7 @@
@@ -276,7 +276,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/document.rs b/src/document.rs
      }
  
      /// Check if there is an active (non-empty) text selection
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/events/mod.rs b/src/events/mod.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/events/mod.rs b/src/events/mod.rs
 --- a/src/events/mod.rs
 +++ b/src/events/mod.rs
 @@ -174,7 +174,7 @@
@@ -305,7 +305,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/events/mod.rs b/src/events/mod.
              handle_pointerdown(doc, target_node_id, event, timestamp);
          }
          DomEventData::MouseDown(_) => {
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/events/pointer.rs b/src/events/pointer.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/events/pointer.rs b/src/events/pointer.rs
 --- a/src/events/pointer.rs
 +++ b/src/events/pointer.rs
 @@ -237,17 +237,9 @@
@@ -469,7 +469,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/events/pointer.rs b/src/events/
                  }
                  _ => {}
              }
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/events/queue.rs b/src/events/queue.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/events/queue.rs b/src/events/queue.rs
 --- a/src/events/queue.rs
 +++ b/src/events/queue.rs
 @@ -15,18 +15,20 @@
@@ -502,7 +502,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/events/queue.rs b/src/events/qu
          }
  
          if self.events.len() >= MAX_PENDING_EVENTS {
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/form.rs b/src/form.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/form.rs b/src/form.rs
 --- a/src/form.rs
 +++ b/src/form.rs
 @@ -16,7 +16,7 @@
@@ -571,7 +571,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/form.rs b/src/form.rs
      }
  
      /// Construct the form data entry list for `form_id`.
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/construct.rs b/src/layout/construct.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/layout/construct.rs b/src/layout/construct.rs
 --- a/src/layout/construct.rs
 +++ b/src/layout/construct.rs
 @@ -8,9 +8,11 @@
@@ -912,7 +912,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/construct.rs b/src/layou
  }
  
  fn create_checkbox_input(doc: &mut BaseDocument, input_element_id: NodeId) {
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/counters.rs b/src/layout/counters.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/layout/counters.rs b/src/layout/counters.rs
 --- a/src/layout/counters.rs
 +++ b/src/layout/counters.rs
 @@ -0,0 +1,338 @@
@@ -1254,7 +1254,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/counters.rs b/src/layout
 +        *find(counters, &pair.name.0, owner) = pair.value;
 +    }
 +}
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/damage.rs b/src/layout/damage.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/layout/damage.rs b/src/layout/damage.rs
 --- a/src/layout/damage.rs
 +++ b/src/layout/damage.rs
 @@ -521,7 +521,7 @@
@@ -1266,7 +1266,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/damage.rs b/src/layout/d
                  }
                  node.insert_damage(ONLY_RELAYOUT);
              }
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/build.rs b/src/layout/inline/build.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/layout/inline/build.rs b/src/layout/inline/build.rs
 --- a/src/layout/inline/build.rs
 +++ b/src/layout/inline/build.rs
 @@ -85,8 +85,20 @@
@@ -1291,7 +1291,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/build.rs b/src/la
                      CaseTransform::NONE,
                  );
                  builder.push_generated_text(marker_id, &format!("{char} "));
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/layout.rs b/src/layout/inline/layout.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/layout/inline/layout.rs b/src/layout/inline/layout.rs
 --- a/src/layout/inline/layout.rs
 +++ b/src/layout/inline/layout.rs
 @@ -593,6 +593,8 @@
@@ -1345,7 +1345,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/layout.rs b/src/l
                  } + padding.sum_axes();
                  let mut rect = taffy::Rect {
                      left: 0.0,
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/list.rs b/src/layout/list.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/layout/list.rs b/src/layout/list.rs
 --- a/src/layout/list.rs
 +++ b/src/layout/list.rs
 @@ -131,24 +131,16 @@
@@ -1400,7 +1400,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/list.rs b/src/layout/lis
  }
  
  #[cfg(test)]
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/mod.rs b/src/layout/mod.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/layout/mod.rs b/src/layout/mod.rs
 --- a/src/layout/mod.rs
 +++ b/src/layout/mod.rs
 @@ -29,6 +29,7 @@
@@ -1433,7 +1433,64 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/mod.rs b/src/layout/mod.
                                  &mut doc.font_ctx.lock().unwrap(),
                                  &mut doc.layout_ctx,
                              );
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/mutator.rs b/src/mutator.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/layout/writing_mode.rs b/src/layout/writing_mode.rs
+--- a/src/layout/writing_mode.rs
++++ b/src/layout/writing_mode.rs
+@@ -243,9 +243,7 @@
+         scale: f32,
+     ) {
+         let node = &self.doc.nodes[dom_node_id(node_id)];
+-        let overflow = node.layout_style().overflow();
+-        let is_scroll_container =
+-            overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
++        let is_scroll_container = is_scroll_container(node);
+         let unrounded = physical_layout(
+             self.get_unrounded_layout(node_id),
+             placer_wm,
+@@ -437,6 +435,14 @@
+ 
+ /// `logical`, written by a placing algorithm running in `placer_wm` within a box of physical size
+ /// `placer_size`, in physical coordinates.
++/// A child of a hidden element can still be in the layout tree, and has no computed style.
++fn is_scroll_container(node: &Node) -> bool {
++    node.primary_styles().is_some() && {
++        let overflow = node.layout_style().overflow();
++        overflow.x.is_scroll_container() || overflow.y.is_scroll_container()
++    }
++}
++
+ fn physical_layout(
+     logical: Layout,
+     placer_wm: WritingMode,
+@@ -508,12 +514,11 @@
+         let root_id = self.try_root_element().map(|root| root.id);
+         let node = &self.nodes[node_id];
+         let (mut pos, placer_wm, placer_size) = self.placer_geometry(node, node_id, root_id);
+-        let overflow = node.layout_style().overflow();
+         let layout = physical_layout(
+             *node.unrounded_layout(),
+             placer_wm,
+             placer_size,
+-            overflow.x.is_scroll_container() || overflow.y.is_scroll_container(),
++            is_scroll_container(node),
+         );
+         pos.x += layout.location.x - node.scroll_offset().x as f32;
+         pos.y += layout.location.y - node.scroll_offset().y as f32;
+@@ -543,12 +548,11 @@
+         let (mut pos, grand_wm, grand_size) = self.placer_geometry(placer, placer_id, root_id);
+         let logical = placer.unrounded_layout();
+         let (location, size) = if grand_wm.is_vertical() {
+-            let overflow = placer.layout_style().overflow();
+             let physical = physical_layout(
+                 *logical,
+                 grand_wm,
+                 grand_size,
+-                overflow.x.is_scroll_container() || overflow.y.is_scroll_container(),
++                is_scroll_container(placer),
+             );
+             (physical.location, physical.size)
+         } else {
+diff -ruN -x .cargo-ok -x *.orig a/src/mutator.rs b/src/mutator.rs
 --- a/src/mutator.rs
 +++ b/src/mutator.rs
 @@ -383,6 +383,11 @@
@@ -1500,7 +1557,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/mutator.rs b/src/mutator.rs
              self.append_children(target_id, &[button_id, label_id]);
              self.append_children(label_id, &[text_id]);
              self.append_children(button_id, &[button_text_id]);
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/custom_widget.rs b/src/node/custom_widget.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/node/custom_widget.rs b/src/node/custom_widget.rs
 --- a/src/node/custom_widget.rs
 +++ b/src/node/custom_widget.rs
 @@ -107,6 +107,14 @@
@@ -1518,7 +1575,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/custom_widget.rs b/src/nod
      /// Handle input events (mouse, keyboard, etc)
      ///
      /// A drag over the widget is refused unless the widget sets the `dropEffect` of the
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/element.rs b/src/node/element.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/node/element.rs b/src/node/element.rs
 --- a/src/node/element.rs
 +++ b/src/node/element.rs
 @@ -149,6 +149,8 @@
@@ -1579,7 +1636,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/element.rs b/src/node/elem
 +    });
 +    declarations.collect::<Vec<_>>().join(";").into()
  }
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/node.rs b/src/node/node.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
 --- a/src/node/node.rs
 +++ b/src/node/node.rs
 @@ -4,7 +4,8 @@
@@ -2013,7 +2070,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/node.rs b/src/node/node.rs
                          union(&mut line_rect, x0, y0, x1, y1);
                      }
                      PositionedLayoutItem::InlineBox(inline_box) => {
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/serialize.rs b/src/node/serialize.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/node/serialize.rs b/src/node/serialize.rs
 --- a/src/node/serialize.rs
 +++ b/src/node/serialize.rs
 @@ -169,9 +169,137 @@
@@ -2230,7 +2287,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/serialize.rs b/src/node/se
                  }
                  if !has_children {
                      writer.push_str(" /");
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/text.rs b/src/node/text.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/node/text.rs b/src/node/text.rs
 --- a/src/node/text.rs
 +++ b/src/node/text.rs
 @@ -34,6 +34,8 @@
@@ -2285,7 +2342,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/text.rs b/src/node/text.rs
      }
  
      /// Returns the CSS-pixel offset that centers a single line in the content box.
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/resolve.rs b/src/resolve.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/resolve.rs b/src/resolve.rs
 --- a/src/resolve.rs
 +++ b/src/resolve.rs
 @@ -5,6 +5,7 @@
@@ -2383,7 +2440,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/resolve.rs b/src/resolve.rs
      }
  
      fn resolve_transforms(&mut self, node_id: NodeId, resolve_all: bool) -> Rect {
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/dom.rs b/src/stylo/dom.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/stylo/dom.rs b/src/stylo/dom.rs
 --- a/src/stylo/dom.rs
 +++ b/src/stylo/dom.rs
 @@ -291,7 +291,9 @@
@@ -2419,7 +2476,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/dom.rs b/src/stylo/dom.rs
      }
  
      fn each_custom_state<F>(&self, _callback: F)
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/prefs.rs b/src/stylo/prefs.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/stylo/prefs.rs b/src/stylo/prefs.rs
 --- a/src/stylo/prefs.rs
 +++ b/src/stylo/prefs.rs
 @@ -31,6 +31,7 @@
@@ -2430,7 +2487,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/prefs.rs b/src/stylo/pref
          style_config::set_pref!("layout.css.masking.enabled", true);
          style_config::set_pref!("layout.css.math-properties.enabled", true);
          style_config::set_pref!("layout.css.motion-path.enabled", true);
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/traversal.rs b/src/stylo/traversal.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/stylo/traversal.rs b/src/stylo/traversal.rs
 --- a/src/stylo/traversal.rs
 +++ b/src/stylo/traversal.rs
 @@ -74,6 +74,7 @@
@@ -2483,7 +2540,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/traversal.rs b/src/stylo/
              }
  
              if !data.damage.is_empty() {
-diff -ruN -x .cargo-ok -x *.orig -x target a/src/traversal.rs b/src/traversal.rs
+diff -ruN -x .cargo-ok -x *.orig a/src/traversal.rs b/src/traversal.rs
 --- a/src/traversal.rs
 +++ b/src/traversal.rs
 @@ -107,16 +107,17 @@

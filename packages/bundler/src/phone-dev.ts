@@ -325,7 +325,7 @@ export async function openPhoneApp(options: PhoneDevOptions): Promise<DevApp> {
           });
           const bytes = new Uint8Array(await response.arrayBuffer());
           // fetch has unpacked the body.
-          const kept = [...response.headers].filter(
+          const kept = [...(response.headers as unknown as Iterable<[string, string]>)].filter(
             ([name]) => name !== "content-encoding" && name !== "content-length",
           );
           return [{ status: response.status, headers: kept }, bytes];

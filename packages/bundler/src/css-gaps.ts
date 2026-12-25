@@ -2,11 +2,46 @@
 // packages/host/blitz-dom/blitz-support.ts checks that everything that Chrome knows and
 // the style engine does not is here, is translated, or is left out with a reason.
 
+import postcss from "postcss";
+
+export interface Gap {
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+  /** What the game uses, such as `border-image`. */
+  readonly feature: string;
+  /** What happens in the app, and what to use instead. */
+  readonly advice: string;
+}
+
+/** Where a piece of code starts in its file. */
+export interface Place {
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+}
+
+type Report = (line: number, column: number, feature: string, advice: string) => void;
+
+/** Collects gaps of a piece of code, whose lines and columns start at 1. */
+export const reporter =
+  ({ file, line, column }: Place, gaps: Gap[]): Report =>
+  (atLine, atColumn, feature, advice) =>
+    void gaps.push({
+      file,
+      line: line + atLine - 1,
+      column: atLine === 1 ? column + atColumn - 1 : atColumn,
+      feature,
+      advice,
+    });
+
+export const replaced = "The element shows its own content. Use an img element, or ::before.";
+
 /** Property, value, feature and advice. */
 export type CssGap = readonly [RegExp, RegExp, string, string];
 const any = /^(?!none$|auto$|normal$|initial$|unset$|0(px)?$)/;
 
-export const declarations: readonly CssGap[] = [
+const declarations: readonly CssGap[] = [
   [
     /^grid-template(-columns|-rows)?$|^grid$/,
     /\bsubgrid\b/,
@@ -237,7 +272,7 @@ export const declarations: readonly CssGap[] = [
   ],
 ];
 
-export const pseudoElements: Record<string, string> = {
+const pseudoElements: Record<string, string> = {
   "first-letter": "The first letter looks like the rest. Wrap it in a span.",
   "first-line": "The first line looks like the rest. Wrap it in a span.",
   marker: "The marker keeps the color of the text. Draw it with ::before.",
@@ -250,7 +285,7 @@ export const pseudoElements: Record<string, string> = {
 };
 
 /** At-rules, by name. */
-export const atRules: Record<string, readonly [string, string]> = {
+const atRules: Record<string, readonly [string, string]> = {
   "counter-style": ["@counter-style", "The list has numbers. Draw the marks with ::before."],
   "font-feature-values": ["@font-feature-values", "Use font-feature-settings."],
   "font-palette-values": ["colors of a font", "The font keeps its own colors. Use an image."],
@@ -290,3 +325,41 @@ export const harmless: readonly (readonly [RegExp, string])[] = [
   ],
   [/^-webkit-line-clamp$/, "The translation gives it the standard name."],
 ];
+
+/** Gaps of a style sheet. One that cannot be parsed, such as Sass with its own syntax, has none. */
+export function cssGaps(css: string, place: Place | string): Gap[] {
+  const gaps: Gap[] = [];
+  const report = reporter(
+    typeof place === "string" ? { file: place, line: 1, column: 1 } : place,
+    gaps,
+  );
+  let root: postcss.Root;
+  try {
+    root = postcss.parse(css);
+  } catch {
+    return [];
+  }
+  root.walk((node) => {
+    const { line, column } = node.source!.start!;
+    if (node.type === "decl") {
+      const name = node.prop.toLowerCase();
+      for (const [property, value, feature, advice] of declarations)
+        if (property.test(name) && value.test(node.value)) report(line, column, feature, advice);
+      const { selector = "" } = node.parent as Partial<postcss.Rule>;
+      if (name === "content" && /\burl\(/.test(node.value) && !/:(before|after)\b/i.test(selector))
+        report(line, column, "an image in content", replaced);
+    } else if (node.type === "rule") {
+      for (const [, name] of node.selector.matchAll(/::?([a-z-]+)/gi)) {
+        const part = /^view-transition-/i.test(name!) ? "view-transition" : name!.toLowerCase();
+        if (Object.hasOwn(pseudoElements, part))
+          report(line, column, "::" + part, pseudoElements[part]!);
+      }
+    } else if (node.type === "atrule") {
+      const name = node.name.toLowerCase();
+      if (Object.hasOwn(atRules, name)) report(line, column, ...atRules[name]!);
+      if (name === "container" && /scroll-state\(/.test(node.params))
+        report(line, column, "scroll-state queries", "Their rules never apply.");
+    }
+  });
+  return gaps;
+}

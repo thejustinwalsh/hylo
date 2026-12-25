@@ -20,6 +20,14 @@ Options: `--offscreen` composes frames without presenting them, `--play=script.t
 
 `css-support.ts` compares Blitz with Chrome for each CSS feature in `css-cases.mjs`. [native-css.mjs](../dom-composition/native-css.mjs) rewrites the CSS that differs. `dom-support.ts` runs the scripts in `dom-cases.mjs` in both and fails if a result differs. `input-support.ts` clicks and presses the same keys in both, and compares the events and the values of `input-cases.mjs`. `window-support.ts` sends mouse events and a virtual gamepad through a hidden window. `canvas-support.mjs` runs pages with a WebGPU canvas and compares the window with Chrome. `mutation-support.ts` changes a page in random order, with focus, clicks and keys before the next layout, and prints the shortest steps that break the document. It also checks that garbage collection takes no node that a script can reach. `audio-support.ts` plays the sounds of `audio-cases.mjs` in both, without a sound device in the app. Run them with `./run.sh` and `--compare-css`, `--compare-dom`, `--compare-input`, `--compare-audio`, `--compare-canvas`, `--check-window` or `--check-mutations`.
 
+`suite.ts` runs all of these but the canvas pages against the library that apps ship, where Blitz paints on the GPU device of wgpu-native. CI runs it on macOS, Linux and Windows with the packed platform package:
+
+```bash
+bun packages/host/blitz-dom/suite.ts packages/bundler/platforms/darwin-arm64/lib
+```
+
+`--check-api` finds what is not connected. It reads the features, settings, events, callbacks and methods in the sources of Blitz, and every property, keyword, selector, unit and at-rule that Chrome knows. Each must be used, be translated by [names.mjs](../dom-composition/names.mjs), have a warning in [css-gaps.ts](../../bundler/src/css-gaps.ts), or have a reason in `blitz-api.mjs`.
+
 `<audio>` and `new Audio()` decode a whole file into memory and play it through Web Audio. They read MP3, WAV, FLAC, AAC, Vorbis and MP4 files with the index first. They do not read Opus.
 
 Blitz handles the input: it finds the target of a click or a key, types, selects, moves the focus and submits forms. `src/events.rs` passes the input to it and calls the page's listeners.

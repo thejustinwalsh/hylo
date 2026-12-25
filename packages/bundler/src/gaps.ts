@@ -6,80 +6,11 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import postcss from "postcss";
 import ts from "typescript";
-import { atRules, declarations, pseudoElements } from "./css-gaps.ts";
+import { cssGaps, type Gap, type Place, replaced, reporter } from "./css-gaps.ts";
 import { soundGaps } from "./sounds.ts";
 import { missingApis, missingMethods } from "./missing-apis.ts";
+export { cssGaps, type Gap } from "./css-gaps.ts";
 
-export interface Gap {
-  readonly file: string;
-  readonly line: number;
-  readonly column: number;
-  /** What the game uses, such as `border-image`. */
-  readonly feature: string;
-  /** What happens in the app, and what to use instead. */
-  readonly advice: string;
-}
-
-/** Where a piece of code starts in its file. */
-interface Place {
-  readonly file: string;
-  readonly line: number;
-  readonly column: number;
-}
-
-type Report = (line: number, column: number, feature: string, advice: string) => void;
-
-/** Collects gaps of a piece of code, whose lines and columns start at 1. */
-const reporter =
-  ({ file, line, column }: Place, gaps: Gap[]): Report =>
-  (atLine, atColumn, feature, advice) =>
-    void gaps.push({
-      file,
-      line: line + atLine - 1,
-      column: atLine === 1 ? column + atColumn - 1 : atColumn,
-      feature,
-      advice,
-    });
-
-/** Gaps of a style sheet. One that cannot be parsed, such as Sass with its own syntax, has none. */
-export function cssGaps(css: string, place: Place | string): Gap[] {
-  const gaps: Gap[] = [];
-  const report = reporter(
-    typeof place === "string" ? { file: place, line: 1, column: 1 } : place,
-    gaps,
-  );
-  let root: postcss.Root;
-  try {
-    root = postcss.parse(css);
-  } catch {
-    return [];
-  }
-  root.walk((node) => {
-    const { line, column } = node.source!.start!;
-    if (node.type === "decl") {
-      const name = node.prop.toLowerCase();
-      for (const [property, value, feature, advice] of declarations)
-        if (property.test(name) && value.test(node.value)) report(line, column, feature, advice);
-      const { selector = "" } = node.parent as Partial<postcss.Rule>;
-      if (name === "content" && /\burl\(/.test(node.value) && !/:(before|after)\b/i.test(selector))
-        report(line, column, "an image in content", replaced);
-    } else if (node.type === "rule") {
-      for (const [, name] of node.selector.matchAll(/::?([a-z-]+)/gi)) {
-        const part = /^view-transition-/i.test(name!) ? "view-transition" : name!.toLowerCase();
-        if (Object.hasOwn(pseudoElements, part))
-          report(line, column, "::" + part, pseudoElements[part]!);
-      }
-    } else if (node.type === "atrule") {
-      const name = node.name.toLowerCase();
-      if (Object.hasOwn(atRules, name)) report(line, column, ...atRules[name]!);
-      if (name === "container" && /scroll-state\(/.test(node.params))
-        report(line, column, "scroll-state queries", "Their rules never apply.");
-    }
-  });
-  return gaps;
-}
-
-const replaced = "The element shows its own content. Use an img element, or ::before.";
 const notDrawn = "The app does not draw it.";
 const elements: Record<string, string> = {
   video: notDrawn + " Use an image, or draw the scene in the canvas.",
