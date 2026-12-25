@@ -1,7 +1,8 @@
 #!/bin/sh
 # game.sh <folder of a built Vite page>: makes the scripts that run the page
 # in .reports/hermes-apis or HYLO_OUT. play.js runs it as an app on a phone, with touches, the
-# safe area, and sound on a silent sink, or on the device with HYLO_SOUND=device.
+# safe area, and sound on a silent sink, or on the device with HYLO_SOUND=device,
+# or on it without being heard with HYLO_SOUND=muted.
 # The others have no audio. game.bun.js and
 # game.js draw the same frames. game{.bun,}-window.js and game{.bun,}-offscreen.js
 # use the real clock and measure it, and game{.bun,}-fixed.js measures the same 900 frames. Bake the page's canvases first with

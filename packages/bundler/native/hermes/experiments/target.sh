@@ -53,7 +53,7 @@ target() {
 unit() {
   name=$1 source=$2 into=$3
   shift 3
-  "$h/host/shermes" -w -O -Xes6-block-scoping -emit-c "-exported-unit=$name" "$@" "$source" -o "$into/$name.c"
+  "$h/host/shermes" -w -O -Xes6-block-scoping -emit-c "-exported-unit=$name" ${HYLO_SHERMES:-} "$@" "$source" -o "$into/$name.c"
 }
 
 # runner <output folder> <executable> <UNITS> <install function or ""> <objects...>

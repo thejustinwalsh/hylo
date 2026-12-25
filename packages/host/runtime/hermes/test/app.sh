@@ -2,7 +2,8 @@
 # app.sh macos|ios-sim|android <name> <script of bundle.ts>: links the script with the
 # host's window library, wgpu-native and SDL3 into .reports/hermes-apis/<target>/<name>.
 # dom-library.sh and audio-library.sh build the two Rust libraries.
-# On Android the program is lib<name>.so, for apk.sh.
+# On Android the program is lib<name>.so, for apk.sh. In the simulator it is one executable
+# with every library in it, for ios.sh.
 # HYLO_TEST_C is a C++ file that is linked too, and <file>.ts has its functions.
 # HYLO_TEST_LINK is what the linker gets for a library, and HYLO_TEST_TABLES the file with its functions.
 # HYLO_TEST_FLAGS are more flags for the C++ files, as -DHYLO_MEASURE, which also links
@@ -24,6 +25,7 @@ wgpu=${HYLO_WGPU_BUN:?the folder of wgpu-bun 29.1.0}
 target "$1"
 target_system "$1"
 "$root/packages/bundler/native/hermes/experiments/surface/libraries.sh" "$1"
+[ "$1" != ios-sim ] || "$here/test/sdl-static.sh" "$1"
 to="${HYLO_APPS:-$out}/$1"
 case "$to" in /*) ;; *) to="$root/$to" ;; esac
 gpu="$root/.reports/gpu/$1"
@@ -124,9 +126,16 @@ if [ "$1" = android ]; then
     "-Wl,--version-script=$to/exports" -landroid -lvulkan -lm -ldl -o "$to/lib$program.so"
   exit
 fi
-kit=UIKit sound="-framework AVFAudio"
-[ "$1" != macos ] || kit=AppKit sound=
-$cxx $objects "$library" ${HYLO_TEST_LINK:-} \
-  "$dom/libhylo_blitz_dom.dylib" "$dom/libhylo_audio.dylib" $webgpu \
-  $link -F"$gpu" -framework SDL3 -framework Metal -framework QuartzCore -framework CoreGraphics \
-  -framework $kit $sound -Wl,-rpath,@executable_path/Frameworks "-Wl,-rpath,$gpu" "-Wl,-rpath,$dom" -o "$to/$program"
+kits="Metal QuartzCore CoreGraphics"
+if [ "$1" = macos ]; then
+  libraries="$dom/libhylo_blitz_dom.dylib $dom/libhylo_audio.dylib -F$gpu -framework SDL3
+    -Wl,-rpath,$gpu -Wl,-rpath,$dom"
+  kits="$kits AppKit"
+else
+  libraries="$dom/libhylo_blitz_dom.a $dom/libhylo_audio.a $gpu/lib/libSDL3.a"
+  kits="$kits UIKit AVFAudio AVFoundation AudioToolbox CoreAudio CoreFoundation CoreText CoreHaptics
+    CoreMotion CoreVideo CoreMedia GameController OpenGLES IOSurface Security SystemConfiguration UniformTypeIdentifiers"
+fi
+frameworks=
+for each in $kits; do frameworks="$frameworks -framework $each"; done
+$cxx $objects "$library" ${HYLO_TEST_LINK:-} $libraries $webgpu $link $frameworks -liconv -o "$to/$program"

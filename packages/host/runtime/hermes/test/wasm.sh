@@ -1,8 +1,8 @@
 #!/bin/sh
-# wasm.sh macos|android <three.js folder>: WebAssembly in Hermes and in Bun.
+# wasm.sh macos|android|ios-sim <three.js folder>: WebAssembly in Hermes and in Bun.
 # wasm-api.ts has one of each thing between JavaScript and a module. wasm.ts runs three.js's
 # Draco and Basis decoders and the Rapier physics engine. The results must be the same.
-# For Android it only builds the program and its files. HYLO_WASM_LOG compares the output of
+# HYLO_SIMULATOR is the running simulator of ios-sim. For Android it only builds the program and its files. HYLO_WASM_LOG compares the output of
 # a phone in place of a run on this Mac, as api=<file> or libraries=<file>.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -39,9 +39,12 @@ run() { # name, script, where its modules are
   for each in bun hermes; do
     HYLO_FOR=$each "$bun" "$here/../bundle.ts" "$here/$script" "$out/$name.$each.part" \
       "three=$three" "@dimforge/rapier3d-compat=$rapier" >/dev/null
-    folder="file://$files"
-    [ "$each-$system" != hermes-android ] || folder=file:///android_asset
-    { echo "globalThis.testFiles = '$folder';"; cat "$out/$name.$each.part"; } >"$out/$name.$each.js"
+    folder="'file://$files'"
+    case $each-$system in
+      hermes-android) folder="'file:///android_asset'" ;;
+      hermes-ios-sim) folder="'file://' + hyloHermes.files()" ;;
+    esac
+    { echo "globalThis.testFiles = $folder;"; cat "$out/$name.$each.part"; } >"$out/$name.$each.js"
   done
   HYLO_WASM=$("$bun" "$here/../wasm-find.ts" "$out/found" "$@" 2>/dev/null)
   export HYLO_WASM
@@ -49,9 +52,16 @@ run() { # name, script, where its modules are
   case "${HYLO_WASM_LOG:-}" in "$name"=*) log=${HYLO_WASM_LOG#*=} ;; esac
   if [ -z "$log" ]; then
     "$here/app.sh" "$system" "wasm-$name" "$out/$name.hermes.js"
-    [ "$system" = macos ] || return 0
     log="$out/$name.hermes.txt"
-    HYLO_FILES="$files" "${HYLO_APPS:-$apis}/macos/wasm-$name" >"$log" 2>&1
+    case $system in
+      macos) HYLO_FILES="$files" "${HYLO_APPS:-$apis}/macos/wasm-$name" >"$log" 2>&1 ;;
+      ios-sim)
+        # An app prints nothing at its end, so the last line of Bun's output says it.
+        "$bun" "$out/$name.bun.js" >"$out/$name.bun.txt" 2>&1
+        last=$(tail -1 "$out/$name.bun.txt" | sed 's/ [0-9.]* [mn]s.*//; s/[][().*^$?+|{}\\]/./g')
+        HYLO_FILES_FROM="$files" "$here/ios.sh" "wasm-$name" "^$last|Uncaught" >"$log" ;;
+      *) return 0 ;;
+    esac
   fi
   "$bun" "$out/$name.bun.js" >"$out/$name.bun.txt" 2>&1
   for each in "$out/$name.bun.txt" "$log"; do grep -v " [mn]s\|^GC " "$each" >"$each.lines"; done
