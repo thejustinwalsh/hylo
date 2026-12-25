@@ -6,6 +6,9 @@
 # HYLO_TEST_C is a C++ file that is linked too, and <file>.ts has its functions.
 # HYLO_TEST_LINK is what the linker gets for a library, and HYLO_TEST_TABLES the file with its functions.
 # HYLO_TEST_FLAGS are more flags for the C++ files, as -DHYLO_MEASURE.
+# HERMES is another engine, of build-engine.sh, and HYLO_APPS the folder for its programs
+# in place of .reports/hermes-apis.
+# HYLO_WASM are WebAssembly files that become machine code in the program (apis/wasm.ts).
 # HYLO_FAST=1 compiles the script with the fast paths of experiments/lower.
 # With HYLO_BYTECODE=1 the program is bytecode in <name>.hbc, which builds fast.
 set -eu
@@ -18,7 +21,8 @@ wgpu=${HYLO_WGPU_BUN:?the folder of wgpu-bun 29.1.0}
 target "$1"
 target_system "$1"
 "$root/packages/bundler/native/hermes/experiments/surface/libraries.sh" "$1"
-to="$out/$1"
+to="${HYLO_APPS:-$out}/$1"
+case "$to" in /*) ;; *) to="$root/$to" ;; esac
 gpu="$root/.reports/gpu/$1"
 dom="$root/.reports/blitz/$1"
 program=$2
@@ -31,7 +35,7 @@ new="$to/externs-new"
 more=${HYLO_TEST_C:-}
 tables=${HYLO_TEST_TABLES:-${more:+"${more%.*}.ts"}}
 "$bun" "$here/print-externs.ts" "$wgpu" "$new" ${tables:+"$tables"}
-if ! cmp -s "$new/externs.js" "$to/externs.js" || [ ! -f "$to/externs.o" ]; then
+if ! cmp -s "$new/externs.js" "$to/externs.js" || [ ! "$to/externs.o" -nt "$library" ]; then
   cp "$new/externs.js" "$new/externs.h" "$to/"
   unit externs "$to/externs.js" "$to" -typed -strict
   $cc $flags -I"$to" -fno-strict-aliasing -c "$to/externs.c" -o "$to/externs.o"
@@ -74,6 +78,16 @@ if [ -n "$more" ]; then
   $cxx $flags -std=c++20 -c "$more" -o "$to/more.o"
   app="$app $to/more.o"
 fi
+for file in ${HYLO_WASM:-}; do
+  name=wasm_$("$bun" -e 'let h = 0xcbf29ce484222325n;
+    for (const b of require("fs").readFileSync(process.argv[1])) h = ((h ^ BigInt(b)) * 0x100000001b3n) & (2n ** 64n - 1n);
+    console.log(h.toString(16).padStart(16, "0"))' "$file")
+  if [ ! "$to/$name.o" -nt "$library" ]; then
+    "$h/host/shermes" -w -O -wasm -emit-c "-exported-unit=$name" "$file" -o "$to/$name.c"
+    $cc $flags -fno-strict-aliasing -c "$to/$name.c" -o "$to/$name.o"
+  fi
+  app="$app $to/$name.o"
+done
 objects="$to/$program-main.o $app $to/externs.o $to/image.o $to/wgpu-shim.o $to/window.o
   $to/surface.o $to/vm.o $to/native.o $to/system.o $to/ada.o"
 if [ "$1" = android ]; then

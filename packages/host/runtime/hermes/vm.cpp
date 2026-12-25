@@ -45,13 +45,23 @@ static CallResult<HermesValue> detach(void *, Runtime &runtime) {
 
 extern "C" void hylo_install_vm(void *vmRuntime) {
   Runtime &runtime = *static_cast<Runtime *>(vmRuntime);
-  GCScope scope(runtime);
+  struct : Locals {
+    PinnedValue<SymbolID> name;
+    PinnedValue<NativeFunction> function;
+  } lv;
+  LocalsRAII locals(runtime, &lv);
   auto add = [&](ASCIIRef text, NativeFunctionPtr call, unsigned parameters) {
-    auto name = runtime.getIdentifierTable().getSymbolHandle(runtime, text);
-    Handle<NativeFunction> function = NativeFunction::create(
+    lv.name = *runtime.getIdentifierTable().getSymbolID(runtime, text, ::hermes::hashString(text));
+#if __has_include(<hermes/VM/ComputedPropertyCache.h>)
+    lv.function = NativeFunction::create(runtime, nullptr, call, lv.name.get(), parameters);
+#else // The Hermes of September 2026 makes a handle here.
+    GCScope scope(runtime);
+    Handle<NativeFunction> made = NativeFunction::create(
         runtime, runtime.functionPrototype, Runtime::makeNullHandle<Environment>(), nullptr, call,
-        **name, parameters, Runtime::makeNullHandle<JSObject>());
-    (void)JSObject::putNamed_RJS(runtime.getGlobal(), runtime, **name, function);
+        lv.name.get(), parameters, Runtime::makeNullHandle<JSObject>());
+    lv.function = *made;
+#endif
+    (void)JSObject::putNamed_RJS(runtime.getGlobal(), runtime, lv.name.get(), lv.function);
   };
   add(createASCIIRef("hyloAddress"), address, 1);
   add(createASCIIRef("hyloDetach"), detach, 1);

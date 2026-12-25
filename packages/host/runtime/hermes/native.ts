@@ -21,6 +21,8 @@ export interface Native {
   formatNumber(value: number, leastDigits: number, mostDigits: number, grouping: boolean): string;
   address(bytes: ArrayBufferView | ArrayBuffer, offset?: number): number;
   detach(buffer: ArrayBuffer): void;
+  /** FNV-1a with 64 bits, as 16 digits. */
+  hash(address: number, length: number): string;
   read(kind: number, address: number): number | bigint;
   memory(address: number, length: number): ArrayBuffer;
   cstring(address: number): string;

@@ -67,7 +67,6 @@ const refusals: [string, () => unknown][] = [
   ["fetch of the network", () => fetch("https://example.com/")],
   ["new WebSocket", () => new WebSocket("ws://example.com/")],
   ["new Worker", () => new Worker("a.js")],
-  ["WebAssembly.instantiate", () => WebAssembly.instantiate(new Uint8Array())],
   ["new Intl.NumberFormat", () => new Intl.NumberFormat("en")],
   ["fetch outside the app", () => fetch("file:///etc/hosts")],
   ["fetch outside the app with escapes", () => fetch(files + "/..%2f..%2fbundle.ts")],

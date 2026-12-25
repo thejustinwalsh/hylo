@@ -1,13 +1,14 @@
 # Sourced by the experiments. `target macos|ios-sim|android` picks the compiler,
-# the flags and the libraries. $h is the fetched Hermes.
+# the flags and the libraries. $h is the fetched Hermes, or HERMES, which build-engine.sh made.
 root=$(cd "$(dirname "$0")/../../../../../.." && pwd)
 hermes_folder="$root/packages/bundler/native/hermes"
-h="$root/.reports/hermes"
+h="${HERMES:-$root/.reports/hermes}"
+case "$h" in /*) ;; *) h="$root/$h" ;; esac
 export TMPDIR="$root/.reports/tmp"
 mkdir -p "$TMPDIR"
 
 target() {
-  "$hermes_folder/toolchain.sh" "$1"
+  [ -n "${HERMES:-}" ] || "$hermes_folder/toolchain.sh" "$1"
   case "$1" in
     macos)
       cc="clang -mmacosx-version-min=15.0"
@@ -34,6 +35,7 @@ target() {
   include="$include -DHERMESVM_ALLOW_CONCURRENT_GC -DHERMESVM_ALLOW_INLINE_ASM
     -DHERMESVM_INDIRECT_THREADING -DHERMES_CHECK_NATIVE_STACK -DHERMES_USE_BOOST_CONTEXT=1
     -DHERMES_ENABLE_UNICODE_REGEXP_PROPERTY_ESCAPES -DSTATIC_HERMES"
+  [ ! -f "$h/defines" ] || include="$include $(cat "$h/defines")"
   cflags="-O2 -DNDEBUG -w -ffunction-sections -fdata-sections $include"
   library="$h/$1/libhermes.a"
 }

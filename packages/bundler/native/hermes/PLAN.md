@@ -103,11 +103,58 @@ The fast paths of question 2 are not in this build.
 
 - **Which frame:** number 30, the click on START, which shows new materials. The first match has the next one (45 to 145 ms, by run). three.js builds the node graph of each new material and writes its shader. That is 129 of 155 samples of frame 30. The GPU driver's part is 9 ms.
 - **Not the collector:** 160 collections in 12 seconds take 54 to 77 ms together, and the longest takes 1.9 ms. The heap is 25 MB. A first heap of 512 MB and an occupancy target of 0.1 changed neither the worst frame nor the slowest 1%, so the settings stay at Hermes' defaults.
-- **Fixed by us:** Static Hermes compiles a regular expression literal each time the code reaches it, and bytecode has it ready. That was 27% of the time to build a material. The fast paths now compile each literal once and copy it, with Hermes' own function for `new RegExp(other)`. A new material takes 12.0 ms instead of 15.6 (`test/materials.ts`), against 4.8 in Bun.
-- **What remains** is spread over three.js: property reads and writes that miss the cache, and small objects. A collection empties the property cache of the fast paths, and this work collects often. A cache that survives a collection is the next step. A game can also build its materials early with `renderer.compileAsync()`.
+- **Fixed by us, and now by Hermes:** the September version of Static Hermes compiles a regular expression literal each time the code reaches it, and bytecode has it ready. That was 27% of the time to build a material. The fast paths compiled each literal once and copied it, with Hermes' own function for `new RegExp(other)`. A new material takes 12.0 ms instead of 15.6 (`test/materials.ts`), against 4.8 in Bun.
+- **What remains** is spread over three.js: property reads and writes that miss the cache, and small objects. A game can also build its materials early with `renderer.compileAsync()`.
 - The fast paths are still an experiment, on with `HYLO_FAST=1` in `test/app.sh`.
 
 Hermes compiles closures in loops wrongly by default: each sees the last value of a `let` or a `const`. `-Xes6-block-scoping`, and `withES6BlockScoping` in the runtime's settings, correct it. Every build needs both. It costs nothing that I can measure: it changes 0.6% of the lines of C for these programs, and programs built with and without it, run in turn, differ by less than 3% in time. The numbers in this section and in question 2 are from builds with the flag, except the Android column above and the share of each operation. (**measured**)
+
+### Which Hermes
+
+**Use Meta's branch `static_h` of December 24, 2026, with the WebAssembly branch of Hermes' maintainer merged into it.** [source.sh](source.sh) makes that source from two pinned commits and [a patch](webassembly.patch), and [build-engine.sh](build-engine.sh) builds it. The tables above and in question 2 are from the older pin, a commit of September.
+
+The 900 frames of match-3d on macOS, in ms, five runs of each in turn (**measured**; every row has the same game state, texts and pixels):
+
+|                                       | All frames | Median | 95th | 99th | Worst |
+| ------------------------------------- | ---------- | ------ | ---- | ---- | ----- |
+| September, static                     | 3,973      | 3.39   | 6.84 | 19.1 | 124   |
+| September, bytecode                   | 5,202      | 4.85   | 9.11 | 16.8 | 124   |
+| September, bytecode with the JIT      | 3,749      | 3.55   | 6.64 | 12.4 | 97    |
+| December, static                      | 3,615      | 3.40   | 6.51 | 10.6 | 88    |
+| December, static with our fast paths  | 3,488      | 3.31   | 6.11 | 10.5 | 96    |
+| December, bytecode                    | 5,159      | 4.96   | 9.09 | 15.7 | 116   |
+| December, bytecode with the JIT       | 3,480      | 3.31   | 6.14 | 10.1 | 89    |
+| December, `-Od` bytecode              | 6,478      | 6.10   | 11.6 | 19.2 | 140   |
+| December, `-Od` bytecode with the JIT | 3,990      | 3.60   | 7.12 | 11.8 | 97    |
+| Bun 1.5 with its JIT                  | 2,199      | 2.07   | 3.96 | 6.0  | 63    |
+
+- **The new version removes most hitches, not the typical cost.** Static code has the same median, and its slowest 1% is almost halved. Hermes now puts compiled regular expressions into the generated C, so our own shortcut for them is gone.
+- **The first use of a material** takes 10.2 ms in static code instead of 15.7. Bytecode takes 13.9, the JIT 9.7 and Bun 5.0 (`test/materials.ts`, median of 300).
+- **The JIT is as fast as static code with the fast paths.** Its threshold here is 32 calls. An app for iOS cannot use it.
+- **The fast paths gain 3.5% now, and make a new material 9% slower** (11.1 ms). On the September version they gained 11%. Their cache now survives a garbage collection, and that did not bring the gain back.
+- **The WebAssembly branch costs no speed** (0.5% faster, which is noise). It adds 1.7 MB to a macOS program, because the app then has the compiler for modules that arrive at run time.
+- **Same behavior:** the web APIs (34 lines equal to Bun), 3,487 Web Platform Tests (3,243 pass; the one that no longer does passed by accident, because an engine without WebAssembly threw the error that a test for shared memory expects), and 20 of 20 DOM cases.
+
+| Version                  | Speed           | WebAssembly                                     | To use it                                                                                                                            |
+| ------------------------ | --------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| September pin            | Slower hitches  | No                                              | Prebuilt by deherm                                                                                                                   |
+| `static_h`, December     | The table above | No                                              | Our build                                                                                                                            |
+| `wasm-new` on `static_h` | The same        | Yes: an interpreter, a JIT and compiled C       | **Chosen.** 14 files conflicted and about 30 places needed the newer VM's classes and roots                                          |
+| `hermes-node`            | Not built       | The same code, and a cache for compiled modules | 137 commits of its own on a base from October, 517 behind. 124 files conflict, most of them with its own changes that Meta has taken |
+
+I did not build `hermes-node` itself: its speed work is already in `static_h`. Its runtime for Node's `fs`, `tls` and `crypto` needs Node-API, which is off here, and nothing from it was copied. The other branches for regular expressions and for life without ICU are in `static_h` too.
+
+**Moving an ArrayBuffer to another runtime.** Workers need a transfer without a copy. Every version above can do it: `jsi::ISerialization` has the structured clone with a transfer list. It exists only in a build with `JSI_UNSTABLE`, which ours has. [transfer.cpp](../../../host/runtime/hermes/test/transfer.cpp) moves a 64 MB buffer of JavaScript and one of native memory between two runtimes on two threads. Both keep their addresses, the sender's are detached, and the memory outlives the sender (**measured** on macOS with the chosen version; the others have the same code). No version has SharedArrayBuffer or Atomics.
+
+**`-Od`,** the compiler for development, skips the optimizer. (**measured** on macOS)
+
+|                                   | `-Od`  | `-O0`  | `-O`     |
+| --------------------------------- | ------ | ------ | -------- |
+| All of match-3d, 3.7 MB of script | 255 ms | 469 ms | 1,435 ms |
+| One changed module, 25 KB         | 6 ms   | 8 ms   | 13 ms    |
+
+- It works on one function at a time, and an async function or a generator goes through the normal compiler with all that is inside. A bundle inside one `async` function gains nothing (348 ms), so a development build must not wrap the program in one.
+- Its block scoping is right with `-Xes6-block-scoping`, and wrong without, as at the other levels. No level reports a use of a `let` before its declaration, unless the runtime's `EnableTDZ` is on.
 
 ### Size
 
@@ -245,7 +292,7 @@ The unknown uses could go through generated accessors ([boundary.flow](experimen
 
 **5. The prototype.** It starts from unmodified three.js, and the results have the same bits.
 
-- [fast.h](experiments/lower/fast.h) and [fast.cpp](experiments/lower/fast.cpp) replace nine operations in the C that shermes writes. No change to Hermes is needed.
+- [fast.h](experiments/lower/fast.h) and [fast.cpp](experiments/lower/fast.cpp) replace eight operations in the C that shermes writes. No change to Hermes is needed.
 - [kernels.mjs](experiments/lower/kernels.mjs) found 22 methods that it can turn into C, such as `Matrix4.compose` and `Vector3.applyMatrix4`. It refuses methods with branches, calls, loops or a value returned.
 
 | Best ms, macOS             | World matrices | `render()` |
@@ -268,16 +315,15 @@ Times in `render()` vary by a tenth between runs. The count of instructions does
 
 **6. Soundness.** No type is trusted. Each shortcut checks what it needs, and otherwise the normal code runs.
 
-| Shortcut         | It checks                                                                                                          |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Property read    | The hidden class, the parent, the name, the number of properties, no change in any prototype, no collection since  |
-| Property write   | The hidden class. Neither the old nor the new value is a pointer, so the collector needs no notice                 |
-| Array element    | An array, the index in range, the element exists. For a write: not frozen, and no pointers                         |
-| Call             | The callee is a compiled function                                                                                  |
-| RegExp literal   | The pattern and the flags. Each evaluation still makes a new object                                                |
-| Generated kernel | All of these, for every input and every place it writes, before the first write. Arrays that must differ do differ |
+| Shortcut         | It checks                                                                                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Property read    | The hidden class, which has the parent, and the name; no change in any prototype. Its cache is a weak root: a collection updates or drops each entry |
+| Property write   | The hidden class. Neither the old nor the new value is a pointer, so the collector needs no notice                                                   |
+| Array element    | An array, the index in range, the element exists. For a write: not frozen, and no pointers                                                           |
+| Call             | The callee is a compiled function                                                                                                                    |
+| Generated kernel | All of these, for every input and every place it writes, before the first write. Arrays that must differ do differ                                   |
 
-[soundness.js](experiments/lower/soundness.js) runs 11,484 cases: every kernel with wrong values, missing, frozen, read-only and extra properties, getters, aliases, changed prototypes, proxies, classes whose memory is used again, and copies of regular expressions. Bytecode, Static Hermes and the lowered program print the same results. Node prints others for some cases, in all three alike. As a check of the test, eight guards were removed one at a time. Seven removals change the results or crash. The eighth, the count for a dictionary among the prototypes, is a second check on something that Hermes already reports.
+[soundness.js](experiments/lower/soundness.js) runs 14,304 cases: every kernel with wrong values, missing, frozen, read-only and extra properties, getters, aliases, changed prototypes, proxies, classes whose memory is used again, objects that a collection moves, and values that a collection is marking. Bytecode, Static Hermes and the lowered program print the same results. Node differs in 31 of them, all about properties such as `-1` and `1.5` on typed arrays, which Hermes stores. As a check of the test, eight guards were removed one at a time. Seven removals change the results or crash. The eighth, the count for a dictionary among the prototypes, is a second check on something that Hermes already reports. On the December version, a cache that ignores collections crashes the test.
 
 Not proven: more than one runtime or thread, compressed pointers, and a debug build of Hermes. The header mirrors private layouts of one Hermes commit. It checks the array layout and the numbers of the cell kinds, and must be tested again with each update.
 
@@ -714,6 +760,7 @@ ffi/ios-sim.sh                  # B, in a simulator that it makes and deletes
 ffi/android.sh <emulator name>  # B, starts that emulator read-only
 three/run.sh --game             # C; without --game it skips the long compile
 typed/run.sh                    # types
+../source.sh <folder>; ../build-engine.sh <folder> <engine> macos   # then set HERMES=<engine>
 lower/run.sh <match-3d> frame   # static code: also sound, boundary, kinds and coverage
 lower/android.sh <match-3d> <emulator name>
 optimizer/variant.sh <match-3d> none game   # the optimizer: one variant, then measure.py
@@ -729,6 +776,7 @@ The tests of the Hermes preset use Bun 1.5 as the reference. `HYLO_BUN` names it
 cd packages/host/runtime/hermes/test
 ./run.sh macos                  # the web APIs, with the Web Platform Tests
 ./gpu.sh macos                  # calls to C, and a cube with wgpu-bun; ios-sim for the simulator
+./transfer.sh                   # ArrayBuffers between two runtimes on two threads
 ./dom-library.sh macos          # the library of the HTML layer; also ios-sim and android
 ./audio-library.sh macos        # the library of Web Audio, for the same targets
 ./dom.sh macos                  # the DOM cases in Chrome, Bun and Hermes

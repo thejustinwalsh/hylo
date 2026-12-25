@@ -2,12 +2,16 @@
 // inline cache cannot hold. Those are getters, prototypes beyond the first,
 // properties that do not exist, and places that see several classes of object.
 //
-// An entry is for one hidden class, one parent and one name. It stays true while
-//  - no object in the prototype chain changed its class or its parent. Hermes
-//    counts those changes in an epoch, for objects that are marked;
-//  - the collector has not run. It moves objects, and can reuse their memory.
-// Proxies, host objects and lazy objects are never cached: their class does not
-// describe them.
+// An entry is for one hidden class and one name. The class also knows the object's
+// parent, and whether it is a proxy, a host object or a lazy object, which are never
+// cached. An entry stays true while no object in the prototype chain changed its class
+// or its parent. Hermes counts those changes in an epoch, for objects that are marked.
+//
+// The entries hold cells weakly. Every collection tells which ones died or moved. An
+// entry goes when its class did, because its place depends on the class' address, and
+// an entry follows its holder. A name is a number that Hermes can use again when no
+// class and no compiled unit has it. So "no such property" is only cached for names
+// that a compiled unit keeps.
 //
 // An object with more than 64 properties has a class of its own, a dictionary,
 // which gains properties without a change of class. (three.js puts 3,400 methods
@@ -18,7 +22,6 @@
 #include <hermes/VM/Callable.h>
 #include <hermes/VM/JSArray.h>
 #include <hermes/VM/JSObject.h>
-#include <hermes/VM/JSRegExp.h>
 #include <hermes/VM/Operations.h>
 #include <hermes/VM/PropertyAccessor.h>
 #include <hermes/VM/StaticHUtils.h>
@@ -29,8 +32,6 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <deque>
-#include <unordered_map>
 
 using namespace hermes::vm;
 
@@ -55,9 +56,8 @@ namespace {
 enum class Kind : uint8_t { Own, Parent, Data, Getter, Undefined };
 
 struct Entry {
-  uint64_t stamp = 0;
-  const void *clazz = nullptr;
-  const void *parent = nullptr;
+  uint64_t epoch = 0; // 0 is empty. Hermes starts at 1.
+  const HiddenClass *clazz = nullptr;
   JSObject *holder = nullptr;
   const HiddenClass *dictionary = nullptr;
   uint32_t dictionaryCount = 0;
@@ -81,34 +81,46 @@ struct Cache {
 // One runtime on one thread. A product would keep this next to the runtime.
 Cache cache;
 
-inline uint64_t stamp(Runtime &runtime) {
-  return hylo_collections << 32 | runtime.getParentCacheEpoch();
-}
-
 /// Two entries side by side can hold a key.
-inline Entry *places(const void *clazz, const void *parent, uint32_t name) {
+inline Entry *places(const void *clazz, uint32_t name) {
   uint64_t bits = (reinterpret_cast<uintptr_t>(clazz) >> 3) * 0x9e3779b97f4a7c15u;
-  bits ^= (reinterpret_cast<uintptr_t>(parent) >> 3) * 0xc2b2ae3d27d4eb4fu;
   bits += name * 0x165667b19e3779f9u;
   return &cache.entries[bits >> 53 << 1];
 }
 static_assert(kSize == 2 << (64 - 53));
 
-/// Whether the object's class tells which properties it has.
-inline bool described(Runtime &runtime, JSObject *object) {
-  auto flags = object->getFlags();
-  return !flags.proxyObject && !flags.hostObject && !flags.lazyObject &&
-      !object->getClass(runtime)->isDictionaryNoCache();
+/// Follows a cell through a collection. Null if it died.
+template <typename T>
+T *follow(Runtime &runtime, WeakRootAcceptor &acceptor, T *cell) {
+  using Cell = std::remove_const_t<T>;
+  WeakRoot<Cell> root{const_cast<Cell *>(cell), runtime};
+  acceptor.acceptWeak(root);
+  return root.getNoBarrierUnsafe(runtime);
+}
+void collected(Runtime &runtime, WeakRootAcceptor &acceptor) {
+  uint64_t epoch = runtime.getFullParentCacheEpoch();
+  for (Entry &entry : cache.entries) {
+    if (!entry.epoch) continue;
+    bool stays = entry.epoch == epoch && follow(runtime, acceptor, entry.clazz) == entry.clazz;
+    if (stays && entry.holder) stays = (entry.holder = follow(runtime, acceptor, entry.holder));
+    if (stays && entry.dictionary) stays = (entry.dictionary = follow(runtime, acceptor, entry.dictionary));
+    if (!stays) entry = {};
+  }
 }
 
-/// Looks the property up, and fills an entry if the answer can be kept.
-bool fill(Runtime &runtime, Handle<JSObject> self, SymbolID name) {
+/// Whether the object's class tells which properties it has.
+inline bool described(Runtime &runtime, JSObject *object) {
+  auto flags = object->getClass(runtime)->getFlags();
+  return !flags.proxyObject && !flags.hostObject && !flags.lazyObject && !flags.dictionaryNoCacheMode;
+}
+
+/// Looks the property up, and fills an entry if the answer can be kept. `kept` says
+/// that the name is a compiled unit's.
+bool fill(Runtime &runtime, Handle<JSObject> self, SymbolID name, bool kept) {
 #ifdef HYLO_STATS
   {
-    Entry &old = *places(self->getClass(runtime), self->getParent(runtime), name.unsafeGetIndex());
-    COUNT(old.stamp >> 32 != hylo_collections ? "after a collection"
-        : old.stamp != stamp(runtime)          ? "epoch changed"
-                                               : "place taken");
+    Entry &old = *places(self->getClass(runtime), name.unsafeGetIndex());
+    COUNT(!old.epoch ? "place empty" : old.epoch != runtime.getFullParentCacheEpoch() ? "epoch changed" : "place taken");
     std::string text;
     llvh::SmallVector<char16_t, 32> chars;
     runtime.getIdentifierTable().getStringView(runtime, name).appendUTF16String(chars);
@@ -121,6 +133,7 @@ bool fill(Runtime &runtime, Handle<JSObject> self, SymbolID name) {
   if (!described(runtime, *self)) return false;
   NamedPropertyDescriptor desc;
   JSObject *holder = JSObject::getNamedDescriptorUnsafe(self, runtime, name, desc);
+  if (!holder && !kept) return false;
   if (holder && (desc.flags.proxyObject || desc.flags.hostObject)) return false;
   if (!described(runtime, *self)) return false;
   // Every object from the first parent to the holder must be described by its
@@ -135,24 +148,35 @@ bool fill(Runtime &runtime, Handle<JSObject> self, SymbolID name) {
       }
       if (object == holder) break;
     }
-    for (JSObject *object = self->getParent(runtime); object; object = object->getParent(runtime)) {
-      object->setCachedUsingEpoch();
-      if (object == holder) break;
+    struct : Locals { PinnedValue<JSObject> object, holder; } lv;
+    LocalsRAII locals{runtime, &lv};
+    lv.holder = holder;
+    for (lv.object = self->getParent(runtime); lv.object.get(); lv.object = lv.object->getParent(runtime)) {
+      JSObject::setCachedUsingEpoch(lv.object, runtime);
+      if (lv.object.get() == lv.holder.get()) break;
     }
+    holder = lv.holder.get();
+    // The marks can have given the dictionary a new class.
+    if (dictionary)
+      for (JSObject *object = self->getParent(runtime); object; object = object->getParent(runtime))
+        if (object->getClass(runtime)->isDictionary()) {
+          dictionary = object->getClass(runtime);
+          break;
+        }
   }
   const HiddenClass *clazz = self->getClass(runtime);
-  const void *parent = self->getParent(runtime);
-  Entry *pair = places(clazz, parent, name.unsafeGetIndex());
-  if (pair[0].stamp == stamp(runtime)) pair[1] = pair[0]; // The older one goes.
+  uint64_t epoch = runtime.getFullParentCacheEpoch();
+  Entry *pair = places(clazz, name.unsafeGetIndex());
+  if (pair[0].epoch == epoch) pair[1] = pair[0]; // The older one goes.
   Entry &entry = pair[0];
   // An own property is in the object at hand, not in the one that filled the entry.
   JSObject *other = holder == *self ? nullptr : holder;
-  entry = {stamp(runtime), clazz, parent, other, dictionary, dictionary ? dictionary->getNumProperties() : 0,
+  entry = {epoch, clazz, other, dictionary, dictionary ? dictionary->getNumProperties() : 0,
            clazz->getNumProperties(), name.unsafeGetIndex(), desc.slot, Kind::Undefined};
   if (holder)
     entry.kind = desc.flags.accessor ? Kind::Getter
         : holder == *self            ? Kind::Own
-        : holder == parent           ? Kind::Parent
+        : holder == self->getParent(runtime) ? Kind::Parent
                                      : Kind::Data;
   return true;
 }
@@ -165,8 +189,10 @@ SHLegacyValue call(Runtime &runtime, Callable *getter, const SHLegacyValue *rece
   }
   CallResult<PseudoHandle<>> result{ExecutionStatus::EXCEPTION};
   {
-    GCScopeMarkerRAII marker{runtime};
-    result = Callable::executeCall0(runtime.makeHandle(getter), runtime, Handle<>(toPHV(receiver)));
+    struct : Locals { PinnedValue<Callable> getter; } lv;
+    LocalsRAII locals{runtime, &lv};
+    lv.getter = getter;
+    result = Callable::executeCall0(lv.getter, runtime, Handle<>(toPHV(receiver)));
   }
   if (LLVM_UNLIKELY(result == ExecutionStatus::EXCEPTION)) _sh_throw_current(getSHRuntime(runtime));
   return result->getHermesValue();
@@ -178,11 +204,10 @@ inline bool find(
     SHLegacyValue &value) {
   auto *object = static_cast<JSObject *>(toPHV(source)->getObject());
   const HiddenClass *clazz = object->getClass(runtime);
-  const void *parent = object->getParent(runtime);
-  Entry *pair = places(clazz, parent, name);
-  if (pair->clazz != clazz || pair->name != name || pair->parent != parent) ++pair;
+  Entry *pair = places(clazz, name);
+  if (pair->clazz != clazz || pair->name != name) ++pair;
   Entry &entry = *pair;
-  if (entry.clazz != clazz || entry.name != name || entry.parent != parent || entry.stamp != stamp(runtime) ||
+  if (entry.clazz != clazz || entry.name != name || entry.epoch != runtime.getFullParentCacheEpoch() ||
       entry.count != clazz->getNumProperties())
     return false;
   if (entry.dictionary && entry.dictionary->getNumProperties() != entry.dictionaryCount) return false;
@@ -222,11 +247,7 @@ extern "C" SHLegacyValue hylo_get(
     Runtime &runtime = getRuntime(shr);
     SHLegacyValue value;
     if (LLVM_LIKELY(find(runtime, source, name, site, value))) return value;
-    bool filled;
-    {
-      GCScopeMarkerRAII marker{runtime};
-      filled = fill(runtime, Handle<JSObject>::vmcast(toPHV(source)), SymbolID::unsafeCreate(name));
-    }
+    bool filled = fill(runtime, Handle<JSObject>::vmcast(toPHV(source)), SymbolID::unsafeCreate(name), true);
     if (filled && find(runtime, source, name, site, value)) return value;
   }
   return _sh_ljs_get_by_id_rjs(shr, source, name, site);
@@ -242,11 +263,7 @@ extern "C" SHLegacyValue hylo_get_by_value(SHRuntime *shr, SHLegacyValue *source
       SHLegacyValue value;
       if (LLVM_LIKELY(find(runtime, source, name.unsafeGetIndex(), nullptr, value))) return value;
       if (!toArrayIndex(string)) {
-        bool filled;
-        {
-          GCScopeMarkerRAII marker{runtime};
-          filled = fill(runtime, Handle<JSObject>::vmcast(toPHV(source)), name);
-        }
+        bool filled = fill(runtime, Handle<JSObject>::vmcast(toPHV(source)), name, false);
         if (filled && find(runtime, source, name.unsafeGetIndex(), nullptr, value)) return value;
       }
     }
@@ -270,53 +287,33 @@ extern "C" void hylo_look(SHRuntime *shr, SHLegacyValue *source, SHSymbolID name
   site->collections = hylo_collections;
 }
 
-/// A regular expression literal. Hermes compiles its pattern each time the code
-/// reaches it. This compiles it once, into an object that no code sees, and Hermes'
-/// own constructor for a copy of a RegExp shares the result.
-static std::unordered_map<uint64_t, size_t> literals;
-static std::deque<PinnedHermesValue> compiled; // Its elements do not move.
-
-extern "C" SHLegacyValue hylo_regexp(SHRuntime *shr, SHSymbolID pattern, SHSymbolID flags) {
-  Runtime &runtime = getRuntime(shr);
-  uint64_t key = static_cast<uint64_t>(pattern) << 32 | flags;
-  auto found = literals.find(key);
-  if (found == literals.end()) {
-    // It throws when the pattern is wrong.
-    SHLegacyValue first = _sh_ljs_create_regexp(shr, pattern, flags);
-    compiled.emplace_back(*toPHV(&first));
-    found = literals.emplace(key, compiled.size() - 1).first;
-  }
-  auto made = [&]() -> CallResult<HermesValue> {
-    GCScopeMarkerRAII marker{runtime};
-    Handle<JSRegExp> copy = runtime.makeHandle(JSRegExp::create(runtime));
-    auto text = runtime.makeHandle(runtime.getStringPrimFromSymbolID(SymbolID::unsafeCreate(flags)));
-    if (JSRegExp::initialize(copy, runtime, Handle<JSRegExp>::vmcast(&compiled[found->second]), text) ==
-        ExecutionStatus::EXCEPTION)
-      return ExecutionStatus::EXCEPTION;
-    return copy.getHermesValue();
-  }();
-  if (LLVM_UNLIKELY(made == ExecutionStatus::EXCEPTION)) _sh_throw_current(shr);
-  return *made;
-}
-
 /// Checks the mirrored layouts and connects the cache to the collector.
 extern "C" void hylo_fast_install(void *vm) {
   Runtime &runtime = *static_cast<Runtime *>(vm);
   SHRuntime *shr = getSHRuntime(runtime);
   cache.runtime = &runtime;
-  runtime.addCustomRootsFunction([](GC *, RootAcceptor &acceptor) {
+  runtime.addCustomRootsFunction([](GC *, RootAcceptor &) {
     ++hylo_collections;
     COUNT("collections");
-    for (auto &expression : compiled) acceptor.accept(expression);
   });
+  runtime.addCustomWeakRootsFunction(
+      [](GC *, WeakRootAcceptor &acceptor) { collected(*cache.runtime, acceptor); });
 #ifdef HYLO_VALUES
-  GCScope scope{runtime};
-  auto array = runtime.ignoreAllocationFailure(JSArray::create(runtime, 3, 0));
-  Handle<JSArray> handle = runtime.makeHandle(std::move(array));
-  for (uint32_t i = 0; i < 3; i++)
-    JSArray::setElementAt(handle, runtime, i, runtime.makeHandle(HermesValue::encodeTrustedNumberValue(i + 0.5)));
+  ClassFlags indexLike, frozen;
+  indexLike.hasIndexLikeProperties = frozen.frozen = 1;
+  if (indexLike._flags != HYLO_INDEX_LIKE || frozen._flags != HYLO_FROZEN) {
+    fputs("fast.h has other class flags than this Hermes\n", stderr);
+    abort();
+  }
+  struct : Locals { PinnedValue<JSArray> array; PinnedValue<> element; } lv;
+  LocalsRAII locals{runtime, &lv};
+  lv.array = runtime.ignoreAllocationFailure(JSArray::create(runtime, 3, 0));
+  for (uint32_t i = 0; i < 3; i++) {
+    lv.element = HermesValue::encodeTrustedNumberValue(i + 0.5);
+    JSArray::setElementAt(lv.array, runtime, i, lv.element);
+  }
   for (uint32_t i = 0; i < 4; i++) {
-    SHLegacyValue *element = hylo_element(shr, handle.getHermesValue(), i);
+    SHLegacyValue *element = hylo_element(shr, lv.array.getHermesValue(), i);
     if (i < 3 ? !element || element->f64 != i + 0.5 : element != nullptr) {
       fputs("fast.h does not match this Hermes\n", stderr);
       abort();
