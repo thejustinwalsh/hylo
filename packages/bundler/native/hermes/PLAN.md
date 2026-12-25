@@ -830,6 +830,18 @@ About seven of the missed ticks are START.
 
 Before this, Android had 52 frames in a second. `gpu-queue.c` followed only the first device of the app. Since the splash page has a device, that was the wrong one, so each of the game's 200 writes in a frame went to wgpu by itself. The game's function took 11.4 ms in the emulator and 7.2 ms in the simulator. Now the file follows every device, and a measuring build prints `QUEUE` with the number of calls that were not combined: one in a run.
 
+**The desktop has the same cost.** Under Bun on macOS match-3d writes 170 small buffers and submits 15 times in a frame, each by itself. A trial library put `gpu-queue.c` in front of wgpu, and nothing else changed (**measured**, the 900 scripted frames without a window, five runs of each in turn, load average 6, the same pixels):
+
+|                                 | One by one | Combined |
+| ------------------------------- | ---------- | -------- |
+| Writes, in a frame              | 0.67 ms    | 0.13 ms  |
+| Submits, in a frame             | 0.32 ms    | 0.20 ms  |
+| The page's own function, median | 2.12 ms    | 1.72 ms  |
+| The same, 95th                  | 3.73 ms    | 2.83 ms  |
+| The whole program               | 5.52 s     | 5.26 s   |
+
+The combined commands go to the driver after the page's function, so the program as a whole gains 0.3 ms in a frame, not 0.4. The desktop does not use this. It is a proposal.
+
 **What the splash page costs.** (**measured** with match-3d and 54 recorded pipelines, shaders cold, load average 3 to 6)
 
 - **Memory: 198 MB on Android, against 180 without it.** It was 412. Android's allocator named the owner of the difference: 54 buffers of 4.7 MB in the emulator's own Vulkan driver, which keeps one for every thread that ever called it. `window.c` starts a thread for each pipeline. On phones [window-phone.c](../../../host/runtime/hermes/window-phone.c) now gives these jobs to a few threads that stay. The splash page's own device was freed all along. A phone's driver may never have had this cost.
