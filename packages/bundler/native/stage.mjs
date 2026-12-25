@@ -21,6 +21,7 @@ const repository = resolve(bundler, "../..");
 const entries = [
   "packages/bundler/src/compile.ts",
   "packages/bundler/src/script.ts",
+  "packages/bundler/src/text-key.ts",
   "packages/host/blitz-dom/page.ts",
   "packages/host/blitz-dom/run.ts",
   "packages/host/blitz-dom/dev.ts",

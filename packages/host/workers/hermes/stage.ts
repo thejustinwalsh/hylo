@@ -5,7 +5,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildPage } from "../../../bundler/src/build.ts";
-import { appScript, stageWorkers } from "../../../bundler/src/worker-stage.ts";
+import { stageWorkers, writeAddresses } from "../../../bundler/src/worker-stage.ts";
+import { webScript } from "../web-script.ts";
 
 const [game, out] = process.argv.slice(2) as [string, string];
 const page = join(out, "page");
@@ -19,15 +20,14 @@ const names = stageWorkers({
   target: "hermes",
   interpret: false,
 });
+writeAddresses(page);
 // Only what goes into the program: the page can also read a script as a file.
-const own = new Set([
+const own = [
   ...scripts,
   ...entries.map(({ file, type }) => (type === "classic" ? file + ".cjs" : file)),
-]);
-for (const name of own) {
-  const file = join(page, name);
-  writeFileSync(file, appScript(readFileSync(file, "utf8"), name.replace(/\.cjs$/, "")));
-}
+];
+for (const file of new Set(own))
+  writeFileSync(join(page, file), webScript(readFileSync(join(page, file), "utf8")));
 for (const file of dynamic)
   console.error(
     `warning: ${file} can start a worker from text or a run-time address. Hermes has only the ` +

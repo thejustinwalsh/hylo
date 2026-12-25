@@ -10,6 +10,7 @@
 #include "native-with-workers.cpp"
 #include "poll.h"
 #include <pthread.h>
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <map>
@@ -56,7 +57,7 @@ struct Thread {
   std::map<uint32_t, std::shared_ptr<Thread>> children;
   uint32_t next = 1;
   Runtime *runtime = nullptr;
-  volatile char ended = 0;
+  std::atomic<char> ended = 0;
   std::string module, data;
   uint32_t parentPort = 0;
 };
@@ -133,7 +134,9 @@ void run(Thread &thread) {
 }
 void *enter(void *argument) {
   self = *std::unique_ptr<std::shared_ptr<Thread>>(static_cast<std::shared_ptr<Thread> *>(argument));
-  hylo_worker_ended = &self->ended;
+  // The C of a static unit reads it as a plain byte.
+  static_assert(sizeof self->ended == 1 && std::atomic<char>::is_always_lock_free);
+  hylo_worker_ended = reinterpret_cast<const volatile char *>(&self->ended);
   pthread_setname_np(
 #ifdef __ANDROID__
       pthread_self(),
@@ -306,12 +309,6 @@ void installWorkers(Runtime &rt) {
     child = std::move(found->second);
     self->children.erase(found);
     end(*child);
-    return Value();
-  });
-  // The end of this worker, from inside. Its loop sees it after the current task.
-  add(rt, native, "exit", 0, [](Runtime &, const Value *, size_t) {
-    std::lock_guard guard(lock);
-    self->ended = 1;
     return Value();
   });
 #ifdef HYLO_MEASURE

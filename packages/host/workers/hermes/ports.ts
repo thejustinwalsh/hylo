@@ -23,10 +23,7 @@ export function deliverTo(target: EventTarget, handle: number): void {
     const ports = handles.map((each) => new MessagePort(secret, each));
     const data = open(value, ports);
     Object.freeze(ports);
-    const event = new MessageEvent("message", { data, ports }) as unknown as Event;
-    // The class takes undefined for a value that was left out, and has null for it.
-    if (data === undefined) Object.defineProperty(event, "data", { value: undefined });
-    target.dispatchEvent(event);
+    target.dispatchEvent(new MessageEvent("message", { data, ports }) as unknown as Event);
   });
 }
 

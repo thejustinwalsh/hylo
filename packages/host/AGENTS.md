@@ -4,6 +4,7 @@ The code that every Hylo app is compiled with. [packages/bundler](../bundler/AGE
 
 - [webgpu](webgpu/README.md) has the window library in C (SDL3 and a wgpu surface for Metal, Vulkan or D3D12), the WebGPU binding, input and audio.
 - [blitz-dom](blitz-dom/README.md) has the DOM library in Rust, the DOM interfaces over it, and the page runtime.
+- [workers](workers/DESIGN.md) has Web Workers, on Bun and on Hermes.
 - [dom-composition/native-css.mjs](dom-composition/native-css.mjs) rewrites CSS that Blitz cannot read.
 
 [webgpu/host-paths.ts](webgpu/host-paths.ts) decides where the libraries load from: beside the executable in an app, `HYLO_NATIVE_LIB` in a run from source that the bundler starts, or the folders that `setup.sh` and `cargo build` write in a checkout.
