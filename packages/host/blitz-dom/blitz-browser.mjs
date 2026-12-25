@@ -1,12 +1,9 @@
 // Prints, as JSON, what Chrome knows of CSS: its properties, their keywords, and which of the
 // conditions and at-rules it takes. The words to try come on the standard input.
-import { createRequire } from "node:module";
+import { openChrome } from "./chrome.mjs";
 import { text } from "node:stream/consumers";
 const { words, conditions, rules } = JSON.parse(await text(process.stdin));
-const { chromium } = createRequire(import.meta.url)("playwright-core");
-const browser = await chromium.launch(
-  process.env.HYLO_CHROME ? { executablePath: process.env.HYLO_CHROME } : { channel: "chrome" },
-);
+const browser = await openChrome("compare Blitz with it");
 const page = await browser.newPage();
 const known = await page.evaluate(
   ({ words, conditions, rules }) => {

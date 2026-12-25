@@ -128,18 +128,7 @@ jobs:
       - name: Install the packed package into an empty project and load it
         run: |
           project="$RUNNER_TEMP/smoke"
-          mkdir -p "$project"
-          tarball="$(ls "$GITHUB_WORKSPACE"/.reports/packages/*.tgz)"
-          if [[ "$RUNNER_OS" == Windows ]]; then tarball="$(cygpath -m "$tarball")"; fi
-          node -e '
-            const [tarball, key] = process.argv.slice(1);
-            const { name } = require("./packages/bundler/package.json");
-            const fs = require("node:fs");
-            fs.writeFileSync(process.env.RUNNER_TEMP + "/smoke/package.json", JSON.stringify({
-              name, private: true, optionalDependencies: { [name + "-" + key]: "file:" + tarball },
-            }));
-          ' "$tarball" "$KEY"
-          (cd "$project" && npm install --no-audit --no-fund && npm ls --all)
+          node packages/bundler/native/install-platform.mjs .reports/packages "$KEY" "$project"
           bun="$(ls "$project"/node_modules/@oven/bun-*/bin/bun* | head -1)"
           run=()
           if [[ "$RUNNER_OS" == Linux ]]; then run=(xvfb-run -a); fi
@@ -160,6 +149,73 @@ jobs:
         run: |
           node packages/bundler/native/linkage.mjs check "packages/bundler/platforms/$KEY/lib" \
             --key "$KEY" ${{ runner.os == 'Linux' && '--max-glibc 2.31' || '' }}
+
+  blitz:
+    # Everything of Blitz that the host connects, compared with Chrome, on the
+    # library that apps ship: styles, layout, input, scripts, sound and painting on
+    # the GPU device of wgpu-native. See packages/host/blitz-dom/suite.ts.
+    needs: package
+    name: Blitz on ${{ matrix.key }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { key: darwin-arm64, runner: macos-15 }
+          - { key: linux-x64, runner: ubuntu-24.04 }
+          - { key: linux-arm64, runner: ubuntu-24.04-arm }
+          - { key: win32-x64, runner: windows-2025 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      KEY: ${{ matrix.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.9.0
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.3.14
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: platform-${{ matrix.key }}
+          path: ${{ runner.temp }}/tarballs
+      - name: Install the packed package and the host's dependencies
+        run: |
+          bun run bootstrap
+          # The host's own package.json names the Bun of macOS.
+          npm ci --ignore-scripts --force --no-audit --no-fund --prefix packages/host/webgpu
+          node packages/bundler/native/install-platform.mjs "$RUNNER_TEMP/tarballs" "$KEY" "$RUNNER_TEMP/blitz"
+      - name: Install a software Vulkan driver, a display and a browser
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers xvfb
+          command -v google-chrome >/dev/null || node packages/bundler/node_modules/playwright-core/cli.js install --with-deps chromium
+      - name: Get the sources of Blitz for the wiring check
+        if: matrix.key == 'linux-x64'
+        run: |
+          bash packages/host/blitz-dom/patch-crates.sh
+          cargo fetch --locked --manifest-path packages/host/blitz-dom/Cargo.toml
+      - name: Run the suite
+        run: |
+          bun="$(ls "$RUNNER_TEMP"/blitz/node_modules/@oven/bun-*/bin/bun* | head -1)"
+          run=()
+          if [[ "$RUNNER_OS" == Linux ]]; then run=(xvfb-run -a); fi
+          HYLO_SUITE_IMAGES="$RUNNER_TEMP/images" ${run[@]+"${run[@]}"} "$bun" packages/host/blitz-dom/suite.ts "$RUNNER_TEMP/blitz/package.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: blitz-images-${{ matrix.key }}
+          path: ${{ runner.temp }}/images
+          if-no-files-found: ignore
+          retention-days: 7
 
   game:
     # The end-to-end test: see .github/actions/test-game.

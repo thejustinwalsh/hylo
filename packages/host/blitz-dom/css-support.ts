@@ -1,12 +1,23 @@
 // Prints the percentage of pixels that differ between Blitz and Chrome for each
 // CSS feature, before and after the transform. Pass a directory to save the images.
+// With --check it fails where the transformed page differs more than css-limits.json allows.
 import { mkdirSync } from "node:fs";
 import { cases, document, size } from "./css-cases.mjs";
-import { encodePng } from "../webgpu/binding.ts";
+import { create, encodePng, globals, readTexture } from "../webgpu/binding.ts";
+import { platform } from "../webgpu/host-paths.ts";
+import type { NativeTexture } from "../webgpu/types/wgpu-bun";
 import { transformNativeCss } from "../dom-composition/native-css.mjs";
+import limits from "./css-limits.json";
 import { decodeImage, DomDocument } from "./dom.ts";
+import { sharedGpu } from "./shared-gpu.ts";
 
-function blitz(html: string): Uint8Array {
+// The library that apps ship paints only on a device of its wgpu-native.
+const adapter = sharedGpu()
+  ? await create(["backend=" + platform.backend]).requestAdapter()
+  : undefined;
+if (adapter === null) throw new Error(`There is no ${platform.backend} adapter`);
+const device = await adapter?.requestDevice();
+async function blitz(html: string): Promise<Uint8Array> {
   const { width, height } = size;
   const dom = new DomDocument(html, { pixelWidth: width, pixelHeight: height, scale: 1 });
   dom.querySelector("[autofocus]")?.focus();
@@ -15,10 +26,25 @@ function blitz(html: string): Uint8Array {
   for (const dialog of dom.querySelectorAll("dialog[data-modal]"))
     (dialog as unknown as HTMLDialogElement).showModal();
   dom.querySelector("[data-popover]")?.showPopover();
-  const pixels = new Uint8Array(width * height * 4);
+  if (!device) {
+    const pixels = new Uint8Array(width * height * 4);
+    dom.paint(0);
+    dom.layer(0, pixels);
+    dom.close();
+    return pixels;
+  }
+  dom.share(device);
   dom.paint(0);
-  dom.layer(0, pixels);
+  const { RENDER_ATTACHMENT, COPY_SRC, TEXTURE_BINDING } = globals.GPUTextureUsage;
+  const texture = (device as unknown as GPUDevice).createTexture({
+    size: [width, height],
+    format: "rgba8unorm",
+    usage: RENDER_ATTACHMENT | COPY_SRC | TEXTURE_BINDING,
+  }) as unknown as NativeTexture;
+  dom.layer(0, texture);
+  const { pixels } = await readTexture(device, texture);
   dom.close();
+  texture.destroy();
   return pixels;
 }
 /** Percentage of pixels that differ visibly. */
@@ -34,23 +60,37 @@ const chrome = Bun.spawn(["node", new URL("css-browser.mjs", import.meta.url).pa
   stderr: "inherit",
 });
 const images = (await new Response(chrome.stdout).json()) as string[];
-const save = process.argv[2];
+const checks = process.argv.includes("--check");
+const save = process.argv.slice(2).find((option) => !option.startsWith("--"));
 if (save) mkdirSync(save, { recursive: true });
-const rows = cases.map(([name, css, body], index) => {
+const rows = [];
+for (const [index, [name, css, body]] of cases.entries()) {
   const reference = decodeImage(Buffer.from(images[index]!, "base64")).data;
+  const own = await blitz(document(transformNativeCss(css).css, body));
   if (save) {
-    const name = `${save}/${String(index).padStart(2, "0")}`;
-    void Bun.write(name + "-chrome.png", Buffer.from(images[index]!, "base64"));
-    const encoded = encodePng(blitz(document(transformNativeCss(css).css, body)), size.width, size.height);
-    void Bun.write(name + "-blitz.png", encoded);
+    const path = `${save}/${String(index).padStart(2, "0")}`;
+    await Bun.write(path + "-chrome.png", Buffer.from(images[index]!, "base64"));
+    await Bun.write(path + "-blitz.png", encodePng(own, size.width, size.height));
   }
-  return {
-    name,
-    differs: +difference(blitz(documents[index]!), reference).toFixed(1),
-    transformed: +difference(blitz(document(transformNativeCss(css).css, body)), reference).toFixed(
-      1,
-    ),
-  };
-});
+  const transformed = +difference(own, reference).toFixed(1);
+  if (checks) rows.push({ name, transformed });
+  else
+    rows.push({
+      name,
+      differs: +difference(await blitz(documents[index]!), reference).toFixed(1),
+      transformed,
+    });
+}
+if (checks) {
+  // Fonts and the smoothing of edges differ between the systems, and even more so the
+  // software driver of the machines that test Linux.
+  const extra = platform.os === "darwin" ? 0.5 : limits.otherSystems;
+  const allowed = (name: string) => ((limits.cases as Record<string, number>)[name] ?? 0) + extra;
+  const worse = rows.filter(({ name, transformed }) => transformed > allowed(name));
+  for (const { name, transformed } of worse)
+    console.error(`${name}: ${transformed}% differs, and ${allowed(name).toFixed(1)}% may`);
+  console.log(`${rows.length - worse.length} of ${rows.length} CSS cases look as in Chrome`);
+  process.exit(worse.length ? 1 : 0);
+}
 console.table(rows);
 process.exit(0);

@@ -1,10 +1,7 @@
 // Prints Chrome's results for dom-cases.mjs as a JSON array.
-import { createRequire } from "node:module";
+import { openChrome } from "./chrome.mjs";
 import { cases, page as html } from "./dom-cases.mjs";
-const { chromium } = createRequire(import.meta.url)("playwright-core");
-const browser = await chromium.launch(
-  process.env.HYLO_CHROME ? { executablePath: process.env.HYLO_CHROME } : { channel: "chrome" },
-);
+const browser = await openChrome("compare Blitz with it");
 const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
 // A page with an address can have cookies.
 await page.route("http://page.test/", (route) =>
