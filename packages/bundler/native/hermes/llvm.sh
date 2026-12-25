@@ -30,10 +30,9 @@ for target in macos ios ios-sim android; do
     system="-isysroot $(xcrun --sdk $sdk --show-sdk-path)"
     linker="--ld-path=$(xcrun -f ld) -Wl,-lto_library,$llvm/lib/libLTO.dylib"
   else
-    # The NDK's file for CMake hardens the code, and this takes its place. Its -fstack-protector-strong
-    # costs 3% of match-3d's processor time. This form costs nothing that could be measured.
+    # The NDK's file for CMake hardens the code like this, and these scripts take its place.
     system="--sysroot=$ndk/sysroot -resource-dir $out/android -L$out/android/lib/linux/aarch64
-      -fstack-protector -D_FORTIFY_SOURCE=2"
+      -fstack-protector-strong -D_FORTIFY_SOURCE=2"
     system=$(echo $system)
     linker="--ld-path=$out/lld/ld.lld"
   fi
