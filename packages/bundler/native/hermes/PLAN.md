@@ -277,6 +277,33 @@ Rapier's wrong result can come from this. I did not prove that it is the only ca
 
 [polygen](https://github.com/callstackincubator/polygen) does the same for React Native, with `wasm2c` and JSI. We took no code from it.
 
+### Link-time optimization
+
+**Use it for Hermes alone, and do it ourselves.** `HERMES_LTO=1` of [build-engine.sh](build-engine.sh) optimizes Hermes as a whole with LLVM 22 and writes one object of machine code. An app links that with the NDK or Xcode as before, so nobody else needs our compiler.
+
+The 900 frames of match-3d, with WebGPU calls that do nothing, three runs of each in turn, in ms (**measured**; every run has the same game state and texts). CPU is the main thread's processor time. The load average was 2 to 4.
+
+| Android emulator                         | JIT, all CPU | Median | START | Static, all CPU | Median | START | APK, JIT and static |
+| ---------------------------------------- | ------------ | ------ | ----- | --------------- | ------ | ----- | ------------------- |
+| The NDK's clang 19                       | 5,238        | 2.12   | 90    | 5,620           | 2.39   | 87    | 35.8, 45.3 MB       |
+| (a) LLVM 22, no LTO                      | 4,821        | 2.03   | 81    | 5,268           | 2.26   | 88    | 35.7, 44.9 MB       |
+| (b) LTO of Hermes, the generated C, glue | 4,654        | 2.02   | 78    | 4,955           | 2.20   | 84    | 36.1, 46.7 MB       |
+| (c) The same with all Rust code          | 4,603        | 2.01   | 78    | 4,944           | 2.17   | 81    | 37.0, 47.5 MB       |
+| (d) LTO of Hermes only, then the NDK     | 4,655        | 2.00   | 78    | 4,972           | 2.20   | 84    | 36.2, 45.7 MB       |
+
+| iOS Simulator                      | Static, all CPU | Median | 99th | START | Bytecode, all CPU | Median | START |
+| ---------------------------------- | --------------- | ------ | ---- | ----- | ----------------- | ------ | ----- |
+| Xcode's clang                      | 4,688           | 2.13   | 7.8  | 78    | 6,476             | 3.56   | 105   |
+| (a) LLVM 22, no LTO                | 4,721           | 2.07   | 7.6  | 74    | 6,467             | 3.49   | 101   |
+| (d) LTO of Hermes only, then Xcode | 4,486           | 2.05   | 7.3  | 72    | 6,164             | 3.42   | 98    |
+
+- **(d) is as fast as (b).** What counts is inside Hermes. Row (d) is from a second round, where (a) and (b) repeated within 1%.
+- **(c) gains nothing that shows,** also with the real GPU library in the emulator's window. It adds 1 MB, a link of the bytecode app takes 59 s and 2.1 GB instead of 7 s, and users would need our exact clang and linker. The Rust crates are already optimized as a whole among themselves.
+- **Page faults, memory and the time to the first frame** do not change with any of them.
+- LTO of Hermes takes 5 s for each target, and 325 MB. The library is 10.7 MB for iOS. Apple's linker takes it for the simulator, where the game ran, and for a device, where only a small program was linked.
+
+**Android uses the JIT, and iOS static code.** With (d) on Android the JIT takes 6% less CPU time than static code, its START is 6 ms shorter, its APK 9.5 MB smaller, and it links in 7 s instead of 67. Static code needs 21 MB less memory (111 and 132; both rise by 25 when a collection has just run). On iOS, without a JIT, static code is 1.7 times as fast as bytecode. A real phone still has to confirm this: `test/phone.ts` compares the APKs over USB.
+
 ### Size
 
 | match-3d                        | Bytes                                       |
