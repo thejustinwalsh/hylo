@@ -2,6 +2,8 @@
 // gameSetup.seconds. It says where the buttons are and what the game's board has,
 // for play-touch.ts, and which events the page got.
 import { openPage } from "../../../blitz-dom/page.ts";
+import type { Display } from "../phone/manifest.ts";
+import type { PhonePageOptions } from "../phone/page.ts";
 import { provideWgpuInternals } from "../../../webgpu/wgpu-internals.ts";
 import { Arena } from "wgpu-bun/src/desc/build.ts";
 import {
@@ -11,14 +13,21 @@ import {
 import { dataFolder } from "../../../blitz-dom/browser-state.ts";
 
 const page = globalThis as unknown as Record<string, any> & {
-  gameSetup: { html: string; drawings: Record<string, string>; seconds?: number; sound?: "device" };
+  gameSetup: {
+    html: string;
+    drawings: Record<string, string>;
+    display: Display;
+    seconds?: number;
+    sound?: "device";
+  };
 };
-const { html, drawings, seconds = 600 } = page.gameSetup;
+const { html, drawings, display, seconds = 600 } = page.gameSetup;
 provideWgpuInternals({ Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor });
 
 const { run } = openPage({
   title: "Match-3D",
   html,
+  display,
   baseUrl: "file:///app/index.html",
   storage: dataFolder("play") + "/storage.json",
   seconds,
@@ -26,7 +35,7 @@ const { run } = openPage({
     const text = drawings[name];
     return text === undefined ? undefined : Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
   },
-});
+} as PhonePageOptions);
 Object.assign(globalThis, { window: globalThis, self: globalThis });
 const { document, localStorage } = page;
 // The game's sound goes nowhere, unless it asks for the phone's device.

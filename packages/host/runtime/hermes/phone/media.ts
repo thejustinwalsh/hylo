@@ -17,12 +17,12 @@ const yes = new Set([
   "(any-hover:none)",
   "(prefers-reduced-motion:no-preference)",
   "(prefers-color-scheme:light)",
-  "(display-mode:fullscreen)",
 ]);
 
-function feature(text: string, page: Page): boolean {
+function feature(text: string, page: Page, display: string): boolean {
   const query = text.replace(/\s+/g, "");
   if (yes.has(query)) return true;
+  if (query === `(display-mode:${display})`) return true;
   if (query === "(orientation:portrait)") return page.innerHeight >= page.innerWidth;
   if (query === "(orientation:landscape)") return page.innerHeight < page.innerWidth;
   const [, edge, name, number, unit] =
@@ -40,7 +40,7 @@ function feature(text: string, page: Page): boolean {
   return edge === "min" ? size >= limit : size <= limit;
 }
 /** Whether a list of media queries matches. An unknown feature does not. */
-export function matches(media: string, page: Page): boolean {
+export function matches(media: string, page: Page, display: string): boolean {
   return media
     .toLowerCase()
     .split(",")
@@ -48,19 +48,19 @@ export function matches(media: string, page: Page): boolean {
       const text = query.trim().replace(/^only\s+/, "");
       const not = /^not\s+/.test(text);
       const all = text.replace(/^not\s+/, "").split(/\s+and\s+/);
-      return all.every((part) => feature(part, page)) !== not;
+      return all.every((part) => feature(part, page, display)) !== not;
     });
 }
 
 /** `matchMedia`, whose lists follow the page's size. */
-export function createMatchMedia(page: Page) {
+export function createMatchMedia(page: Page, display: string) {
   type List = { media: string; matches: boolean; onchange: ((event: unknown) => void) | null };
   const lists = new Set<WeakRef<List & ReturnType<typeof makeEventTarget>>>();
   const matchMedia = (media: string) => {
     const target = makeEventTarget();
     const list = {
       media,
-      matches: matches(media, page),
+      matches: matches(media, page, display),
       onchange: null as List["onchange"],
       ...target,
       addListener: (listener: () => void) => target.addEventListener("change", listener),
@@ -73,7 +73,7 @@ export function createMatchMedia(page: Page) {
     for (const reference of lists) {
       const list = reference.deref();
       if (!list) lists.delete(reference);
-      else if (matches(list.media, page) !== list.matches) {
+      else if (matches(list.media, page, display) !== list.matches) {
         list.matches = !list.matches;
         const event = Object.assign(new Event("change"), {
           media: list.media,

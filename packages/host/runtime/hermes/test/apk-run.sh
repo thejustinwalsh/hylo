@@ -45,6 +45,8 @@ if [ -n "${3:-}" ]; then
   sleep 2
   "$adb" exec-out screencap >"$to/launcher.raw"
 fi
+# Android explains the full screen once to each user, in front of the first app that has it.
+"$adb" shell settings put secure immersive_mode_confirmations confirmed
 "$adb" logcat -c
 "$adb" shell am start -n $app/.TestActivity >/dev/null
 bad=

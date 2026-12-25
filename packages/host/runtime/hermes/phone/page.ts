@@ -3,10 +3,15 @@
 import { DomElement, DomNode, type DomDocument } from "../../../blitz-dom/dom.ts";
 import { openPage as open, type PageOptions } from "../../../blitz-dom/page.ts";
 import { on, phone, safeArea } from "./app.ts";
+import type { Display } from "./manifest.ts";
 import { createMatchMedia } from "./media.ts";
 import { cancelTouches, openTouches } from "./touch.ts";
 
 export type { PageOptions } from "../../../blitz-dom/page.ts";
+export interface PhonePageOptions extends PageOptions {
+  /** manifest.ts gets it from the web app manifest. Without it the bars are hidden. */
+  display?: Display;
+}
 
 const styleId = "hylo-safe-area";
 // Blitz knows env(safe-area-inset-top), and it is always 0 there.
@@ -49,10 +54,10 @@ function rewriteScripts(): void {
   }
 }
 
-export function openPage(options: PageOptions): ReturnType<typeof open> {
-  const { html } = options;
+export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
+  const { html, display = "fullscreen" } = options;
   const cover = /viewport-fit\s*=\s*cover/i.test(meta(html, "viewport"));
-  phone.hylo_phone_fit(cover, themeColor(html));
+  phone.hylo_phone_fit(cover, themeColor(html), display !== "fullscreen");
   const style = `<style id="${styleId}"></style>`;
   const text = useVariables(html);
   const page = open({
@@ -81,7 +86,7 @@ export function openPage(options: PageOptions): ReturnType<typeof open> {
   updateArea();
   on("frame", updateArea);
 
-  const media = createMatchMedia(window);
+  const media = createMatchMedia(window, display);
   window.addEventListener("resize", media.resized);
   for (const target of [globalThis, window] as unknown as Record<string, unknown>[]) {
     target.matchMedia = media.matchMedia;

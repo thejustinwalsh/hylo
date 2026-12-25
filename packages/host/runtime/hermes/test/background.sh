@@ -37,6 +37,7 @@ while [ $i -lt "$times" ]; do
   start
   sleep 2
   [ "$("$adb" shell pidof $app)" = "$pid" ] || { fail "the app ended"; break; }
+  "$adb" shell dumpsys window | grep -q "type=statusBars .*visible=true" && fail "the status bar shows after the return"
   "$adb" exec-out screencap >"$to/screen.raw"
   "$bun" "$here/screen.ts" "$to/launcher.raw" "$to/screen.raw" "$to/return$i.png" >/dev/null || fail "the picture after the return"
   after=$(frames)

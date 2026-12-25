@@ -79,11 +79,21 @@ HYLO_AUDIO_LOG="$out/audio.android.txt" "$here/audio.sh" "$HYLO_GAME"
 shown="STATE .*left\":\[|FAILED|Uncaught"
 HYLO_STAY=1 HYLO_SHOT=$shown run play - "$out/play.android.png"
 "$here/record.sh" "$out/play.android.mp4" 28
+"$here/bars.sh"
 "$here/background.sh" 10
 $adb root >/dev/null
 $adb wait-for-device
 HYLO_STAY=1 run touch "touch ready|FAILED" "$out/touch.android.png"
 "$bun" "$here/touch-run.ts"
+# The same beside a cutout: the page is clear of it, or gets its size with viewport-fit=cover.
+cutout=com.android.internal.display.cutout.emulation.tall
+$adb shell cmd overlay enable $cutout
+sleep 4
+HYLO_STAY=1 run touch "touch ready|FAILED" "$out/touch-cutout.android.png"
+"$bun" "$here/touch-run.ts"
+HYLO_STAY=1 HYLO_SHOT=$shown run play - "$out/play-cutout.android.png"
+"$here/record.sh" "$out/play-cutout.android.mp4" 28
+$adb shell cmd overlay disable $cutout
 # The Mac's size and pixel ratio. The emulator is read-only and forgets them.
 $adb shell wm size 2560x1600
 $adb shell wm density 320

@@ -4,7 +4,7 @@
 // adb must be root there.
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { cases, html } from "./touch-page.ts";
+import { cases as places, edgeCases, html } from "./touch-page.ts";
 
 const adb =
   (process.env.ANDROID_HOME ?? process.env.HOME + "/Library/Android/sdk") + "/platform-tools/adb";
@@ -17,8 +17,9 @@ const [width, height, scale] = JSON.parse(
     .slice(5),
 ) as [number, number, number];
 const [, w, h] = /(\d+)x(\d+)\s*$/.exec(shell("wm size"))!.map(Number) as [number, number, number];
-// The page starts under the status bar.
-const top = Number(/type=statusBars frame=\[0,0\]\[\d+,(\d+)\]/.exec(shell("dumpsys window"))![1]);
+// Above the page there is at most a cutout.
+const top = Math.max(0, Math.round(h - height * scale));
+const cases = { ...places, ...edgeCases(width, height) };
 const device = "/dev/input/event1";
 
 const results: Record<string, string> = {};

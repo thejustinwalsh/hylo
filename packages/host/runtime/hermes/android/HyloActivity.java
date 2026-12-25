@@ -6,7 +6,9 @@ import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.DisplayCutout;
 import android.view.SurfaceHolder;
+import android.view.View;
 import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -17,21 +19,25 @@ import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDLSurface;
 
 /**
- * SDL's activity, with the page at its place on the screen. The status bar never
- * covers the page. With viewport-fit=cover the page goes under the navigation bar
- * and the display's cutouts, and `safeArea` says how far. Without it the page is
- * inside of them. window-android.c calls these methods.
+ * SDL's activity, with the page at its place on the screen. The system's bars are
+ * hidden unless the page asks for them, and a swipe from an edge shows them for a
+ * moment over the page. With viewport-fit=cover the page goes under the display's
+ * cutouts and a visible navigation bar, and `safeArea` says how far. Without it the
+ * page is inside of them. A visible status bar never covers the page.
+ * window-android.c calls these methods.
  */
 public class HyloActivity extends SDLActivity {
   private boolean fitted;
   private boolean covers;
+  // Hidden from the first frame, before the page has said what it wants.
+  private boolean bars;
   private volatile int[] safe = new int[4];
   private final Object drawing = new Object();
   private boolean draws;
 
   /** The view that waits for the last frame before the system takes its window. */
-  private class View extends SDLSurface {
-    View(Context context) {
+  private class PageSurface extends SDLSurface {
+    PageSurface(Context context) {
       super(context);
     }
 
@@ -55,7 +61,7 @@ public class HyloActivity extends SDLActivity {
 
   @Override
   protected SDLSurface createSDLSurface(Context context) {
-    return new View(context);
+    return new PageSurface(context);
   }
 
   /** Called when the app makes its surface, and when it has given it back. */
@@ -70,23 +76,84 @@ public class HyloActivity extends SDLActivity {
   protected void onCreate(Bundle state) {
     super.onCreate(state);
     if (mLayout == null) return;
+    if (Build.VERSION.SDK_INT >= 28) {
+      // The page or its colour goes beside the cutout, and not the system's black.
+      WindowManager.LayoutParams window = getWindow().getAttributes();
+      window.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+          ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+          : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+      getWindow().setAttributes(window);
+    }
+    showBars();
     mLayout.setOnApplyWindowInsetsListener((view, insets) -> {
       place(insets);
       return insets;
     });
   }
 
+  /** SDL would show the bars when it makes its window, and wait for a new size. */
+  @Override
+  protected boolean sendCommand(int command, Object data) {
+    return command == COMMAND_CHANGE_WINDOW_STYLE || super.sendCommand(command, data);
+  }
+
+  /** The system shows the bars again for a dialog, the keyboard and other apps. */
+  @Override
+  public void onWindowFocusChanged(boolean focus) {
+    super.onWindowFocusChanged(focus);
+    if (focus) showBars();
+  }
+
+  @Override
+  public void onSystemUiVisibilityChange(int visibility) {
+    if (Build.VERSION.SDK_INT < 30 && hasWindowFocus()) showBars();
+  }
+
+  /** Show or hide the bars, as the page wants. */
+  private void showBars() {
+    View decor = getWindow().getDecorView();
+    if (Build.VERSION.SDK_INT >= 30) {
+      WindowInsetsController system = getWindow().getInsetsController();
+      if (system == null) return;
+      system.setSystemBarsBehavior(
+          WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+      if (bars) system.show(WindowInsets.Type.systemBars());
+      else system.hide(WindowInsets.Type.systemBars());
+      return;
+    }
+    int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+    if (!bars) {
+      flags |= View.SYSTEM_UI_FLAG_FULLSCREEN
+          | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+          | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+    }
+    if (decor.getSystemUiVisibility() != flags) decor.setSystemUiVisibility(flags);
+  }
+
   private void place(WindowInsets insets) {
     if (!fitted || insets == null) return;
     int left, top, right, bottom, status;
-    if (Build.VERSION.SDK_INT >= 30) {
+    if (!bars && !isInMultiWindowMode()) {
+      // Hidden bars take no place, also while a swipe shows them. The cutout does.
+      left = top = right = bottom = status = 0;
+      DisplayCutout cutout = Build.VERSION.SDK_INT >= 28 ? insets.getDisplayCutout() : null;
+      if (cutout != null) {
+        left = cutout.getSafeInsetLeft();
+        top = cutout.getSafeInsetTop();
+        right = cutout.getSafeInsetRight();
+        bottom = cutout.getSafeInsetBottom();
+      }
+    } else if (Build.VERSION.SDK_INT >= 30) {
       Insets all = insets.getInsets(WindowInsets.Type.statusBars()
           | WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
       left = all.left;
       top = all.top;
       right = all.right;
       bottom = all.bottom;
-      status = insets.getInsets(WindowInsets.Type.statusBars()).top;
+      // The bar's own height can be less than the cutout that it is drawn beside.
+      status = insets.isVisible(WindowInsets.Type.statusBars()) ? top : 0;
     } else {
       left = insets.getSystemWindowInsetLeft();
       top = status = insets.getSystemWindowInsetTop();
@@ -103,11 +170,13 @@ public class HyloActivity extends SDLActivity {
   }
 
   /** Called before SDL has a window. Returns when the view has its new size. */
-  public void fit(boolean cover, int color) {
+  public void fit(boolean cover, int color, boolean showsBars) {
     CountDownLatch placed = new CountDownLatch(1);
     runOnUiThread(() -> {
       fitted = true;
       covers = cover;
+      bars = showsBars;
+      showBars();
       mLayout.setBackgroundColor(color | 0xff000000);
       // Older themes have black bars. The page or its colour is behind these.
       getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
@@ -116,10 +185,10 @@ public class HyloActivity extends SDLActivity {
       if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
       if (Build.VERSION.SDK_INT >= 30) {
         getWindow().setDecorFitsSystemWindows(false);
-        WindowInsetsController bars = getWindow().getInsetsController();
+        WindowInsetsController system = getWindow().getInsetsController();
         int brightness = (color >> 16 & 255) * 3 + (color >> 8 & 255) * 6 + (color & 255);
         int dark = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
-        if (bars != null) bars.setSystemBarsAppearance(brightness > 1500 ? dark : 0, dark);
+        if (system != null) system.setSystemBarsAppearance(brightness > 1500 ? dark : 0, dark);
       }
       place(mLayout.getRootWindowInsets());
       // SDL's view tells SDL its new size in a listener of the same kind, which was here first.

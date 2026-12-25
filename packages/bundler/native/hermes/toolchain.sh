@@ -33,7 +33,7 @@ esac
 
 if [ "$(git -C "$out/source" rev-parse HEAD 2>/dev/null || true)" != "$HERMES_REV" ]; then
   git init -q "$out/source"
-  git -C "$out/source" fetch -q --depth 1 https://github.com/facebook/hermes.git "$HERMES_REV"
+  git -C "$out/source" fetch -q --depth 1 https://github.com/meta/hermes.git "$HERMES_REV"
   git -C "$out/source" checkout -q --detach "$HERMES_REV"
 fi
 
