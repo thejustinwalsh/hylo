@@ -17,7 +17,8 @@ if [[ "${1:-}" == --splash-preview ]]; then
   shift
 fi
 # Compare the document with Chrome.
-if [[ "${1:-}" == --compare-css || "${1:-}" == --compare-dom || "${1:-}" == --compare-input ]]; then
+if [[ "${1:-}" == --compare-css || "${1:-}" == --compare-dom || "${1:-}" == --compare-input ||
+  "${1:-}" == --compare-audio ]]; then
   entry="${1#--compare-}-support.ts"
   shift
 fi

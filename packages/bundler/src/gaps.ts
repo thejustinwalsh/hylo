@@ -6,6 +6,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import postcss from "postcss";
 import ts from "typescript";
+import { soundGaps } from "./sounds.ts";
 import { missingApis, missingMethods } from "./missing-apis.ts";
 
 export interface Gap {
@@ -163,7 +164,6 @@ export function cssGaps(css: string, place: Place | string): Gap[] {
 const notDrawn = "The app does not draw it.";
 const elements: Record<string, string> = {
   video: notDrawn + " Use an image, or draw the scene in the canvas.",
-  audio: "It does not play. Use Web Audio.",
   iframe: notDrawn + " Open the page with a link.",
 };
 const inputs: Record<string, string> = {
@@ -180,6 +180,11 @@ function elementGap(
   if (advice) return [`<${name}>`, advice];
   if (name === "select" && (attribute("multiple") !== undefined || Number(attribute("size")) > 1))
     return ["<select> as a list", "It shows as a menu with one choice. Use checkboxes or buttons."];
+  if (name === "audio" && attribute("controls") !== undefined)
+    return [
+      "<audio controls>",
+      "The app does not draw the controls. Use buttons that call play().",
+    ];
   if (name !== "input") return undefined;
   const type = attribute("type")?.toLowerCase() ?? "";
   return Object.hasOwn(inputs, type) ? [`<input type="${type}">`, inputs[type]!] : undefined;
@@ -437,13 +442,13 @@ export function gameGaps(root: string, files: Iterable<string>): Gap[] {
 }
 
 /** The files of the page in a folder, without its packages, builds and tests. */
-export function sourceFiles(folder: string): string[] {
+export function sourceFiles(
+  folder: string,
+  skip = /^(\..*|node_modules|dist.*|build|out|public|tests?|__tests__)$/,
+): string[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
     const path = join(folder, entry.name);
-    if (entry.isDirectory())
-      return /^(\..*|node_modules|dist.*|build|out|public|tests?|__tests__)$/.test(entry.name)
-        ? []
-        : sourceFiles(path);
+    if (entry.isDirectory()) return skip.test(entry.name) ? [] : sourceFiles(path, skip);
     return /\.(test|spec|config|d)\.[^.]+$/.test(entry.name) ? [] : [path];
   });
 }
@@ -451,5 +456,7 @@ export function sourceFiles(folder: string): string[] {
 /** Check the page in a folder without a build. Returns the warnings. */
 export function check(root: string): string[] {
   const folder = resolve(root);
-  return describeGaps(gameGaps(folder, sourceFiles(folder)));
+  // The files in `public` go into the app as they are.
+  const all = sourceFiles(folder, /^(\..*|node_modules|dist.*|build|out|tests?|__tests__)$/);
+  return describeGaps([...gameGaps(folder, sourceFiles(folder)), ...soundGaps(folder, all)]);
 }

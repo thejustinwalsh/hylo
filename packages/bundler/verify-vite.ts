@@ -97,6 +97,14 @@ field.addEventListener("focus", () => console.log("field focused"));
 document.body.append(field);
 field.focus();
 field.remove();
+// A WAV file with 0.05 seconds of silence.
+const wav = new Uint8Array(844);
+new Uint32Array(wav.buffer, 0, 11).set([
+  0x46464952, 836, 0x45564157, 0x20746d66, 16, 0x10001, 8000, 16000, 0x100002, 0x61746164, 800,
+]);
+const sound = new Audio(URL.createObjectURL(new Blob([wav], { type: "audio/wav" })));
+sound.onended = () => console.log("sound played");
+sound.play().catch((error) => console.log("no sound: " + error));
 localStorage.setItem("runs", Number(localStorage.getItem("runs")) + 1);
 console.log("run " + localStorage.getItem("runs"));
 `,
@@ -140,6 +148,7 @@ await import("./panel/panel.js");
     if (report.errors.length) throw new Error(report.errors.join("\n"));
     if (!output.includes("missing APIs checked")) throw new Error("The APIs were not checked");
     if (!output.includes("field focused")) throw new Error("The app got no focus event");
+    if (!output.includes("sound played")) throw new Error("The app played no sound");
     if (!output.includes("panel styled")) throw new Error("The game's lazy styles did not load");
     if (!report.presented) throw new Error("The app drew no frame");
     console.log(
