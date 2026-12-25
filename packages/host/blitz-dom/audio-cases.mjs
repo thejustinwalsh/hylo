@@ -25,6 +25,9 @@ function tone() {
 export const setup = `
 const url = ${JSON.stringify(tone())}, log = [];
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// A slow computer needs longer than the 250 ms which are enough elsewhere.
+const until = async (test) => { for (let i = 0; i < 100 && !test(); i++) await wait(50); };
+const ready = (a) => until(() => a.readyState === 4);
 const watch = (a) => {
   for (const type of ["loadstart", "durationchange", "loadedmetadata", "loadeddata", "canplay", "canplaythrough", "play", "playing", "pause", "waiting", "seeking", "seeked", "timeupdate", "ended", "volumechange", "ratechange", "emptied", "abort", "error"])
     a.addEventListener(type, () => log.at(-1) !== type && log.push(type));
@@ -33,12 +36,12 @@ const watch = (a) => {
 const events = () => log.splice(0).join(" ");
 const state = (a) => [a.paused, a.ended, a.readyState, a.networkState, Math.round(a.currentTime * 5) / 5, a.duration ? +a.duration.toFixed(2) : null];
 const name = (promise) => promise.then(() => "resolved", (error) => error.name);
-const loaded = async (src = url) => { const a = watch(new Audio(src)); await wait(250); log.length = 0; return a; };
+const loaded = async (src = url) => { const a = watch(new Audio(src)); await wait(250); await ready(a); await wait(20); log.length = 0; return a; };
 `;
 
 export const cases = Object.entries({
   "a new element":
-    "const a = watch(new Audio(url)); const before = state(a); await wait(250); return [before, state(a), events(), a.preload, a.volume, a.loop, a.src === url, a.currentSrc === url]",
+    "const a = watch(new Audio(url)); const before = state(a); await wait(250); await ready(a); await wait(20); return [before, state(a), events(), a.preload, a.volume, a.loop, a.src === url, a.currentSrc === url]",
   "without a source": "const a = new Audio(); return [state(a), a.src, a.preload, a.localName]",
   "play to the end":
     "const a = await loaded(); const promise = a.play(); const now = state(a); const result = await name(promise); await wait(700); return [now, result, state(a), events()]",
@@ -61,7 +64,7 @@ export const cases = Object.entries({
   "a wrong volume": "const a = new Audio(); try { a.volume = 2 } catch (error) { return [error.name, a.volume] }",
   "at twice the rate":
     "const a = await loaded(); a.playbackRate = 2; const start = performance.now(); let took; a.onended = () => (took = performance.now() - start); await a.play(); await wait(600); return took > 120 && took < 450",
-  loop: "const a = await loaded(); a.loop = true; await a.play(); await wait(900); const on = [a.paused, a.ended, a.currentTime < 0.4, a.outerHTML.includes('loop')]; a.loop = false; await wait(600); return [on, a.ended]",
+  loop: "const a = await loaded(); a.loop = true; await a.play(); await wait(900); const on = [a.paused, a.ended, a.currentTime < 0.4, a.outerHTML.includes('loop')]; a.loop = false; await until(() => a.ended); return [on, a.ended]",
   "a bad file":
     "const a = watch(new Audio('data:audio/wav;base64,AAAA')); const result = await name(a.play()); await wait(50); return [result, state(a), a.error.code, log.at(-1)]",
   "another source as it plays":

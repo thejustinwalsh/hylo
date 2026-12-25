@@ -55,7 +55,7 @@ function difference(a: Uint8Array, b: Uint8Array): number {
   return (changed * 400) / a.length;
 }
 const documents = cases.map(([, css, body]) => document(css, body));
-const chrome = Bun.spawn(["node", new URL("css-browser.mjs", import.meta.url).pathname], {
+const chrome = Bun.spawn(["node", import.meta.dir + "/css-browser.mjs"], {
   stdin: new Blob([JSON.stringify(documents)]),
   stderr: "inherit",
 });

@@ -74,7 +74,7 @@ export function typesOf(accept: string): string[] {
     return kinds[type] ?? /^[a-z]+\/([a-z0-9]+)$/.exec(type)?.[1];
   });
   // A type that has no known ending must not hide the player's files.
-  return types.includes(undefined) ? [] : types.flatMap((type) => type!.split(" "));
+  return types.every((type) => type !== undefined) ? types.flatMap((type) => type.split(" ")) : [];
 }
 
 /** Give the parts that Blitz does not know the values of the page's HTML. */

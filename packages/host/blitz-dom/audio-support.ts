@@ -6,7 +6,7 @@ import { cases, setup } from "./audio-cases.mjs";
 import { DomDocument, DomElement, getComputedStyle } from "./dom.ts";
 
 const only = Bun.argv[2];
-const chrome = Bun.spawn(["node", new URL("audio-browser.mjs", import.meta.url).pathname], {
+const chrome = Bun.spawn(["node", import.meta.dir + "/audio-browser.mjs"], {
   stderr: "inherit",
 });
 const NativeContext = audio.AudioContext as new (settings?: object) => object;

@@ -59,8 +59,12 @@ const run = async (name: string) => {
   const [file, ...options] = parts[name]!;
   if (name === "window") options.push(join(folder, platform.libraries.sdl));
   const started = performance.now();
-  const child = Bun.spawn([process.execPath, join(import.meta.dir, file!), ...options], {
-    env: environment,
+  // As in an app: Linux has its own build of the sound library.
+  const binding = join(folder, platform.audio);
+  const own = existsSync(binding);
+  const preload = own ? ["--preload", join(import.meta.dir, "../webgpu/audio/native-binding.ts")] : [];
+  const child = Bun.spawn([process.execPath, ...preload, join(import.meta.dir, file!), ...options], {
+    env: { ...environment, ...(own && { HYLO_AUDIO_BINDING: binding }) },
     stdout: "pipe",
     stderr: "pipe",
     timeout: 300_000,
