@@ -455,6 +455,41 @@ function release(contact: Contact): void {
   drive("cancel", away, no);
 }
 
+// The open list of a select lies over the page, which hears nothing of its touches: a tap
+// chooses, a drag scrolls, and a touch beside it closes it.
+let listed: { finger: number; x: number; y: number; from: number; scrolls: boolean } | undefined;
+/** Returns whether the touch was for an open list. */
+function touchList(kind: number, finger: number, x: number, y: number): boolean {
+  const { document } = page!;
+  const point = (type: "down" | "up") =>
+    document.pointerInput(type, {
+      ...{ clientX: x, clientY: y, button: 0, buttons: type === "down" ? 1 : 0 },
+      ...{ shiftKey: false, ctrlKey: false, altKey: false, metaKey: false },
+    });
+  if (listed && listed.finger !== finger) return true;
+  const list = document.querySelector("hylo-list");
+  if (!listed) {
+    if (kind !== 0 || !list || contacts.size) return false;
+    const under = document.elementFromPoint(x, y);
+    listed = { finger, x, y, from: y, scrolls: false };
+    if (!under || !list.contains(under)) point("down");
+    return true;
+  }
+  if (list && kind === 1) {
+    listed.scrolls ||= Math.abs(y - listed.from) > slop;
+    if (listed.scrolls) list.scrollTop += listed.y - y;
+    listed.y = y;
+  }
+  if (kind < 2) return true;
+  const chooses = list && kind === 2 && !listed.scrolls;
+  listed = undefined;
+  if (chooses) {
+    point("down");
+    point("up");
+  }
+  return true;
+}
+
 const event = new Float64Array(5);
 /** Give the page the touches since the last frame. */
 export function drainTouches(): void {
@@ -473,6 +508,7 @@ export function drainTouches(): void {
       number,
       number,
     ];
+    if (touchList(kind, finger, x, y)) continue;
     const contact = contacts.get(finger);
     if (kind === 1) {
       if (!contact) continue;
@@ -495,6 +531,7 @@ export function drainTouches(): void {
   flush();
 }
 export function cancelTouches(): void {
+  listed = undefined;
   for (const contact of [...contacts.values()]) cancel(contact);
 }
 

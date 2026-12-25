@@ -18,6 +18,8 @@ div { position: absolute; }
 #other { left: 200px; top: 450px; width: 100px; height: 60px; background: #a0a0a0; touch-action: none; }
 #slider { position: absolute; left: 20px; top: 540px; width: 200px; height: 20px; margin: 0; }
 </style></head><body><canvas id="screen"></canvas><input id="slider" type="range">
+<select id="choice" style="position:absolute;left:20px;top:600px;font-size:18px"><option>Easy<option>Hard<option disabled>Never
+${Array.from({ length: 30 }, (_, i) => `<option>Level ${i + 1}`).join("")}</select>
 <div id="tap"><div id="inner"></div></div><div id="drag"></div><div id="list"><div id="long"></div></div>
 <div id="quiet"></div><div id="claimed"></div><div id="free"></div><div id="other"></div>
 </body></html>`;
