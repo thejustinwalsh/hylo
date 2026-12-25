@@ -3,14 +3,19 @@
 import { DomElement, DomNode, type DomDocument } from "../../../blitz-dom/dom.ts";
 import { openPage as open, type PageOptions } from "../../../blitz-dom/page.ts";
 import { on, phone, safeArea } from "./app.ts";
+import { nativeWindow } from "./host.ts";
+import { openKeyboard } from "./keyboard.ts";
 import type { Display } from "./manifest.ts";
 import { createMatchMedia } from "./media.ts";
+import { covers, meta } from "./safe-area.ts";
 import { cancelTouches, openTouches } from "./touch.ts";
 
 export type { PageOptions } from "../../../blitz-dom/page.ts";
 export interface PhonePageOptions extends PageOptions {
   /** manifest.ts gets it from the web app manifest. Without it the bars are hidden. */
   display?: Display;
+  /** Keep the page clear of the display's cutouts, also when it has viewport-fit=cover. */
+  safeArea?: boolean;
 }
 
 const styleId = "hylo-safe-area";
@@ -19,15 +24,6 @@ const inset = /env\(\s*(safe-area-inset-(?:top|right|bottom|left))\s*(?=[,)])/gi
 const useVariables = (css: string) =>
   css.includes("safe-area-inset") ? css.replace(inset, "var(--hylo-$1") : css;
 
-/** The content of a `<meta>` of this name. */
-function meta(html: string, name: string): string {
-  for (const [tag] of html.matchAll(/<meta\b[^>]*>/gi)) {
-    const value = (key: string) =>
-      new RegExp(`\\b${key}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(tag)?.slice(1).join("");
-    if (value("name")?.toLowerCase() === name) return value("content") ?? "";
-  }
-  return "";
-}
 function themeColor(html: string): number {
   const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(meta(html, "theme-color").trim())?.[1];
   if (!hex) return 0;
@@ -55,8 +51,8 @@ function rewriteScripts(): void {
 }
 
 export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
-  const { html, display = "fullscreen" } = options;
-  const cover = /viewport-fit\s*=\s*cover/i.test(meta(html, "viewport"));
+  const { html, display = "fullscreen", safeArea: clear = false } = options;
+  const cover = !clear && covers(html);
   phone.hylo_phone_fit(cover, themeColor(html), display !== "fullscreen");
   const style = `<style id="${styleId}"></style>`;
   const text = useVariables(html);
@@ -72,6 +68,7 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
     window: Window & { dispatchEvent(event: object): void };
   };
   openTouches(document, window as never);
+  openKeyboard(nativeWindow!, document);
 
   let area = "";
   const updateArea = () => {

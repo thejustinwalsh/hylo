@@ -55,6 +55,13 @@ void hylo_phone_touch_point(SDL_Window *window, void *view, float *x, float *y) 
   *y = *y * (float)(height - 1) / scale;
 }
 
+// SDL puts its own field there, inside of the layout's padding, and in pixels.
+void hylo_phone_text_rect(SDL_Window *window, SDL_Rect *area) {
+  float scale = scale_of(window);
+  area->x = (int)((float)area->x * scale), area->y = (int)((float)area->y * scale);
+  area->w = (int)((float)area->w * scale), area->h = (int)((float)area->h * scale);
+}
+
 void hylo_phone_insets(SDL_Window *window, float *out) {
   JNIEnv *env = SDL_GetAndroidJNIEnv();
   static jmethodID safe_area;

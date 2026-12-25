@@ -84,10 +84,13 @@ Value toValue(Runtime &, uint32_t value) { return Value(static_cast<double>(valu
 Value toValue(Runtime &rt, void *value) { return pointer(rt, reinterpret_cast<uintptr_t>(value)); }
 Value toValue(Runtime &rt, uint64_t value) { return Value(rt, jsi::BigInt::fromUint64(rt, value)); }
 
-template <class... A> struct Signature {
-  template <int slot> static void call(A... args) {
+template <class R, class... A> struct Signature {
+  template <int slot> static R call(A... args) {
     Callback &callback = callbacks[slot];
-    if (!callback.function) return print(true, "A closed callback was called");
+    if (!callback.function) {
+      print(true, "A closed callback was called");
+      return R();
+    }
     if (callback.thread != std::this_thread::get_id()) {
       print(true, "A native library called JavaScript from another thread");
       abort();
@@ -95,10 +98,12 @@ template <class... A> struct Signature {
     Runtime &rt = *callback.rt;
     // C is on the stack, so no error may pass this function.
     try {
-      callback.function->call(rt, toValue(rt, args)...);
+      Value result = callback.function->call(rt, toValue(rt, args)...);
+      if constexpr (std::is_same_v<R, bool>) return result.isBool() && result.getBool();
     } catch (const std::exception &error) {
       print(true, std::string("Uncaught error in a native callback: ") + error.what());
     }
+    return R();
   }
   template <int... I> static void *at(int slot, std::integer_sequence<int, I...>) {
     static void *const table[] = {reinterpret_cast<void *>(&call<I>)...};
@@ -107,15 +112,16 @@ template <class... A> struct Signature {
   static void *at(int slot) { return at(slot, std::make_integer_sequence<int, slots>()); }
 };
 
-// The signatures of wgpu-bun's callbacks. A new one needs a line here.
+// The signatures of wgpu-bun's and dom.ts's callbacks. A new one needs a line here.
 void *entry(const std::string &signature, int slot) {
   using p = void *;
   using u = uint32_t;
   using l = uint64_t;
-  if (signature == "u32,ptr,ptr,u64,u64,u64") return Signature<u, p, p, l, l, l>::at(slot);
-  if (signature == "u32,ptr,u64,u64,u64") return Signature<u, p, l, l, l>::at(slot);
-  if (signature == "u32,u32,ptr,u64,u64,u64") return Signature<u, u, p, l, l, l>::at(slot);
-  if (signature == "ptr,u32,ptr,u64,u64,u64") return Signature<p, u, p, l, l, l>::at(slot);
+  if (signature == "u32,ptr,ptr,u64,u64,u64") return Signature<void, u, p, p, l, l, l>::at(slot);
+  if (signature == "u32,ptr,u64,u64,u64") return Signature<void, u, p, l, l, l>::at(slot);
+  if (signature == "u32,u32,ptr,u64,u64,u64") return Signature<void, u, u, p, l, l, l>::at(slot);
+  if (signature == "ptr,u32,ptr,u64,u64,u64") return Signature<void, p, u, p, l, l, l>::at(slot);
+  if (signature == "ptr,u64,u32,u32,ptr,u64:bool") return Signature<bool, p, l, u, u, p, l>::at(slot);
   return nullptr;
 }
 

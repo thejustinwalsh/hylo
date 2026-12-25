@@ -204,6 +204,35 @@ bool hylo_phone_window_pixels(SDL_Window *target, int *width, int *height) {
   return hylo_phone_size(target, view, width, height, true);
 }
 
+// --- The keyboard ---
+
+static SDL_TextInputType text_type = SDL_TEXTINPUT_TYPE_TEXT;
+static bool text_lines;
+
+bool hylo_phone_text_area(SDL_Window *target, const SDL_Rect *area, int cursor) {
+  SDL_Rect place = *area;
+  hylo_phone_text_rect(target, &place);
+  return SDL_SetTextInputArea(target, &place, cursor);
+}
+bool hylo_phone_start_text(SDL_Window *target) {
+  SDL_PropertiesID properties = SDL_CreateProperties();
+  SDL_SetNumberProperty(properties, SDL_PROP_TEXTINPUT_TYPE_NUMBER, text_type);
+  SDL_SetBooleanProperty(properties, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, text_lines);
+  bool ok = SDL_StartTextInputWithProperties(target, properties);
+  SDL_DestroyProperties(properties);
+  return ok;
+}
+/** The keyboard for the next field: 0 text, 1 email, 2 password or 3 number. */
+void hylo_phone_text_type(uint32_t type, bool lines) {
+  static const SDL_TextInputType types[] = {
+      SDL_TEXTINPUT_TYPE_TEXT, SDL_TEXTINPUT_TYPE_TEXT_EMAIL, SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN,
+      SDL_TEXTINPUT_TYPE_NUMBER};
+  text_type = types[type < 4 ? type : 0];
+  text_lines = lines;
+}
+/** Whether the keyboard is open. The player can close it, and the field keeps the focus. */
+int32_t hylo_phone_types(void) { return window && SDL_TextInputActive(window); }
+
 // --- For phone/host.ts ---
 
 /** Take the oldest touch: 0 down, 1 move, 2 up or 3 cancel, the finger, the place

@@ -6,6 +6,8 @@
 #include <stdbool.h>
 
 bool hylo_phone_window_opacity(SDL_Window *window, float opacity);
+bool hylo_phone_text_area(SDL_Window *window, const SDL_Rect *area, int cursor);
+bool hylo_phone_start_text(SDL_Window *window);
 bool hylo_phone_poll_event(SDL_Event *event);
 SDL_WindowFlags hylo_phone_window_flags(SDL_Window *window);
 bool hylo_phone_window_size(SDL_Window *window, int *width, int *height);
@@ -22,6 +24,8 @@ WGPUStatus hylo_phone_surface_present(WGPUSurface surface);
 
 #ifdef HYLO_PHONE_NAMES
 #define SDL_SetWindowOpacity hylo_phone_window_opacity
+#define SDL_SetTextInputArea hylo_phone_text_area
+#define SDL_StartTextInput hylo_phone_start_text
 #define SDL_PollEvent hylo_phone_poll_event
 #define SDL_GetWindowFlags hylo_phone_window_flags
 #define SDL_GetWindowSize hylo_phone_window_size

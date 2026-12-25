@@ -16,6 +16,8 @@ bool hylo_phone_size(SDL_Window *window, void *view, int *width, int *height, bo
 void hylo_phone_draws(bool draws);
 /** From SDL's 0 to 1 to points of the page. */
 void hylo_phone_touch_point(SDL_Window *window, void *view, float *x, float *y);
+/** From a place on the page, in points, to where SDL takes a text field to be. */
+void hylo_phone_text_rect(SDL_Window *window, SDL_Rect *area);
 void hylo_phone_insets(SDL_Window *window, float *out);
 /** Wait until the display can take the next frame, where presenting does not wait. */
 void hylo_phone_wait_frame(void);

@@ -1,5 +1,6 @@
 // The entry of an app. The build lists its units: -DUNITS="U(externs) U(app)".
 #include "native.h"
+#include <stdio.h>
 #include <stdlib.h>
 #ifdef HYLO_SDL
 // SDL's main starts UIKit or the Android activity, and then calls this one.
@@ -31,5 +32,12 @@ int main(int argc, char **argv) {
   if (!files) files = SDL_GetBasePath();
 #endif
 #endif
-  return hylo_start(units, sizeof units / sizeof *units, argc > 1 ? argv[1] : NULL, files, INSTALL);
+  const char *bytecode = argc > 1 ? argv[1] : NULL;
+#ifdef SDL_PLATFORM_IOS
+  // An app whose program is bytecode has it as a file. Android's activity gives the name.
+  char path[1024];
+  snprintf(path, sizeof path, "%sapp.hbc", SDL_GetBasePath());
+  if (!bytecode && SDL_GetPathInfo(path, NULL)) bytecode = path;
+#endif
+  return hylo_start(units, sizeof units / sizeof *units, bytecode, files, INSTALL);
 }
