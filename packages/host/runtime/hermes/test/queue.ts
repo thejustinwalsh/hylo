@@ -124,4 +124,28 @@ const errors = async (name: string, action: () => unknown) => {
   await queue.onSubmittedWorkDone();
   console.log("work done");
 }
+{
+  // A splash page has a device of its own, and draws while the page does.
+  const other = (await host.requestSplashDevice()) as unknown as GPUDevice;
+  const both = [device, other].map((own) => {
+    const buffer = (usage: number) => own.createBuffer({ size: 16, usage });
+    return { own, from: buffer(COPY_SRC | COPY_DST), to: buffer(MAP_READ | COPY_DST) };
+  });
+  for (let i = 0; i < 3; i++)
+    for (const { own, from } of both) own.queue.writeBuffer(from, i * 4, words(i + 1));
+  for (const { own, from, to } of both) {
+    own.queue.writeBuffer(from, 12, words(9));
+    const encoder = own.createCommandEncoder();
+    encoder.copyBufferToBuffer(from, 0, to, 0, 16);
+    own.queue.submit([encoder.finish()]);
+  }
+  for (const { to } of both) {
+    await to.mapAsync(1);
+    console.log("one of two devices:", new Uint32Array(to.getMappedRange()).join());
+  }
+  other.destroy();
+  const after = make(16);
+  queue.writeBuffer(after, 0, words(5, 6, 7, 8));
+  console.log("after the other's end:", await read(after, 16));
+}
 console.log("queue done");

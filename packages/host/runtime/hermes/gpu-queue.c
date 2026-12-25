@@ -14,8 +14,11 @@
 #include "gpu-queue.h"
 
 enum { ROOM = 256 << 10, LARGE = 32 << 10, COMMANDS = 256, COPIES = 1024, BUSY = 512 };
+// The device whose calls are combined now, and all that live. A splash page has one of its own.
 static WGPUDevice device;
 static WGPUQueue queue;
+static struct { WGPUDevice device; WGPUQueue queue; } known[8];
+enum { KNOWN = sizeof known / sizeof *known };
 // The buffer that takes the writes now, mapped, and how much of it is used.
 static WGPUBuffer staging;
 static char *memory;
@@ -84,15 +87,38 @@ void hylo_queue_flush(void) {
   while (commandCount) wgpuCommandBufferRelease(commands[--commandCount]);
 }
 
+#ifdef HYLO_MEASURE
+#include <stdio.h>
+static uint32_t combined, alone;
+/** How many writes and submits of the script were combined, and how many went to wgpu alone. */
+void hylo_queue_print(void) { printf("QUEUE combined %u, alone %u\n", combined, alone), fflush(stdout); }
+#define COUNT(which) which++
+#else
+#define COUNT(which)
+#endif
+/** Combine the calls for this queue from now on. False for one that is not known. */
+static int follow(WGPUQueue to) {
+  if (to == queue && device) return 1;
+  for (int i = 0; i < KNOWN; i++)
+    if (known[i].device && known[i].queue == to) {
+      hylo_queue_flush();
+      device = known[i].device, queue = to;
+      return 1;
+    }
+  return 0;
+}
+
 void hylo_queue_write_buffer(WGPUQueue to, WGPUBuffer buffer, uint64_t offset, const void *data, size_t size) {
   uint64_t length = wgpuBufferGetSize(buffer);
   // What is wrong goes to wgpu, for its error, and what is large is not worth a second copy.
-  if (to != queue || !device || size > LARGE || size == 0 || (size | offset) % 4 || offset > length || size > length - offset ||
+  if (!follow(to) || size > LARGE || size == 0 || (size | offset) % 4 || offset > length || size > length - offset ||
       !(wgpuBufferGetUsage(buffer) & WGPUBufferUsage_CopyDst) || is_busy(buffer)) {
     hylo_queue_flush();
     wgpuQueueWriteBuffer(to, buffer, offset, data, size);
+    COUNT(alone);
     return;
   }
+  COUNT(combined);
   if (copyCount == COPIES || commandCount >= COMMANDS - 2 || (staging && used + size > ROOM)) hylo_queue_flush();
   if (!staging) {
     staging = wgpuDeviceCreateBuffer(device, &(WGPUBufferDescriptor){.usage = WGPUBufferUsage_CopySrc | WGPUBufferUsage_MapWrite,
@@ -112,11 +138,13 @@ void hylo_queue_write_buffer(WGPUQueue to, WGPUBuffer buffer, uint64_t offset, c
   used += size;
 }
 void hylo_queue_submit(WGPUQueue to, size_t count, const WGPUCommandBuffer *buffers) {
-  if (to != queue || !device || count == 0 || count > 16) {
+  if (!follow(to) || count == 0 || count > 16) {
     hylo_queue_flush();
     wgpuQueueSubmit(to, count, buffers);
+    COUNT(alone);
     return;
   }
+  COUNT(combined);
   if (commandCount + count + 2 > COMMANDS) hylo_queue_flush();
   encode();
   for (size_t i = 0; i < count; i++) {
@@ -130,14 +158,21 @@ WGPUQueue hylo_device_get_queue(WGPUDevice from) {
 #ifdef HYLO_MEASURE
   if (getenv("HYLO_PLAIN_QUEUE")) return got; // To compare with wgpu's own calls.
 #endif
-  // The first device's queue. A second device keeps wgpu's own calls.
-  if (!device) wgpuDeviceAddRef(from), device = from, queue = got;
+  int empty = -1;
+  for (int i = 0; i < KNOWN; i++) {
+    if (known[i].device == from) return got;
+    if (!known[i].device) empty = i;
+  }
+  // One device too many keeps wgpu's own calls.
+  if (empty >= 0) wgpuDeviceAddRef(from), known[empty].device = from, known[empty].queue = got;
   return got;
 }
 void hylo_device_destroy(WGPUDevice which) {
   hylo_queue_flush();
-  if (which == device) wgpuDeviceRelease(device), device = NULL, queue = NULL;
+  if (which == device) device = NULL, queue = NULL;
   wgpuDeviceDestroy(which);
+  for (int i = 0; i < KNOWN; i++)
+    if (known[i].device == which) known[i].device = NULL, known[i].queue = NULL, wgpuDeviceRelease(which);
 }
 #define FLUSH(result, name, parameters, call) \
   result hylo_##name parameters { \

@@ -361,6 +361,14 @@ void loop(Runtime &rt) {
 // HYLO_GC_OCCUPANCY is OccupancyTarget. HYLO_JIT turns the JIT on when the engine has
 // it, for functions that were called as many times as it says. HYLO_SAMPLE and
 // HYLO_SAMPLES are for test/profile/sampler.cpp.
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+#if defined(__ANDROID__) || TARGET_OS_IPHONE
+#define HYLO_PACES 1
+extern "C" void hylo_phone_print_paces(void);
+#endif
+extern "C" void hylo_queue_print(void);
 extern "C" void hylo_sampler_start(void);
 extern "C" void hylo_sampler_frame(int number);
 extern "C" void hylo_sampler_end(void);
@@ -500,6 +508,10 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
     profiler->dumpSampledTraceToFile(trace);
   }
   printCollections();
+  hylo_queue_print();
+#ifdef HYLO_PACES
+  hylo_phone_print_paces();
+#endif
 #endif
 #ifdef HYLO_WORKERS
   hylo_end_workers();

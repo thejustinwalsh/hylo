@@ -785,6 +785,24 @@ A page can ask for `viewport-fit=cover` and then forget the inset at the top, as
 
 **Workers.** A page's workers are threads with a Hermes of their own, compiled into the app, and three.js's Draco and KTX2 loaders work in them without a change. [workers/DESIGN.md](../../../host/workers/DESIGN.md) has the build steps and the measurements on both phones. While a page waits for the display's next tick, its loop runs timers and the workers' messages.
 
+**Frames that miss their tick.** A build with `-DHYLO_MEASURE` prints a line `PACE` with the tick of each frame, how late it started, and the time in the page's work. For match-3d with its splash page, 12 s of play, load average 4 to 6 (**measured**, two runs on iOS and three on Android):
+
+|                                                    | iOS Simulator | Android emulator, with the JIT |
+| -------------------------------------------------- | ------------- | ------------------------------ |
+| Frames in a second                                 | 59.2 to 59.3  | 58.1 to 58.2                   |
+| A page that only clears the screen                 | 60            | 60                             |
+| Start of a frame after its tick, median            | 0.25 ms       | 0.27 ms                        |
+| The game's own function, median                    | 3.4 ms        | 2.9 ms                         |
+| The page's work with its WebGPU calls, median, p95 | 4.2, 10 ms    | 4.8, 12.2 ms                   |
+| Ticks missed after a frame that ended in time      | 0 in play     | 0                              |
+| Ticks missed after a frame that took too long      | 10 to 11      | 18 to 19                       |
+
+About seven of the missed ticks are START.
+
+Before this, Android had 52 frames in a second. `gpu-queue.c` followed only the first device of the app. Since the splash page has a device, that was the wrong one, so each of the game's 200 writes in a frame went to wgpu by itself. The game's function took 11.4 ms in the emulator and 7.2 ms in the simulator. Now the file follows every device, and a measuring build prints `QUEUE` with the number of calls that were not combined: one in a run.
+
+With the splash page the app's largest memory use in the emulator is 410 MB, against 184 MB without it. That is still open.
+
 **iOS.** All of this runs in the simulator of an iPhone 17 with iOS 27.2 (**measured**):
 
 - The app is one executable. Hermes, SDL, wgpu, Blitz and Web Audio are linked into it, and it loads only libraries of the system. [ios.sh](../../../host/runtime/hermes/test/ios.sh) fails if that changes. It has 41 MB without local symbols, and 17 MB as a ZIP file.
