@@ -393,11 +393,26 @@ void endPage(Runtime &rt) {
   if (end.isObject()) end.getObject(rt).getFunction(rt).call(rt);
 }
 
+#ifdef __APPLE__
+extern "C" void *objc_autoreleasePoolPush(void);
+extern "C" void objc_autoreleasePoolPop(void *pool);
+/** Apple's functions leave objects in a pool. Without one for each turn they would stay for good. */
+struct Pool {
+  void *pool = objc_autoreleasePoolPush();
+  ~Pool() { objc_autoreleasePoolPop(pool); }
+};
+#else
+struct Pool {
+  Pool() {}
+};
+#endif
+
 void loop(Runtime &rt) {
   auto turn = rt.global().getProperty(rt, "hyloTurn");
   if (!turn.isObject()) return;
   auto run = turn.getObject(rt).getFunction(rt);
   for (;;) {
+    Pool pool;
 #ifdef HYLO_DEV
     if (Inspector::current) Inspector::current->run();
 #endif
