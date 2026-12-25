@@ -40,6 +40,7 @@ import { editMap, type Edit } from "./source-maps.ts";
 import { readSplash } from "./splash.ts";
 import { appIcon, appId, appVersion, NO_ICON } from "./app-info.ts";
 import { makeMacApp, type AppOptions } from "./mac-app.ts";
+import { desktopLicenses } from "./app-licenses.ts";
 import { copyLibraries, hardwareAdapter, hostFolder, nativeFiles } from "./native-app.ts";
 import { buildPhone, checkPhone } from "./phone-app.ts";
 import { isPhone, type PhoneTarget } from "./phone-tools.ts";
@@ -385,8 +386,10 @@ export async function buildPage(
   scenes = true,
   bundle = vitePage,
   debug = false,
-  /** For a phone: with source maps, and with the gaps that only phones have. */
+  /** With the gaps that only phones have. */
   phone = false,
+  /** Write the source maps, which name the packages in the scripts. */
+  maps = phone,
 ): Promise<
   Pick<BuildResult, "dynamic" | "gaps" | "optimizations" | "fonts" | "workers"> & {
     /** The page's own scripts, which go into the executable. */
@@ -401,7 +404,7 @@ export async function buildPage(
     optimize,
     scenes,
     debug,
-    maps: phone,
+    maps,
     onDecisions(_, decisions) {
       for (const { status, optimization } of decisions)
         if (status === "applied")
@@ -617,6 +620,8 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
       options.precacheScenes ?? true,
       bundle,
       !!options.debug,
+      false,
+      true,
     );
 
     const app = join(stage, "app");
@@ -660,6 +665,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
           page: join(dist, "index.html"),
           entry: join(stage, "entry.ts"),
           outfile: join(app, file),
+          inputs: join(stage, "inputs.json"),
           workers,
           wasm: [...files(dist)]
             .filter((path) => path.endsWith(".wasm"))
@@ -681,6 +687,14 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
 
     const inApp = new Set([...scripts, ...entries.flatMap(({ file }) => [file, file + ".cjs"])]);
     copyFiles(dist, join(app, "resources"), inApp);
+    const inputs = JSON.parse(readFileSync(join(stage, "inputs.json"), "utf8")) as string[];
+    const licenses = desktopLicenses(native, inputs, dist);
+    writeFileSync(join(app, "licenses.txt"), licenses.text);
+    for (const missing of licenses.missing)
+      notes.push(
+        `warning: licenses.txt is not complete, because ${missing} is missing. In a checkout, ` +
+          `packages/bundler/native/build.sh and licenses.mjs make it`,
+      );
     const seconds = options.shaderSeconds ?? 4;
     // An app that is compiled ahead of time stops on Linux's software Vulkan
     // driver, so the recording run needs a GPU there.

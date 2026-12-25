@@ -99,6 +99,23 @@ function checkIcon(executable, name) {
   }
 }
 
+/** Checks that the app has the licenses of all its parts. */
+function checkLicenses(executable) {
+  const folder = join(dirname(executable), executable.includes(".app/") ? "../Resources" : ".");
+  const text = readFileSync(join(folder, "licenses.txt"), "utf8");
+  for (const part of [
+    "Hylo",
+    "SDL",
+    "wgpu-native",
+    "\u00b5Browser",
+    "Bun",
+    "Rust crates",
+    "wgpu-bun",
+  ])
+    if (!text.includes("#\n" + part) && !text.includes(`=\n${part} `))
+      throw new Error(`licenses.txt does not have ${part}`);
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -154,6 +171,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const executable = existsSync(bundled) ? bundled : join(resolve(values.app), name + suffix);
     if (!existsSync(executable)) throw new Error("There is no app at " + executable);
     checkIcon(executable, name);
+    checkLicenses(executable);
     const { status, stdout, stderr } = spawnSync(executable, ["--hylo-offscreen"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],

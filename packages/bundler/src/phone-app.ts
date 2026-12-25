@@ -24,7 +24,7 @@ import { hostFolder } from "./native-app.ts";
 import { lowerForHermes, readableSyntaxError } from "./hermes-syntax.ts";
 import { plist, type AppOptions, type PlistValue } from "./mac-app.ts";
 import { follow, followMap, mapsBy } from "./source-maps.ts";
-import { licensesOf } from "./phone-licenses.ts";
+import { licensesOf } from "./app-licenses.ts";
 import { NO_NDK, phoneTools, type PhoneTarget, type PhoneTools } from "./phone-tools.ts";
 import type { Recording } from "./recordings.ts";
 import { stageWorkers, writeAddresses } from "./worker-stage.ts";

@@ -1,5 +1,5 @@
-// The licenses of everything in a phone app. Machine code and bytecode keep no comments, so the
-// app has them in a file.
+// The licenses of everything in an app. Machine code and bytecode keep no comments, so the app has
+// them in a file.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 
@@ -64,18 +64,61 @@ export function packagesIn(dist: string): Package[] {
   return [...packages].sort(([a], [b]) => a.localeCompare(b)).map(([, found]) => found);
 }
 
-/** One text: the licenses of the kit, and of the packages in the page's scripts. */
-export function licensesOf(kit: string, dist: string): string {
-  const own = join(kit, "licenses.txt");
-  if (!existsSync(own))
-    throw new Error(`${kit} has no licenses.txt, which each app needs. Make the kit again`);
-  const packages = packagesIn(dist);
-  const line = "#".repeat(78);
+const line = "#".repeat(78);
+const section = (title: string, text: string) => `\n${line}\n${title}\n${line}\n\n${text.trim()}\n`;
+
+function sectionOf(title: string, packages: readonly Package[]): string {
   const parts = packages.map(
     ({ name, version, license, texts }) =>
       `${"=".repeat(78)}\n${name} ${version}: ${license}\n${"=".repeat(78)}\n\n` +
       (texts.join("\n\n") || "The package has no license file."),
   );
-  if (parts.length) parts.unshift(`\n${line}\nPackages in the page's scripts\n${line}`);
-  return readFileSync(own, "utf8") + parts.map((part) => part + "\n").join("\n");
+  if (parts.length) parts.unshift(`\n${line}\n${title}\n${line}`);
+  return parts.map((part) => part + "\n").join("\n");
+}
+const pageSection = (dist: string) => sectionOf("Packages in the page's scripts", packagesIn(dist));
+
+/** One text: the licenses of the kit, and of the packages in the page's scripts. */
+export function licensesOf(kit: string, dist: string): string {
+  const own = join(kit, "licenses.txt");
+  if (!existsSync(own))
+    throw new Error(`${kit} has no licenses.txt, which each app needs. Make the kit again`);
+  return readFileSync(own, "utf8") + pageSection(dist);
+}
+
+/** Where a platform package has the licenses of what native/licenses.mjs can name. */
+export const PLATFORM_LICENSES = "THIRD-PARTY-LICENSES.txt";
+
+/**
+ * One text for a desktop app: the platform package's own list, SDL, the released wgpu-native, the
+ * npm packages of the host by the files that Bun compiled, and those of the page's scripts.
+ */
+export function desktopLicenses(
+  { libraries, wgpu }: { readonly libraries: string; readonly wgpu: string },
+  inputs: readonly string[],
+  dist: string,
+): { text: string; missing: string[] } {
+  const missing: string[] = [];
+  const read = (file: string) => {
+    if (existsSync(file)) return readFileSync(file, "utf8");
+    missing.push(file);
+    return "";
+  };
+  const own = dirname(libraries);
+  const folders = new Set(inputs.flatMap((file) => packageOf(resolve(file)) ?? []));
+  const host = [...folders].flatMap((folder) => readPackage(folder) ?? []);
+  host.sort((a, b) => a.name.localeCompare(b.name));
+  const text =
+    "This app contains the software below. Each part comes with its own license.\n" +
+    section("Hylo (https://github.com/thejustinwalsh/hylo)", read(join(own, "LICENSE"))) +
+    section("SDL (https://github.com/libsdl-org/SDL)", read(join(own, "LICENSE-SDL3.txt"))) +
+    section(
+      "wgpu-native (https://github.com/gfx-rs/wgpu-native)",
+      read(join(dirname(wgpu), "LICENSE-WGPU-NATIVE")),
+    ) +
+    "\n" +
+    read(join(own, PLATFORM_LICENSES)) +
+    sectionOf("Packages in Hylo's part of the app", host) +
+    pageSection(dist);
+  return { text, missing };
 }

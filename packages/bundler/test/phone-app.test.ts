@@ -16,7 +16,7 @@ import {
   phoneId,
   versionCode,
 } from "../src/phone-app.ts";
-import { licensesOf } from "../src/phone-licenses.ts";
+import { desktopLicenses, licensesOf } from "../src/app-licenses.ts";
 import { phoneTools, type Machine } from "../src/phone-tools.ts";
 
 let folder: string;
@@ -242,4 +242,34 @@ test("an app has the licenses of the kit and of the page's packages", () => {
   expect(text).toMatch(
     /^Hermes: MIT\n[^]*three 0\.184\.0: MIT\n=+\n\nCopyright three\.js authors\n$/,
   );
+});
+
+test("a desktop app has the licenses of its libraries and of both kinds of packages", () => {
+  const write = (path: string, text: string) => {
+    mkdirSync(join(folder, path, ".."), { recursive: true });
+    writeFileSync(join(folder, path), text);
+  };
+  for (const [name, license] of [
+    ["host-package", "Copyright host"],
+    ["game-package", "Copyright game"],
+  ] as const) {
+    write(
+      `node_modules/${name}/package.json`,
+      JSON.stringify({ name, version: "1.0.0", license: "MIT" }),
+    );
+    write(`node_modules/${name}/LICENSE`, license);
+  }
+  write("out/main.js.map", JSON.stringify({ sources: ["../node_modules/game-package/index.js"] }));
+  write("platform/LICENSE", "Copyright Hylo");
+  write("platform/LICENSE-SDL3.txt", "Copyright SDL");
+  write("wgpu/LICENSE-WGPU-NATIVE", "Copyright wgpu");
+  const native = { libraries: join(folder, "platform/lib"), wgpu: join(folder, "wgpu/lib") };
+  const inputs = [join(folder, "node_modules/host-package/index.js"), join(folder, "own.ts")];
+  const own = join(folder, "platform/THIRD-PARTY-LICENSES.txt");
+  expect(desktopLicenses(native, inputs, join(folder, "out")).missing).toEqual([own]);
+  writeFileSync(own, "Copyright crates\n");
+  const { text, missing } = desktopLicenses(native, inputs, join(folder, "out"));
+  expect(missing).toEqual([]);
+  const order = ["Hylo", "SDL", "wgpu", "crates", "host", "game"];
+  expect([...text.matchAll(/Copyright (\w+)/g)].map((match) => match[1])).toEqual(order);
 });
