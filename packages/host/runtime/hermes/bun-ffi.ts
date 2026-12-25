@@ -19,6 +19,7 @@ export const FFIType = {
   u32: "u32",
   i64: "i64",
   u64: "u64",
+  usize: "usize",
   f32: "f32",
   float: "f32",
   f64: "f64",
@@ -96,7 +97,8 @@ export class JSCallback {
       throw new TypeError(
         "A JSCallback on Hermes returns nothing or a bool, and is not threadsafe",
       );
-    this.#signature = args.join(",") + (returns === "bool" ? ":bool" : "");
+    this.#signature =
+      args.join(",").replaceAll("usize", "u64") + (returns === "bool" ? ":bool" : "");
     this.ptr = native.callback(this.#signature, call);
   }
   close(): void {
