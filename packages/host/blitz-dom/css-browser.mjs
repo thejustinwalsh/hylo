@@ -11,6 +11,9 @@ const out = [];
 for (const html of documents) {
   await page.setContent(html);
   await page.evaluate(() => document.querySelector("[autofocus]")?.focus());
+  await page.evaluate(() => {
+    for (const dialog of document.querySelectorAll("dialog[data-modal]")) dialog.showModal();
+  });
   out.push((await page.screenshot()).toString("base64"));
 }
 await browser.close();

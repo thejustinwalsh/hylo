@@ -24,8 +24,11 @@ Options: `--offscreen` composes frames without presenting them, `--play=script.t
 
 Blitz handles the input: it finds the target of a click or a key, types, selects, moves the focus and submits forms. `src/events.rs` passes the input to it and calls the page's listeners.
 
+Blitz has no top layer. An open modal `<dialog>` gets a `z-index` above the page, and `dialog.ts` puts an element after it as its backdrop.
+
 ## Limits
 
+- A modal dialog inside an element with a transform, a filter, opacity or a `z-index` of its own stays in that element's layer.
 - An input method shows its unfinished text in its own window, not in the text field.
 - `scrollTo` and `scrollIntoView` always scroll at once.
 - The document is painted by its own GPU device and copied through memory each frame.
