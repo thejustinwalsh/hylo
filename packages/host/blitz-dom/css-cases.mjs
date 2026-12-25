@@ -81,6 +81,7 @@ export const cases = [
   ["vertical text, left to right", ".t{font:20px sans-serif;writing-mode:vertical-lr;height:90px}", '<div class="t">One two three four</div>'],
   ["sideways text", ".t{font:20px sans-serif;writing-mode:sideways-lr}", '<div class="t">Sideways</div>'],
   ["upright vertical text", ".t{font:20px sans-serif;writing-mode:vertical-rl;text-orientation:upright}", '<div class="t">Upr</div>'],
+  ...["Arial", "Helvetica", "Times New Roman", "Courier New", "Georgia"].map((font) => [`text in ${font}`, `.t{font:20px "${font}",monospace}`, '<div class="t">The quick 1234</div>']),
   ["Thai text that wraps", ".t{font:20px sans-serif;width:90px}", '<div class="t">สวัสดีชาวโลกยินดีต้อนรับ</div>'],
   ["uppercase of ß and ı", ".t{font:20px sans-serif;text-transform:uppercase}", '<div class="t" lang="tr">straße iı</div>'],
   ["a file input", ".t{font:16px sans-serif;color:#fff}", '<input class="t" type="file">'],

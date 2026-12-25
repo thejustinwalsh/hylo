@@ -14,7 +14,7 @@ import { ImageElement, newImage } from "./media.ts";
 import { checkSizes } from "./observers.ts";
 import { bitmapFactory, ImageBitmap, ImageData, sourcePixels } from "./images.ts";
 
-const chrome = Bun.spawnSync(["node", new URL("dom-browser.mjs", import.meta.url).pathname], {
+const chrome = Bun.spawnSync(["node", import.meta.dir + "/dom-browser.mjs"], {
   stderr: "inherit",
 });
 const expected = JSON.parse(chrome.stdout.toString()) as string[];

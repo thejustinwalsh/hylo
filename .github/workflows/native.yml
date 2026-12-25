@@ -196,7 +196,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers xvfb
+          # The fonts of a desktop: with the widths of Arial, and for Thai.
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers xvfb fonts-liberation fonts-thai-tlwg
           command -v google-chrome >/dev/null || node packages/bundler/node_modules/playwright-core/cli.js install --with-deps chromium
       - name: Get the sources of Blitz for the wiring check
         if: matrix.key == 'linux-x64'

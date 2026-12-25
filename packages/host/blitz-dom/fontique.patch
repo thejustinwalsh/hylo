@@ -1,3 +1,4 @@
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/backend/android.rs b/src/backend/android.rs
 --- a/src/backend/android.rs
 +++ b/src/backend/android.rs
 @@ -187,6 +187,22 @@
@@ -23,6 +24,7 @@
      pub(crate) fn family(&self, id: FamilyId) -> Option<FamilyInfo> {
          self.family_map.get(&id).cloned()
      }
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/backend/coretext.rs b/src/backend/coretext.rs
 --- a/src/backend/coretext.rs
 +++ b/src/backend/coretext.rs
 @@ -61,6 +61,22 @@
@@ -58,6 +60,49 @@
      Some(scan::ScannedCollection::from_paths(paths.iter(), 0))
  }
  
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/backend/fontconfig.rs b/src/backend/fontconfig.rs
+--- a/src/backend/fontconfig.rs
++++ b/src/backend/fontconfig.rs
+@@ -672,6 +672,17 @@
+             }
+         }
+ 
++        // A page names the fonts of Windows and macOS. As Chrome, take the free ones that have
++        // the same widths.
++        for (name, others) in SAME_WIDTHS {
++            if name_map.get(name).is_none() {
++                let other = others.iter().find_map(|other| name_map.get(other)).map(FamilyName::id);
++                if let Some(id) = other {
++                    name_map.add_alias(id, name);
++                }
++            }
++        }
++
+         // Populate the generic family map.
+         let mut generic_families = GenericFamilyMap::default();
+         for (generic_family, name) in GENERIC_FAMILY_NAMES.iter().copied() {
+@@ -832,9 +843,18 @@
+     }
+ }
+ 
++const SAME_WIDTHS: &[(&str, &[&str])] = &[
++    ("Arial", &["Liberation Sans", "Arimo"]),
++    ("Times New Roman", &["Liberation Serif", "Tinos"]),
++    ("Courier New", &["Liberation Mono", "Cousine"]),
++    ("Calibri", &["Carlito"]),
++    ("Cambria", &["Caladea"]),
++];
++
+ const GENERIC_FAMILY_NAMES: &[(GenericFamily, &CStr)] = &[
+-    (GenericFamily::Serif, c"serif"),
+-    (GenericFamily::SansSerif, c"sans-serif"),
++    // The settings of Chrome. For the generic names many systems have the much wider DejaVu fonts.
++    (GenericFamily::Serif, c"Times New Roman"),
++    (GenericFamily::SansSerif, c"Arial"),
+     (GenericFamily::Monospace, c"monospace"),
+     (GenericFamily::Cursive, c"cursive"),
+     (GenericFamily::Fantasy, c"fantasy"),
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/collection/mod.rs b/src/collection/mod.rs
 --- a/src/collection/mod.rs
 +++ b/src/collection/mod.rs
 @@ -455,9 +455,15 @@

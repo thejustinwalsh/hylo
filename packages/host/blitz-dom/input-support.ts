@@ -12,7 +12,7 @@ import { transformNativeCss } from "../dom-composition/native-css.mjs";
 import { cases, code, files, page, setup } from "./input-cases.mjs";
 
 type Step = { choose?: string[]; compose?: string; commit?: string; carry?: string[]; dropFiles?: string; files?: string[]; key?: string; click?: string; button?: number; drag?: string; at?: number[]; run?: string; frame?: boolean };
-const chrome = Bun.spawnSync(["node", new URL("input-browser.mjs", import.meta.url).pathname], {
+const chrome = Bun.spawnSync(["node", import.meta.dir + "/input-browser.mjs"], {
   stderr: "inherit",
 });
 const expected = JSON.parse(chrome.stdout.toString()) as string[][];
