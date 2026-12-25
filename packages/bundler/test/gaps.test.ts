@@ -24,14 +24,14 @@ it("finds CSS that the app draws differently", () => {
 
 it("leaves CSS that the app draws like a browser", () => {
   const css = `.a:has(b):focus-visible { filter: brightness(2) blur(1px); mask: linear-gradient(#000, #0000);
-  text-overflow: clip; backdrop-filter: blur(4px); float: left; aspect-ratio: 1; rotate: 20deg }`;
+  text-overflow: ellipsis; backdrop-filter: blur(4px); float: left; aspect-ratio: 1; rotate: 20deg }`;
   expect(cssGaps(css, "a.css")).toEqual([]);
 });
 
 it("finds elements, and the styles and scripts of a page", () => {
   const html = `<!-- <select> -->
 <select></select><input type="range"><input placeholder="Name"><input type="checkbox"><textarea></textarea>
-<p style="text-overflow: ellipsis">
+<p style="border-image: url(a.png) 9">
 <style>
   p::first-line { color: red }
 </style><script type="module">new FileReader()</script>`;
@@ -39,7 +39,7 @@ it("finds elements, and the styles and scripts of a page", () => {
     [
       '2:18 <input type="range">',
       "2:1 <select>",
-      "3:1 text-overflow: ellipsis",
+      "3:1 border-image",
       "5:3 ::first-line",
       "6:35 FileReader",
     ].sort(),
@@ -81,9 +81,9 @@ let type: OffscreenCanvas;`;
 });
 
 it("gives one warning for each feature", () => {
-  const css = ".a { text-overflow: ellipsis }\n".repeat(5);
+  const css = ".a { border-image: url(a.png) 9 }\n".repeat(5);
   expect(describeGaps(sourceGaps("ui.css", css))).toEqual([
-    "warning: text-overflow: ellipsis: The text is cut without the dots. Shorten it in the game. " +
+    "warning: border-image: The image is not drawn. Use a background on a wrapper. " +
       "(ui.css:1:6, ui.css:2:6, ui.css:3:6 and 2 more)",
   ]);
 });

@@ -83,12 +83,6 @@ const declarations: readonly (readonly [RegExp, RegExp, string, string])[] = [
     "The background moves with its element. Put it on a fixed element.",
   ],
   [
-    /^text-overflow$/,
-    /\bellipsis\b/,
-    "text-overflow: ellipsis",
-    "The text is cut without the dots. Shorten it in the game.",
-  ],
-  [
     /^(-webkit-)?line-clamp$/,
     /^(?!none$)/,
     "line-clamp",
