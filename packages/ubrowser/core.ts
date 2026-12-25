@@ -695,6 +695,13 @@ export function install(
   const { fetch } = platform.net;
   // The location stub accepts assignments without navigating.
   const base = optional.baseUrl === undefined ? undefined : new URL(optional.baseUrl);
+  // In an app the page is a file, and a path from the root starts at its folder.
+  const resolve = (input: unknown): unknown => {
+    if (base === undefined || typeof input !== "string") return input;
+    const inApp = base.protocol === "file:" && /^\/(?!\/)/.test(input);
+    return new URL(inApp ? "." + input : input, base).href;
+  };
+  const NativeRequest = g.Request as (new (input: unknown, init?: unknown) => object) | undefined;
   const apis: Globals = {
     window: hostWindow,
     self: hostWindow,
@@ -722,10 +729,15 @@ export function install(
     },
     Image: platform.images.Image,
     createImageBitmap: platform.images.createImageBitmap,
-    fetch: base
-      ? (input: unknown, init?: unknown) =>
-          fetch((typeof input === "string" ? new URL(input, base).href : input) as string, init)
-      : fetch,
+    fetch: base ? (input: unknown, init?: unknown) => fetch(resolve(input) as string, init) : fetch,
+    ...(base &&
+      NativeRequest && {
+        Request: class Request extends NativeRequest {
+          constructor(input: unknown, init?: unknown) {
+            super(resolve(input), init);
+          }
+        },
+      }),
     TextDecoder: platform.net.TextDecoder,
     XMLHttpRequest: platform.net.XMLHttpRequest,
     ProgressEvent: platform.net.ProgressEvent,

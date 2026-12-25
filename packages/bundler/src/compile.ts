@@ -4,7 +4,11 @@ import { rmSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inlinePage } from "../../host/blitz-dom/inline-page.ts";
+import { textKey } from "../../host/workers/text-key.ts";
+import { webScript } from "../../host/workers/web-script.ts";
 import type { WindowsDetails } from "./build.ts";
+import { classicScript } from "./classic-script.ts";
+import type { WorkerEntry } from "./workers.ts";
 import { platformOf } from "./platforms.ts";
 
 const hostFile = (path: string) => fileURLToPath(new URL("../../host/" + path, import.meta.url));
@@ -20,6 +24,7 @@ const {
   aot,
   windows,
   workers,
+  wasm,
   interpret,
   splash,
   title: named,
@@ -34,8 +39,9 @@ const {
   aot: boolean;
   /** The icon and details of a Windows executable. */
   windows?: WindowsDetails;
-  /** Scripts that start as workers, from the page's folder. */
-  workers: string[];
+  workers: WorkerEntry[];
+  /** The game's WebAssembly files. */
+  wasm: string[];
   /** Keep the interpreter, for workers whose code only exists at run time. */
   interpret: boolean;
   /** The splash page, or null for none. */
@@ -56,17 +62,35 @@ const specifier = (path: string) => {
 const stage = dirname(entry);
 const hostWorkers = (name: string) => specifier(hostFile("workers/" + name));
 const usesWorkers = workers.length > 0 || interpret;
+const modules: Record<string, string> = {};
+const texts: Record<string, string> = {};
+for (const [index, { file, type, text }] of workers.entries()) {
+  const path = join(dirname(page), file);
+  const fill = text?.fill ? await Bun.file(join(dirname(page), text.fill)).text() : "";
+  if (text) texts[`${text.site}:${textKey(fill)}`] = `./worker-${index}.ts`;
+  else modules[file] = `./worker-${index}.ts`;
+  if (type === "classic")
+    await Bun.write(path + ".cjs", classicScript(await Bun.file(path).text()));
+}
 const generated: Record<string, string> = usesWorkers
   ? {
       "worker-table.ts": `
-const modules: Record<string, string> = ${JSON.stringify(
-        Object.fromEntries(workers.map((path, index) => [path, `./worker-${index}.ts`])),
-      )};
+import { textKey } from ${hostWorkers("text-key.ts")};
+const modules: Record<string, string> = ${JSON.stringify(modules)};
+const texts: Record<string, string> = ${JSON.stringify(texts)};
+/** The addresses of Blobs whose text the build compiled. */
+const blobs = new Map<string, string>();
+// The build put a call of this around the address of each such Blob.
+(globalThis as any).hyloWorkerText = (href: string, site: number, gap: unknown) => {
+  const file = texts[site + ":" + textKey(String(gap))];
+  if (file) blobs.set(href, file);
+  return href;
+};
 /** The entry point for a script at \`href\`, in an app whose page is at \`base\`. */
 export function moduleOf(href: string, base: string): string | undefined {
   const folder = new URL(".", base).href;
   const path = href.startsWith(folder) ? decodeURI(href.slice(folder.length).replace(/[?#].*$/, "")) : "";
-  const file = Object.hasOwn(modules, path) ? modules[path] : ${interpret ? '"./worker-text.ts"' : "undefined"};
+  const file = blobs.get(href) ?? (Object.hasOwn(modules, path) ? modules[path] : ${interpret ? '"./worker-text.ts"' : "undefined"});
   return file && new URL(file, import.meta.url).href;
 }`,
       "worker-scope.ts": `
@@ -75,9 +99,9 @@ import { installWorkers } from ${hostWorkers("worker.ts")};
 import { moduleOf } from "./worker-table.ts";
 installWorkers({ href: start.href, base: start.base, module: (href) => moduleOf(href, start.base) });`,
       ...Object.fromEntries(
-        workers.map((path, index) => [
+        workers.map(({ file, type }, index) => [
           `worker-${index}.ts`,
-          `import "./worker-scope.ts";\nimport ${specifier(join(dirname(page), path))};`,
+          `import "./worker-scope.ts";\nimport ${specifier(join(dirname(page), type === "classic" ? file + ".cjs" : file))};`,
         ]),
       ),
       ...(interpret && {
@@ -95,6 +119,8 @@ import { pathToFileURL } from "node:url";
 import { openPage } from ${specifier(hostFile("blitz-dom/page.ts"))};
 import { dataFolder } from ${specifier(hostFile("blitz-dom/browser-state.ts"))};
 import { quit } from ${specifier(hostFile("blitz-dom/quit.ts"))};
+import { builtins } from ${hostWorkers("builtins.ts")};
+import ${hostWorkers("embind.ts")};
 import { appFolders } from ${specifier(hostFile("webgpu/app-folders.ts"))};
 import { provideWgpuInternals } from ${specifier(hostFile("webgpu/wgpu-internals.ts"))};
 import { Arena } from ${specifier(join(wgpuSource, "desc/build.ts"))};
@@ -152,6 +178,7 @@ const page = openPage({
   ${play ? "play," : ""}
 });
 ${usesWorkers ? "installWorkers({ href: baseUrl, base: baseUrl, module: (href) => moduleOf(href, baseUrl) });" : ""}
+Object.assign(globalThis.window, builtins);
 await page.splash();
 ${scripts.map((script) => `await import(${specifier(script)});`).join("\n")}
 const report = await page.run();
@@ -186,7 +213,13 @@ await Bun.write(entry, source);
 for (const [name, text] of Object.entries(generated)) await Bun.write(join(stage, name), text);
 try {
   const result = await Bun.build({
-    entrypoints: [entry, ...workerEntries],
+    // Bun compiles a WebAssembly file that is an entry point, and finds the code again
+    // from the bytes, wherever the game reads them. It interprets any other, slowly.
+    entrypoints: [
+      entry,
+      ...workerEntries,
+      ...(aot ? wasm.map((file) => join(dirname(page), file)) : []),
+    ],
     // The workers are found beside the entry.
     root: stage,
     target: "bun",
@@ -197,15 +230,17 @@ try {
         // and workers from the address that the script has on the web.
         name: "hylo:address",
         setup(build) {
-          build.onLoad({ filter: /\.m?js$/ }, async ({ path }) => {
-            const name = relative(dirname(page), path).replaceAll("\\", "/");
+          build.onLoad({ filter: /\.(?:m?js|cjs)$/ }, async ({ path }) => {
+            const name = relative(dirname(page), path)
+              .replaceAll("\\", "/")
+              .replace(/\.cjs$/, "");
             if (name.startsWith("..") || isAbsolute(name)) return undefined;
             const code = await Bun.file(path).text();
             // A worker's address is its own script's, and its modules are beside it.
             const own = `new URL(typeof document === "undefined" ? ${JSON.stringify(basename(name))} : ${JSON.stringify(name)}, globalThis.location.href).href`;
             return {
               loader: "js",
-              contents: code.replace(/\bimport\.meta\.url\b/g, () => `(${own})`),
+              contents: webScript(code).replace(/\bimport\.meta\.url\b/g, () => `(${own})`),
             };
           });
         },

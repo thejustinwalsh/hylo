@@ -1,10 +1,12 @@
 // Lets Bun import the modules of a Vite dev server, by the name `vite:/path`.
 // The page and each worker install it for their own thread.
 
+import { webScript } from "../workers/web-script.ts";
+
 /** Bun gives import.meta.env and import.meta.hot its own meaning, so rename import.meta. */
 export const withMeta = (code: string, url: string) =>
   `const __hylo_meta = { url: ${JSON.stringify(url)} };` +
-  code.replace(/\bimport\.meta\b/g, "__hylo_meta");
+  webScript(code).replace(/\bimport\.meta\b/g, "__hylo_meta");
 
 export function serveModules(base: URL, load: (path: string) => Promise<string>): void {
   Bun.plugin({

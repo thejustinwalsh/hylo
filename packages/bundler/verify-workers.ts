@@ -1,12 +1,14 @@
 // Builds a page that starts a worker in every way, and compares what it prints in
 // Chrome, in an app compiled ahead of time, in one with Bun's usual runtime and
-// beside a dev server.
-// Usage: verify-workers.ts [app | no-aot | dev | bun]...
+// beside a dev server. "loaders" does it with three.js's DRACOLoader and KTX2Loader.
+// Usage: verify-workers.ts [app | no-aot | dev | bun | loaders]...
+// HYLO_KTX2 is a texture for KTX2Loader. Without one, that loader is not tested.
 import { execFileSync, spawn } from "node:child_process";
 import {
   createReadStream,
   cpSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -15,22 +17,26 @@ import {
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
+import { createRequire } from "node:module";
 import { extname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { openChrome } from "../host/blitz-dom/chrome.mjs";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const asked = process.argv.slice(2);
-const wanted = asked.length ? asked : ["app", "no-aot", "dev", "bun"];
+const wanted = asked.length ? asked : ["app", "no-aot", "dev", "bun", "loaders"];
 const folder = mkdtempSync(join(tmpdir(), "hylo-workers-"));
-const game = join(folder, "game");
-cpSync(here("test/fixtures/workers"), game, { recursive: true });
 // HYLO_VITE is a node_modules folder with another version of Vite.
 const modules = process.env.HYLO_VITE ?? here("../../examples/match-3d/node_modules");
-symlinkSync(modules, join(game, "node_modules"));
+function copyGame(fixture: string): string {
+  const game = join(folder, fixture, "game");
+  cpSync(here("test/fixtures/" + fixture), game, { recursive: true });
+  symlinkSync(modules, join(game, "node_modules"));
+  return game;
+}
 
 /** The page in Chrome, from the web build of the same files. */
-async function chrome(): Promise<string[]> {
+async function chrome(game: string): Promise<string[]> {
   execFileSync(process.execPath, [join(game, "node_modules/vite/bin/vite.js"), "build"], {
     cwd: game,
     stdio: ["ignore", "ignore", "inherit"],
@@ -76,8 +82,8 @@ async function output(command: string, args: string[]): Promise<string[]> {
   return log.split("\n").filter((line) => line.startsWith("worker: "));
 }
 const run = (executable: string) => output(executable, ["--hylo-offscreen"]);
-const dev = () => output(process.execPath, [here("src/cli.ts"), "dev", game]);
-function app(...flags: string[]): Promise<string[]> {
+const dev = (game: string) => output(process.execPath, [here("src/cli.ts"), "dev", game]);
+function app(game: string, ...flags: string[]): Promise<string[]> {
   const command = [here("src/cli.ts"), "build", game, "--shader-seconds", "0", ...flags];
   execFileSync(process.execPath, command, { stdio: ["ignore", "ignore", "inherit"] });
   return run(join(game, "dist-native/game.app/Contents/MacOS/game"));
@@ -109,29 +115,72 @@ await Bun.build({
   return run(join(plain, "dist-native/game.app/Contents/MacOS/game"));
 }
 
+/** three.js's decoders, and a shape from its own encoder. */
+async function addLoaderFiles(game: string): Promise<void> {
+  const three = join(realpathSync(join(modules, "three")), "examples/jsm");
+  const files = join(game, "public");
+  for (const name of [
+    "draco/draco_decoder.js",
+    "draco/draco_wasm_wrapper.js",
+    "draco/draco_decoder.wasm",
+    "basis/basis_transcoder.js",
+    "basis/basis_transcoder.wasm",
+  ])
+    cpSync(join(three, "libs", name), join(files, name));
+  if (process.env.HYLO_KTX2) cpSync(process.env.HYLO_KTX2, join(files, "texture.ktx2"));
+  const load = createRequire(import.meta.url);
+  // The encoder is a CommonJS file in a package of modules.
+  cpSync(join(three, "libs/draco/draco_encoder.js"), join(game, "encoder.cjs"));
+  Object.assign(globalThis, { DracoEncoderModule: load(join(game, "encoder.cjs")) });
+  const { DRACOExporter } = await import(
+    pathToFileURL(join(three, "exporters/DRACOExporter.js")).href
+  );
+  const { Mesh, TorusKnotGeometry } = await import(
+    pathToFileURL(join(three, "../../build/three.module.js")).href
+  );
+  const shape = new Mesh(new TorusKnotGeometry(1, 0.3, 200, 30));
+  writeFileSync(join(files, "shape.drc"), new DRACOExporter().parse(shape, {}));
+}
+
+function compare(name: string, expected: string[], found: string[]): boolean {
+  const wrong = expected.filter((line, index) => found[index] !== line);
+  console.log(
+    `${name}: ${expected.length - wrong.length} of ${expected.length} lines are as in Chrome`,
+  );
+  for (const line of wrong)
+    console.log(`  Chrome ${line}\n  ${name}    ${found[expected.indexOf(line)] ?? "nothing"}`);
+  return wrong.length === 0;
+}
+async function inChrome(game: string): Promise<string[]> {
+  const lines = await chrome(game);
+  if (lines.at(-1) !== "worker: end" || lines.some((line) => line.includes("no answer")))
+    throw new Error("The page does not work in Chrome:\n" + lines.join("\n"));
+  return lines;
+}
+
 try {
-  const expected = await chrome();
-  if (expected.at(-1) !== "worker: end" || expected.some((line) => line.includes("no answer")))
-    throw new Error("The page does not work in Chrome:\n" + expected.join("\n"));
-  let failed = false;
-  for (const name of wanted) {
-    const found =
-      name === "dev"
-        ? await dev()
-        : name === "bun"
-          ? await bun()
-          : await app(...(name === "no-aot" ? ["--no-aot"] : []));
-    const compared =
-      name === "bun" ? expected.filter((line) => line.includes(" new URL: ")) : expected;
-    const wrong = compared.filter((line, index) => found[index] !== line);
-    failed ||= wrong.length > 0;
-    console.log(
-      `${name}: ${compared.length - wrong.length} of ${compared.length} lines are as in Chrome`,
-    );
-    for (const line of wrong)
-      console.log(`  Chrome ${line}\n  ${name}    ${found[compared.indexOf(line)] ?? "nothing"}`);
+  let ok = true;
+  const names = wanted.filter((name) => name !== "loaders");
+  if (names.length) {
+    const game = copyGame("workers");
+    const expected = await inChrome(game);
+    for (const name of names) {
+      let found: string[];
+      if (name === "dev") found = await dev(game);
+      else if (name === "bun") found = await bun();
+      else found = await app(game, ...(name === "no-aot" ? ["--no-aot"] : []));
+      const some = expected.filter((line) => /: (?:new URL: |end$)/.test(line));
+      ok = compare(name, name === "bun" ? some : expected, found) && ok;
+    }
   }
-  if (failed) process.exitCode = 1;
+  if (wanted.includes("loaders")) {
+    const game = copyGame("worker-loaders");
+    await addLoaderFiles(game);
+    const expected = await inChrome(game);
+    ok = compare("loaders, app", expected, await app(game)) && ok;
+    ok = compare("loaders, dev", expected, await dev(game)) && ok;
+  }
+  if (!ok) process.exitCode = 1;
 } finally {
   rmSync(folder, { recursive: true, force: true });
 }

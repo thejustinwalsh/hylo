@@ -15,6 +15,9 @@ export interface WindowAccess {
   readonly dynamic: readonly DynamicAccess[];
 }
 
+/** The window, or what a worker has in its place. See packages/host/workers/scope.ts. */
+const SCOPE = "(globalThis.window ?? globalThis.hyloSelf)";
+
 const ALIASES = new Set(["window", "self"]);
 const SELF_REFERENCES = new Set(["window", "self", "globalThis"]);
 
@@ -143,12 +146,12 @@ export function resolveWindowAccess(code: string, fileName = "module.js"): Windo
     if (!accessed) {
       // Runtimes define `self` as the global object itself. The window that the
       // native host installs has the same browser APIs and nothing else.
-      if (node.text === "self") replace(node, "globalThis.window");
+      if (node.text === "self") replace(node, SCOPE);
       return;
     }
     // `window.self` must stay the window, never the global object as a value.
     if (accessed.some((name) => SELF_REFERENCES.has(name))) {
-      if (node.text === "self") replace(node, "globalThis.window");
+      if (node.text === "self") replace(node, SCOPE);
       return;
     }
     for (const name of accessed) names.add(name);

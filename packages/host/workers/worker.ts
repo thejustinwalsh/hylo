@@ -1,6 +1,7 @@
 // The page's `Worker` over Bun's own, which is a thread with its own heap. Bun's
 // differs from a browser's in what it finds, and in what it does after an error.
 // scope.ts is the other side. A build and the dev host say where the code is.
+import { guardPorts } from "./ports.ts";
 
 /** What a worker is told as it starts. scope.ts reads it. */
 export interface WorkerStart {
@@ -43,6 +44,7 @@ export function reportFault(fault: WorkerFault, error: unknown = null): boolean 
 /** Puts `Worker` on this scope, so that a worker can start others too. */
 export function installWorkers(files: WorkerFiles): void {
   const Native = globalThis.Worker;
+  guardPorts();
   class Worker extends Native {
     constructor(script: string | URL, options: WorkerOptions = {}) {
       if (!arguments.length) throw new TypeError("Worker needs the address of a script");

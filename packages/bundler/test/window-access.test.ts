@@ -25,10 +25,10 @@ describe("window access", () => {
     ["const o = { w: window.name };", "const o = { w: globalThis.name };"],
     [
       "this.context = typeof self < 'u' ? self : null;",
-      "this.context = typeof globalThis.window < 'u' ? globalThis.window : null;",
+      "this.context = typeof (globalThis.window ?? globalThis.hyloSelf) < 'u' ? (globalThis.window ?? globalThis.hyloSelf) : null;",
     ],
-    ["f({ self });", "f({ self: globalThis.window });"],
-    ["self.window.x;", "globalThis.window.window.x;"],
+    ["f({ self });", "f({ self: (globalThis.window ?? globalThis.hyloSelf) });"],
+    ["self.window.x;", "(globalThis.window ?? globalThis.hyloSelf).window.x;"],
   ])("resolves %s", (input, output) => expect(code(input)).toBe(output));
 
   it.each([
