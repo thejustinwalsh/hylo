@@ -302,6 +302,8 @@ The 900 frames of match-3d, with WebGPU calls that do nothing, three runs of eac
 - **Page faults, memory and the time to the first frame** do not change with any of them.
 - LTO of Hermes takes 5 s for each target, and 325 MB. The library is 10.7 MB for iOS. Apple's linker takes it for the simulator, where the game ran, and for a device, where only a small program was linked.
 
+**To do with the dev and release targets:** (d) becomes the default of the release engine that we package, when the CI job that builds it installs a pinned LLVM 22. Local and dev builds may stay without LTO, and the build must say which kind it made. On a real iPhone, (d) is among the first things to run.
+
 **Android uses the JIT, and iOS static code.** With (d) on Android the JIT takes 6% less CPU time than static code, its START is 6 ms shorter, its APK 9.5 MB smaller, and it links in 7 s instead of 67. Static code needs 21 MB less memory (111 and 132; both rise by 25 when a collection has just run). On iOS, without a JIT, static code is 1.7 times as fast as bytecode. A real phone still has to confirm this: `test/phone.ts` compares the APKs over USB.
 
 ### Size
