@@ -40,7 +40,7 @@ import { makeMacApp, type AppOptions } from "./mac-app.ts";
 import { copyLibraries, hardwareAdapter, hostFolder, nativeFiles } from "./native-app.ts";
 import { PAGE_BUILD } from "./vite.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
-import { findWorkers, type Workers } from "./workers.ts";
+import { prepareWorkers, type Workers } from "./workers.ts";
 
 const host = join(hostFolder, "blitz-dom");
 
@@ -374,7 +374,7 @@ export async function buildPage(
     gaps: gameGaps(root, sources),
     optimizations,
     fonts,
-    workers: findWorkers(dist),
+    workers: prepareWorkers(dist),
     scripts,
   };
 }
@@ -490,7 +490,10 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
           page: join(dist, "index.html"),
           entry: join(stage, "entry.ts"),
           outfile: join(app, file),
-          workers: page.workers.files,
+          workers: page.workers.entries,
+          wasm: [...files(dist)]
+            .filter((path) => path.endsWith(".wasm"))
+            .map((path) => relative(dist, path)),
           interpret: page.workers.dynamic.length > 0,
           splash,
           title: options.title ?? null,
@@ -504,7 +507,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
       { stdio: ["ignore", "inherit", "inherit"] },
     );
 
-    const inApp = new Set([...scripts, ...page.workers.files]);
+    const inApp = new Set([...scripts, ...page.workers.entries.map(({ file }) => file)]);
     // The code and the page's own styles are in the executable. The rest stay
     // files, with the styles that the game links to when it loads a module.
     for (const file of files(dist)) {
@@ -589,8 +592,8 @@ export function describe(result: BuildResult): string {
   const changes = Object.entries(result.optimizations);
   if (changes.length)
     lines.push("optimizer: " + changes.map(([name, count]) => `${name} ${count}`).join(", "));
-  const { files: workers, dynamic } = result.workers;
-  if (workers.length) lines.push("workers: " + workers.join(", "));
+  const { entries, dynamic } = result.workers;
+  if (entries.length) lines.push("workers: " + entries.map(({ file }) => file).join(", "));
   if (dynamic.length)
     lines.push(
       `workers: ${dynamic.join(", ")} can start one from text or a run-time address. ` +

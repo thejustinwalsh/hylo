@@ -5,6 +5,7 @@ import { resolveObjectURL } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hold, start } from "./scope.ts";
+import { webScript } from "./web-script.ts";
 import { resolve } from "./worker.ts";
 
 /** The text at an address, now, as importScripts needs it. */
@@ -23,7 +24,7 @@ function read(href: string): string {
   return readFileSync(fileURLToPath(href), "utf8");
 }
 /** The name puts the address in the stack of an error. */
-const run = (code: string, href: string) => (0, eval)(`${code}\n//# sourceURL=${href}`);
+const run = (code: string, href: string) => (0, eval)(`${webScript(code)}\n//# sourceURL=${href}`);
 
 await hold(async () => {
   const code = read(start.href);

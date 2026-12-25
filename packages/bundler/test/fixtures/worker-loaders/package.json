@@ -1,0 +1,5 @@
+{
+  "name": "worker-loaders",
+  "private": true,
+  "type": "module"
+}

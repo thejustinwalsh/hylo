@@ -7,6 +7,8 @@ import { pathToFileURL } from "node:url";
 import { fontFile, fontStylesheets, saveStylesheets } from "../../../packages/bundler/src/fonts.ts";
 import type { DevMessage } from "../../../packages/bundler/src/dev.ts";
 import { transformNativeCss } from "../dom-composition/native-css.mjs";
+import { builtins } from "../workers/builtins.ts";
+import "../workers/embind.ts";
 import { installWorkers } from "../workers/worker.ts";
 import { serveModules, withMeta } from "./dev-modules.ts";
 import { openPage } from "./page.ts";
@@ -125,6 +127,7 @@ const { run } = openPage({
 });
 Object.assign(globalThis, { window: globalThis, self: globalThis });
 const workerModule = new URL("../workers/dev-worker.ts", import.meta.url).href;
+Object.assign(globalThis.window, builtins);
 installWorkers({ href: base.href, base: base.href, module: () => workerModule });
 try {
   for (const script of scripts)

@@ -1,6 +1,8 @@
 // The first import of every worker: what a browser's worker has and Bun's lacks.
 // See https://github.com/oven-sh/bun/issues/49114.
 import { workerData } from "node:worker_threads";
+import "./embind.ts";
+import { builtins } from "./builtins.ts";
 import { FAULT, reportFault, resolve, type WorkerFault, type WorkerStart } from "./worker.ts";
 
 export const start = workerData as WorkerStart;
@@ -79,7 +81,9 @@ function close(): void {
   setImmediate(() => process.exit(0));
 }
 const network = fetch;
-Object.assign(globalThis, {
+const address = <T>(input: T): T | string =>
+  typeof input === "string" ? resolve(input, start.href, start.base).href : input;
+const apis = {
   name: start.name,
   location,
   close,
@@ -87,6 +91,43 @@ Object.assign(globalThis, {
   reportError: report,
   WorkerGlobalScope,
   DedicatedWorkerGlobalScope,
-  fetch: (input: string | URL | Request, init?: RequestInit) =>
-    network(typeof input === "string" ? resolve(input, start.href, start.base).href : input, init),
-});
+  fetch: (input: string | URL | Request, init?: RequestInit) => network(address(input), init),
+  Request: class extends Request {
+    constructor(input: string | URL | Request, init?: RequestInit) {
+      super(address(input), init);
+    }
+  },
+};
+Object.assign(globalThis, apis);
+/** What a build puts where a script uses `self` as a value. */
+const self = {
+  ...builtins,
+  ...apis,
+  navigator,
+  performance,
+  crypto,
+  queueMicrotask,
+  structuredClone,
+  setTimeout,
+  setInterval,
+  clearTimeout,
+  clearInterval,
+  addEventListener,
+  removeEventListener,
+  dispatchEvent,
+  // worker.ts can put another one on the scope.
+  postMessage: (value: unknown, transfer?: Transferable[]) => globalThis.postMessage(value, transfer as never),
+  get onmessage() {
+    return globalThis.onmessage;
+  },
+  set onmessage(handler) {
+    globalThis.onmessage = handler;
+  },
+  get onerror() {
+    return globalThis.onerror;
+  },
+  set onerror(handler) {
+    globalThis.onerror = handler;
+  },
+};
+Object.assign(globalThis, { hyloSelf: Object.assign(self, { self }) });
