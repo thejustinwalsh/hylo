@@ -62,6 +62,7 @@ const { outputs } = await Bun.build({
     : {
         "import.meta.url": '"file:///app/index.js"',
         "import.meta.path": '"/app/index.js"',
+        "import.meta.dir": '"/app"',
         "import.meta.resolve": "undefined",
       },
   plugins: [
