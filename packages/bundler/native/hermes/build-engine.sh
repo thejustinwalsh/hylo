@@ -25,10 +25,10 @@ mkdir -p "$TMPDIR" "$out/host"
 type=Release debugger=OFF
 [ "${HERMES_DEV:-0}" = 0 ] || type=RelWithDebInfo debugger=ON
 options="-G Ninja -DCMAKE_BUILD_TYPE=$type -DHERMES_ENABLE_DEBUGGER=$debugger -DHERMES_ENABLE_TEST_SUITE=OFF
-  -DHERMES_ENABLE_NAPI=OFF -DHERMES_ENABLE_INTL=OFF -DHERMESVM_ALLOW_JIT=${HERMES_JIT:-0}
+  -DHERMES_ENABLE_NAPI=OFF -DHERMESVM_ALLOW_JIT=${HERMES_JIT:-0}
   -DJSI_UNSTABLE=ON ${HERMES_OPTIONS:-}"
 # JSI_UNSTABLE has the structured clone with a transfer list, which workers need.
-defines="-DJSI_UNSTABLE"
+defines="-DJSI_UNSTABLE -DHERMES_ENABLE_INTL"
 # The debugger brings the memory instrumentation, which changes the layout of objects.
 [ "$debugger" = OFF ] || defines="$defines -DHERMES_ENABLE_DEBUGGER -DHERMES_MEMORY_INSTRUMENTATION"
 echo "$defines" >"$out/defines"
@@ -51,7 +51,7 @@ build() { # folder, targets
 }
 
 # "configured" also has the headers that CMake writes.
-cmake -S "$source" -B "$out/configured" $options -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+cmake -S "$source" -B "$out/configured" $options -DHERMES_ENABLE_INTL=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
 build "$out/configured" hermesc shermes
 cp "$out/configured/bin/hermesc" "$out/configured/bin/shermes" "$out/host/"
 for target in "$@"; do
@@ -60,7 +60,7 @@ for target in "$@"; do
   case "$target" in
     macos)
       if [ -f "$out/llvm" ]; then
-        cmake -S "$source" -B "$folder" $options -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 $(compilers macos) \
+        cmake -S "$source" -B "$folder" $options -DHERMES_ENABLE_INTL=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 $(compilers macos) \
           "-DIMPORT_HOST_COMPILERS=$out/configured/ImportHostCompilers.cmake"
       else
         folder="$out/configured"
@@ -68,7 +68,7 @@ for target in "$@"; do
     ios-sim | ios)
       sdk=iphoneos
       [ "$target" = ios ] || sdk=iphonesimulator
-      cmake -S "$source" -B "$folder" $options -DHERMESVM_ALLOW_JIT=0 -DCMAKE_SYSTEM_NAME=iOS "-DCMAKE_OSX_SYSROOT=$sdk" \
+      cmake -S "$source" -B "$folder" $options -DHERMES_ENABLE_INTL=ON -DHERMESVM_ALLOW_JIT=0 -DCMAKE_SYSTEM_NAME=iOS "-DCMAKE_OSX_SYSROOT=$sdk" \
         -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DHERMES_ENABLE_TOOLS=OFF $(compilers "$target") \
         "-DIMPORT_HOST_COMPILERS=$out/configured/ImportHostCompilers.cmake" ;;
     android)
@@ -77,7 +77,10 @@ for target in "$@"; do
       # The NDK's file for CMake insists on the NDK's clang.
       [ ! -f "$out/llvm" ] || system="-DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 -DCMAKE_POSITION_INDEPENDENT_CODE=ON $(compilers android)"
       # HERMES_UNICODE_LITE: without Java, Android has no ICU to call.
-      cmake -S "$source" -B "$folder" $options $system -DHERMES_ENABLE_TOOLS=OFF \
+      # CMake's option for Intl brings a library of Meta's, fbjni. The define alone leaves out what
+      # Intl asks of the system, and intl-android.cpp of the host has that.
+      cmake -S "$source" -B "$folder" $options $system -DHERMES_ENABLE_INTL=OFF -DHERMES_ENABLE_TOOLS=OFF \
+        "-DCMAKE_CXX_FLAGS=$(cat "$out/llvm" 2>/dev/null) -DHERMES_ENABLE_INTL" \
         -DHERMES_IS_ANDROID=OFF -DHERMES_UNICODE_LITE=ON \
         "-DIMPORT_HOST_COMPILERS=$out/configured/ImportHostCompilers.cmake" ;;
     *) echo "unknown target $target" >&2; exit 1 ;;

@@ -1,15 +1,18 @@
 #include "system.h"
 #include "java.h"
 #include <android/asset_manager_jni.h>
-#include <stdexcept>
 
 JavaVM *hyloVm;
 void hyloNetLoad(JNIEnv *env);
+void hyloIntlLoad(JNIEnv *env);
 
 extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *machine, void *) {
   hyloVm = machine;
   JNIEnv *env = nullptr;
-  if (machine->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK) hyloNetLoad(env);
+  if (machine->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK) {
+    hyloNetLoad(env);
+    hyloIntlLoad(env);
+  }
   return JNI_VERSION_1_6;
 }
 
@@ -25,23 +28,7 @@ std::string hyloLocale() {
   return name.empty() ? "en-US" : name;
 }
 
-std::string hyloFormatNumber(double value, int leastDigits, int mostDigits, bool grouping) {
-  Frame frame;
-  JNIEnv *env = frame.env;
-  if (!env) throw std::runtime_error("a number needs the Java VM for its format");
-  jclass type = env->FindClass("java/text/NumberFormat");
-  jobject format = env->CallStaticObjectMethod(
-      type, env->GetStaticMethodID(type, "getNumberInstance", "()Ljava/text/NumberFormat;"));
-  env->CallVoidMethod(format, env->GetMethodID(type, "setMinimumFractionDigits", "(I)V"), leastDigits);
-  env->CallVoidMethod(format, env->GetMethodID(type, "setMaximumFractionDigits", "(I)V"), mostDigits);
-  env->CallVoidMethod(format, env->GetMethodID(type, "setGroupingUsed", "(Z)V"), (jboolean)grouping);
-  jclass rounding = env->FindClass("java/math/RoundingMode");
-  jobject halfUp = env->GetStaticObjectField(
-      rounding, env->GetStaticFieldID(rounding, "HALF_UP", "Ljava/math/RoundingMode;"));
-  env->CallVoidMethod(format, env->GetMethodID(type, "setRoundingMode", "(Ljava/math/RoundingMode;)V"), halfUp);
-  return frame.text(env->CallObjectMethod(
-      format, env->GetMethodID(type, "format", "(D)Ljava/lang/String;"), value));
-}
+std::string hyloCompactNumber(double, const std::string &, int, int, int) { return ""; }
 
 std::string hyloDataFolder() {
   Frame frame;

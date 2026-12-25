@@ -53,7 +53,7 @@ The prebuilt parts of a phone app are not in a package yet, so a build needs a c
 
 Known gaps on phones, which `hylo build` names when your code uses them:
 
-- `Intl` classes, and locales or most options in `toLocaleString` and similar methods
+- `Intl.PluralRules`, `RelativeTimeFormat`, `ListFormat` and other newer `Intl` classes. Number and date formats and `localeCompare` work
 - `SharedArrayBuffer` and `Atomics`
 - `location.reload()`
 
