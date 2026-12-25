@@ -16,7 +16,8 @@ div { position: absolute; }
 #claimed { left: 200px; top: 350px; width: 100px; height: 60px; background: #40e0e0; }
 #free { left: 20px; top: 450px; width: 100px; height: 60px; background: #e040e0; touch-action: none; }
 #other { left: 200px; top: 450px; width: 100px; height: 60px; background: #a0a0a0; touch-action: none; }
-</style></head><body><canvas id="screen"></canvas>
+#slider { position: absolute; left: 20px; top: 540px; width: 200px; height: 20px; margin: 0; }
+</style></head><body><canvas id="screen"></canvas><input id="slider" type="range">
 <div id="tap"><div id="inner"></div></div><div id="drag"></div><div id="list"><div id="long"></div></div>
 <div id="quiet"></div><div id="claimed"></div><div id="free"></div><div id="other"></div>
 </body></html>`;
@@ -56,6 +57,31 @@ export const cases: Record<string, Step[]> = {
     [[0, "move", 250, 160]],
     [[0, "up", 250, 160]],
   ],
+  "a drag of a slider's thumb": [
+    [[0, "down", 120, 550]],
+    [[0, "move", 145, 551]],
+    [[0, "move", 180, 552]],
+    [[0, "up", 180, 552]],
+  ],
+  "a drag beside a slider's thumb": [
+    [[0, "down", 180, 550]],
+    [[0, "move", 160, 550]],
+    [[0, "move", 60, 550]],
+    [[0, "up", 60, 550]],
+  ],
+  "a tap on a slider": tap(70, 550),
+  "a drag up from a slider": [
+    [[0, "down", 120, 550]],
+    [[0, "move", 121, 520]],
+    [[0, "move", 122, 490]],
+    [[0, "up", 122, 490]],
+  ],
+  "a drag up beside a slider's thumb": [
+    [[0, "down", 180, 550]],
+    [[0, "move", 181, 520]],
+    [[0, "move", 182, 490]],
+    [[0, "up", 182, 490]],
+  ],
   "the system takes the finger": [
     [[0, "down", 60, 250]],
     [[0, "move", 100, 250]],
@@ -93,7 +119,9 @@ export function start(): void {
     const { type } = event;
     const { id, localName } = event.target as Element;
     let text = `${type} ${id || localName}`;
-    if ("changedTouches" in event) {
+    if (/^(input|change|focusin|focusout)$/.test(type)) {
+      text += ` value ${(event.target as HTMLInputElement).value}`;
+    } else if ("changedTouches" in event) {
       const { touches, targetTouches, changedTouches } = event as TouchEvent;
       const at = changedTouches[0]!;
       text += ` finger ${at.identifier} at ${Math.round(at.clientX)} ${Math.round(at.clientY)}`;
@@ -114,7 +142,8 @@ export function start(): void {
   };
   const types =
     "pointerover pointerout pointerdown pointermove pointerup pointercancel gotpointercapture " +
-    "lostpointercapture touchstart touchmove touchend touchcancel mousemove mousedown mouseup click dblclick";
+    "lostpointercapture touchstart touchmove touchend touchcancel mousemove mousedown mouseup click dblclick " +
+    "input change focusin focusout";
   for (const type of types.split(" ")) window.addEventListener(type, log);
   for (const id of ["tap", "inner", "drag", "list", "quiet", "claimed", "free", "other"])
     for (const type of ["pointerenter", "pointerleave"]) $(id).addEventListener(type, log);
@@ -132,6 +161,9 @@ export function start(): void {
       lines = [];
       ids = [];
       $("list").scrollTop = 0;
+      ($("slider") as HTMLInputElement).value = "50";
+      $("slider").blur();
+      lines = [];
       return text;
     },
   });

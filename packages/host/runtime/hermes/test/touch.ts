@@ -6,7 +6,10 @@ import {
   packComputePipelineDescriptor,
   packRenderPipelineDescriptor,
 } from "wgpu-bun/src/desc/pipeline.ts";
-import { html, start } from "./touch-page.ts";
+import { nativeHtml } from "./native-html.ts" with { type: "macro" };
+import { start } from "./touch-page.ts";
+
+const html = nativeHtml();
 
 const page = globalThis as unknown as Record<string, any>;
 provideWgpuInternals({ Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor });
