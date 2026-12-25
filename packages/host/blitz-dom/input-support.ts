@@ -150,7 +150,7 @@ for (const [index, [name, steps]] of (cases as [string, Step[]][]).entries()) {
 }
 
 // The open list of a select is a window of the system in Chrome, so this has no reference.
-function checkList(): void {
+async function checkList(): Promise<void> {
   const document = new DomDocument(native, { pixelWidth: 400, pixelHeight: 500, scale: 1 });
   const select = document.getElementById("level")!;
   const heard: string[] = [];
@@ -189,27 +189,27 @@ function checkList(): void {
   click(395, 440);
   expect("a click outside closes the list", "Expert", false, "mousedown", "mouseup");
   document.keyInput(true, { key: " ", code: "Space", repeat: false, ...none });
-  for (const key of ["Home", "ArrowDown", "Enter"]) press(document, key);
+  for (const key of ["Home", "ArrowDown", "Enter"]) await press(document, key);
   expect("keys choose", "2", false, "keydown", "input", "change");
   document.keyInput(true, { key: " ", code: "Space", repeat: false, ...none });
-  press(document, "Escape");
+  await press(document, "Escape");
   expect("Escape closes the list", "2", false, "keydown");
-  const height = (pointerType: string) => {
+  const height = async (pointerType: string) => {
     const at = { clientX: box.left + 5, clientY: box.top + 5, button: 0, buttons: 1, pointerType };
     document.pointerInput("down", { ...at, ...none });
     document.pointerInput("up", { ...at, ...none, buttons: 0 });
     const found = document.querySelector("hylo-option")!.getBoundingClientRect().height;
-    press(document, "Escape");
+    await press(document, "Escape");
     return found;
   };
-  const [mouse, touch] = [height("mouse"), height("touch")];
+  const [mouse, touch] = [await height("mouse"), await height("touch")];
   if (mouse >= 30 || touch !== 44) {
     failed++;
     console.error(`rows are ${mouse} px high for a mouse and ${touch} px for a finger`);
   }
   document.close();
 }
-if (!only) checkList();
+if (!only) await checkList();
 const count = only ? 1 : cases.length;
 console.log(`${count - failed} of ${count} input cases are the same as in Chrome`);
 rmSync(folder, { recursive: true });

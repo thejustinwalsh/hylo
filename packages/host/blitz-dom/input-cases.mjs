@@ -52,6 +52,8 @@ const compose = (text) => ({ compose: text });
 const commit = (text) => ({ commit: text });
 /** Press an element, move over others and let go. */
 const carry = (...ids) => ({ carry: ids });
+// The text only: Chrome's selection after an undo depends on the length of what was composed.
+const value = "return $('name').value";
 const state =
   "const a = document.activeElement; return [a.id, a.value ?? null, a.selectionStart ?? null, a.selectionEnd ?? null]";
 const click = (id) => ({ click: id });
@@ -382,6 +384,13 @@ export const cases = Object.entries({
       "drag an element where nothing takes it": [run("$('card').addEventListener('dragend', (e) => log.push(e.dataTransfer.dropEffect))"), carry("card", "slot")],
       "a drag that the page prevents": [run("$('card').addEventListener('dragstart', (e) => e.preventDefault())"), carry("card", "slot")],
       "compose text": [click("name"), ...keys("End"), compose("n"), compose("ni"), commit("に")],
+      "undo two compositions": [...typed, compose("n"), compose("ni"), commit("に"), compose("k"), compose("ka"), commit("か"), ...keys("ControlOrMeta+z"), run(state), ...keys("ControlOrMeta+z"), run(state), ...keys("ControlOrMeta+Shift+z"), run(state)],
+      "undo typing after a composition": [...typed, compose("ni"), commit("に"), ...keys("x", "y", "ControlOrMeta+z"), run(state), ...keys("ControlOrMeta+z"), run(state)],
+      "undo a composition after typing": [...typed, ...keys("x"), compose("ni"), commit("に"), ...keys("ControlOrMeta+z"), run(state), ...keys("ControlOrMeta+z"), run(state)],
+      "undo a composition after a deletion": [...typed, ...keys("Backspace"), compose("ni"), commit("に"), ...keys("ControlOrMeta+z"), run(value), ...keys("ControlOrMeta+z"), run(value), ...keys("End")],
+      "undo a deletion after a composition": [...typed, compose("ni"), commit("に"), ...keys("Backspace", "ControlOrMeta+z"), run(state), ...keys("ControlOrMeta+z"), run(state)],
+      "undo a composition over a selection": [...typed, ...keys("ControlOrMeta+a"), compose("ni"), commit("に"), ...keys("ControlOrMeta+z"), run(value), ...keys("ControlOrMeta+Shift+z"), run(value)],
+      "undo a composition over a selection that ends without text": [...typed, ...keys("ControlOrMeta+a"), compose("ni"), compose(""), { frame: true }, run(value), ...keys("ControlOrMeta+z"), run(value), ...keys("End")],
       "compose text and give up": [click("name"), ...keys("End"), compose("n"), compose(""), { frame: true }],
     }).map(([name, steps]) => [name, steps]),
   ),

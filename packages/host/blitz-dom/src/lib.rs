@@ -901,6 +901,9 @@ api! {
     /// Replace the text of a text field. The caret moves to its end.
     fn dom_set_value(dom, handle: u32, value: *const u8, len: usize) {
         let value = unsafe { str_arg(value, len) };
+        if let Some(node) = dom.node(handle) {
+            dom.history.forget_composition(node);
+        }
         dom.edit(handle, |driver| {
             driver.select_all();
             driver.insert_or_replace_selection(value);
