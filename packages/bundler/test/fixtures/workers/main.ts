@@ -28,6 +28,32 @@ async function ask(worker: Worker): Promise<unknown> {
 }
 const doubles = `self.onmessage = ({ data }) => self.postMessage([data[0] * 2, data[1].size]);`;
 
+let gpu: Promise<GPUDevice> | undefined;
+/** The bytes that a texture gets from an image. Both Chrome and an app have WebGPU for that. */
+async function bytesOf(source: ImageBitmap | ImageData): Promise<number[]> {
+  const device = await (gpu ??= navigator.gpu
+    .requestAdapter()
+    .then((adapter) => adapter!.requestDevice()));
+  const size = [source.width, source.height];
+  const texture = device.createTexture({ size, format: "rgba8unorm", usage: 0x17 });
+  device.queue.copyExternalImageToTexture({ source }, { texture }, size);
+  const buffer = device.createBuffer({ size: 256 * source.height, usage: 9 });
+  const encoder = device.createCommandEncoder();
+  encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: 256 }, size);
+  device.queue.submit([encoder.finish()]);
+  await buffer.mapAsync(1);
+  const all = new Uint8Array(buffer.getMappedRange());
+  return Array.from({ length: source.height }, (_, y) => [
+    ...all.subarray(y * 256, y * 256 + source.width * 4),
+  ]).flat();
+}
+/** Two by two: red, green, blue, and white. */
+const square = () =>
+  new ImageData(
+    new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]),
+    2,
+  );
+
 const cases: Record<string, () => Promise<unknown>> = {
   "new URL": () => ask(module()),
   "?worker": () => ask(new Asked()),
@@ -83,6 +109,61 @@ self.onmessage = ({ data }) => self.postMessage([data[0] * factor, data[1].size]
     const { data } = await answer;
     port1.close();
     return data;
+  },
+  "images from a worker": async () => {
+    const worker = module();
+    const answer = nextOf(worker);
+    worker.postMessage("images");
+    const { data } = await answer;
+    const { file, part, list } = data;
+    const after = nextOf(worker);
+    worker.postMessage("sizes");
+    return [
+      [file, part, list[0]].map((image) => image instanceof ImageBitmap),
+      file === list[0],
+      await bytesOf(file),
+      await bytesOf(part),
+      data.data instanceof ImageData,
+      await bytesOf(data.data),
+      (await after).data,
+    ];
+  },
+  "an ImageBitmap there and back": async () => {
+    const worker = module();
+    const bitmap = await createImageBitmap(square());
+    const same = await createImageBitmap(bitmap);
+    const sizes = [];
+    for (const transfer of [[], [bitmap]]) {
+      const answer = nextOf(worker);
+      worker.postMessage(new Map([["echo", { bitmap }]]), transfer);
+      const { data } = await answer;
+      sizes.push([bitmap.width, data.width, ...(await bytesOf(data))]);
+    }
+    return [sizes, same.width, await bytesOf(same)];
+  },
+  "an ImageBitmap through a port, and cloned": async () => {
+    const { port1, port2 } = new MessageChannel();
+    const first = await createImageBitmap(square());
+    const answer = nextOf(port2);
+    port1.postMessage([first], [first]);
+    const [got] = (await answer).data;
+    port1.close();
+    const copy = structuredClone({ got });
+    const moved = structuredClone(got, { transfer: [got] });
+    return [first.width, got.width, await bytesOf(copy.got), await bytesOf(moved)];
+  },
+  "an ImageBitmap that is closed": async () => {
+    const bitmap = await createImageBitmap(square());
+    bitmap.close();
+    const buffer = new ArrayBuffer(8);
+    const results = [];
+    for (const transfer of [[buffer], [buffer, bitmap]])
+      try {
+        module().postMessage(bitmap, transfer);
+      } catch (error) {
+        results.push((error as Error).name, buffer.byteLength);
+      }
+    return results;
   },
   "shared memory": async () => {
     const worker = module();

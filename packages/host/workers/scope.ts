@@ -3,7 +3,8 @@
 import "./embind.ts";
 import { ProgressEvent } from "../webgpu/progress-event.ts";
 import { builtins } from "./builtins.ts";
-import { end, given, onUncaught } from "./platform.ts";
+import { ImageBitmap, ImageData } from "../blitz-dom/bitmaps.ts";
+import { createImageBitmap, end, given, onUncaught } from "./platform.ts";
 import { FAULT, reportFault, resolve, type WorkerFault, type WorkerStart } from "./worker.ts";
 
 export const start = given as WorkerStart;
@@ -92,6 +93,9 @@ const apis = {
   ProgressEvent,
   WorkerGlobalScope,
   DedicatedWorkerGlobalScope,
+  createImageBitmap,
+  ImageBitmap,
+  ImageData,
   fetch: (input: string | URL | Request, init?: RequestInit) => network(address(input), init),
   Request: class extends Request {
     constructor(input: string | URL | Request, init?: RequestInit) {

@@ -21,6 +21,13 @@ export const cases = Object.entries({
     'const d = new ImageData(new Uint8ClampedArray([255,0,0,255, 0,255,0,255, 0,0,255,255, 255,255,0,255, 0,255,255,255, 255,0,255,255]), 3); const a = await createImageBitmap(d), b = await createImageBitmap(d, { imageOrientation: "flipY" }), c = await createImageBitmap(d, 1, 0, 3, 2), e = await createImageBitmap(d, 3, 2, -2, -1); d.data.fill(9); const out = [a, b, c, e, await createImageBitmap(a)].map((i) => [i.width, i.height, pixels(i)]); a.close(); return [...out, a.width, a.height, a instanceof ImageBitmap]',
   "createImageBitmap, resized":
     'const d = new ImageData(4, 2); d.data.fill(200); const size = async (o) => { const i = await createImageBitmap(d, { premultiplyAlpha: "none", ...o }); return [i.width, i.height] }; return [await size({ resizeWidth: 2 }), await size({ resizeHeight: 6 }), await size({ resizeWidth: 3, resizeHeight: 5 })]',
+  "createImageBitmap, four colours made smaller":
+    'const d = new ImageData(64, 64); for (let i = 0; i < 4096; i++) d.data.set([[230,40,40,255], [40,200,60,255], [50,80,230,255], [240,220,40,255]][(i >> 11) * 2 + (i % 64 >> 5)], i * 4); return pixels(await createImageBitmap(d, 16, 16, 32, 32, { resizeWidth: 4, resizeHeight: 4 }))',
+  // Chrome takes the two pixels at the middle of a new one, and Hylo the mean of all that it
+  // covers. On a slope of 40 for each pixel that is a difference of up to 3 of 255. Between
+  // pixels that have nothing in common it can be much more.
+  "createImageBitmap, 5 to 3 pixels, within 3 of the mean":
+    'const d = new ImageData(5, 1); for (let x = 0; x < 5; x++) d.data.set([x * 40, 200 - x * 40, 100, 255], x * 4); const got = pixels(await createImageBitmap(d, { resizeWidth: 3, resizeHeight: 1 })); const mean = [16,184,100,255, 80,120,100,255, 144,56,100,255]; return [got.length, got.every((value, i) => Math.abs(value - mean[i]) <= 3)]',
   "createImageBitmap of a file":
     'const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="; const file = (b) => new Blob([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))]); const i = await createImageBitmap(file(png), { colorSpaceConversion: "none" }); const fail = (...a) => createImageBitmap(...a).then(() => 0, (e) => e.name); return [i.width, pixels(i), await fail(file("AAAA")), await fail({}), await fail(i, 0, 0, 0, 1), await fail(i, { resizeWidth: 0 })]',
   siblings:

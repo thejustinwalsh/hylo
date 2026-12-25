@@ -1,6 +1,8 @@
 // What the engine gives to worker.ts and scope.ts. This one is Bun's. The build for
 // Hermes puts hermes/platform.ts in its place, with the same exports.
 import { workerData } from "node:worker_threads";
+import { bitmapsOf } from "../blitz-dom/bitmaps.ts";
+import { decodeImage } from "./decode-image.ts";
 import { guardPorts } from "./ports.ts";
 
 /** Starts a thread. It gets `workerData` from the options. */
@@ -11,6 +13,9 @@ export const given: unknown = workerData;
 export const sharesMemory = true;
 /** Called once in each scope, before it makes a worker. */
 export const prepare = guardPorts;
+
+/** For a worker. A page has its own, which also takes an element. */
+export const createImageBitmap = bitmapsOf(decodeImage);
 
 /** Bun ends a worker at its first uncaught error, unless there is a listener. */
 export function onUncaught(report: (error: unknown) => void): void {
