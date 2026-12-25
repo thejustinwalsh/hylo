@@ -7,7 +7,12 @@
 //! Strings are UTF-8 pointer and length pairs. A returned string stays valid in
 //! the document's scratch buffer until the next call.
 
-use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}, time::Duration};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
+    time::Duration,
+};
 
 use anyrender::{AntiAliasing, PaintScene, RenderContext, Scene};
 use blitz_dom::{ NodeData,
@@ -96,6 +101,8 @@ fn hash(url: &str) -> u64 {
 /// files beside the page. Blitz decodes them. Nothing is read from the network.
 struct PageFiles {
     root: Option<PathBuf>,
+    /// Set when a file was read, which the document has yet to use.
+    loaded: Arc<AtomicBool>,
 }
 
 impl PageFiles {
@@ -130,6 +137,7 @@ impl PageFiles {
 impl NetProvider for PageFiles {
     fn fetch(&self, _: usize, request: Request, handler: Box<dyn NetHandler>) {
         let url = request.url.to_string();
+        self.loaded.store(true, Ordering::Relaxed);
         match self.read(&request) {
             Ok(bytes) => handler.bytes(url, Bytes::from(bytes)),
             Err(error) => {
@@ -155,6 +163,8 @@ pub struct Dom {
     changed: Vec<bool>,
     dirty: bool,
     laid_out: bool,
+    /// See `PageFiles`.
+    loaded: Arc<AtomicBool>,
     now: Duration,
     nodes: HashMap<u32, NodeId>,
     handles: HashMap<NodeId, u32>,
@@ -284,7 +294,14 @@ impl Dom {
 
     fn layout(&mut self) {
         if !self.laid_out {
-            self.doc.resolve_frame(Timestamp::from_duration(self.now));
+            // The styles can ask for an image, which is there at once. A second pass uses it.
+            for _ in 0..2 {
+                self.loaded.store(false, Ordering::Relaxed);
+                self.doc.resolve_frame(Timestamp::from_duration(self.now));
+                if !self.loaded.load(Ordering::Relaxed) {
+                    break;
+                }
+            }
             self.laid_out = true;
         }
     }
@@ -351,11 +368,12 @@ pub unsafe extern "C" fn dom_new(
     style_config::set_pref!("layout.css.nth-child-of.enabled", true);
     style_config::set_pref!("layout.css.at-scope.enabled", true);
     let shell = Arc::new(Shell::default());
+    let loaded = Arc::new(AtomicBool::new(false));
     let config = DocumentConfig {
         shell_provider: Some(shell.clone()),
         viewport: Some(Viewport::new(width, height, scale, ColorScheme::Dark)),
         html_parser_provider: Some(Arc::new(HtmlProvider)),
-        net_provider: Some(Arc::new(PageFiles { root })),
+        net_provider: Some(Arc::new(PageFiles { root, loaded: loaded.clone() })),
         base_url: (!base.is_empty()).then(|| base.to_owned()),
         ..Default::default()
     };
@@ -372,6 +390,7 @@ pub unsafe extern "C" fn dom_new(
         changed: Vec::new(),
         dirty: true,
         laid_out: false,
+        loaded,
         now: Duration::ZERO,
         nodes: HashMap::new(),
         handles: HashMap::new(),
@@ -972,7 +991,7 @@ api! {
 
     /// Whether the player asked to paste since the last call.
     fn dom_wants_paste(dom) -> bool {
-        dom.shell.paste.swap(false, std::sync::atomic::Ordering::Relaxed)
+        dom.shell.paste.swap(false, Ordering::Relaxed)
     }
 
     /// The text that the player copied since the last call, or null.
