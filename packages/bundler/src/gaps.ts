@@ -83,12 +83,6 @@ const declarations: readonly (readonly [RegExp, RegExp, string, string])[] = [
     "The background moves with its element. Put it on a fixed element.",
   ],
   [
-    /^(-webkit-)?line-clamp$/,
-    /^(?!none$)/,
-    "line-clamp",
-    "The text is not cut. Use max-height with overflow: hidden.",
-  ],
-  [
     /^-webkit-text-stroke(-width)?$/,
     /^(?!0(px)?$)/,
     "-webkit-text-stroke",

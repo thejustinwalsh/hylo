@@ -27,6 +27,8 @@ export const cases = Object.entries({
     'const i = document.createElement("i"); one.replaceWith(i, "x"); main.replaceChild(document.createElement("b"), two); return main.innerHTML',
   fragment:
     'const f = document.createDocumentFragment(); f.append(document.createElement("i"), "x"); const inside = f.childNodes.length; main.insertBefore(f, two); return [inside, f.childNodes.length, main.innerHTML, f.nodeType]',
+  "line-clamp in a style":
+    'const words = "Words that go on for a good while and then some more"; one.textContent = words; one.style.cssText = "width:90px;margin:0;font:16px/20px sans-serif;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical"; const before = one.offsetHeight; one.style.webkitLineClamp = "2"; return [before > 60, one.offsetHeight, one.clientHeight, one.scrollHeight === before]',
   attributes: 'one.toggleAttribute("hidden"); return one.getAttributeNames()',
   scroll:
     "list.scrollTop = 40; const a = list.scrollTop; list.scrollBy(0, 1000); const b = list.scrollTop; list.scrollTo({ top: 10 }); return [a, b, list.scrollTop, list.scrollHeight]",

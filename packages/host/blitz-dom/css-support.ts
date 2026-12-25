@@ -36,7 +36,7 @@ const rows = cases.map(([name, css, body], index) => {
   if (save) {
     const name = `${save}/${String(index).padStart(2, "0")}`;
     void Bun.write(name + "-chrome.png", Buffer.from(images[index]!, "base64"));
-    const encoded = encodePng(blitz(documents[index]!), size.width, size.height);
+    const encoded = encodePng(blitz(document(transformNativeCss(css).css, body)), size.width, size.height);
     void Bun.write(name + "-blitz.png", encoded);
   }
   return {

@@ -14,10 +14,12 @@ test("the sizing rule follows imports", () => {
   assert.ok(css.indexOf(":where") < css.indexOf("p {"));
 });
 
-test(":focus-visible becomes :focus only in selectors", () => {
+test("-webkit-line-clamp becomes the form that the style engine knows", () => {
   const { css, changes } = transformNativeCss(
-    '@media (width > 1px) { .a:focus-visible, .b:not(:focus-visible) { content: ":focus-visible" } }',
+    ".a:focus-visible { display: -webkit-box; -webkit-line-clamp: 2 } .b { display: -webkit-box; -webkit-line-clamp: none !important } .c { display: -webkit-box }",
   );
-  assert.match(css, /\.a:focus, \.b:not\(:focus\) \{ content: ":focus-visible" \}/);
+  assert.match(css, /\.a:focus-visible \{ display: flow-root; line-clamp: 2 -webkit-legacy \}/);
+  assert.match(css, /\.b \{ display: flow-root; line-clamp: none !important \}/);
+  assert.match(css, /\.c \{ display: -webkit-box \}/);
   assert.equal(changes.length, 2);
 });

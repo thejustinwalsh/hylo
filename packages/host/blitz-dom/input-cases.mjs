@@ -132,6 +132,22 @@ export const cases = Object.entries({
     { frame: true },
     ...keys("a"),
   ],
+  "focus-visible after a click": [
+    click("plain"),
+    run("return $('plain').matches(':focus-visible')"),
+    click("name"),
+    run("return $('name').matches(':focus-visible')"),
+  ],
+  "focus-visible after Tab": [
+    click("notes"),
+    ...keys("Tab"),
+    run("return $('box').matches(':focus-visible')"),
+  ],
+  "focus-visible from code": [
+    run("$('plain').focus(); return $('plain').matches(':focus-visible')"),
+    click("r2"),
+    run("$('plain').focus(); return $('plain').matches(':focus-visible')"),
+  ],
   "a new field": [
     run("const i = document.createElement('input'); i.id = 'new'; i.value = 'hi'; $('form').prepend(i); i.focus(); return i.value"),
     ...keys("End", "!"),
