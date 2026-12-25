@@ -95,4 +95,4 @@ async function test() {
   console.log("workers ready");
 }
 void test().catch((error) => console.log("FAILED", error));
-await run();
+await run([]);

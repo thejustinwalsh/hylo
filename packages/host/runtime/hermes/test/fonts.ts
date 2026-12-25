@@ -74,4 +74,4 @@ setTimeout(() => {
   document.getElementById("time").textContent = "";
   console.log("fonts ready");
 }, 500);
-await run();
+await run([]);

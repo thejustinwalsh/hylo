@@ -152,7 +152,7 @@ setInterval(() => {
       }),
   );
 }, 200);
-const report = await run();
+const report = await run([]);
 const { target, presented, fps, frameMs, gameMs, errors } = report;
 console.log(JSON.stringify({ target, presented, fps, frameMs, gameMs }));
 console.log(errors.length ? "FAILED " + errors.join("\n") : "play done");

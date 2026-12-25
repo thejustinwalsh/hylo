@@ -4,6 +4,7 @@
 #include "ada.h"
 #include "system.h"
 #include <hermes/hermes.h>
+#include <jsi/instrumentation.h>
 #include <jsi/jsi.h>
 #include <algorithm>
 #include <chrono>
@@ -509,6 +510,16 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
             [](Runtime &, const Value &, const Value *args, size_t) {
               hylo_sampler_frame(static_cast<int>(args[0].getNumber()));
               return Value();
+            }));
+    // hyloCollect(): collects the garbage now, and returns the size of what is left.
+    rt.global().setProperty(
+        rt, "hyloCollect",
+        jsi::Function::createFromHostFunction(
+            rt, jsi::PropNameID::forAscii(rt, "hyloCollect"), 0,
+            [](Runtime &rt, const Value &, const Value *, size_t) {
+              rt.instrumentation().collectGarbage("a test");
+              return Value(static_cast<double>(
+                  rt.instrumentation().getHeapInfo(false).at("hermes_allocatedBytes")));
             }));
     hylo_sampler_start();
 #endif

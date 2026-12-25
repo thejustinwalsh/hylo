@@ -36,6 +36,7 @@ export const createHost: typeof create = (options) => {
     // The app already has the whole screen, and there is no pointer to show or to hold.
     setFullscreen: { value() {} },
     setCursor: { value() {} },
+    setImageCursor: { value() {} },
     lockPointer: {
       value(on: boolean) {
         if (on) throw new DOMException("A phone has no pointer to lock", "NotSupportedError");

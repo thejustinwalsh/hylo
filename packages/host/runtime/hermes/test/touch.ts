@@ -75,5 +75,5 @@ setInterval(() => {
   console.log(`CASE ${count++} ${JSON.stringify(page.caseLog())}`);
 }, 50);
 console.log("touch ready");
-const { errors } = await run();
+const { errors } = await run([]);
 console.log(errors.length ? "FAILED " + errors.join("\n") : "touch done");

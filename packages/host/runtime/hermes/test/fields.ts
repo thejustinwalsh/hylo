@@ -86,4 +86,4 @@ setInterval(() => {
   if (state !== before) console.log("STATE " + (before = state));
 }, 100);
 console.log("fields ready");
-await run();
+await run([]);

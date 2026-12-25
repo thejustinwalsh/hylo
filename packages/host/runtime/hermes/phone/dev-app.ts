@@ -103,21 +103,23 @@ async function open(page: DevPage): Promise<void> {
     const { message: reason, frame = "" } = message.err;
     showError(reason.includes(frame) ? reason : `${reason}\n${frame}`);
   };
-  let loaded = true;
-  for (const script of page.scripts) {
-    const url = new URL(script, page.base);
-    try {
-      await load(url.href.slice(url.origin.length));
-    } catch (error) {
-      // As in browsers, the next one runs.
-      loaded = false;
-      console.error(error);
-      failed(error);
-      send({ type: "failed", message: String(error) });
+  const loadAll = async () => {
+    let loaded = true;
+    for (const script of page.scripts) {
+      const url = new URL(script, page.base);
+      try {
+        await load(url.href.slice(url.origin.length));
+      } catch (error) {
+        // As in browsers, the next one runs.
+        loaded = false;
+        console.error(error);
+        failed(error);
+        send({ type: "failed", message: String(error) });
+      }
     }
-  }
-  if (loaded) send({ type: "loaded" });
-  await run();
+    if (loaded) send({ type: "loaded" });
+  };
+  await run([loadAll]);
 }
 
 const port = Number(native.env("HYLO_DEV"));

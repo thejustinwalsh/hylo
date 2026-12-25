@@ -136,6 +136,11 @@ if [ "$1" != macos ]; then
   $cc $flags -fobjc-arc -c "$here/$phone" -o "$to/window-system.o"
   app="$app $to/window-phone.o $to/window-system.o"
   window="-DHYLO_PHONE_NAMES -include $here/window-phone.h"
+else
+  # The desktop has it in shaders.m, with much that these tests do not need.
+  echo 'void hylo_wheel_pixels(float *x, float *y) { *x *= 100, *y *= 100; }' >"$to/wheel.c"
+  $cc $flags -c "$to/wheel.c" -o "$to/wheel.o"
+  app="$app $to/wheel.o"
 fi
 $cc $flags $window -c "$here/../../webgpu/window.c" -o "$to/window.o"
 for file in image.c wgpu-shim.c gpu-queue.c ../../webgpu/surface.c; do

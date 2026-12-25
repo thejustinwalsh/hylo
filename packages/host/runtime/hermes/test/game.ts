@@ -144,7 +144,7 @@ if (page.gameSetup.log) logPipelines(() => frame, page.gameSetup.recorded);
 // @ts-expect-error bundle.ts gets the page's script by this name.
 await import("game");
 console.log("the game's script ran");
-const report = await run();
+const report = await run([]);
 const snapshot = page.__game()?.snapshot();
 console.log("game:", JSON.stringify(snapshot));
 console.log("text:", hud);
