@@ -1,8 +1,10 @@
 // Headers, Request, Response, and a fetch that reads the app's own files,
-// blob: and data: addresses. A body is in memory; there are no streams.
+// blob: and data: addresses. A body is bytes in memory, or a stream of them.
 import { native } from "../native.ts";
 import { Blob, blobAt, bytesOf } from "./blob.ts";
 import { AbortSignal, DOMException, onAbort } from "./events.ts";
+import { FormData, packForm, readForm } from "./form-data.ts";
+import { isDisturbed, readAll, ReadableStream, streamFrom } from "./streams.ts";
 import { URL, URLSearchParams } from "./url.ts";
 
 const token = /^[!#$%&'*+\-.^_`|~\dA-Za-z]+$/;
@@ -125,46 +127,95 @@ export class Headers {
   }
 }
 
-/** The bytes of a body, and the content type that they imply. */
-function pack(body: unknown): [bytes: Uint8Array<ArrayBuffer>, type: string | null] {
-  if (body instanceof Blob) return [bytesOf(body), body.type || null];
+/** The most that arrayBuffer, text and the like hold of a response that has not arrived yet. */
+const mostBytes = 512 * 2 ** 20;
+/** What a body holds, and the content type that it implies. The bytes are a copy. */
+function pack(body: unknown): [holds: Uint8Array<ArrayBuffer> | ReadableStream, type?: string] {
+  if (body instanceof ReadableStream) {
+    if (body.locked || isDisturbed(body))
+      throw new TypeError("The body's stream was read already or has a reader");
+    return [body];
+  }
+  if (body instanceof Blob) return [bytesOf(body).slice(), body.type];
+  if (body instanceof FormData) return packForm(body);
   if (body instanceof URLSearchParams)
     return [bytesOf(String(body)), "application/x-www-form-urlencoded;charset=UTF-8"];
-  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) return [bytesOf(body), null];
+  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) return [bytesOf(body)];
   return [bytesOf(String(body)), "text/plain;charset=UTF-8"];
 }
 let bodyOf: (from: Body) => Uint8Array<ArrayBuffer> | null;
+let copyBody: (from: Body) => Uint8Array<ArrayBuffer> | ReadableStream | null;
+/** Moves the body of a request into another one that is made from it. */
+let moveBody: (from: Body) => Uint8Array<ArrayBuffer> | ReadableStream | null;
 class Body {
   readonly headers: Headers;
+  /** The whole body, until somebody reads it. */
   #bytes: Uint8Array<ArrayBuffer> | null = null;
+  #stream: ReadableStream | null = null;
   #used = false;
   static {
     bodyOf = (from) => from.#bytes;
+    copyBody = (from) => {
+      if (from.#bytes && !from.bodyUsed) return from.#bytes.slice();
+      if (!from.#stream) return null;
+      const [own, other] = from.#stream.tee();
+      from.#stream = own;
+      return other;
+    };
+    moveBody = (from) => {
+      const body = from.#bytes ?? from.#stream;
+      if (!body) return null;
+      from.#used = true;
+      if (from.#stream && from.#bytes) void from.#stream.cancel();
+      from.#bytes = null;
+      return body;
+    };
   }
   constructor(headers: Headers, body: unknown) {
     this.headers = headers;
     if (body === null || body === undefined) return;
-    const [bytes, type] = pack(body);
-    this.#bytes = bytes;
+    const [holds, type] = pack(body);
+    if (holds instanceof ReadableStream) this.#stream = holds;
+    else this.#bytes = holds;
     if (type && !headers.has("content-type")) headers.append("content-type", type);
   }
-  /** null, or undefined because there is no stream of it. Loaders test for this. */
-  get body(): null | undefined {
-    return this.#bytes ? undefined : null;
+  /** Bytes in memory are one chunk of it, which is not copied. */
+  get body(): ReadableStream | null {
+    if (this.#used && !this.#stream) {
+      // The stream of a body that was read has ended, and its reader stays.
+      this.#stream = streamFrom(() => null);
+      void this.#stream.getReader().cancel();
+    } else if (this.#bytes && !this.#stream)
+      this.#stream = streamFrom(
+        () => {
+          const bytes = this.#bytes;
+          this.#bytes = null;
+          return bytes?.length ? bytes : null;
+        },
+        () => (this.#bytes = null),
+      );
+    return this.#stream;
   }
   get bodyUsed(): boolean {
-    return this.#used;
+    return this.#used || (this.#stream !== null && isDisturbed(this.#stream));
   }
   async #take(): Promise<Uint8Array<ArrayBuffer>> {
-    if (this.#used) throw new TypeError("The body was already read");
-    this.#used = this.#bytes !== null;
-    return this.#bytes ?? new Uint8Array(0);
+    if (this.bodyUsed) throw new TypeError("The body was already read");
+    if (this.#stream?.locked) throw new TypeError("The body's stream has a reader");
+    const [bytes, stream] = [this.#bytes, this.#stream];
+    if (!bytes && !stream) return new Uint8Array(0);
+    this.#used = true;
+    this.#bytes = null;
+    if (!bytes) return readAll(stream!, mostBytes);
+    void stream?.cancel();
+    return bytes;
   }
   async arrayBuffer(): Promise<ArrayBuffer> {
-    return (await this.#take()).slice().buffer;
+    const bytes = await this.#take();
+    return bytes.length === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
   }
   async bytes(): Promise<Uint8Array<ArrayBuffer>> {
-    return (await this.#take()).slice();
+    return this.#take();
   }
   async blob(): Promise<Blob> {
     return new Blob([await this.#take()], { type: this.headers.get("content-type") ?? "" });
@@ -175,8 +226,8 @@ class Body {
   async json(): Promise<unknown> {
     return JSON.parse(await this.text());
   }
-  async formData(): Promise<never> {
-    throw new TypeError("formData: Hylo has no FormData on Hermes");
+  async formData(): Promise<FormData> {
+    return readForm(await this.#take(), this.headers.get("content-type"));
   }
 }
 
@@ -222,8 +273,12 @@ export class Response extends Body {
       statusText: this.statusText,
       headers: this.headers,
     });
-    const bytes = bodyOf(this);
-    return make(bytes ? new Response(bytes, copy) : copy, this.type, this.url, this.status);
+    if (this.body?.locked) throw new TypeError("The body's stream has a reader");
+    const body = copyBody(this);
+    const type = copy.headers.has("content-type");
+    const response = body ? new Response(body, copy) : copy;
+    if (!type) response.headers.delete("content-type");
+    return make(response, this.type, this.url, this.status);
   }
   static error(): Response {
     const response = make(new Response(), "error", "", 0);
@@ -238,7 +293,7 @@ export class Response extends Body {
     return new Response(text, { ...pick(init), headers });
   }
   static redirect(url: unknown, status = 302): Response {
-    const { href } = new URL(url);
+    const { href } = new URL(url, base());
     if (!redirects.includes(status))
       throw new RangeError(`${status} is not the status of a redirect`);
     const response = new Response(null, { status, headers: { location: href } });
@@ -291,26 +346,58 @@ export class Request extends Body {
     const known = ["DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"].includes(upper)
       ? upper
       : method;
-    const body = init.body ?? (from && bodyOf(from));
-    if (body !== null && body !== undefined && (known === "GET" || known === "HEAD"))
+    if (init.body instanceof ReadableStream && init.duplex !== "half")
+      throw new TypeError('A request with a stream needs the option duplex: "half"');
+    if (from?.bodyUsed && !init.body) throw new TypeError("The body was already read");
+    if (from?.body?.locked && !init.body) throw new TypeError("The body's stream has a reader");
+    const pickOne = (name: string, otherwise: string, ...values: string[]) => {
+      const value = init[name] === undefined ? from?.[name as "mode"] : String(init[name]);
+      if (value !== undefined && !values.includes(value))
+        throw new TypeError(`"${value}" is not a value of ${name}`);
+      return value ?? otherwise;
+    };
+    const mode = pickOne("mode", "cors", "cors", "no-cors", "same-origin");
+    const credentials = pickOne("credentials", "same-origin", "same-origin", "include", "omit");
+    const cache = pickOne(
+      ...(["cache", "default", "default", "no-store", "reload", "no-cache"] as const),
+      ...["force-cache", "only-if-cached"],
+    );
+    const redirect = pickOne("redirect", "follow", "follow", "error", "manual");
+    if (init.duplex !== undefined && init.duplex !== "half")
+      throw new TypeError(`"${init.duplex as string}" is not a value of duplex`);
+    // An error above must leave the other request's body as it is.
+    const headers = new Headers(init.headers ?? from?.headers);
+    const own = init.body ?? null;
+    const isEmpty = known === "GET" || known === "HEAD";
+    if (isEmpty && (own !== null || from?.body))
       throw new TypeError(`A ${known} request has no body`);
-    if (from?.bodyUsed) throw new TypeError("The body was already read");
-    super(new Headers(init.headers ?? from?.headers), body);
+    const body = own ?? (from ? moveBody(from) : null);
+    super(headers, body);
     this.url = href;
     this.method = known;
     this.signal = init.signal ?? from?.signal ?? AbortSignal.any([]);
-    this.mode = String(init.mode ?? from?.mode ?? "cors");
-    this.credentials = String(init.credentials ?? from?.credentials ?? "same-origin");
-    this.cache = String(init.cache ?? from?.cache ?? "default");
-    this.redirect = String(init.redirect ?? from?.redirect ?? "follow");
+    this.mode = mode;
+    this.credentials = credentials;
+    this.cache = cache;
+    this.redirect = redirect;
+  }
+  get duplex(): string {
+    return "half";
   }
   clone(): Request {
-    return new Request(this);
+    if (this.bodyUsed) throw new TypeError("The body was already read");
+    if (this.body?.locked) throw new TypeError("The body's stream has a reader");
+    const body = copyBody(this);
+    return new Request(this.url, { ...options(this), ...(body && { body, duplex: "half" }) });
   }
   get [Symbol.toStringTag]() {
     return "Request";
   }
 }
+
+const options = ({ method, headers, signal, mode, credentials, cache, redirect }: Request) => ({
+  ...{ method, headers, signal, mode, credentials, cache, redirect },
+});
 
 const types: Record<string, string> = {
   avif: "image/avif",

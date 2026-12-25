@@ -1,4 +1,5 @@
 // Blob and File, with their bytes in memory, and blob: addresses.
+import { type ReadableStream, streamFrom } from "./streams.ts";
 import { URL } from "./url.ts";
 
 const encoder = new TextEncoder();
@@ -83,8 +84,13 @@ export class Blob {
   async text(): Promise<string> {
     return new TextDecoder("utf-8").decode(this.#bytes);
   }
-  stream(): never {
-    throw new TypeError("Blob.stream: Hylo has no streams on Hermes. Use arrayBuffer or text.");
+  stream(): ReadableStream {
+    let at = 0;
+    const next = () => {
+      const chunk = this.#bytes.slice(at, (at += 2 ** 20));
+      return chunk.length ? chunk : null;
+    };
+    return streamFrom(next);
   }
   get [Symbol.toStringTag]() {
     return "Blob";

@@ -8,10 +8,12 @@ import { console } from "./console.ts";
 import { crypto } from "./crypto.ts";
 import * as events from "./events.ts";
 import { fetch, Headers, Request, Response } from "./fetch.ts";
+import { FormData } from "./form-data.ts";
 import { createImageBitmap, Image, ImageBitmap } from "./images.ts";
 import { missing } from "./missing.ts";
 import { toLocaleString } from "./numbers.ts";
 import { reportRejection, reportUncaught } from "./report.ts";
+import * as streams from "./streams.ts";
 import * as timers from "./timers.ts";
 import { URL, URLSearchParams } from "./url.ts";
 import { makeWasm } from "./wasm.ts";
@@ -74,10 +76,24 @@ const apis: Record<string, unknown> = {
   reportError: reportUncaught,
   Blob,
   File,
+  FormData,
   Headers,
   Request,
   Response,
   fetch,
+  ReadableStream: streams.ReadableStream,
+  ReadableStreamDefaultController: streams.ReadableStreamDefaultController,
+  ReadableByteStreamController: streams.ReadableByteStreamController,
+  ReadableStreamDefaultReader: streams.ReadableStreamDefaultReader,
+  WritableStream: streams.WritableStream,
+  WritableStreamDefaultController: streams.WritableStreamDefaultController,
+  WritableStreamDefaultWriter: streams.WritableStreamDefaultWriter,
+  TransformStream: streams.TransformStream,
+  TransformStreamDefaultController: streams.TransformStreamDefaultController,
+  CountQueuingStrategy: streams.CountQueuingStrategy,
+  ByteLengthQueuingStrategy: streams.ByteLengthQueuingStrategy,
+  TextDecoderStream: streams.TextDecoderStream,
+  TextEncoderStream: streams.TextEncoderStream,
   createImageBitmap,
   crypto,
   Image,
@@ -93,6 +109,10 @@ const apis: Record<string, unknown> = {
   self: globalThis,
   ...missing,
 };
+// The bundler renames a class whose name is also a global one.
+for (const [name, value] of Object.entries(apis))
+  if (typeof value === "function" && value.name !== name && /^[A-Z]/.test(name))
+    Object.defineProperty(value, "name", { value: name, configurable: true });
 for (const name of Object.keys(apis))
   Object.defineProperty(own, name, { value: apis[name], configurable: true, writable: true });
 Object.defineProperty(Number.prototype, "toLocaleString", {

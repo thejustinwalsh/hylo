@@ -1,12 +1,10 @@
 // What Hylo does not have on Hermes. Each one exists and fails with a reason, so
 // that a program's error names it. `hylo check` will need the same list.
-// MessageChannel and ReadableStream are not here: React and three.js test for
-// them, and do without.
+// MessageChannel is not here: React tests for it, and does without.
 const reasons = {
   WebSocket: "There is no network on Hermes yet.",
   EventSource: "There is no network on Hermes yet.",
   XMLHttpRequest: "Use fetch, which reads the app's own files.",
-  FormData: "Send a string or bytes.",
   Worker: "This app was built without workers.",
   SharedWorker: "An app has one page. Use a Worker.",
 };
