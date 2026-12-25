@@ -1,4 +1,4 @@
-// blitz-dom/browser-basics.ts for a phone, where Hermes has no Intl.
+// blitz-dom/browser-basics.ts for a phone, with what its system says about the user.
 import { native } from "../native.ts";
 
 export * from "../../../blitz-dom/browser-basics.ts";

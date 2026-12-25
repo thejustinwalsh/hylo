@@ -7,8 +7,8 @@
 
 /** The user's language, such as "en-US". */
 std::string hyloLocale();
-/** A number in the user's format, with halves away from zero as in JavaScript. */
-std::string hyloFormatNumber(double value, int leastDigits, int mostDigits, bool grouping);
+/** A short form of a number, such as 1.2M, or "" where Hermes' own Intl has it. */
+std::string hyloCompactNumber(double value, const std::string &locale, int least, int most, int digits);
 /** The app's own folder that it can write to, or "" where HOME names it. */
 std::string hyloDataFolder();
 /** A file inside the app's package, where that is not a folder of the disk. */

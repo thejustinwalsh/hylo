@@ -26,5 +26,11 @@ $cxx $flags -std=c++20 -fno-rtti -c "$here/wasm.cpp" -o "$to/wasm.o"
 $cxx $flags -std=c++20 -c "$here/native.cpp" -o "$to/native.o"
 $cxx $flags -std=c++20 -c "$here/system-$system.cpp" -o "$to/system.o"
 $cxx $flags -std=c++20 $arc -c "$here"/net-$system.* -o "$to/net.o"
+if [ "$system" = android ]; then
+  $cxx $flags -std=c++20 -fno-rtti -c "$here/intl-android.cpp" -o "$to/intl.o"
+else
+  # The system has Swift's own libraries.
+  $swift -O -parse-as-library -runtime-compatibility-version none -emit-object "$here/intl-apple.swift" -o "$to/intl.o"
+fi
 [ -f "$to/ada.o" ] || $cxx $flags -std=c++20 -c "$out/vendor/ada.cpp" -o "$to/ada.o"
-$cxx "$to/main.o" "$to/apis.o" "$to/image.o" "$to/vm.o" "$to/wasm.o" "$to/native.o" "$to/system.o" "$to/net.o" "$to/ada.o" "$library" $link -o "$to/run"
+$cxx "$to/main.o" "$to/apis.o" "$to/image.o" "$to/vm.o" "$to/wasm.o" "$to/native.o" "$to/system.o" "$to/net.o" "$to/intl.o" "$to/ada.o" "$library" $link -o "$to/run"

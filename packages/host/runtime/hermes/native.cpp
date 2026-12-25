@@ -251,9 +251,9 @@ void install(Runtime &rt) {
   });
   add(rt, native, "locale", 0,
       [](Runtime &rt, const Value *, size_t) { return Value(rt, text(rt, hyloLocale())); });
-  add(rt, native, "formatNumber", 4, [](Runtime &rt, const Value *args, size_t) {
-    return Value(rt, text(rt, hyloFormatNumber(args[0].asNumber(), static_cast<int>(args[1].asNumber()),
-                                               static_cast<int>(args[2].asNumber()), args[3].getBool())));
+  add(rt, native, "compactNumber", 5, [](Runtime &rt, const Value *args, size_t) {
+    auto whole = [&](int index) { return static_cast<int>(args[index].asNumber()); };
+    return Value(rt, text(rt, hyloCompactNumber(args[0].asNumber(), args[1].asString(rt).utf8(rt), whole(2), whole(3), whole(4))));
   });
 
   add(rt, native, "read", 2, [](Runtime &rt, const Value *args, size_t) {
