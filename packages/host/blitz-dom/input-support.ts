@@ -11,7 +11,7 @@ import { transformNativeCss } from "../dom-composition/native-css.mjs";
 // @ts-expect-error the cases are plain JavaScript, which Node also runs
 import { cases, code, files, page, setup } from "./input-cases.mjs";
 
-type Step = { choose?: string[]; compose?: string; commit?: string; carry?: string[]; dropFiles?: string; files?: string[]; key?: string; click?: string; button?: number; drag?: string; at?: number[]; run?: string; frame?: boolean };
+type Step = { choose?: string[]; compose?: string; commit?: string; carry?: string[]; dropFiles?: string; files?: string[]; key?: string; hold?: boolean; click?: string; button?: number; drag?: string; at?: number[]; run?: string; frame?: boolean };
 const chrome = Bun.spawnSync(["node", import.meta.dir + "/input-browser.mjs"], {
   stderr: "inherit",
 });
@@ -24,7 +24,7 @@ const mac = process.platform === "darwin";
 const only = Bun.argv[2];
 
 let clipboard = "";
-function press(document: DomDocument, name: string) {
+async function press(document: DomDocument, name: string, frame?: () => Promise<void>) {
   const parts = name === "+" ? ["+"] : name.split("+");
   const last = parts.at(-1)!;
   const held = parts
@@ -48,6 +48,7 @@ function press(document: DomDocument, name: string) {
       : ({ "!": "Digit1", "-": "Minus" }[last] ?? last);
   const key = last === "Space" ? " " : last;
   send(true, key, code);
+  await frame?.();
   send(false, key, code);
   for (const key of held.reverse()) {
     flags[flag[key as keyof typeof flag]] = false;
@@ -76,13 +77,14 @@ async function play(document: DomDocument, steps: Step[]): Promise<string[]> {
     return { clientX: left + width / 2, clientY: top + height / 2, ...buttons };
   };
   const buttons = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+  const frame = async () => {
+    document.flush();
+    // A file dialog answers later.
+    await Bun.sleep(0);
+  };
   for (const step of steps) {
-    if (step.key) press(document, step.key);
-    else if (step.frame) {
-      document.flush();
-      // A file dialog answers later.
-      await Bun.sleep(0);
-    }
+    if (step.key) await press(document, step.key, step.hold ? frame : undefined);
+    else if (step.frame) await frame();
     else if (step.click) {
       const { left, top } = document.getElementById(step.click)!.getBoundingClientRect();
       const at = { clientX: left + 6, clientY: top + 8, ...buttons };

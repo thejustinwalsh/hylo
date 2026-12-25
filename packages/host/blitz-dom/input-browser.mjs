@@ -11,8 +11,6 @@ const folder = mkdtempSync(join(tmpdir(), "hylo-input-"));
 const path = (name) => join(folder, name);
 for (const [name, content] of Object.entries(files)) writeFileSync(path(name), content);
 const devtools = await page.context().newCDPSession(page);
-let answer = [];
-page.on("filechooser", (chooser) => chooser.setFiles(answer.map(path)));
 const middle = async (id) => {
   const { x, y, width, height } = await page.locator("#" + id).boundingBox();
   return [x + width / 2, y + height / 2];
@@ -23,14 +21,23 @@ for (const [, steps] of cases) {
   await page.setContent(html);
   await page.evaluate(setup);
   const results = [];
+  /** The answer to a file dialog, which the next frame has. */
+  let answered;
+  const frame = async () => {
+    await answered;
+    await page.evaluate(
+      "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))",
+    );
+  };
   let last;
   let count = 0;
   for (const step of steps) {
-    if (step.key) await page.keyboard.press(step.key);
-    else if (step.frame)
-      await page.evaluate(
-        "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))",
-      );
+    if (step.hold) {
+      await page.keyboard.down(step.key);
+      await frame();
+      await page.keyboard.up(step.key);
+    } else if (step.key) await page.keyboard.press(step.key);
+    else if (step.frame) await frame();
     else if (step.click) {
       const { x, y } = await page.locator("#" + step.click).boundingBox();
       await page.mouse.move(x + 6, y + 8);
@@ -46,7 +53,10 @@ for (const [, steps] of cases) {
       await page.mouse.down();
       for (const at of to) await page.mouse.move(x + at, y + 8);
       await page.mouse.up();
-    } else if (step.choose) answer = step.choose;
+    } else if (step.choose)
+      answered = page
+        .waitForEvent("filechooser")
+        .then((chooser) => chooser.setFiles(step.choose.map(path)));
     else if (step.compose !== undefined)
       await devtools.send("Input.imeSetComposition", {
         text: step.compose,

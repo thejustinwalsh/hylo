@@ -58,7 +58,12 @@ const click = (id) => ({ click: id });
 const rightClick = (id) => ({ click: id, button: 2 });
 /** Press the pointer at `from`, move it and lift it, in pixels from the left of the element. */
 const drag = (id, from, ...to) => ({ drag: id, at: [from, ...to] });
-const keys = (...names) => names.map((key) => ({ key }));
+/**
+ * Press keys. A key that closes a dialog is held for a frame, as Chrome sends the queued events of
+ * the dialog before or after the release otherwise.
+ */
+const keys = (...names) => names.map((key) => (key === "Escape" ? hold(key) : { key }));
+const hold = (key) => ({ key, hold: true });
 const run = (code) => ({ run: code });
 /** Change the select, and return its choice. */
 const chosen = (code) => `const s = $('level'); ${code}; return [s.selectedIndex, s.value, s.selectedOptions.length, s.length]`;
@@ -268,7 +273,7 @@ export const cases = Object.entries({
       "Escape that the page prevents": [run("$('ask').addEventListener('cancel', (e) => e.preventDefault()); $('ask').showModal()"), { frame: true }, ...keys("Escape"), { frame: true }, run("return $('ask').open")],
       "Escape without a dialog's modality": [run("$('ask').show()"), { frame: true }, ...keys("Escape"), { frame: true }, run("return $('ask').open")],
       "Tab in a dialog": [run("$('ask').showModal(); $('why').focus()"), { frame: true }, ...keys("Tab", "Tab", "Shift+Tab")],
-      "Enter in a dialog": [run("$('ask').showModal(); $('why').focus()"), { frame: true }, ...keys("Enter"), { frame: true }, run("return $('ask').returnValue")],
+      "Enter in a dialog": [run("$('ask').showModal(); $('why').focus()"), { frame: true }, hold("Enter"), { frame: true }, run("return $('ask').returnValue")],
       "the page under a dialog": [run("$('ask').showModal(); $('plain').focus(); return [document.activeElement.id, document.elementFromPoint(1, 1)?.id]"), { frame: true }],
       "click a dialog's text": [run("$('ask').showModal()"), { frame: true }, click("text")],
       "press the backdrop": [run("$('ask').showModal()"), { frame: true }, click("plain"), { frame: true }],
@@ -292,7 +297,7 @@ export const cases = Object.entries({
       "popovers in popovers": [run("$('pop').append($('pop2')); $('pop').showPopover(); $('pop2').showPopover(); return [$('pop').matches(':popover-open'), $('pop2').matches(':popover-open')]"), { frame: true }, ...keys("Escape"), { frame: true }, run("$('pop2').showPopover(); $('pop').hidePopover(); return $('pop2').matches(':popover-open')"), { frame: true }],
       "one popover after another": [run("$('pop').showPopover(); $('pop2').showPopover(); return [$('pop').matches(':popover-open'), $('pop2').matches(':popover-open')]"), { frame: true }],
       "a popover that the page keeps closed": [run("$('pop').addEventListener('beforetoggle', (e) => e.preventDefault()); $('pop').showPopover(); return $('pop').matches(':popover-open')"), { frame: true }],
-      "a popover with autofocus": [click("notes"), run("$('in').autofocus = true; $('pop').showPopover(); return document.activeElement.id"), run("$('pop').hidePopover()"), { frame: true }],
+      "a popover with autofocus": [click("notes"), run("$('in').autofocus = true; $('pop').showPopover(); return document.activeElement.id"), { frame: true }, run("$('pop').hidePopover()"), { frame: true }],
       "a dialog over a popover": [run("$('pop').showPopover(); $('ask').showModal(); return $('pop').matches(':popover-open')"), { frame: true }],
       "a popover over a dialog": [run("$('ask').append($('pop')); $('ask').showModal(); $('pop').showPopover(); const { left, top } = $('pop').getBoundingClientRect(); return document.elementFromPoint(left + 4, top + 4).id"), { frame: true }, ...keys("Escape"), { frame: true }, run("return [$('ask').open, $('pop').matches(':popover-open')]")],
       "remove an open popover": [run("$('pop').showPopover(); $('pop').remove(); return $('plain').popover"), { frame: true }],
