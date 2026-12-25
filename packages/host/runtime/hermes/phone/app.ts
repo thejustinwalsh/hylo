@@ -1,8 +1,10 @@
 // What the page's modules share about the app on a phone.
 import { openLibrary } from "../../hermes.ts";
+import { paceFrames } from "../apis/timers.ts";
 import { phoneSymbols } from "./symbols.ts";
 
 export const phone = openLibrary("the app", phoneSymbols);
+paceFrames(() => phone.hylo_phone_frame_wait());
 
 export interface SafeArea {
   top: number;

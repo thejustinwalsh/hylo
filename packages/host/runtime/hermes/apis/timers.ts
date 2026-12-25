@@ -10,6 +10,8 @@ interface Timer {
   readonly every: number;
   due: number;
   live: boolean;
+  /** It starts a frame of the page. */
+  readonly frame?: boolean;
 }
 /** By the time they are due, and by the order they were set in. */
 const queue: Timer[] = [];
@@ -58,9 +60,15 @@ export function clearTimeout(id?: unknown): void {
   if (index >= 0) queue.splice(index, 1);
 }
 export const clearInterval = clearTimeout;
-/** Bun's. It is not in a browser, but the page runtime paces its frames with it. */
+let untilFrame = () => 0;
+/** `wait` returns the milliseconds until the display takes the next frame. */
+export function paceFrames(wait: () => number): void {
+  untilFrame = wait;
+}
+/** Bun's. It is not in a browser, but the page runtime starts its frames with it. */
 export function setImmediate(call: () => void): number {
-  const timer: Timer = { id: nextId++, call, args: [], every: -1, due: native.now(), live: true };
+  const due = native.now() + untilFrame();
+  const timer: Timer = { id: nextId++, call, args: [], every: -1, due, live: true, frame: true };
   timers.set(timer.id, timer);
   insert(timer);
   return timer.id;
@@ -94,6 +102,12 @@ setTurn(() => {
   } else if (timerIsDue) {
     frameWaited = true;
     queue.shift();
+    const early = timer.frame ? untilFrame() : 0;
+    if (early > 0) {
+      timer.due = now + early;
+      insert(timer);
+      return 0;
+    }
     if (timer.every < 0) timers.delete(timer.id);
     try {
       timer.call.apply(globalThis, timer.args);

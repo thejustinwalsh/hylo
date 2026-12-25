@@ -114,17 +114,19 @@ What fails, on both: canvas objects and streams in a message, the `cause` of err
 
 |                           | Chrome   | Hermes, macOS | iOS Simulator | Android emulator | iOS, while it draws | Android, while it draws |
 | ------------------------- | -------- | ------------- | ------------- | ---------------- | ------------------- | ----------------------- |
-| Draco with WebAssembly    | 13 to 24 | 13            | 13 to 14      | 25 to 28         | 48 to 52            | 49 to 51                |
-| Draco with JavaScript     | 47 to 50 | 105           | 103 to 113    | 114 to 122       | 132 to 134          | 150 to 151              |
-| KTX2 with WebAssembly     | 47 to 52 | 33            | 33            | 36 to 37         | 65 to 69            | 65 to 68                |
+| Draco with WebAssembly | 13 to 24 | 13 | 13 to 14 | 25 to 28 | 14 | 16 to 20 |
+| Draco with JavaScript | 47 to 50 | 105 | 103 to 113 | 114 to 122 | 104 to 107 | 119 to 126 |
+| KTX2 with WebAssembly | 47 to 52 | 33 | 33 | 36 to 37 | 33 to 36 | 40 to 43 |
 
-Hermes' own WebAssembly took 210 ms for the Draco file and 100 ms for the KTX2 file. While the app draws, a message to the page waits for the end of a frame, which includes the wait for the display.
+Hermes' own WebAssembly took 210 ms for the Draco file and 100 ms for the KTX2 file. The page's loop waits for the display's next tick itself, and a message or a timer ends that wait. When that wait was inside of the call for the window's next picture, a Draco file took 50 ms and a KTX2 file 67 ms while the app drew.
 
 | Frames of the page        | iOS, median | iOS, longest | Android, median | Android, longest |
 | ------------------------- | ----------- | ------------ | --------------- | ---------------- |
 | No worker                 | 16.7        | 19           | 16.7            | 18               |
-| Three busy workers        | 16.7        | 30           | 16.4            | 31               |
-| The loads of the table    | 16.6        | 52           | 16.2            | 60               |
+| Three busy workers | 16.7 | 31 | 16.7 | 28 |
+| The loads of the table | 16.7 | 51 | 16.7 | 59 |
+
+The longest frame is the page's own work for Draco's JavaScript: about 40 ms for each new loader. The WebAssembly files hold up no frame by more than 12 ms on iOS.
 
 Still open:
 

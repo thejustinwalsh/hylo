@@ -19,7 +19,11 @@ void hylo_phone_touch_point(SDL_Window *window, void *view, float *x, float *y);
 /** From a place on the page, in points, to where SDL takes a text field to be. */
 void hylo_phone_text_rect(SDL_Window *window, SDL_Rect *area);
 void hylo_phone_insets(SDL_Window *window, float *out);
-/** Wait until the display can take the next frame, where presenting does not wait. */
-void hylo_phone_wait_frame(void);
+/** Call hylo_phone_ticked at each tick of the display, from a thread of its own. It is called
+ *  before each wait for a frame, and may stop when `hylo_phone_idle` says so. */
+void hylo_phone_watch_display(void);
+void hylo_phone_ticked(uint64_t nanoseconds_between);
+/** Whether no frame came for some ticks, as in the background. */
+bool hylo_phone_idle(void);
 /** Before the first sound. */
 void hylo_phone_audio(void);
