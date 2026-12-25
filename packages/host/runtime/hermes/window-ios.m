@@ -15,6 +15,33 @@ void hylo_phone_fit(bool cover, uint32_t color, bool shows_bars) {
   bars = shows_bars;
 }
 
+static UIColor *colored(uint32_t color) {
+  return [UIColor colorWithRed:(color >> 16 & 255) / 255. green:(color >> 8 & 255) / 255.
+                          blue:(color & 255) / 255. alpha:1];
+}
+
+@interface HyloOpening : UIViewController
+@end
+@implementation HyloOpening
+- (BOOL)prefersStatusBarHidden { return !bars; }
+@end
+
+/** The first start of an app waits up to two seconds for Metal, and iOS has taken its launch
+ *  screen away by then. */
+static UIWindow *opening;
+void hylo_phone_open(uint32_t color) {
+  UIWindowScene *scene = nil;
+  for (UIScene *each in UIApplication.sharedApplication.connectedScenes)
+    if ([each isKindOfClass:UIWindowScene.class]) scene = (UIWindowScene *)each;
+  if (!scene || opening) return;
+  opening = [[UIWindow alloc] initWithWindowScene:scene];
+  opening.windowLevel = UIWindowLevelNormal - 1; // Under SDL's.
+  opening.rootViewController = [HyloOpening new];
+  opening.rootViewController.view.backgroundColor = colored(color);
+  opening.hidden = NO;
+  [CATransaction flush]; // The page's thread is this one, and it does not return to UIKit soon.
+}
+
 /** SDL's controller hides the status bar of a window without a border, and defers the
  *  system's gestures at all edges: the first swipe only shows a handle, or lights up
  *  the home indicator. An indicator that hides itself looks better, but then iOS 27
@@ -76,9 +103,8 @@ void hylo_phone_place(SDL_Window *window, void *metal) {
   UIWindow *native = of(window);
   if (!fitted || !view.superview) return;
   hide_bars(window, native.rootViewController);
-  native.backgroundColor = view.superview.backgroundColor =
-      [UIColor colorWithRed:(around >> 16 & 255) / 255. green:(around >> 8 & 255) / 255.
-                       blue:(around & 255) / 255. alpha:1];
+  native.backgroundColor = view.superview.backgroundColor = colored(around);
+  opening = nil;
   follow_keyboard(window, metal);
   CGRect frame = CGRectOffset(place(native), 0, -shift(native));
   if (!CGRectEqualToRect(view.frame, frame)) view.frame = frame;
