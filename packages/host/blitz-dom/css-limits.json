@@ -1,6 +1,5 @@
 {
-  "otherSystems": 5,
-  "cases": {
+  "darwin": {
     "(plain text)": 1.0,
     "button box-sizing": 2.3,
     "input box-sizing": 1.0,
@@ -137,6 +136,23 @@
     "text in Helvetica": 1.4,
     "text in Times New Roman": 1.2,
     "text in Courier New": 1.3,
-    "text in Georgia": 1.2
+    "text in Georgia": 1.2,
+    "text in Times": 1.2,
+    "text in Courier": 1.4,
+    "selected text, black": 1.8,
+    "dark controls": 1.4,
+    "dark borders": 2.0,
+    "a text field in a line": 1.6
+  },
+  "linux": {
+    "select, chosen option": 2,
+    "counter styles": 2.7
+  },
+  "win32": {
+    "button box-sizing": 4.2,
+    "Thai text that wraps": 6.5,
+    "select, chosen option": 1.9,
+    "counter styles": 2.3,
+    "counters that end and are set": 2.2
   }
 }

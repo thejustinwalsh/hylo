@@ -11,7 +11,7 @@ import { PageFormData } from "./forms.ts";
 import { FileReader } from "./file-reader.ts";
 import { IntersectionObserver } from "./intersection-observer.ts";
 import { ImageElement, newImage } from "./media.ts";
-import { checkSizes } from "./observers.ts";
+import { checkSizes, MutationObserver } from "./observers.ts";
 import { bitmapFactory, ImageBitmap, ImageData, sourcePixels } from "./images.ts";
 
 const chrome = Bun.spawnSync(["node", import.meta.dir + "/dom-browser.mjs"], {
@@ -32,6 +32,7 @@ Object.assign(globalThis, eventClasses, { location: new URL("http://page.test/")
   FormData: PageFormData,
   FileReader,
   IntersectionObserver,
+  MutationObserver,
 });
 let failed = 0;
 for (const [index, [name, code]] of (cases as [string, string][]).entries()) {

@@ -1,6 +1,15 @@
-diff -ruN -x .cargo-ok -x *.orig a/assets/default.css b/assets/default.css
+diff -ruN -x .cargo-ok -x *.orig -x target a/assets/default.css b/assets/default.css
 --- a/assets/default.css
 +++ b/assets/default.css
+@@ -47,7 +47,7 @@
+ 
+ /* https://html.spec.whatwg.org/#phrasing-content-3: only links are styled */
+ a[href] {
+-    color: rgb(0, 0, 238);
++    color: light-dark(rgb(0, 0, 238), rgb(158, 158, 255));
+     text-decoration: underline;
+ }
+ 
 @@ -69,27 +69,34 @@
      display: none !important;
  }
@@ -32,11 +41,13 @@ diff -ruN -x .cargo-ok -x *.orig a/assets/default.css b/assets/default.css
  
  input,
  textarea {
-     border: 1px solid #999;
+-    border: 1px solid #999;
 -    padding: 2px;
+-    background-color: white;
++    border: 1px solid light-dark(#999, #858585);
 +    padding: 1px 2px;
-     background-color: white;
-+    color: black;
++    background-color: light-dark(white, #3b3b3b);
++    color: light-dark(black, white);
  }
  
 +::placeholder {
@@ -54,19 +65,55 @@ diff -ruN -x .cargo-ok -x *.orig a/assets/default.css b/assets/default.css
  }
  
  /* https://html.spec.whatwg.org/multipage/rendering.html#form-controls */
-@@ -124,11 +132,6 @@
-     letter-spacing: initial;
-     word-spacing: initial;
+@@ -126,20 +134,15 @@
      line-height: initial;
--}
--
+ }
+ 
 -input:focus,
 -textarea:focus {
 -    outline: 2px solid #4D90FE;
- }
- 
+-}
+-
  button,
-diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
+ input[type="submit"],
+ input[type="reset"],
+ input[type="button"] {
+-    border: 1px solid #999;
++    border: 1px solid light-dark(#999, #858585);
+     border-radius: 1px;
+     padding: 1px 6px;
+-    color: black;
+-    background-color: #EFEFEF;
++    color: light-dark(black, white);
++    background-color: light-dark(#EFEFEF, #6b6b6b);
+     text-align: center;
+     display: inline-block;
+     cursor: default;
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/cssom.rs b/src/cssom.rs
+--- a/src/cssom.rs
++++ b/src/cssom.rs
+@@ -7,6 +7,7 @@
+ //! style rules, `@keyframes`, ...). An empty path denotes the stylesheet's own
+ //! top-level rule list.
+ 
++use crate::resolved_style::update_block;
+ use crate::stylo::author_parser_context;
+ use cssparser::Parser;
+ use selectors::matching::QuirksMode;
+@@ -761,9 +762,9 @@
+                     Importance::Normal
+                 };
+                 let mut guard = lock.write();
+-                block
+-                    .write_with(&mut guard)
+-                    .extend(source.drain(), importance);
++                if !update_block(block.write_with(&mut guard), &mut source, importance) {
++                    return Ok(());
++                }
+                 match rule_type {
+                     CssRuleType::PositionTry => RuleChangeKind::PositionTryDeclarations,
+                     _ => RuleChangeKind::StyleRuleDeclarations,
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/document.rs b/src/document.rs
 --- a/src/document.rs
 +++ b/src/document.rs
 @@ -64,6 +64,7 @@
@@ -276,7 +323,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/document.rs b/src/document.rs
      }
  
      /// Check if there is an active (non-empty) text selection
-diff -ruN -x .cargo-ok -x *.orig a/src/events/mod.rs b/src/events/mod.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/events/mod.rs b/src/events/mod.rs
 --- a/src/events/mod.rs
 +++ b/src/events/mod.rs
 @@ -174,7 +174,7 @@
@@ -305,7 +352,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/events/mod.rs b/src/events/mod.rs
              handle_pointerdown(doc, target_node_id, event, timestamp);
          }
          DomEventData::MouseDown(_) => {
-diff -ruN -x .cargo-ok -x *.orig a/src/events/pointer.rs b/src/events/pointer.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/events/pointer.rs b/src/events/pointer.rs
 --- a/src/events/pointer.rs
 +++ b/src/events/pointer.rs
 @@ -237,17 +237,9 @@
@@ -469,7 +516,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/events/pointer.rs b/src/events/pointer.rs
                  }
                  _ => {}
              }
-diff -ruN -x .cargo-ok -x *.orig a/src/events/queue.rs b/src/events/queue.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/events/queue.rs b/src/events/queue.rs
 --- a/src/events/queue.rs
 +++ b/src/events/queue.rs
 @@ -15,18 +15,20 @@
@@ -502,7 +549,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/events/queue.rs b/src/events/queue.rs
          }
  
          if self.events.len() >= MAX_PENDING_EVENTS {
-diff -ruN -x .cargo-ok -x *.orig a/src/form.rs b/src/form.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/form.rs b/src/form.rs
 --- a/src/form.rs
 +++ b/src/form.rs
 @@ -16,7 +16,7 @@
@@ -571,7 +618,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/form.rs b/src/form.rs
      }
  
      /// Construct the form data entry list for `form_id`.
-diff -ruN -x .cargo-ok -x *.orig a/src/layout/construct.rs b/src/layout/construct.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/construct.rs b/src/layout/construct.rs
 --- a/src/layout/construct.rs
 +++ b/src/layout/construct.rs
 @@ -8,9 +8,11 @@
@@ -912,7 +959,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/construct.rs b/src/layout/construc
  }
  
  fn create_checkbox_input(doc: &mut BaseDocument, input_element_id: NodeId) {
-diff -ruN -x .cargo-ok -x *.orig a/src/layout/counters.rs b/src/layout/counters.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/counters.rs b/src/layout/counters.rs
 --- a/src/layout/counters.rs
 +++ b/src/layout/counters.rs
 @@ -0,0 +1,338 @@
@@ -1254,7 +1301,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/counters.rs b/src/layout/counters.
 +        *find(counters, &pair.name.0, owner) = pair.value;
 +    }
 +}
-diff -ruN -x .cargo-ok -x *.orig a/src/layout/damage.rs b/src/layout/damage.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/damage.rs b/src/layout/damage.rs
 --- a/src/layout/damage.rs
 +++ b/src/layout/damage.rs
 @@ -521,7 +521,7 @@
@@ -1266,7 +1313,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/damage.rs b/src/layout/damage.rs
                  }
                  node.insert_damage(ONLY_RELAYOUT);
              }
-diff -ruN -x .cargo-ok -x *.orig a/src/layout/inline/build.rs b/src/layout/inline/build.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/build.rs b/src/layout/inline/build.rs
 --- a/src/layout/inline/build.rs
 +++ b/src/layout/inline/build.rs
 @@ -85,8 +85,20 @@
@@ -1291,7 +1338,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/inline/build.rs b/src/layout/inlin
                      CaseTransform::NONE,
                  );
                  builder.push_generated_text(marker_id, &format!("{char} "));
-diff -ruN -x .cargo-ok -x *.orig a/src/layout/inline/layout.rs b/src/layout/inline/layout.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/layout.rs b/src/layout/inline/layout.rs
 --- a/src/layout/inline/layout.rs
 +++ b/src/layout/inline/layout.rs
 @@ -593,6 +593,8 @@
@@ -1345,7 +1392,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/inline/layout.rs b/src/layout/inli
                  } + padding.sum_axes();
                  let mut rect = taffy::Rect {
                      left: 0.0,
-diff -ruN -x .cargo-ok -x *.orig a/src/layout/list.rs b/src/layout/list.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/list.rs b/src/layout/list.rs
 --- a/src/layout/list.rs
 +++ b/src/layout/list.rs
 @@ -131,24 +131,16 @@
@@ -1400,7 +1447,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/list.rs b/src/layout/list.rs
  }
  
  #[cfg(test)]
-diff -ruN -x .cargo-ok -x *.orig a/src/layout/mod.rs b/src/layout/mod.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/mod.rs b/src/layout/mod.rs
 --- a/src/layout/mod.rs
 +++ b/src/layout/mod.rs
 @@ -29,6 +29,7 @@
@@ -1433,7 +1480,37 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/mod.rs b/src/layout/mod.rs
                                  &mut doc.font_ctx.lock().unwrap(),
                                  &mut doc.layout_ctx,
                              );
-diff -ruN -x .cargo-ok -x *.orig a/src/layout/writing_mode.rs b/src/layout/writing_mode.rs
+@@ -409,7 +416,7 @@
+                         | Some(
+                             "text" | "password" | "email" | "number" | "tel" | "url" | "search",
+                         ) => {
+-                            return compute_leaf_layout(
++                            let mut output = compute_leaf_layout(
+                                 inputs,
+                                 &node.layout_style(),
+                                 resolve_calc_value,
+@@ -422,6 +429,20 @@
+                                     height: resolved_line_height.unwrap_or(16.0),
+                                 },
+                             );
++                            // The text beside the field lines up with the text in it.
++                            let insets = {
++                                let style = node.layout_style();
++                                let width = inputs.parent_size.width;
++                                style.padding().resolve_or_zero(width, resolve_calc_value)
++                                    + style.border().resolve_or_zero(width, resolve_calc_value)
++                            };
++                            let height = output.size.height - insets.vertical_axis_sum();
++                            output.baselines.first = node
++                                .element_data()
++                                .and_then(|element| element.text_input_data())
++                                .and_then(|input| input.first_baseline(height.max(0.0)))
++                                .map(|baseline| insets.top + baseline);
++                            return output;
+                         }
+                         _ => {}
+                     }
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/writing_mode.rs b/src/layout/writing_mode.rs
 --- a/src/layout/writing_mode.rs
 +++ b/src/layout/writing_mode.rs
 @@ -243,9 +243,7 @@
@@ -1490,10 +1567,60 @@ diff -ruN -x .cargo-ok -x *.orig a/src/layout/writing_mode.rs b/src/layout/writi
              );
              (physical.location, physical.size)
          } else {
-diff -ruN -x .cargo-ok -x *.orig a/src/mutator.rs b/src/mutator.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/mutator.rs b/src/mutator.rs
 --- a/src/mutator.rs
 +++ b/src/mutator.rs
-@@ -383,6 +383,11 @@
+@@ -22,8 +22,11 @@
+ use selectors::matching::ElementSelectorFlags;
+ use style::Atom;
+ use style::invalidation::element::restyle_hints::RestyleHint;
++use style::properties::PropertyDeclarationBlock;
++use style::servo_arc::Arc as ServoArc;
+ use style::stylesheets::Origin;
+ use style_dom::ElementState;
++use style_traits::CssStringWriter;
+ use thin_vec::ThinVec;
+ 
+ macro_rules! tag_and_attr {
+@@ -75,6 +78,9 @@
+     style_nodes: HashSet<NodeId>,
+     form_nodes: HashSet<NodeId>,
+ 
++    /// The value of the `style` attribute that is being set, if it is parsed already
++    parsed_style: Option<PropertyDeclarationBlock>,
++
+     /// Whether an element/attribute that affect animation status has been seen
+     recompute_is_animating: bool,
+ 
+@@ -108,6 +114,7 @@
+             title_node: None,
+             style_nodes: HashSet::new(),
+             form_nodes: HashSet::new(),
++            parsed_style: None,
+             recompute_is_animating: false,
+             mutations_occurred: false,
+             #[cfg(feature = "autofocus")]
+@@ -315,6 +322,19 @@
+         }
+     }
+ 
++    /// Sets the `style` attribute to the text of `block`.
++    pub fn set_inline_style(&mut self, node_id: NodeId, block: PropertyDeclarationBlock) {
++        let mut css = CssStringWriter::new();
++        let _ = block.to_css(&mut css);
++        let style = QualName::new(None, ns!(), local_name!("style"));
++        if self.doc.nodes[node_id].attr(local_name!("style")) == Some(css.as_str()) {
++            return;
++        }
++        self.parsed_style = Some(block);
++        self.set_attribute(node_id, style, &css);
++        self.parsed_style = None;
++    }
++
+     pub fn set_attribute(&mut self, node_id: NodeId, name: QualName, value: &str) {
+         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
+         if node_is_in_document {
+@@ -383,6 +403,11 @@
  
          if name.local == local_name!("open") {
              element.flush_open_state();
@@ -1505,7 +1632,20 @@ diff -ruN -x .cargo-ok -x *.orig a/src/mutator.rs b/src/mutator.rs
          }
  
          let tag = &element.name.local;
-@@ -552,6 +557,11 @@
+@@ -425,7 +450,11 @@
+         }
+ 
+         if name.expanded() == nsname!("style") {
+-            element.flush_style_attribute(&self.doc.guard, &self.doc.url.url_extra_data());
++            if let Some(block) = self.parsed_style.take() {
++                element.style_attribute = Some(ServoArc::new(self.doc.guard.wrap(block)));
++            } else {
++                element.flush_style_attribute(&self.doc.guard, &self.doc.url.url_extra_data());
++            }
+             node.set_restyle_hint(RestyleHint::RESTYLE_STYLE_ATTRIBUTE);
+             return;
+         }
+@@ -552,6 +581,11 @@
  
          if name.local == local_name!("open") {
              element.flush_open_state();
@@ -1517,7 +1657,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/mutator.rs b/src/mutator.rs
          }
  
          let mut selection_changed = false;
-@@ -757,6 +767,7 @@
+@@ -757,6 +791,7 @@
                  *attr,
                  local_name!("type")
                      | local_name!("value")
@@ -1525,7 +1665,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/mutator.rs b/src/mutator.rs
                      | local_name!("checked")
                      | local_name!("width")
                      | local_name!("height")
-@@ -1607,22 +1618,16 @@
+@@ -1607,22 +1642,16 @@
          }
          #[cfg(feature = "file-input")]
          if let ("input", Some("file")) = (tagname, type_attr) {
@@ -1557,7 +1697,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/mutator.rs b/src/mutator.rs
              self.append_children(target_id, &[button_id, label_id]);
              self.append_children(label_id, &[text_id]);
              self.append_children(button_id, &[button_text_id]);
-diff -ruN -x .cargo-ok -x *.orig a/src/node/custom_widget.rs b/src/node/custom_widget.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/custom_widget.rs b/src/node/custom_widget.rs
 --- a/src/node/custom_widget.rs
 +++ b/src/node/custom_widget.rs
 @@ -107,6 +107,14 @@
@@ -1575,7 +1715,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/custom_widget.rs b/src/node/custom_w
      /// Handle input events (mouse, keyboard, etc)
      ///
      /// A drag over the widget is refused unless the widget sets the `dropEffect` of the
-diff -ruN -x .cargo-ok -x *.orig a/src/node/element.rs b/src/node/element.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/element.rs b/src/node/element.rs
 --- a/src/node/element.rs
 +++ b/src/node/element.rs
 @@ -149,6 +149,8 @@
@@ -1636,7 +1776,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/element.rs b/src/node/element.rs
 +    });
 +    declarations.collect::<Vec<_>>().join(";").into()
  }
-diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/node.rs b/src/node/node.rs
 --- a/src/node/node.rs
 +++ b/src/node/node.rs
 @@ -4,7 +4,8 @@
@@ -2070,7 +2210,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/node.rs b/src/node/node.rs
                          union(&mut line_rect, x0, y0, x1, y1);
                      }
                      PositionedLayoutItem::InlineBox(inline_box) => {
-diff -ruN -x .cargo-ok -x *.orig a/src/node/serialize.rs b/src/node/serialize.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/serialize.rs b/src/node/serialize.rs
 --- a/src/node/serialize.rs
 +++ b/src/node/serialize.rs
 @@ -169,9 +169,137 @@
@@ -2287,7 +2427,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/serialize.rs b/src/node/serialize.rs
                  }
                  if !has_children {
                      writer.push_str(" /");
-diff -ruN -x .cargo-ok -x *.orig a/src/node/text.rs b/src/node/text.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/text.rs b/src/node/text.rs
 --- a/src/node/text.rs
 +++ b/src/node/text.rs
 @@ -34,6 +34,8 @@
@@ -2342,7 +2482,30 @@ diff -ruN -x .cargo-ok -x *.orig a/src/node/text.rs b/src/node/text.rs
      }
  
      /// Returns the CSS-pixel offset that centers a single line in the content box.
-diff -ruN -x .cargo-ok -x *.orig a/src/resolve.rs b/src/resolve.rs
+@@ -137,6 +156,13 @@
+         })
+     }
+ 
++    /// The CSS pixels from the top of the content box to the baseline of the first line.
++    pub(crate) fn first_baseline(&self, content_box_height: f32) -> Option<f32> {
++        let layout = self.editor.try_layout()?;
++        let baseline = layout.lines().next()?.metrics().baseline / layout.scale();
++        Some(self.vertical_centering_offset(content_box_height) + baseline)
++    }
++
+     /// Handles a click at a CSS-pixel point relative to the scrolled text origin.
+     pub(crate) fn click_at_point(
+         &mut self,
+@@ -511,7 +537,7 @@
+             }
+ 
+             // On macOS this is handled by the apple standard keybindings
+-            #[cfg(not(target_os = "macos"))]
++            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+             Key::Named(NamedKey::Backspace) => {
+                 let input_type = if action_mod {
+                     BlitzInputType::DeleteWordBackward
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/resolve.rs b/src/resolve.rs
 --- a/src/resolve.rs
 +++ b/src/resolve.rs
 @@ -5,6 +5,7 @@
@@ -2440,7 +2603,99 @@ diff -ruN -x .cargo-ok -x *.orig a/src/resolve.rs b/src/resolve.rs
      }
  
      fn resolve_transforms(&mut self, node_id: NodeId, resolve_all: bool) -> Rect {
-diff -ruN -x .cargo-ok -x *.orig a/src/stylo/dom.rs b/src/stylo/dom.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/resolved_style.rs b/src/resolved_style.rs
+--- a/src/resolved_style.rs
++++ b/src/resolved_style.rs
+@@ -11,7 +11,9 @@
+ use selectors::matching::QuirksMode;
+ use style::computed_values::box_sizing::T as BoxSizing;
+ use style::computed_values::position::T as Position;
+-use style::properties::declaration_block::{Importance, parse_style_attribute};
++use style::properties::declaration_block::{
++    Importance, SourcePropertyDeclarationUpdate, parse_style_attribute,
++};
+ use style::properties::{
+     ComputedValues, NonCustomPropertyId, PropertyDeclaration, PropertyDeclarationBlock,
+     PropertyDeclarationId, PropertyId, ShorthandId, SourcePropertyDeclaration,
+@@ -36,6 +38,21 @@
+ use crate::layout::replaced::is_replaced_element;
+ use crate::local_name;
+ 
++/// Sets the declarations of `source` as CSSOM does: a property that `block` has keeps its place,
++/// and a normal value replaces an important one. Returns whether anything changed.
++pub(crate) fn update_block(
++    block: &mut PropertyDeclarationBlock,
++    source: &mut SourcePropertyDeclaration,
++    importance: Importance,
++) -> bool {
++    let mut updates = SourcePropertyDeclarationUpdate::default();
++    let changed = block.prepare_for_update(source, importance, &mut updates);
++    if changed {
++        block.update(source.drain(), importance, &mut updates);
++    }
++    changed
++}
++
+ /// Serialize a used length (in CSS pixels) the way stylo serializes computed lengths
+ fn format_px(px: f32) -> String {
+     CSSPixelLength::new(px).to_css_string()
+@@ -219,9 +236,39 @@
+         value: &str,
+         important: bool,
+     ) -> Option<String> {
+-        let property_id = PropertyId::parse_enabled_for_all_content(property).ok()?;
+         let mut block = self.parse_style_attr_block(style_attr);
++        self.set_block_property(&mut block, property, value, important)?;
++        let mut css = CssStringWriter::new();
++        let _ = block.to_css(&mut css);
++        Some(css)
++    }
+ 
++    /// The element's inline style with another value for `property`, without parsing the `style`
++    /// attribute again. Returns `None` if the declaration is invalid.
++    pub fn inline_style_with_property(
++        &self,
++        node_id: NodeId,
++        property: &str,
++        value: &str,
++        important: bool,
++    ) -> Option<PropertyDeclarationBlock> {
++        let element = self.get_node(node_id)?.element_data()?;
++        let mut block = element.style_attribute.as_ref().map_or_else(
++            PropertyDeclarationBlock::new,
++            |block| block.read_with(&self.guard().read()).clone(),
++        );
++        self.set_block_property(&mut block, property, value, important)?;
++        Some(block)
++    }
++
++    fn set_block_property(
++        &self,
++        block: &mut PropertyDeclarationBlock,
++        property: &str,
++        value: &str,
++        important: bool,
++    ) -> Option<()> {
++        let property_id = PropertyId::parse_enabled_for_all_content(property).ok()?;
+         if value.trim().is_empty() {
+             if let Some(first_declaration) = block.first_declaration_to_remove(&property_id) {
+                 block.remove_property(&property_id, first_declaration);
+@@ -245,12 +292,9 @@
+             } else {
+                 Importance::Normal
+             };
+-            block.extend(source.drain(), importance);
++            update_block(block, &mut source, importance);
+         }
+-
+-        let mut css = CssStringWriter::new();
+-        let _ = block.to_css(&mut css);
+-        Some(css)
++        Some(())
+     }
+ 
+     /// Remove `property` from a `style` attribute string
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/dom.rs b/src/stylo/dom.rs
 --- a/src/stylo/dom.rs
 +++ b/src/stylo/dom.rs
 @@ -291,7 +291,9 @@
@@ -2476,7 +2731,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/stylo/dom.rs b/src/stylo/dom.rs
      }
  
      fn each_custom_state<F>(&self, _callback: F)
-diff -ruN -x .cargo-ok -x *.orig a/src/stylo/prefs.rs b/src/stylo/prefs.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/prefs.rs b/src/stylo/prefs.rs
 --- a/src/stylo/prefs.rs
 +++ b/src/stylo/prefs.rs
 @@ -31,6 +31,7 @@
@@ -2487,7 +2742,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/stylo/prefs.rs b/src/stylo/prefs.rs
          style_config::set_pref!("layout.css.masking.enabled", true);
          style_config::set_pref!("layout.css.math-properties.enabled", true);
          style_config::set_pref!("layout.css.motion-path.enabled", true);
-diff -ruN -x .cargo-ok -x *.orig a/src/stylo/traversal.rs b/src/stylo/traversal.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/traversal.rs b/src/stylo/traversal.rs
 --- a/src/stylo/traversal.rs
 +++ b/src/stylo/traversal.rs
 @@ -74,6 +74,7 @@
@@ -2540,7 +2795,7 @@ diff -ruN -x .cargo-ok -x *.orig a/src/stylo/traversal.rs b/src/stylo/traversal.
              }
  
              if !data.damage.is_empty() {
-diff -ruN -x .cargo-ok -x *.orig a/src/traversal.rs b/src/traversal.rs
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/traversal.rs b/src/traversal.rs
 --- a/src/traversal.rs
 +++ b/src/traversal.rs
 @@ -107,16 +107,17 @@
@@ -2565,3 +2820,18 @@ diff -ruN -x .cargo-ok -x *.orig a/src/traversal.rs b/src/traversal.rs
              };
  
              node_id = parent_id;
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/util.rs b/src/util.rs
+--- a/src/util.rs
++++ b/src/util.rs
+@@ -4,9 +4,9 @@
+ use std::borrow::Cow;
+ use style::color::AbsoluteColor;
+ 
+-#[cfg(target_os = "macos")]
++#[cfg(any(target_os = "macos", target_os = "ios"))]
+ pub(crate) const ACTION_MOD: Modifiers = Modifiers::META;
+-#[cfg(not(target_os = "macos"))]
++#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+ pub(crate) const ACTION_MOD: Modifiers = Modifiers::CONTROL;
+ 
+ pub type Color = AlphaColor<Srgb>;

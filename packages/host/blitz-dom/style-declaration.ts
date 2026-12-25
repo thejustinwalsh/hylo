@@ -40,11 +40,41 @@ const engineText = (css: string) =>
         .join(";")
     : css;
 
+/**
+ * Properties that games set in each frame. None is a shorthand, so a change of one leaves the
+ * others, and a value needs no translation. A change of any other property can change these.
+ */
+const alone = new Set(
+  ("transform translate rotate scale opacity left top right bottom width height display visibility color " +
+    "background-color filter position z-index font-size pointer-events").split(" "),
+);
+const stands = (name: string) => alone.has(name) || name.startsWith("--");
+
+/** What a page wrote to these properties and read, until the style changes in another way. */
+export class StyleMemory {
+  readonly written = new Map<string, string>();
+  readonly read = new Map<string, string>();
+  clear(): void {
+    this.written.clear();
+    this.read.clear();
+  }
+}
+
+/** The CSS names of the properties that scripts used. */
+const cssNames = new Map<string, string>();
+function nameOf(key: string): string {
+  let name = cssNames.get(key);
+  if (name === undefined) cssNames.set(key, (name = cssName(key)));
+  return name;
+}
+
 class StyleMethods {
   readonly #access: StyleAccess;
+  readonly #memory: StyleMemory | undefined;
   readonly parentRule: object | null;
-  constructor(access: StyleAccess, parentRule: object | null) {
+  constructor(access: StyleAccess, parentRule: object | null, memory?: StyleMemory) {
     this.#access = access;
+    this.#memory = memory;
     this.parentRule = parentRule;
   }
   get names(): string[] {
@@ -54,6 +84,7 @@ class StyleMethods {
     return this.#access("text") ?? "";
   }
   set cssText(css: string) {
+    this.#memory?.clear();
     this.#access("setText", "", engineText(String(css)));
   }
   get length(): number {
@@ -63,6 +94,15 @@ class StyleMethods {
     return this.names[index] ?? "";
   }
   getPropertyValue(name: string): string {
+    const memory = stands(name) ? this.#memory : undefined;
+    let known = memory?.read.get(name);
+    if (known === undefined) {
+      known = this.#value(name);
+      memory?.read.set(name, known);
+    }
+    return known;
+  }
+  #value(name: string): string {
     const value = this.#access("value", engineName(String(name))) ?? "";
     return name.toLowerCase() === clamp ? value.replace(" -webkit-legacy", "") : value;
   }
@@ -72,12 +112,24 @@ class StyleMethods {
   setProperty(name: string, value: unknown, priority?: string | null): void {
     if (priority && !/^important$/i.test(priority)) return;
     if (value == null || value === "") return void this.removeProperty(name);
-    const [property, css] = engineDeclaration(String(name), String(value));
-    this.#access(priority ? "setImportant" : "set", property, css);
+    const css = String(value);
+    const memory = this.#memory;
+    if (memory && !priority && stands(name) && !css.includes("-webkit-")) {
+      if (memory.written.get(name) === css) return;
+      if (this.#access("set", name, css) === null) return;
+      memory.written.set(name, css);
+      memory.read.delete(name);
+      return;
+    }
+    memory?.clear();
+    this.#access(priority ? "setImportant" : "set", ...engineDeclaration(String(name), css));
   }
   removeProperty(name: string): string {
     const old = this.getPropertyValue(name);
-    if (old || this.names.includes(engineName(name))) this.#access("remove", engineName(name));
+    if (old || (!stands(name) && this.names.includes(engineName(name)))) {
+      this.#memory?.clear();
+      this.#access("remove", engineName(name));
+    }
     return old;
   }
   [Symbol.iterator](): Iterator<string> {
@@ -93,8 +145,9 @@ export function styleDeclaration(
   access: StyleAccess,
   known: (name: string) => boolean,
   parentRule: object | null = null,
+  memory?: StyleMemory,
 ): Record<string, unknown> {
-  const own = new StyleMethods(access, parentRule);
+  const own = new StyleMethods(access, parentRule, memory);
   const index = (key: string) => (/^\d+$/.test(key) ? own.names[Number(key)] : undefined);
   return new Proxy(own as unknown as Record<string, unknown>, {
     get(_, key) {
@@ -104,13 +157,13 @@ export function styleDeclaration(
       }
       if (/^\d+$/.test(key)) return index(key);
       if (key.startsWith("--")) return undefined;
-      const value = own.getPropertyValue(cssName(key));
-      return value || known(engineName(cssName(key))) ? value : undefined;
+      const value = own.getPropertyValue(nameOf(key));
+      return value || known(engineName(nameOf(key))) ? value : undefined;
     },
     set(_, key, value) {
       if (key === "cssText") own.cssText = value;
       else if (typeof key === "string" && !(key in own) && !key.startsWith("--"))
-        own.setProperty(cssName(key), value);
+        own.setProperty(nameOf(key), value);
       return true;
     },
     has: (_, key) =>

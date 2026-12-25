@@ -1,7 +1,8 @@
 // Prints Chrome's results for dom-cases.mjs as a JSON array.
 import { openChrome } from "./chrome.mjs";
 import { cases, page as html } from "./dom-cases.mjs";
-const browser = await openChrome("compare Blitz with it");
+// Windows Server has animations off.
+const browser = await openChrome("compare Blitz with it", ["--enable-smooth-scrolling"]);
 const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
 // A page with an address can have cookies.
 await page.route("http://page.test/", (route) =>

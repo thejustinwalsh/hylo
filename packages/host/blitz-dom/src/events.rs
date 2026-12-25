@@ -331,8 +331,8 @@ fn pointer(x: f32, y: f32, button: u32, buttons: u32, mods: u32) -> BlitzPointer
     }
 }
 
-/// How macOS edits text with keys that Blitz leaves to the system.
-#[cfg(target_os = "macos")]
+/// How macOS and iOS edit text with keys that Blitz leaves to the system.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn mac_command(key: &str, mods: Modifiers) -> Option<String> {
     let (alt, meta) = (mods.contains(Modifiers::ALT), mods.contains(Modifiers::META));
     let command = match (key, alt, meta) {
@@ -352,7 +352,7 @@ fn mac_command(key: &str, mods: Modifiers) -> Option<String> {
     Some(format!("{command}{select}"))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 fn mac_command(_: &str, _: Modifiers) -> Option<String> {
     None
 }
