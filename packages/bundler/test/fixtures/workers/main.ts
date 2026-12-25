@@ -1,0 +1,128 @@
+// Starts a worker in every way that a page can, and prints one line for each.
+// verify-workers.ts compares the lines of Chrome, the app and the dev host.
+import Asked from "./module.ts?worker";
+import Inline from "./inline.ts?worker&inline";
+
+const blob = (code: string) => URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+const module = () => new Worker(new URL("./module.ts", import.meta.url), { type: "module" });
+const nextOf = (target: Worker | MessagePort) =>
+  new Promise<MessageEvent>((done) => {
+    target.onmessage = done;
+  });
+const errorOf = (worker: Worker) =>
+  new Promise<string>((done) => {
+    worker.onerror = (event) => {
+      event.preventDefault();
+      done(event.message);
+    };
+  });
+
+/** Send 20 and a map. The worker answers with twice the number and the size. */
+async function ask(worker: Worker): Promise<unknown> {
+  const answer = nextOf(worker);
+  worker.postMessage([20, new Map([[1, 2]])]);
+  const { data } = await answer;
+  worker.terminate();
+  return data;
+}
+const doubles = `self.onmessage = ({ data }) => self.postMessage([data[0] * 2, data[1].size]);`;
+
+const cases: Record<string, () => Promise<unknown>> = {
+  "new URL": () => ask(module()),
+  "?worker": () => ask(new Asked()),
+  "?worker&inline": () => ask(new Inline()),
+  classic: () => ask(new Worker(new URL("./classic.js", import.meta.url))),
+  "a public file": () => ask(new Worker("/public.js")),
+  nested: () => ask(new Worker(new URL("./nested.ts", import.meta.url), { type: "module" })),
+  "a Blob": () => ask(new Worker(blob(doubles))),
+  "a Blob as a module": () =>
+    ask(new Worker(blob(`const own = 1;\n${doubles}`), { type: "module" })),
+  "a data URL": () => ask(new Worker("data:text/javascript," + encodeURIComponent(doubles))),
+  importScripts: () => {
+    const script = blob("var factor = 2;");
+    return ask(
+      new Worker(
+        blob(`importScripts(${JSON.stringify(script)});
+self.onmessage = ({ data }) => self.postMessage([data[0] * factor, data[1].size]);`),
+      ),
+    );
+  },
+  scope: async () => {
+    const worker = new Asked({ name: "a name" });
+    const answer = nextOf(worker);
+    worker.postMessage("scope");
+    return (await answer).data;
+  },
+  "an asset": async () => {
+    const worker = module();
+    const answer = nextOf(worker);
+    worker.postMessage("asset");
+    return (await answer).data;
+  },
+  "a transferred buffer": async () => {
+    const worker = module();
+    const answer = nextOf(worker);
+    const buffer = new Uint8Array([1, 2, 3]).buffer;
+    worker.postMessage(buffer, [buffer]);
+    return [buffer.byteLength, ...new Uint8Array((await answer).data)];
+  },
+  "a transferred port": async () => {
+    const worker = module();
+    const { port1, port2 } = new MessageChannel();
+    worker.postMessage(port2, [port2]);
+    const answer = nextOf(port1);
+    port1.postMessage("hello");
+    const { data } = await answer;
+    port1.close();
+    return data;
+  },
+  "shared memory": async () => {
+    const worker = module();
+    const words = new Int32Array(new SharedArrayBuffer(8));
+    const answer = nextOf(worker);
+    worker.postMessage(words);
+    while (Atomics.load(words, 0) === 0) await new Promise((next) => setTimeout(next, 1));
+    Atomics.store(words, 1, 7);
+    Atomics.notify(words, 1);
+    return (await answer).data;
+  },
+  "an error, and life after it": async () => {
+    const worker = module();
+    const error = errorOf(worker);
+    worker.postMessage("throw");
+    return [await error, await ask(worker)];
+  },
+  "an error as it starts": () =>
+    errorOf(new Worker(new URL("./fails.ts", import.meta.url), { type: "module" })),
+  "a value that cannot be cloned": async () => {
+    try {
+      module().postMessage(() => {});
+    } catch (error) {
+      return [(error as Error).name, error instanceof DOMException];
+    }
+  },
+  close: async () => {
+    const worker = module();
+    const got: unknown[] = [];
+    worker.onmessage = ({ data }) => got.push(data);
+    worker.postMessage("close");
+    worker.postMessage("too late");
+    await new Promise((next) => setTimeout(next, 200));
+    return got;
+  },
+  "terminate an endless loop": async () => {
+    const worker = module();
+    const answer = nextOf(worker);
+    worker.postMessage("spin");
+    const { data } = await answer;
+    worker.terminate();
+    return data;
+  },
+};
+
+for (const [name, run] of Object.entries(cases)) {
+  const timeout = new Promise((done) => setTimeout(done, 3000, "no answer"));
+  const result = await Promise.race([run(), timeout]).catch((error) => String(error));
+  console.log(`worker: ${name}: ${JSON.stringify(result)}`);
+}
+console.log("worker: end");

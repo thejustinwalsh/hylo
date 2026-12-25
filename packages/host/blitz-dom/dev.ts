@@ -7,6 +7,8 @@ import { pathToFileURL } from "node:url";
 import { fontFile, fontStylesheets, saveStylesheets } from "../../../packages/bundler/src/fonts.ts";
 import type { DevMessage } from "../../../packages/bundler/src/dev.ts";
 import { transformNativeCss } from "../dom-composition/native-css.mjs";
+import { installWorkers } from "../workers/worker.ts";
+import { serveModules, withMeta } from "./dev-modules.ts";
 import { openPage } from "./page.ts";
 import "../webgpu/wgpu-source.ts";
 import { quit } from "./quit.ts";
@@ -72,36 +74,10 @@ async function load(path: string): Promise<string> {
   // The terminal shows errors. The overlay needs custom elements.
   if (path.startsWith("/@vite/client"))
     code = code.replace(/^const enableOverlay = .*$/m, "const enableOverlay = false;");
-  // Bun gives import.meta.env and import.meta.hot its own meaning.
-  return (
-    `const __hylo_meta = { url: ${JSON.stringify(url)} };` +
-    code.replace(/\bimport\.meta\b/g, "__hylo_meta")
-  );
+  return withMeta(code, url);
 }
 
-Bun.plugin({
-  name: "hylo:dev",
-  setup(build) {
-    // Bun asks with the importer's namespace only for a `vite:` name, and puts a
-    // slash before the importer of a dynamic import.
-    const resolve = ({ path, importer }: { path: string; importer: string }) => {
-      const from = /^\/?vite:(.*)$/.exec(importer)?.[1];
-      const { href } = new URL(path.replace(/^vite:/, ""), new URL(from ?? "/", base));
-      if (!href.startsWith(base.origin + "/")) throw new Error("A page cannot import " + href);
-      return { path: href.slice(base.origin.length), namespace: "vite" };
-    };
-    build.onResolve({ filter: /.*/, namespace: "vite" }, ({ path, importer }) =>
-      resolve({ path: path.startsWith("vite:") ? path : "vite:" + path, importer }),
-    );
-    build.onResolve({ filter: /.*/ }, ({ path, importer }) =>
-      /^\/?vite:/.test(importer) ? resolve({ path, importer }) : undefined,
-    );
-    build.onLoad({ filter: /.*/, namespace: "vite" }, async ({ path }) => ({
-      contents: await load(path),
-      loader: "js",
-    }));
-  },
-});
+serveModules(base, load);
 
 const source = await (await get(base, "text/html")).text();
 await fonts(source);
@@ -148,6 +124,8 @@ const { run } = openPage({
   offscreen: flags.includes("--offscreen"),
 });
 Object.assign(globalThis, { window: globalThis, self: globalThis });
+const workerModule = new URL("../workers/dev-worker.ts", import.meta.url).href;
+installWorkers({ href: base.href, base: base.href, module: () => workerModule });
 try {
   for (const script of scripts)
     await import("vite:" + new URL(script, base).href.slice(base.origin.length));

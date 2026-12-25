@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { DecisionRecord } from "@hylo/core";
 import { hylo } from "@hylo/plugin-vite";
@@ -40,6 +40,7 @@ import { makeMacApp, type AppOptions } from "./mac-app.ts";
 import { copyLibraries, hardwareAdapter, hostFolder, nativeFiles } from "./native-app.ts";
 import { PAGE_BUILD } from "./vite.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
+import { findWorkers, type Workers } from "./workers.ts";
 
 const host = join(hostFolder, "blitz-dom");
 
@@ -113,6 +114,8 @@ export interface BuildResult {
   readonly dynamic: readonly (DynamicAccess & { readonly file: string })[];
   /** Where the game uses what the app cannot do like a browser. */
   readonly gaps: readonly Gap[];
+  /** The scripts that the page starts as workers. */
+  readonly workers: Workers;
   /** The number of web font files in the app, or why they could not be saved. */
   readonly fonts: number | string;
   /** The number of changes that each optimizer pass made. */
@@ -252,13 +255,40 @@ const vitePage: PageBundler = async (
       logLevel: "warn",
       build: { outDir: dist, emptyOutDir: true, sourcemap: false, modulePreload: false },
       experimental: {
-        // Assets sit beside the page, but the code moves into the executable.
-        renderBuiltUrl: (name: string, { hostType }: { hostType: string }) =>
-          hostType === "js"
-            ? { runtime: `new URL(${JSON.stringify(name)}, location.href).href` }
-            : { relative: true },
+        // Assets sit beside the page, but the code moves into the executable. The
+        // address of a worker is its own script's, and it names its files from there.
+        renderBuiltUrl: (
+          name: string,
+          { hostId, hostType }: { hostId: string; hostType: string },
+        ) => {
+          if (hostType !== "js") return { relative: true };
+          const beside = posix.relative(posix.dirname(hostId), name);
+          return {
+            runtime: `new URL(typeof document === "undefined" ? ${JSON.stringify(beside)} : ${JSON.stringify(name)}, location.href).href`,
+          };
+        },
       },
       plugins: [
+        {
+          // An inline worker starts from a Blob, which Bun cannot compile. Its file is in the app anyway.
+          name: "hylo:worker-files",
+          enforce: "pre",
+          resolveId(
+            this: { resolve(id: string, importer?: string, options?: object): Promise<unknown> },
+            id: string,
+            importer: string | undefined,
+          ) {
+            if (!/[?&](?:worker|sharedworker)\b/.test(id) || !/[?&]inline\b/.test(id))
+              return undefined;
+            return this.resolve(
+              id.replace(/([?&])inline\b&?/, "$1").replace(/[?&]$/, ""),
+              importer,
+              {
+                skipSelf: true,
+              },
+            );
+          },
+        },
         ...(optimize === "none"
           ? []
           : [hylo({ config: { dependencies: optimize === "all" ? ["three"] : [] }, onDecisions })]),
@@ -301,10 +331,16 @@ export async function buildPage(
   optimize: Optimize,
   scenes = true,
   bundle = vitePage,
-): Promise<Pick<BuildResult, "dynamic" | "gaps" | "optimizations" | "fonts">> {
+): Promise<
+  Pick<BuildResult, "dynamic" | "gaps" | "optimizations" | "fonts" | "workers"> & {
+    /** The page's own scripts, which go into the executable. */
+    readonly scripts: ReadonlySet<string>;
+  }
+> {
   const dynamic: (DynamicAccess & { file: string })[] = [];
   const optimizations: Record<string, number> = {};
   const sources = new Set<string>();
+  const scripts = new Set<string>();
   await bundle(root, dist, {
     optimize,
     scenes,
@@ -315,6 +351,7 @@ export async function buildPage(
     },
     source: (path) => void sources.add(resolve(path)),
     script(file, code) {
+      scripts.add(file);
       const result = resolveWindowAccess(code);
       for (const access of result.dynamic) dynamic.push({ file, ...access });
       return result.code;
@@ -332,7 +369,14 @@ export async function buildPage(
     // Without the network, the app still works with the system's fonts.
     fonts = error instanceof Error ? error.message : String(error);
   }
-  return { dynamic, gaps: gameGaps(root, sources), optimizations, fonts };
+  return {
+    dynamic,
+    gaps: gameGaps(root, sources),
+    optimizations,
+    fonts,
+    workers: findWorkers(dist),
+    scripts,
+  };
 }
 
 /** Rename a folder. On Windows a scanner can hold a new executable for a moment. */
@@ -410,7 +454,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
   const stage = mkdtempSync(out + ".tmp-");
   try {
     const dist = join(stage, "dist");
-    const page = await buildPage(
+    const { scripts, ...page } = await buildPage(
       root,
       dist,
       options.optimize ?? "none",
@@ -446,6 +490,8 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
           page: join(dist, "index.html"),
           entry: join(stage, "entry.ts"),
           outfile: join(app, file),
+          workers: page.workers.files,
+          interpret: page.workers.dynamic.length > 0,
           splash,
           title: options.title ?? null,
           id: appId(name, options.app ? options.app.id : undefined),
@@ -458,6 +504,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
       { stdio: ["ignore", "inherit", "inherit"] },
     );
 
+    const inApp = new Set([...scripts, ...page.workers.files]);
     // The code and the page's own styles are in the executable. The rest stay
     // files, with the styles that the game links to when it loads a module.
     for (const file of files(dist)) {
@@ -467,7 +514,9 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
         mkdirSync(dirname(target), { recursive: true });
         writeFileSync(target, transformNativeCss(readFileSync(file, "utf8")).css);
       }
-      if (!/\.(?:js|css|map)$|^index\.html$/.test(path))
+      // A script that is in no module of the page can be a library that the game fetches.
+      const compiled = /\.m?js$/.test(path) && inApp.has(path.replaceAll("\\", "/"));
+      if (!compiled && !/\.(?:css|map)$|^index\.html$/.test(path))
         cpSync(file, join(app, "resources", path), { recursive: true });
     }
     const seconds = options.shaderSeconds ?? 4;
@@ -523,6 +572,8 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
       bytes,
       shaders,
       ...page,
+      // Without ahead-of-time code, every app has the interpreter.
+      ...(!aot && { workers: { ...page.workers, dynamic: [] } }),
     };
   } finally {
     rmSync(stage, { recursive: true, force: true });
@@ -538,6 +589,13 @@ export function describe(result: BuildResult): string {
   const changes = Object.entries(result.optimizations);
   if (changes.length)
     lines.push("optimizer: " + changes.map(([name, count]) => `${name} ${count}`).join(", "));
+  const { files: workers, dynamic } = result.workers;
+  if (workers.length) lines.push("workers: " + workers.join(", "));
+  if (dynamic.length)
+    lines.push(
+      `workers: ${dynamic.join(", ")} can start one from text or a run-time address. ` +
+        `The app has Bun's interpreter for it, about 9 MB, and that code is slower`,
+    );
   lines.push(
     typeof result.shaders === "string"
       ? `shaders: none, so the app compiles them as it runs (${result.shaders})`

@@ -1,0 +1,92 @@
+// The first import of every worker: what a browser's worker has and Bun's lacks.
+// See https://github.com/oven-sh/bun/issues/49114.
+import { workerData } from "node:worker_threads";
+import { FAULT, reportFault, resolve, type WorkerFault, type WorkerStart } from "./worker.ts";
+
+export const start = workerData as WorkerStart;
+const location = new URL(start.href);
+
+function faultOf(error: unknown): WorkerFault {
+  const stack = String((error as Error | null)?.stack ?? "");
+  const [, file, lineno, colno] = /^\s+at (?:.*\()?(.*):(\d+):(\d+)\)?$/m.exec(stack) ?? [];
+  return {
+    message: "Uncaught " + (error instanceof Error ? `${error.name}: ${error.message}` : error),
+    // A compiled script has no address of its own in the stack.
+    filename: file && /^(?:https?|blob|data|file):/.test(file) ? file : start.href,
+    lineno: Number(lineno ?? 0),
+    colno: Number(colno ?? 0),
+  };
+}
+/** Bun ends a worker at its first uncaught error. A browser reports it and goes on. */
+export function report(error: unknown): void {
+  const fault = faultOf(error);
+  // Bun calls onerror with the event, where a browser gives it these arguments.
+  const { onerror } = globalThis as { onerror?: OnErrorEventHandler };
+  let handled = false;
+  Object.assign(globalThis, { onerror: null });
+  try {
+    if (typeof onerror === "function")
+      handled = onerror(fault.message, fault.filename, fault.lineno, fault.colno, error as Error);
+  } catch (second) {
+    // An error in the handler also reaches the page, but not the handler.
+    postMessage({ [FAULT]: faultOf(second) });
+  }
+  if (!reportFault(fault, error)) handled = true;
+  if (onerror) Object.assign(globalThis, { onerror });
+  if (handled !== true) postMessage({ [FAULT]: fault });
+}
+process.on("uncaughtException", report);
+process.on("unhandledRejection", (reason) => console.error("Uncaught (in promise)", reason));
+
+let closing = false;
+addEventListener("message", (event) => {
+  if (closing) event.stopImmediatePropagation();
+});
+
+/** Runs a script that takes a while to load. Its messages wait, as they do for Bun's own workers. */
+export async function hold(run: () => unknown): Promise<void> {
+  const early: MessageEvent[] = [];
+  const keep = (event: MessageEvent) => {
+    // The script can also dispatch its own.
+    if (!event.isTrusted) return;
+    early.push(event);
+    event.stopImmediatePropagation();
+  };
+  addEventListener("message", keep);
+  try {
+    await run();
+  } catch (error) {
+    report(error);
+  }
+  removeEventListener("message", keep);
+  for (const { data, ports } of early)
+    dispatchEvent(new MessageEvent("message", { data, ports: [...ports] }));
+}
+
+const importScripts = (..._: string[]): void => {
+  throw new DOMException("A module worker has no importScripts", "NetworkError");
+};
+/** The scope as a value would keep all of Bun's runtime, so know it by one of its functions. */
+class WorkerGlobalScope extends EventTarget {
+  static override [Symbol.hasInstance](value: unknown): boolean {
+    return (value as { close?: unknown } | null)?.close === close;
+  }
+}
+class DedicatedWorkerGlobalScope extends WorkerGlobalScope {}
+/** The task that calls it still ends, and its messages arrive. */
+function close(): void {
+  closing = true;
+  setImmediate(() => process.exit(0));
+}
+const network = fetch;
+Object.assign(globalThis, {
+  name: start.name,
+  location,
+  close,
+  importScripts,
+  reportError: report,
+  WorkerGlobalScope,
+  DedicatedWorkerGlobalScope,
+  fetch: (input: string | URL | Request, init?: RequestInit) =>
+    network(typeof input === "string" ? resolve(input, start.href, start.base).href : input, init),
+});
