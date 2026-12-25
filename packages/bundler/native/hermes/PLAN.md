@@ -147,7 +147,17 @@ An empty field is a part that was too small to list. The rows for START are with
 
 **One wgpu for the game and the page** ([one-wgpu](../../../host/one-wgpu)) matters most at a phone's resolution. In the iOS Simulator with 1206 x 2622 pixels, reading Blitz's picture back and uploading it took two thirds of the main thread on the title screen, and the page had 45 frames in a second. With `HYLO_ONE_WGPU=1` in `test/app.sh` Blitz paints on the game's device, and it has 60. The program is 4.6 MB smaller too.
 
-In that build a frame of play is (static code, load average 8 to 10):
+On the Android emulator, in the app's window with the JIT, three rounds in turn at a load average of 9 to 12, in ms (**measured**):
+
+|                                 | Frame, median | 95th | 99th | START | APK     |
+| ------------------------------- | ------------- | ---- | ---- | ----- | ------- |
+| Each write and submit by itself | 25.6          | 44.8 | 64.3 | 361   | 41.4 MB |
+| With gpu-queue.c                | 6.7           | 14.3 | 26.8 | 240   | 41.4 MB |
+| With gpu-queue.c and one wgpu   | 5.4           | 10.2 | 14.9 | 228   | 35.8 MB |
+
+A frame here is the time of the page's work. Frames 10, 100 and 300 have the same pixels with one wgpu as with two. **Use one wgpu on both phones.**
+
+In that build on iOS a frame of play is (static code, load average 8 to 10):
 
 | Part of the main thread       | Typical, in ms | START, warm shader cache |
 | ----------------------------- | -------------- | ------------------------ |
