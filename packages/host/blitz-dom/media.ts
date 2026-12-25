@@ -44,37 +44,119 @@ export class CanvasElement extends DomElement {
   }
 }
 
-/** Decodes for texture uploads. Blitz does not paint these images. */
+/** The size of an SVG file. Only Blitz can draw it. */
+function svgSize(bytes: Uint8Array) {
+  const tag = /<svg\b[^>]*>/.exec(new TextDecoder().decode(bytes))?.[0];
+  if (!tag) return undefined;
+  const number = (match: RegExpExecArray | null) => Number(match?.[1]) || 0;
+  const [, , across = 0, down = 0] =
+    /\sviewBox\s*=\s*["']([^"']*)/.exec(tag)?.[1]!.trim().split(/[\s,]+/).map(Number) ?? [];
+  const ratio = across && down ? across / down : 0;
+  const width = number(/\swidth\s*=\s*["']\s*([\d.]+)(?:px)?\s*["']/.exec(tag));
+  const height = number(/\sheight\s*=\s*["']\s*([\d.]+)(?:px)?\s*["']/.exec(tag));
+  // Without a size of its own, an SVG file fits in 300 by 150.
+  const fallback = ratio ? Math.min(300, 150 * ratio) : 300;
+  return {
+    width: Math.round(width || (height && ratio ? height * ratio : fallback)),
+    height: Math.round(height || (ratio ? (width || fallback) / ratio : 150)),
+  };
+}
+
+/**
+ * Blitz draws the images of the page. This class loads them too, for their events, their size
+ * and texture uploads.
+ */
 export class ImageElement extends DomElement {
-  width = 0;
-  height = 0;
   complete = true;
   crossOrigin: string | null = null;
-  /** Straight-alpha RGBA, present after the load event. */
-  data?: Uint8Array;
-  #src = "";
+  /** The file's own size. */
+  #size?: { width: number; height: number };
+  #data?: Uint8Array;
+  /** The file, for an image that is in the page. Few of them are ever textures. */
+  #file?: Uint8Array;
+  #src: string | null = null;
 
+  constructor(document: DomDocument, handle: number) {
+    super(document, handle);
+    // One from the page's text.
+    const src = super.getAttribute("src");
+    if (src) this.#start(src);
+  }
+  /** Straight-alpha RGBA, present after the load event. */
+  get pixels(): { width: number; height: number; data: Uint8Array } | undefined {
+    if (this.#file) return decodeImage(this.#file);
+    return this.#size && this.#data && { ...this.#size, data: this.#data };
+  }
   get naturalWidth() {
-    return this.width;
+    return this.#size?.width ?? 0;
   }
   get naturalHeight() {
-    return this.height;
+    return this.#size?.height ?? 0;
   }
-  get src() {
-    return this.#src;
+  /** The size in the page, else the attribute, else the file's size. */
+  get width() {
+    return (this.isConnected && this.offsetWidth) || this.#number("width") || this.naturalWidth;
   }
-  /** Blitz loads and draws the image too, but only one that is in the page. */
+  set width(value: number) {
+    this.setAttribute("width", Math.trunc(value) || 0);
+  }
+  get height() {
+    return (this.isConnected && this.offsetHeight) || this.#number("height") || this.naturalHeight;
+  }
+  set height(value: number) {
+    this.setAttribute("height", Math.trunc(value) || 0);
+  }
+  #number(name: string) {
+    return parseInt(this.getAttribute(name) ?? "", 10) || 0;
+  }
+  get src(): string {
+    if (!this.#src) return "";
+    return URL.parse(this.#src, this.ownerDocument.baseURI)?.href ?? this.#src;
+  }
+  set src(url: string) {
+    this.setAttribute("src", url);
+  }
+  /** Blitz loads an image as soon as it has the attribute, so only one in the page gets it. */
+  override setAttribute(name: string, value: unknown) {
+    if (name !== "src") return super.setAttribute(name, value);
+    const url = String(value);
+    if (this.parentNode && !this.ownerDocument.inlineImages) super.setAttribute("src", url);
+    this.#start(url);
+  }
+  override getAttribute(name: string): string | null {
+    return name === "src" ? this.#src : super.getAttribute(name);
+  }
+  override removeAttribute(name: string) {
+    super.removeAttribute(name);
+    if (name !== "src") return;
+    this.#src = null;
+    this.#size = this.#data = this.#file = undefined;
+    this.complete = true;
+  }
   override inserted() {
-    if (this.#src && !this.ownerDocument.inlineImages) this.setAttribute("src", this.#src);
+    if (this.#src && !this.ownerDocument.inlineImages && super.getAttribute("src") !== this.#src)
+      super.setAttribute("src", this.#src);
   }
   override cloneNode(deep = false) {
     const copy = super.cloneNode(deep) as ImageElement;
-    if (this.#src) copy.src = this.#src;
+    if (this.#src && copy.#src !== this.#src) copy.setAttribute("src", this.#src);
     return copy;
   }
-  set src(url: string) {
+  /** Wait until the pixels are there. */
+  decode(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const done = () => {
+        if (this.#size) resolve();
+        else reject(new DOMException("The source image cannot be decoded.", "EncodingError"));
+      };
+      if (this.complete) return done();
+      this.addEventListener("load", done, { once: true });
+      this.addEventListener("error", done, { once: true });
+    });
+  }
+  #start(url: string) {
     this.#src = url;
-    if (this.parentNode && !this.ownerDocument.inlineImages) this.setAttribute("src", url);
+    this.#size = this.#data = this.#file = undefined;
     this.complete = false;
     void this.#load(url);
   }
@@ -84,11 +166,14 @@ export class ImageElement extends DomElement {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`${response.status} ${url}`);
       const bytes = new Uint8Array(await response.arrayBuffer());
-      const image = decodeImage(bytes);
+      const svg = svgSize(bytes.subarray(0, 4096));
+      const { width, height, data } = svg ? { ...svg, data: undefined } : decodeImage(bytes);
       if (this.#src === url) {
-        Object.assign(this, image);
+        this.#size = { width, height };
+        if (data && this.isConnected) this.#file = bytes;
+        else this.#data = data;
         if (this.ownerDocument.inlineImages)
-          this.setAttribute("src", "data:image/*;base64," + Buffer.from(bytes).toString("base64"));
+          super.setAttribute("src", `data:image/${svg ? "svg+xml" : "*"};base64,` + Buffer.from(bytes).toString("base64"));
       }
     } catch (error) {
       console.warn("Image failed to load:", error);
@@ -98,4 +183,12 @@ export class ImageElement extends DomElement {
     this.complete = true;
     this.invoke({ type, target: this, preventDefault() {}, stopPropagation() {} });
   }
+}
+
+/** `new Image(width, height)` */
+export function newImage(document: DomDocument, width?: number, height?: number): ImageElement {
+  const image = document.createElement("img") as ImageElement;
+  if (width !== undefined) image.width = width;
+  if (height !== undefined) image.height = height;
+  return image;
 }

@@ -10,6 +10,16 @@ const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
 await page.route("http://page.test/", (route) =>
   route.fulfill({ contentType: "text/html;charset=utf-8", body: html }),
 );
+// Chrome gives an image's pixels only through a canvas.
+await page.addInitScript(() => {
+  globalThis.pixels = (source) => {
+    const { width, height } = source;
+    const context = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d");
+    if (source instanceof ImageData) context.putImageData(source, 0, 0);
+    else context.drawImage(source, 0, 0);
+    return [...context.getImageData(0, 0, width, height).data];
+  };
+});
 const out = [];
 for (const [, code] of cases) {
   await page.context().clearCookies();

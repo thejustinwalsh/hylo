@@ -31,6 +31,8 @@ export function createCanvasTracer(measured) {
     if (value === null || typeof value !== "object") return String(value);
     if (states.has(value)) return key(value);
     if (Array.isArray(value) || ArrayBuffer.isView(value)) return "[" + [...value].map(describe) + "]";
+    // ImageData. Two of the same size can have other pixels.
+    if (ArrayBuffer.isView(value.data)) return "@" + value.width + describe(value.data);
     return "?" + (value.constructor?.name ?? "object");
   }
   function key(canvas) {
@@ -98,6 +100,11 @@ export function createCanvasTracer(measured) {
           if (!context && reads.has(name))
             throw new Error(`Canvas 2D ${name}() needs a 2D renderer and cannot be baked`);
           mix(state, name + args.map(describe));
+          // It only makes an object, so it needs no context.
+          if (!context && name === "createImageData")
+            return typeof args[0] === "object"
+              ? new ImageData(args[0].width, args[0].height)
+              : new ImageData(Math.abs(args[0]), Math.abs(args[1]));
           return context?.[name](...args);
         };
       },
