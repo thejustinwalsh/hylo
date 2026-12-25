@@ -15,6 +15,7 @@ void hylo_queue_flush(void);
 #define wgpuBufferGetMappedRange hylo_buffer_get_mapped_range
 #define wgpuBufferUnmap hylo_buffer_unmap
 #define wgpuBufferRelease hylo_buffer_release
+#define dom_layer_texture hylo_layer_texture
 #define hylo_window_present hylo_queue_present
 #define hylo_window_configure hylo_queue_configure
 #endif

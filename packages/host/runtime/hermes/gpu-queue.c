@@ -185,3 +185,13 @@ void hylo_buffer_release(WGPUBuffer buffer) {
   set_free(buffer);
   wgpuBufferRelease(buffer);
 }
+
+#ifdef HYLO_ONE_WGPU
+#include <stdbool.h>
+// Blitz submits to the same queue by itself. What the page did before comes first.
+bool dom_layer_texture(void *document, uint32_t layer, void *values, void *texture);
+bool hylo_layer_texture(void *document, uint32_t layer, void *values, void *texture) {
+  hylo_queue_flush();
+  return dom_layer_texture(document, layer, values, texture);
+}
+#endif

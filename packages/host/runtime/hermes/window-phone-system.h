@@ -17,5 +17,7 @@ void hylo_phone_draws(bool draws);
 /** From SDL's 0 to 1 to points of the page. */
 void hylo_phone_touch_point(SDL_Window *window, void *view, float *x, float *y);
 void hylo_phone_insets(SDL_Window *window, float *out);
+/** Wait until the display can take the next frame, where presenting does not wait. */
+void hylo_phone_wait_frame(void);
 /** Before the first sound. */
 void hylo_phone_audio(void);

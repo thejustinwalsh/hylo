@@ -69,6 +69,9 @@ void hylo_phone_insets(SDL_Window *window, float *out) {
   for (int i = 0; i < 4; i++) out[i] = (float)pixels[i] / scale;
 }
 
+// Vulkan's "fifo" waits for the display.
+void hylo_phone_wait_frame(void) {}
+
 /** Of the audio library, which finds the device through Java. */
 void hylo_audio_android(void *vm, void *activity);
 void hylo_phone_audio(void) {

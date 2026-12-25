@@ -17,6 +17,8 @@ app() {
 <key>MinimumOSVersion</key><string>16.0</string>
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
 <key>UILaunchScreen</key><dict/>
+<key>UIStatusBarHidden</key><true/>
+<key>UIApplicationSupportsIndirectInputEvents</key><true/>
 </dict></plist>
 PLIST
 }

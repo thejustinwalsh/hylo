@@ -113,6 +113,7 @@ void hylo_phone_surface_texture(WGPUSurface surface, WGPUSurfaceTexture *frame) 
     frame->status = WGPUSurfaceGetCurrentTextureStatus_Outdated;
     return;
   }
+  hylo_phone_wait_frame();
   wgpuSurfaceGetCurrentTexture(current, frame);
   bool lost = frame->status == WGPUSurfaceGetCurrentTextureStatus_Lost ||
               frame->status == WGPUSurfaceGetCurrentTextureStatus_Error;
