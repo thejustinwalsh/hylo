@@ -1,5 +1,6 @@
 // The planets of the usual n-body test, with a vector object for each difference,
-// as game code writes it. It is all processor work: no three.js and no GPU.
+// It is all processor work: no three.js and no GPU. nbody-helpers.ts is the same with
+// small functions that return a vector, and a vector that is filled field by field.
 interface Vec {
   x: number;
   y: number;
