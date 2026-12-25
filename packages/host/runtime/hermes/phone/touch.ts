@@ -36,6 +36,8 @@ interface Contact {
   /** No mouse events and no click: the page prevented a touch event, or it was no tap. */
   claimed: boolean;
   scrolling: DomElement | null;
+  /** The slider that the finger moves: its value before, and the finger's place in the thumb. */
+  slide?: { from: string; offset: number };
   /** The browser took the finger, so its pointer events are over. */
   cancelled: boolean;
 }
@@ -61,7 +63,7 @@ const parents = (node: DomNode | null): DomElement[] => {
 function fire(
   type: string,
   target: DomElement,
-  name: "PointerEvent" | "MouseEvent" | "TouchEvent",
+  name: "Event" | "PointerEvent" | "MouseEvent" | "TouchEvent",
   fields: Fields,
   { bubbles = true, cancelable = true } = {},
 ): boolean {
@@ -252,6 +254,37 @@ function down(finger: number, x: number, y: number, pressure: number): void {
   moveOver(contact, target, 1);
   contact.quiet = !firePointer("pointerdown", contact, target, { buttons: 1 });
   if (!fireTouch("touchstart", [contact], true)) contact.claimed = true;
+  else if (primary && target.isSlider && !target.disabled) hold(contact);
+}
+
+// A finger moves a slider by its touch events, so there are no mouse events, no click and
+// no focus as with a mouse.
+/** Where the middle of a slider's thumb is at its lowest value, and how far it can go. */
+function track(slider: DomElement) {
+  const size = (name: string, part?: string) =>
+    Number.parseFloat(String(getComputedStyle(slider, part)[name])) || 0;
+  const [left, right] = [size("borderLeftWidth"), size("borderRightWidth")];
+  const thumb = size("width", "::after");
+  const box = slider.getBoundingClientRect();
+  return { start: box.left + left + thumb / 2, room: box.width - left - right - thumb, thumb };
+}
+function hold(contact: Contact): void {
+  const { target, x } = contact;
+  const { start, room, thumb } = track(target);
+  const { min, max } = target.slider;
+  const ratio = max > min ? (target.valueAsNumber - min) / (max - min) : 0;
+  const offset = x - start - ratio * room;
+  const inside = Math.abs(offset) <= thumb / 2;
+  contact.slide = { from: target.value, offset: inside ? offset : 0 };
+  if (!inside) slideTo(contact);
+}
+function slideTo({ target, slide, x }: Contact): void {
+  const { start, room } = track(target);
+  const { min, max } = target.slider;
+  if (room > 0) target.slide(min + ((x - slide!.offset - start) / room) * (max - min));
+}
+function letGo({ target, slide }: Contact): void {
+  if (target.value !== slide!.from) fire("change", target, "Event", {}, { cancelable: false });
 }
 
 /** The element that a drag scrolls, if touch-action lets the browser do it. */
@@ -291,12 +324,16 @@ function drag(contact: Contact, { x, y }: Contact, free: boolean): void {
   if (!contact.moved && Math.hypot(dx, dy) > slop) {
     contact.moved = true;
     if (free && !contact.claimed) {
-      contact.scrolling = scroller(contact.target, Math.abs(dx) > Math.abs(dy));
-      if (contact.scrolling) cancelPointer(contact);
+      const sideways = Math.abs(dx) > Math.abs(dy);
+      // The browser takes a drag up or down, also when nothing scrolls.
+      const taken = contact.slide && !sideways;
+      if (!contact.slide || taken) contact.scrolling = scroller(contact.target, sideways);
+      if (taken || contact.scrolling) cancelPointer(contact);
     }
     contact.claimed = true;
   }
   contact.scrolling?.scrollBy(x - contact.x, y - contact.y);
+  if (contact.slide && contact.moved && free && !contact.cancelled) slideTo(contact);
 }
 function endPointer(contact: Contact): void {
   contact.capturing = null;
@@ -319,7 +356,8 @@ function up(contact: Contact): void {
   const free = fireTouch("touchend", [contact], false);
   contacts.delete(contact.finger);
   if (contact.primary) release(contact);
-  if (free && !contact.claimed) tap(contact);
+  if (contact.slide) letGo(contact);
+  else if (free && !contact.claimed) tap(contact);
 }
 function tap(contact: Contact): void {
   const now = performance.now();
