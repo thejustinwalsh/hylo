@@ -240,7 +240,7 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
   const files = join(stage, "files");
   mkdirSync(files);
   build.copyFiles(join(files, "web"), compiled);
-  if (target === "android") writeDocumentFiles(files);
+  if (target === "android" && !build.live) writeDocumentFiles(files);
   const pipelines = Object.keys(build.recorded.pipelines).length;
   if (pipelines) {
     mkdirSync(join(files, "shaders"));
