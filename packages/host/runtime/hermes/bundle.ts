@@ -33,6 +33,22 @@ const hermes: [RegExp, string][] = [
 /** Hermes has no SharedArrayBuffer. Two packages only ask whether a value is one. */
 const noSharedMemory =
   "class SharedArrayBuffer { get byteLength() { throw new TypeError(); } get growable() { return false; } }\n";
+/** wgpu-bun's base class of GPU objects, with the calls of gpu-handles.ts. */
+function withHandles(text: string): string {
+  const changes = [
+    ["#released = false;", "#released = false;\n  #held;"],
+    [
+      'this.label = label ?? "";',
+      'this.label = label ?? "";\n    this.#held = hold(this, this.handle, this.releaseNative);',
+    ],
+    ["this.#released = true;", "this.#released = true;\n    letGo(this.#held);"],
+  ] as const;
+  for (const [old, changed] of changes) {
+    if (text.split(old).length !== 2) throw new Error("wgpu-bun's resources.ts has changed: " + old);
+    text = text.replace(old, changed);
+  }
+  return `import { hold, letGo } from ${JSON.stringify(join(here, "gpu-handles.ts"))};\n${text}`;
+}
 /** Modules that phone/ has under the same name. It imports the shared ones itself. */
 const phoneFolder = join(here, "phone");
 const phoneModules = /\/(page|host|browser-basics|browser-state|provider|pipeline-recorder)\.ts$/;
@@ -85,6 +101,8 @@ const { outputs } = await Bun.build({
               )
             )
               return { contents: noSharedMemory + (await Bun.file(path).text()), loader: "js" };
+            if (path.endsWith("/wgpu-bun/src/api/resources.ts"))
+              return { contents: withHandles(await Bun.file(path).text()), loader: "ts" };
             if (path !== resolve(entry)) return undefined;
             const loader = path.endsWith(".ts") ? "ts" : "js";
             const text = await Bun.file(path).text();
