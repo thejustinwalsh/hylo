@@ -18,7 +18,8 @@ const page = globalThis as unknown as Record<string, any> & {
     drawings: Record<string, string>;
     display: Display;
     seconds?: number;
-    sound?: "device";
+    /** "muted" plays on the device without a sound, and measures what would be heard. */
+    sound?: "device" | "muted";
   };
 };
 const { html, drawings, display, seconds = 600 } = page.gameSetup;
@@ -40,11 +41,22 @@ Object.assign(globalThis, { window: globalThis, self: globalThis });
 const { document, localStorage } = page;
 // The game's sound goes nowhere, unless it asks for the phone's device.
 const contexts: any[] = [];
+const muted = page.gameSetup.sound === "muted";
+let meter: any;
+let loudest = 0;
 const Sound = page.AudioContext;
 page.AudioContext = class extends Sound {
   constructor() {
-    super(page.gameSetup.sound === "device" ? {} : { sinkId: { type: "none" } });
+    super(page.gameSetup.sound ? {} : { sinkId: { type: "none" } });
     contexts.push(this);
+    if (muted) {
+      const output = super.destination;
+      meter = super.createAnalyser();
+      const silence = super.createGain();
+      silence.gain.value = 0;
+      meter.connect(silence).connect(output);
+      Object.defineProperty(this, "destination", { value: meter });
+    }
     this.addEventListener("statechange", () =>
       console.log(`audio: ${this.state} at ${this.currentTime.toFixed(2)} s`),
     );
@@ -99,6 +111,11 @@ const rect = (selector: string) => {
 let last = { time: performance.now(), frames: 0 };
 setInterval(() => {
   const { cols, rows, grid, falling, score, lines, over } = page.__game()?.snapshot() ?? {};
+  if (meter) {
+    const wave = new Float32Array(meter.fftSize);
+    meter.getFloatTimeDomainData(wave);
+    for (const value of wave) loudest = Math.max(loudest, Math.abs(value));
+  }
   const now = performance.now();
   const fps = Math.round(((frames - last.frames) * 1000) / (now - last.time));
   last = { time: now, frames };
@@ -112,7 +129,7 @@ setInterval(() => {
         right: rect(".m3d-touch-moveRight"),
         rotate: rect(".m3d-touch-rotate"),
         drop: rect(".m3d-touch-hardDrop"),
-        sound: contexts[0] && [contexts[0].state, contexts[0].currentTime],
+        sound: contexts[0] && [contexts[0].state, contexts[0].currentTime, loudest],
         ...{ cols, rows, grid, falling, score, lines, over, frames, fps, taps, touched },
       }),
   );

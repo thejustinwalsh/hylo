@@ -3,12 +3,12 @@
 # and the folder's files, into .reports/hermes-apis/android/<name>.apk. It has a
 # test signature of its own, made here. HYLO_TAGS=1 leaves Android's marks on
 # heap addresses until hylo_start turns them off, for pointers.ts.
-# HYLO_TEST_LIBRARY is one more library to pack. HYLO_ID=1 gives the app an id of its own,
+# HYLO_APPS is the folder that app.sh wrote to. HYLO_TEST_LIBRARY is one more library to pack. HYLO_ID=1 gives the app an id of its own,
 # so that phone.ts can keep several apps installed.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../../.." && pwd)
-to="$root/.reports/hermes-apis/android"
+to="${HYLO_APPS:-$root/.reports/hermes-apis}/android"
 gpu="$root/.reports/gpu/android"
 sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 tools="$sdk/build-tools/36.0.0"
@@ -39,7 +39,7 @@ sed "s/PointerTagging=\"false\"/PointerTagging=\"$tags\"/" "$here/android/Androi
 "$tools/aapt2" link -0 hbc ${HYLO_ID:+--rename-manifest-package "dev.hylo.hermes.test.$(echo "$1" | tr -c 'a-z0-9\n' _)"} --manifest "$manifest" -I "$platform" -A "$apk/assets" -o "$apk/base.apk"
 (cd "$apk" && zip -q base.apk classes.dex && zip -q -0 base.apk lib/arm64-v8a/*)
 "$tools/zipalign" -f -P 16 4 "$apk/base.apk" "$apk/aligned.apk"
-key="$to/test.keystore"
+key="$root/.reports/hermes-apis/android/test.keystore"
 [ -f "$key" ] || keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias test \
   -dname CN=Test -keyalg RSA -validity 10000 2>/dev/null
 "$tools/apksigner" sign --ks "$key" --ks-pass pass:android --out "$to/$1.apk" "$apk/aligned.apk" 2>/dev/null

@@ -27,7 +27,7 @@ if [ "$1" = macos ]; then
 else
   { echo 'globalThis.testWindow = true;'; cat "$out/cube.js"; } >"$out/cube-window.js"
   "$here/app.sh" "$1" cube "$out/cube-window.js"
-  "$here/simulator.sh" cube "cube done|Uncaught" "$out/cube.$1.png" >"$out/cube.$1.txt"
+  "$here/ios.sh" cube "cube done|Uncaught" "$out/cube.$1.png" >"$out/cube.$1.txt"
 fi
 grep -v PIXELS "$out/cube.$1.txt"
 "$bun" "$here/compare.ts" "$out/cube.bun.txt" "$out/cube.$1.txt"
