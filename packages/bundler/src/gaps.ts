@@ -120,6 +120,12 @@ const declarations: readonly (readonly [RegExp, RegExp, string, string])[] = [
     "The image is not drawn. Use url().",
   ],
   [
+    /^content$/,
+    /\burl\(/,
+    "an image in content",
+    "The image is not drawn. Use a background with a size.",
+  ],
+  [
     /^cursor$/,
     /\burl\([^)]*(\.(svg|cur|ani)\b|image\/svg)/,
     "a cursor from an SVG, CUR or ANI file",
@@ -243,8 +249,6 @@ export function htmlGaps(source: string, place: Place | string): Gap[] {
         "<details> without a <summary>",
         "Nothing opens it. Add a <summary>.",
       );
-    if (attribute("popover") !== undefined)
-      reporter(at, gaps)(1, 1, "the popover attribute", "It never opens. Use a dialog element.");
     if (/^(true|plaintext-only|)$/.test(attribute("contenteditable") ?? "false"))
       reporter(at, gaps)(1, 1, "contenteditable", "Nobody can type in it. Use a text area.");
     if (name === "a" && attribute("download") !== undefined)

@@ -36,7 +36,6 @@ export const missingApis: Readonly<Record<string, string>> = {
   "navigator.requestMIDIAccess": missing,
   "navigator.xr": missing,
   "document.write": missing + " Set innerHTML of an element.",
-  "document.elementsFromPoint": missing + " Use the target of a pointer event.",
   "document.startViewTransition": missing + " Use CSS transitions.",
   "document.execCommand": missing,
   "document.adoptedStyleSheets": missing + " Use a style element.",
@@ -45,7 +44,5 @@ export const missingApis: Readonly<Record<string, string>> = {
 /** Methods of elements that no other common object has. */
 export const missingMethods: Readonly<Record<string, string>> = {
   attachShadow: missing + " Use ordinary elements.",
-  showPopover: missing + " Use a dialog element and showModal().",
-  togglePopover: missing + " Use a dialog element and showModal().",
   transferControlToOffscreen: missing + " Draw on the canvas in the page.",
 };

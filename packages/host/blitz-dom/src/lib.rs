@@ -834,6 +834,19 @@ api! {
         dom.element_at(x, y)
     }
 
+    /// Write up to `capacity` elements at a point, from the top one down, and return their
+    /// number.
+    fn dom_hits(dom, x: f32, y: f32, out: *mut u32, capacity: usize) -> usize {
+        dom.layout();
+        let hits = dom.doc.elements_from_point(x, y);
+        for (index, node) in hits.iter().take(capacity).enumerate() {
+            let handle = dom.hold(*node);
+            // SAFETY: the caller supplies `capacity` words.
+            unsafe { *out.add(index) = handle };
+        }
+        hits.len()
+    }
+
     /// The text of a text field, or null for an element that has no editor.
     fn dom_value(dom, handle: u32, len: *mut usize) -> *const u8 {
         dom.layout();

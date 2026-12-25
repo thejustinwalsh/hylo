@@ -2,6 +2,7 @@
 // dialog gets a high `z-index`, and the element after it is its backdrop.
 // native-css.mjs has the styles of both.
 import type { DomDocument, DomElement } from "./dom.ts";
+import { Popovers } from "./popover.ts";
 
 const controls = "a,button,input,select,summary,textarea,[tabindex]";
 type Send = (target: DomElement, type: string, fields?: object) => boolean;
@@ -14,7 +15,7 @@ export class Dialogs {
   #results = new Map<DomElement, string>();
   /** Changed dialogs, for the events that browsers send after the script. */
   #closed: DomElement[] = [];
-  #toggles = new Map<DomElement, string>();
+  #toggles = new Map<DomElement, { oldState: string; newState: string; source: DomElement | null }>();
   #pressed = false;
 
   constructor(
@@ -22,6 +23,12 @@ export class Dialogs {
     readonly send: Send,
   ) {}
 
+  readonly popovers = new Popovers(this);
+  /** For what opens now, over everything else. */
+  nextLevel(): number {
+    const modal = Number(this.top?.getAttribute("hylo-modal") ?? 0);
+    return Math.min(8, Math.max(modal, this.popovers.level) + 1);
+  }
   get top(): DomElement | undefined {
     return this.#modals.at(-1)?.dialog;
   }
@@ -42,13 +49,14 @@ export class Dialogs {
       throw new DOMException("The dialog is open or not in the page", "InvalidStateError");
     if (!this.send(dialog, "beforetoggle", { oldState: "closed", newState: "open" })) return;
     if (dialog.open || (modal && !dialog.isConnected)) return;
-    this.#toggled(dialog, "closed");
+    this.toggled(dialog, "open");
     const { activeElement } = this.document;
     if (activeElement !== this.document.body) this.#before.set(dialog, activeElement);
     dialog.open = true;
     if (modal) {
       const back = this.document.createElement("hylo-backdrop");
-      const level = Math.min(8, Number(this.top?.getAttribute("hylo-modal") ?? 0) + 1);
+      this.popovers.closeAbove(undefined);
+      const level = this.nextLevel();
       back.setAttribute("hylo-level", String(level));
       dialog.setAttribute("hylo-modal", String(level));
       dialog.after(back);
@@ -62,7 +70,7 @@ export class Dialogs {
     if (!dialog.open) return;
     this.send(dialog, "beforetoggle", { oldState: "open", newState: "closed" });
     if (!dialog.open) return;
-    this.#toggled(dialog, "open");
+    this.toggled(dialog, "closed");
     dialog.open = false;
     this.#lower(dialog);
     if (result !== undefined) this.setResult(dialog, result);
@@ -108,6 +116,8 @@ export class Dialogs {
   /** Returns whether the key did something. */
   key(key: string, back: boolean): boolean {
     const { top } = this;
+    if (key === "Escape" && this.popovers.escape(Number(top?.getAttribute("hylo-modal") ?? 0)))
+      return true;
     if (key === "Escape" && top) {
       if (top.getAttribute("closedby") !== "none") this.request(top);
       return true;
@@ -125,6 +135,7 @@ export class Dialogs {
   }
   /** A click on the backdrop closes a dialog with `closedby="any"`. */
   pointer(type: string, element: DomElement): void {
+    this.popovers.pointer(type, this.behind(element));
     const { top } = this;
     const outside = element.localName === "hylo-backdrop";
     const closes = outside && this.#pressed && top?.getAttribute("closedby") === "any";
@@ -132,13 +143,13 @@ export class Dialogs {
     this.#pressed = type === "pointerdown" && outside;
   }
   flush(): void {
+    this.popovers.flush();
     for (const { dialog } of [...this.#modals])
       if (!dialog.open || !dialog.isConnected) this.#lower(dialog);
     for (const dialog of this.#closed.splice(0)) this.send(dialog, "close");
     const toggles = [...this.#toggles];
     this.#toggles.clear();
-    for (const [dialog, oldState] of toggles)
-      this.send(dialog, "toggle", { oldState, newState: dialog.open ? "open" : "closed" });
+    for (const [element, fields] of toggles) this.send(element, "toggle", fields);
   }
 
   #takesFocus(element: DomElement): boolean {
@@ -150,8 +161,12 @@ export class Dialogs {
     this.#modals.splice(at, 1)[0]!.back.remove();
     dialog.removeAttribute("hylo-modal");
   }
-  #toggled(dialog: DomElement, before: string): void {
-    this.#toggles.set(dialog, this.#toggles.get(dialog) ?? before);
+  /** The page hears of all changes since the last frame as one. */
+  toggled(element: DomElement, newState: "open" | "closed", source?: DomElement): void {
+    const oldState = this.#toggles.get(element)?.oldState ?? (newState === "open" ? "closed" : "open");
+    // The last change is the last to be told.
+    this.#toggles.delete(element);
+    this.#toggles.set(element, { oldState, newState, source: source ?? null });
   }
 }
 

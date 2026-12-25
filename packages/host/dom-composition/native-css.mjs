@@ -11,10 +11,10 @@ const controls =
 // style. Here `::before` is the bar or track, and `::after` the value or thumb.
 // Chrome gives these elements no `::before` and `::after` of their own.
 const range = "input[type=range i]";
-// Blitz has no top layer. Each modal dialog lies over the one before, up to eight.
+// Blitz has no top layer. Each modal dialog and popover lies over the one before, up to eight.
 const levels = Array.from({ length: 8 }, (_, i) => {
   const z = 2147480000 + 2 * i;
-  return `hylo-backdrop[hylo-level="${i + 1}"] { z-index: ${z} !important } dialog[hylo-modal="${i + 1}"] { z-index: ${z + 1} !important }`;
+  return `hylo-backdrop[hylo-level="${i + 1}"] { z-index: ${z} !important } dialog[hylo-modal="${i + 1}"], [hylo-popover="${i + 1}"] { z-index: ${z + 1} !important }`;
 }).join("\n");
 const parts = `
 :where(:root) { color-scheme: light }
@@ -104,8 +104,16 @@ select option[hylo-shown] { visibility: inherit !important }
   position: fixed; inset-block: 0; overflow: auto; visibility: visible; pointer-events: auto;
   max-width: calc(100% - 6px - 2em); max-height: calc(100% - 6px - 2em);
 }
+:where([popover]:not([hylo-popover], dialog[open])) { display: none }
+:where([hylo-popover]) { display: block }
+:where([popover]) {
+  position: fixed; inset: 0; width: fit-content; height: fit-content; margin: auto; border: solid; padding: 0.25em;
+  overflow: auto; color: CanvasText; background-color: Canvas;
+}
 ${levels}
 hylo-backdrop { display: none }
+:where([hylo-popover]) + hylo-backdrop { display: block; pointer-events: none }
+:where([hylo-popover] + hylo-backdrop) { background: none }
 :where(dialog[hylo-modal][open]) + hylo-backdrop { display: block; pointer-events: auto }
 :where(hylo-backdrop) { position: fixed; inset: 0; background: rgb(0 0 0 / 0.1) }`;
 /** What `appearance: none` leaves of the parts above. */

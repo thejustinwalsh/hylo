@@ -14,6 +14,7 @@ function blitz(html: string): Uint8Array {
   if (chosen) dom.getSelection().selectAllChildren(chosen);
   for (const dialog of dom.querySelectorAll("dialog[data-modal]"))
     (dialog as unknown as HTMLDialogElement).showModal();
+  dom.querySelector("[data-popover]")?.showPopover();
   const pixels = new Uint8Array(width * height * 4);
   dom.paint(0);
   dom.layer(0, pixels);

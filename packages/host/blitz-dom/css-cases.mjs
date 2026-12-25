@@ -200,6 +200,11 @@ export const cases = [
   ["selected text", ".t{font:700 24px/30px sans-serif;width:150px;background:#222}", '<div class="t">one <b data-select>two three</b> four</div>'],
   ["selected text, own colors", ".t{font:700 24px/40px sans-serif;width:150px;background:#222}.t ::selection{background:#fc0;color:#c00}", '<div class="t">one <b data-select>two three</b> four</div>'],
   ["selected text, color only", ".t{font:700 24px/40px sans-serif;background:#222}::selection{color:#0f0}", '<div class="t" data-select>one two</div>'],
+  ["a closed popover", ".t{font:16px sans-serif}", '<div class="t"><div popover>one</div>two</div>'],
+  ["a popover", ".t{font:16px sans-serif}", '<div class="t" popover data-popover>one two</div>'],
+  ["a popover, styled", ".t{font:16px sans-serif;inset:20px auto auto 30px;margin:0;border:2px solid red;background:#234;color:#fff}.t:popover-open{padding:12px}.t::backdrop{background:rgb(0 80 0/.5)}", '<b style="position:relative;z-index:9">under</b><div class="t" popover data-popover>one two</div>'],
+  ["an image in content", ".t::before{content:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='30'%3E%3Crect width='50' height='30' fill='red'/%3E%3C/svg%3E\") ' x '}.t{font:20px sans-serif}", '<div class="t">one</div>'],
+  ["an image instead of an element", ".t{content:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='30'%3E%3Crect width='50' height='30' fill='red'/%3E%3C/svg%3E\")}", '<div class="t">one</div>'],
   ["focus-visible", ".t:focus-visible{outline:4px solid cyan}.t{width:80px;height:40px;border:0;background:#333}", '<button class="t" autofocus></button>'],
 ];
 export const document = (css, body) =>

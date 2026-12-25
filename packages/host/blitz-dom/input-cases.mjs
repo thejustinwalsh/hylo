@@ -19,6 +19,7 @@ three</textarea><input id="box" type="checkbox"><label id="label" for="box">Box<
 <details id="more" style="position:absolute;left:250px;top:200px"><summary id="head">More</summary>text</details>
 <dialog id="ask"><p id="text">Sure?</p><form method="dialog"><input id="why" value="so"><button id="yes" value="y">Yes</button><button id="no" value="n" autofocus>No</button></form></dialog>
 <dialog id="two">Two <button id="in2">In</button></dialog>
+<div id="pop" popover>Pop <button id="in">In</button></div><div id="pop2" popover>Second</div>
 <meter id="gauge" value="3" max="10" low="4" optimum="20"></meter>
 <p id="prose" style="position:absolute;left:200px;top:470px;width:200px;margin:0;font:20px/24px monospace">one <b>two</b> three</p>`;
 
@@ -46,7 +47,7 @@ const keys = (...names) => names.map((key) => ({ key }));
 const run = (code) => ({ run: code });
 /** Change the select, and return its choice. */
 const chosen = (code) => `const s = $('level'); ${code}; return [s.selectedIndex, s.value, s.selectedOptions.length, s.length]`;
-const watch = `for (const id of ["ask", "two"]) for (const type of ["beforetoggle", "toggle", "cancel", "close"])
+const watch = `for (const id of ["ask", "two", "pop", "pop2"]) for (const type of ["beforetoggle", "toggle", "cancel", "close"])
   $(id).addEventListener(type, (e) => log.push([type, id, e.oldState ?? "", e.newState ?? "", e.cancelable, e.bubbles].join(" ")))`;
 const typed = [click("name"), ...keys("End")];
 
@@ -261,6 +262,26 @@ export const cases = Object.entries({
       "open a dialog twice": [run("$('ask').showModal(); $('ask').showModal(); try { $('ask').show() } catch (e) { return e.name }"), { frame: true }],
       "remove an open dialog": [run("$('ask').showModal(); $('ask').remove()"), { frame: true }, click("plain")],
       "a button that opens a dialog": [run("$('plain').setAttribute('commandfor', 'ask'); $('plain').setAttribute('command', 'show-modal')"), click("plain"), { frame: true }, run("return $('ask').open")],
+    }).map(([name, steps]) => [name, [run(watch), ...steps]]),
+  ),
+  ...Object.fromEntries(
+    Object.entries({
+      "a popover": [run("const p = $('pop'); p.showPopover(); const open = [p.matches(':popover-open'), p.checkVisibility(), document.activeElement.id]; p.hidePopover(); return [open, p.matches(':popover-open'), p.checkVisibility(), p.popover, $('plain').popover, p.togglePopover(), p.togglePopover(true), p.togglePopover(), p.togglePopover(false)]"), { frame: true }],
+      "wrong uses of a popover": [run("const e = (f) => { try { f(); return 0 } catch (e) { return e.name } }; const loose = document.createElement('div'); loose.popover = 'manual'; return [e(() => $('plain').showPopover()), e(() => $('plain').hidePopover()), e(() => loose.showPopover()), e(() => $('pop').hidePopover()), e(() => { $('pop').showPopover(); $('pop').showPopover() })]"), { frame: true }],
+      "a button of a popover": [run("$('plain').setAttribute('popovertarget', 'pop'); return $('plain').popoverTargetElement.id"), click("plain"), { frame: true }, run("return $('pop').matches(':popover-open')"), click("plain"), { frame: true }, run("return $('pop').matches(':popover-open')")],
+      "a button that only opens a popover": [run("$('plain').setAttribute('popovertarget', 'pop'); $('plain').setAttribute('popovertargetaction', 'show')"), click("plain"), { frame: true }, click("plain"), { frame: true }, run("return $('pop').matches(':popover-open')")],
+      "a command for a popover": [run("$('plain').setAttribute('commandfor', 'pop'); $('plain').setAttribute('command', 'toggle-popover')"), click("plain"), { frame: true }, run("return $('pop').matches(':popover-open')")],
+      "press outside a popover": [run("$('pop').showPopover()"), { frame: true }, click("in"), run("return $('pop').matches(':popover-open')"), click("notes"), { frame: true }, run("return $('pop').matches(':popover-open')")],
+      "press outside a manual popover": [run("$('pop').popover = 'manual'; $('pop').showPopover()"), { frame: true }, click("notes"), ...keys("Escape"), { frame: true }, run("return $('pop').matches(':popover-open')")],
+      "Escape in a popover": [click("notes"), run("$('pop').showPopover(); $('in').focus()"), { frame: true }, ...keys("Escape"), { frame: true }],
+      "popovers in popovers": [run("$('pop').append($('pop2')); $('pop').showPopover(); $('pop2').showPopover(); return [$('pop').matches(':popover-open'), $('pop2').matches(':popover-open')]"), { frame: true }, ...keys("Escape"), { frame: true }, run("$('pop2').showPopover(); $('pop').hidePopover(); return $('pop2').matches(':popover-open')"), { frame: true }],
+      "one popover after another": [run("$('pop').showPopover(); $('pop2').showPopover(); return [$('pop').matches(':popover-open'), $('pop2').matches(':popover-open')]"), { frame: true }],
+      "a popover that the page keeps closed": [run("$('pop').addEventListener('beforetoggle', (e) => e.preventDefault()); $('pop').showPopover(); return $('pop').matches(':popover-open')"), { frame: true }],
+      "a popover with autofocus": [click("notes"), run("$('in').autofocus = true; $('pop').showPopover(); return document.activeElement.id"), run("$('pop').hidePopover()"), { frame: true }],
+      "a dialog over a popover": [run("$('pop').showPopover(); $('ask').showModal(); return $('pop').matches(':popover-open')"), { frame: true }],
+      "a popover over a dialog": [run("$('ask').append($('pop')); $('ask').showModal(); $('pop').showPopover(); const { left, top } = $('pop').getBoundingClientRect(); return document.elementFromPoint(left + 4, top + 4).id"), { frame: true }, ...keys("Escape"), { frame: true }, run("return [$('ask').open, $('pop').matches(':popover-open')]")],
+      "remove an open popover": [run("$('pop').showPopover(); $('pop').remove(); return $('plain').popover"), { frame: true }],
+      "make an open popover ordinary": [run("$('pop').showPopover(); $('pop').removeAttribute('popover')"), { frame: true }, run("return $('pop').checkVisibility()")],
     }).map(([name, steps]) => [name, [run(watch), ...steps]]),
   ),
   "inert elements": [
