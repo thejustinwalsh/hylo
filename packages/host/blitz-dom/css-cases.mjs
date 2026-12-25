@@ -243,6 +243,7 @@ export const cases = [
   ["dark borders", ".t{color-scheme:dark}.t *{box-sizing:border-box;height:40px;width:90px;border-width:8px;border-style:solid;border-radius:0}", '<div class="t"><input> <textarea></textarea></div>'],
   ["a text field in a line", ".t{font:18px/40px sans-serif;color:#fff}.t *{font:16px sans-serif;box-sizing:border-box;border:0;border-radius:0;background:#26a}.a{height:40px;width:60px;padding:0 6px}.b{width:50px;padding:9px 4px 2px;color:#fff}", '<div class="t">name <input class="a" value="one"> <button>ok</button><br><input class="b" placeholder="two"> end</div>'],
   ["selected text, own colors", ".t{font:700 24px/40px sans-serif;width:150px;background:#222}.t ::selection{background:#fc0;color:#c00}", '<div class="t">one <b data-select>two three</b> four</div>'],
+  ["selected text, see-through box", ".t{font:700 24px/30px sans-serif;width:150px;background:#fff;color:#000}.t ::selection{background:rgb(0 64 197/.8);color:#fff}", '<div class="t">one <b data-select>two three</b> four</div>'],
   ["selected text, color only", ".t{font:700 24px/40px sans-serif;background:#222}::selection{color:#0f0}", '<div class="t" data-select>one two</div>'],
   ["a closed popover", ".t{font:16px sans-serif}", '<div class="t"><div popover>one</div>two</div>'],
   ["a popover", ".t{font:16px sans-serif}", '<div class="t" popover data-popover>one two</div>'],

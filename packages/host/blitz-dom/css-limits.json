@@ -122,6 +122,7 @@
     "backdrop color filter": 12.5,
     "selected text": 2.0,
     "selected text, own colors": 2.1,
+    "selected text, see-through box": 2,
     "selected text, color only": 0.9,
     "a closed popover": 0.3,
     "a popover": 0.6,

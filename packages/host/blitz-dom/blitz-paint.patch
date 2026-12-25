@@ -442,7 +442,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
                                  cx.draw_image(scene);
                                  #[cfg(feature = "svg")]
                                  cx.draw_svg(scene);
-@@ -1062,31 +1069,36 @@
+@@ -1062,31 +1069,33 @@
              );
  
              // Render text selection highlight (if any) using cached selection ranges
@@ -477,7 +477,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
 -                self.node.id,
 -                &mut draw_text_context,
 -            );
-+            let mut paint = |scene: &mut _, brush_override| {
++            let paint = |scene: &mut _, brush_override| {
 +                crate::text::stroke_text(
 +                    scene,
 +                    text_layout.layout.lines(),
@@ -494,14 +494,11 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
 +                    &mut draw_text_context,
 +                );
 +            };
-+            paint(scene, None);
-+            crate::text::recolor_selection(scene, transform, &selected, |scene, color| {
-+                paint(scene, Some(color));
-+            });
++            crate::text::paint_selected_text(scene, transform, &selected, None, paint);
          }
      }
  
-@@ -1115,18 +1127,16 @@
+@@ -1115,18 +1124,16 @@
              let transform = self.transform
                  * Affine::translate((pos.x * self.scale - scroll_x, pos.y * self.scale - scroll_y));
  
@@ -528,7 +525,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
                  if input_data.editor.selection_is_collapsed()
                      && let Some(cursor) = input_data.editor.cursor_geometry(1.5)
                  {
-@@ -1147,21 +1157,36 @@
+@@ -1147,21 +1154,33 @@
                  };
              }
  
@@ -555,7 +552,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
 -                self.node.id,
 -                &mut draw_text_context,
 -            );
-+            let mut paint = |scene: &mut _, brush_override| {
++            let paint = |scene: &mut _, brush_override| {
 +                crate::text::stroke_text(
 +                    scene,
 +                    layout.lines(),
@@ -572,14 +569,11 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
 +                    &mut draw_text_context,
 +                );
 +            };
-+            paint(scene, color);
-+            crate::text::recolor_selection(scene, transform, &selected, |scene, color| {
-+                paint(scene, Some(color));
-+            });
++            crate::text::paint_selected_text(scene, transform, &selected, color, paint);
          }
      }
  
-@@ -1218,6 +1243,8 @@
+@@ -1218,6 +1237,8 @@
                      scale: self.scale,
                      brush_override: None,
                      hint: self.visual_zoom == 1.0,
@@ -588,7 +582,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
                  },
                  self.node.id,
                  &mut draw_text_context,
-@@ -1225,7 +1252,7 @@
+@@ -1225,7 +1246,7 @@
          }
      }
  
@@ -597,7 +591,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
          &self,
          scene: &mut impl PaintScene,
          parent_style_transform: Affine,
-@@ -1248,7 +1275,14 @@
+@@ -1248,7 +1269,14 @@
                  );
              }
          }
@@ -612,7 +606,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
          // Regular children
          if let Some(children) = &*self.node.paint_children.borrow() {
              for child_id in children {
-@@ -1617,4 +1651,29 @@
+@@ -1617,4 +1645,29 @@
          }
          _ => frame.padding_box_shape(),
      }
@@ -864,7 +858,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/parley.rs b/src/text/parle
          AntiAliasing::Enabled,
      );
  }
-@@ -388,30 +492,124 @@
+@@ -388,30 +492,137 @@
      Rect::new(x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1))
  }
  
@@ -978,29 +972,42 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/parley.rs b/src/text/parle
 +    }
 +}
 +
-+/// Paint selected text again, inside its boxes, where `::selection` gives it a color.
-+pub(crate) fn recolor_selection<S: PaintScene>(
++/// Paint text over the boxes of its selection. `paint_text` gets the color that replaces the
++/// text's own one: `color`, and inside each box the color that `::selection` gives there.
++pub(crate) fn paint_selected_text<S: PaintScene>(
 +    scene: &mut S,
 +    transform: Affine,
 +    parts: &[SelectedPart],
-+    mut paint_text: impl FnMut(&mut S, Color),
++    color: Option<Color>,
++    mut paint_text: impl FnMut(&mut S, Option<Color>),
 +) {
++    let boxes = |scene: &mut S, fill, mut area: kurbo::BezPath, color: Option<Color>| {
++        for part in parts.iter().filter(|part| match color {
++            Some(color) => part.colors.1 == Some(color),
++            None => part.colors.1.is_some(),
++        }) {
++            area.extend(part.rect.path_elements(0.1));
++        }
++        scene.push_clip_layer(fill, transform, &area);
++    };
++    if parts.iter().all(|part| part.colors.1.is_none()) {
++        return paint_text(scene, color);
++    }
++    // The boxes do not overlap, so they are holes in the area of the other text.
++    const FAR: f64 = 1e6;
++    let everywhere = Rect::new(-FAR, -FAR, FAR, FAR).to_path(0.1);
++    boxes(scene, Fill::EvenOdd, everywhere, None);
++    paint_text(scene, color);
++    scene.pop_layer();
++
 +    let mut done: Vec<Color> = Vec::new();
 +    for color in parts.iter().filter_map(|part| part.colors.1) {
 +        if done.contains(&color) {
 +            continue;
 +        }
 +        done.push(color);
-+        let mut area = kurbo::BezPath::new();
-+        let same = parts.iter().filter(|part| part.colors.1 == Some(color));
-+        for part in same.clone() {
-+            area.extend(part.rect.path_elements(0.1));
-+        }
-+        scene.push_clip_layer(Fill::NonZero, transform, &area);
-+        for SelectedPart { rect, colors } in same {
-+            scene.fill(Fill::NonZero, transform, colors.0, None, rect, AntiAliasing::Enabled);
-+        }
-+        paint_text(scene, color);
++        boxes(scene, Fill::NonZero, kurbo::BezPath::new(), Some(color));
++        paint_text(scene, Some(color));
 +        scene.pop_layer();
 +    }
  }
