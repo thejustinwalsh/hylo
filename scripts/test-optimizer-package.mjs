@@ -28,7 +28,7 @@ try {
     "--no-fund",
     "--package-lock=false",
     tarball,
-    "vite@7.3.5",
+    "vite@7.3.8",
   ]);
   cpSync(join(root, "benchmarks/workloads/simd-vec4f/sim.ts"), join(directory, "sim.ts"));
   writeFileSync(
