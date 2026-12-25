@@ -44,6 +44,8 @@ public class HyloActivity extends SDLActivity {
   private class PageSurface extends SDLSurface {
     PageSurface(Context context) {
       super(context);
+      // Android draws a ring around the view that has the focus after a key or a gamepad's button.
+      setDefaultFocusHighlightEnabled(false);
     }
 
     @Override
