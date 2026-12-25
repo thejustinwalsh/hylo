@@ -9,6 +9,8 @@ import {
   type Pointer,
 } from "../runtime/bun.ts";
 import { choiceOf, chosenOf, choose, markControls, OptionList, optionAfter, optionsOf, textOf } from "./select.ts";
+import { Dialogs, supportDialog } from "./dialog.ts";
+import { matchStates } from "../dom-composition/states.mjs";
 import { meterOf, progressOf, sliderOf } from "./slider.ts";
 import { domSymbols } from "./dom-symbols.ts";
 import { domLibrary } from "../webgpu/host-paths.ts";
@@ -567,7 +569,9 @@ export class DomElement extends DomNode {
     return first === this ? details : null;
   }
   get isFocusable(): boolean {
-    if (this.opens) return true;
+    if (this.ownerDocument.dialogs.blocks(this)) return false;
+    // Only code gives a dialog the focus.
+    if (this.opens || (this.localName === "dialog" && this.open)) return true;
     if (controls.test(this.localName)) return !this.disabled && this.type !== "hidden";
     return this.hasAttribute("tabindex") || (this.localName === "a" && this.hasAttribute("href"));
   }
@@ -744,7 +748,8 @@ export class DomElement extends DomNode {
     return this.querySelectorAll("button,input,select,textarea");
   }
   requestSubmit(submitter: DomElement | null = null): void {
-    this.send(makeEvent("submit", { submitter }));
+    if (this.send(makeEvent("submit", { submitter })))
+      this.ownerDocument.dialogs.submitted(this, submitter);
   }
   #selection(): Uint32Array {
     const out = new Uint32Array(2);
@@ -857,7 +862,7 @@ export class DomElement extends DomNode {
     const result = native.dom_matches(
       this.ownerDocument.pointer,
       this.handle,
-      ...text(selector),
+      ...text(matchStates(selector)),
     );
     if (result < 0) throw new SyntaxError(`${selector} is not a valid selector`);
     return result === 1;
@@ -1140,7 +1145,7 @@ for (const name of ["name", "placeholder", "title", "alt", "step", "autocomplete
       this.setAttribute(name, value);
     },
   });
-for (const name of ["disabled", "readOnly", "required", "autofocus", "multiple", "open"])
+for (const name of ["disabled", "readOnly", "required", "autofocus", "multiple", "open", "inert"])
   Object.defineProperty(DomElement.prototype, name, {
     configurable: true,
     get(this: DomElement) {
@@ -1165,9 +1170,10 @@ export interface DomElement {
   autofocus: boolean;
   multiple: boolean;
   open: boolean;
+  inert: boolean;
 }
 
-const quiet = /^(pointer|mouse)(enter|leave)$|^(focus|blur|scroll|scrollend|load|error|toggle)$/;
+const quiet = /^(pointer|mouse)(enter|leave)$|^(focus|blur|scroll|scrollend|load|error|toggle|beforetoggle|cancel|close|command)$/;
 const eventClass = (type: string) => {
   if (/^(pointer|gotpointer|lostpointer|click|auxclick|contextmenu)/.test(type))
     return eventClasses.PointerEvent;
@@ -1176,7 +1182,8 @@ const eventClass = (type: string) => {
   if (type.startsWith("key")) return eventClasses.KeyboardEvent;
   if (/^(focus|blur)/.test(type)) return eventClasses.FocusEvent;
   if (/^(before)?input$/.test(type)) return eventClasses.InputEvent;
-  if (type === "toggle") return eventClasses.ToggleEvent;
+  if (type === "command") return eventClasses.CommandEvent;
+  if (/^(before)?toggle$/.test(type)) return eventClasses.ToggleEvent;
   if (type.startsWith("transition")) return eventClasses.TransitionEvent;
   if (type.startsWith("animation")) return eventClasses.AnimationEvent;
   return eventClasses.UIEvent;
@@ -1184,7 +1191,9 @@ const eventClass = (type: string) => {
 /** An event as a browser makes it. */
 function makeEvent(type: string, fields: object = {}): DomEvent {
   const Class = eventClass(type);
-  const init = { ...fields, bubbles: !quiet.test(type), cancelable: true };
+  const { newState } = fields as { newState?: string };
+  const cancelable = newState !== "closed" && !/^(toggle|close)$/.test(type);
+  const init = { ...fields, bubbles: !quiet.test(type), cancelable };
   return new Class(type, init) as unknown as DomEvent;
 }
 
@@ -1293,13 +1302,15 @@ export class DomDocument {
 
   /** Send an event of Blitz to the page. Returns whether the page prevented its action. */
   #receive(type: string, handle: number, other: number, data: string): boolean {
-    let target = this.wrap(handle);
+    let found = this.wrap(handle);
     // Without a focused element, Blitz sends the keys to the root and browsers to the body.
-    if (type.startsWith("key") && target === this.documentElement) target = this.body;
-    if (!(target instanceof DomElement)) return false;
-    if (this.#list?.has(target)) return false;
+    if (type.startsWith("key") && found === this.documentElement) found = this.body;
+    if (!(found instanceof DomElement)) return false;
+    if (this.#list?.has(found)) return false;
+    const target = this.dialogs.behind(found);
     // Blitz can focus an element that a browser does not, such as a canvas.
-    if (/^(focus|blur)/.test(type) && !target.isFocusable) return false;
+    if (type === "blur") this.#left = this.#focused;
+    if (/^(focus|blur)/.test(type) && !target.isFocusable && this.#left !== target) return false;
     if (type === "focus") this.#focused = target;
     if (type === "blur") this.#focused = undefined;
     if (type === "blur" && this.#list?.select === target) this.#closeList();
@@ -1329,12 +1340,25 @@ export class DomDocument {
       target.send(makeEvent("input"));
       target.send(makeEvent("change"));
     }
+    if (type === "submit" && this.dialogs.submitted(target, this.wrap(other) as DomElement | null))
+      return true;
+    if (type === "keydown" && this.dialogs.key(key!, Boolean((this.#input as KeyFields).shiftKey))) return true;
+    if (type === "mousedown") {
+      // A press on a part of a dialog that takes no focus gives it to the dialog.
+      let holder: DomNode | null = target;
+      while (holder instanceof DomElement && !holder.isFocusable) holder = holder.parentNode;
+      if (holder instanceof DomElement && holder.localName === "dialog") {
+        this.setFocus(holder);
+        return true;
+      }
+    }
     if (type === "pointerdown" && (target.isSlider || target.localName === "select")) {
       const { clientX, clientY } = this.#input as PointerFields;
       this.#pressed = { x: clientX, y: clientY };
     }
     if (type === "mousedown" && target.isSlider && (this.#input as PointerFields).button === 0)
       this.#grab(target, (this.#input as PointerFields).clientX);
+    if (/^(pointerdown|mouseup)$/.test(type)) this.dialogs.pointer(type, found);
     if (type === "mouseup") this.#letGo();
     if (target.localName === "select" && !target.multiple) {
       if (type === "mousedown" && (this.#input as PointerFields).button === 0) this.#openList(target);
@@ -1366,6 +1390,8 @@ export class DomDocument {
       }
     }
     if (type === "click") {
+      const button = target.closest("button");
+      if (button && this.dialogs.command(button)) return true;
       const summary = target.closest("a,button,input,label,select,textarea,summary");
       const details = summary?.opens;
       if (details) {
@@ -1433,11 +1459,14 @@ export class DomDocument {
     return fields;
   }
   #submitting = false;
+  /** What lost the focus last. */
+  #left?: DomElement;
   #typed: { inputType: string; data: string | null } = { inputType: "", data: null };
 
   /** Of the window, in CSS pixels. */
   height: number;
   width: number;
+  readonly dialogs = new Dialogs(this, (target, type, fields) => target.send(makeEvent(type, fields)));
   /** Changed `<details>`, with whether each was open when the page last heard. */
   #toggles = new Map<DomElement, boolean>();
   toggled(details: DomElement): void {
@@ -1614,7 +1643,7 @@ export class DomDocument {
     // As in browsers, an element that is hidden or disabled loses the focus with
     // the next frame. Its keys would still work otherwise.
     const held = this.#focused;
-    if (held && (held.disabled || !native.dom_visible(this.pointer, held.handle, 1))) {
+    if (held && (held.disabled || this.dialogs.blocks(held) || !native.dom_visible(this.pointer, held.handle, 1))) {
       this.setFocus(null);
       // Blitz has already dropped the focus of a disabled element, without an event.
       if (this.#focused === held) {
@@ -1624,6 +1653,7 @@ export class DomDocument {
       }
     }
     if (this.#toggles.size) this.#sendToggles();
+    this.dialogs.flush();
     if (this.pointerLockElement?.isConnected === false) void this.lockPointer(null);
     if (this.fullscreenElement?.isConnected === false) void this.showFullscreen(null);
     this.#drive({}, () => native.dom_flush(this.pointer));
@@ -1711,6 +1741,7 @@ export class DomDocument {
       : tag === "#comment"
         ? new DomComment(this, handle)
         : this.#create(this, handle, tag);
+    if (tag === "dialog") supportDialog(node as DomElement, this.dialogs);
     this.#wrappers.set(handle, new WeakRef(node));
     this.#released.register(node, handle);
     return node;
@@ -1858,7 +1889,7 @@ export class DomDocument {
   }
   query(selector: string, scope = 0): DomElement[] {
     return this.handles((out, capacity) =>
-      native.dom_query(this.pointer, scope, ...text(selector), out, capacity),
+      native.dom_query(this.pointer, scope, ...text(matchStates(selector)), out, capacity),
     ) as DomElement[];
   }
   querySelector = (selector: string) => this.query(selector)[0] ?? null;
@@ -1875,8 +1906,10 @@ export class DomDocument {
     return this.querySelector("body")!;
   }
 
-  elementFromPoint = (x: number, y: number): DomElement | null =>
-    this.wrap(native.dom_hit(this.pointer, x, y)) as DomElement | null;
+  elementFromPoint = (x: number, y: number): DomElement | null => {
+    const element = this.wrap(native.dom_hit(this.pointer, x, y)) as DomElement | null;
+    return element && this.dialogs.behind(element);
+  };
 
   /** Present this canvas's pixels underneath the document. */
   cutout(element: DomElement) {

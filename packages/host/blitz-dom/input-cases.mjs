@@ -17,6 +17,8 @@ three</textarea><input id="box" type="checkbox"><label id="label" for="box">Box<
 <progress id="load" value="3" max="4"></progress>
 <select id="level" style="position:absolute;left:250px;top:170px"><option disabled>Zero<option value="1">Easy<option value="2">Hard<option>Expert</select>
 <details id="more" style="position:absolute;left:250px;top:200px"><summary id="head">More</summary>text</details>
+<dialog id="ask"><p id="text">Sure?</p><form method="dialog"><input id="why" value="so"><button id="yes" value="y">Yes</button><button id="no" value="n" autofocus>No</button></form></dialog>
+<dialog id="two">Two <button id="in2">In</button></dialog>
 <meter id="gauge" value="3" max="10" low="4" optimum="20"></meter>`;
 
 // `select` is left out: Chrome sends it a moment later than Blitz.
@@ -43,6 +45,8 @@ const keys = (...names) => names.map((key) => ({ key }));
 const run = (code) => ({ run: code });
 /** Change the select, and return its choice. */
 const chosen = (code) => `const s = $('level'); ${code}; return [s.selectedIndex, s.value, s.selectedOptions.length, s.length]`;
+const watch = `for (const id of ["ask", "two"]) for (const type of ["beforetoggle", "toggle", "cancel", "close"])
+  $(id).addEventListener(type, (e) => log.push([type, id, e.oldState ?? "", e.newState ?? "", e.cancelable, e.bubbles].join(" ")))`;
 const typed = [click("name"), ...keys("End")];
 
 export const cases = Object.entries({
@@ -211,6 +215,32 @@ export const cases = Object.entries({
     run("$('plain').disabled = true"),
     { frame: true },
     ...keys("Space"),
+  ],
+  ...Object.fromEntries(
+    Object.entries({
+      "a modal dialog": [run("$('ask').showModal(); return [$('ask').open, $('ask').matches(':modal'), document.activeElement.id]"), { frame: true }, click("no"), { frame: true }, run("return [$('ask').open, $('ask').returnValue]")],
+      "a dialog that is not modal": [run("$('ask').show(); return document.activeElement.id"), { frame: true }, click("plain"), run("$('ask').close('x'); return $('ask').returnValue"), { frame: true }],
+      "Escape in a dialog": [click("plain"), run("$('ask').showModal()"), { frame: true }, ...keys("Escape"), { frame: true }],
+      "Escape that the page prevents": [run("$('ask').addEventListener('cancel', (e) => e.preventDefault()); $('ask').showModal()"), { frame: true }, ...keys("Escape"), { frame: true }, run("return $('ask').open")],
+      "Escape without a dialog's modality": [run("$('ask').show()"), { frame: true }, ...keys("Escape"), { frame: true }, run("return $('ask').open")],
+      "Tab in a dialog": [run("$('ask').showModal(); $('why').focus()"), { frame: true }, ...keys("Tab", "Tab", "Shift+Tab")],
+      "Enter in a dialog": [run("$('ask').showModal(); $('why').focus()"), { frame: true }, ...keys("Enter"), { frame: true }, run("return $('ask').returnValue")],
+      "the page under a dialog": [run("$('ask').showModal(); $('plain').focus(); return [document.activeElement.id, document.elementFromPoint(1, 1)?.id]"), { frame: true }],
+      "click a dialog's text": [run("$('ask').showModal()"), { frame: true }, click("text")],
+      "press the backdrop": [run("$('ask').showModal()"), { frame: true }, click("plain"), { frame: true }],
+      "a dialog that a press outside closes": [run("$('ask').setAttribute('closedby', 'any'); $('ask').showModal()"), { frame: true }, click("plain"), { frame: true }, run("return $('ask').open")],
+      "two dialogs": [run("$('ask').showModal(); $('two').showModal(); return document.elementFromPoint(1, 1)?.id"), { frame: true }, click("in2"), ...keys("Escape"), { frame: true }, run("return [$('ask').open, $('two').open, document.activeElement.id]")],
+      "open a dialog twice": [run("$('ask').showModal(); $('ask').showModal(); try { $('ask').show() } catch (e) { return e.name }"), { frame: true }],
+      "remove an open dialog": [run("$('ask').showModal(); $('ask').remove()"), { frame: true }, click("plain")],
+      "a button that opens a dialog": [run("$('plain').setAttribute('commandfor', 'ask'); $('plain').setAttribute('command', 'show-modal')"), click("plain"), { frame: true }, run("return $('ask').open")],
+    }).map(([name, steps]) => [name, [run(watch), ...steps]]),
+  ),
+  "inert elements": [
+    run("$('plain').inert = true; $('plain').focus(); return document.activeElement.id"),
+    click("plain"),
+    click("notes"),
+    run("$('form').inert = true; $('box').focus()"),
+    ...keys("Shift+Tab"),
   ],
   "remove the focused button": [
     click("plain"),

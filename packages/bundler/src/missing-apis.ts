@@ -47,5 +47,7 @@ export const missingApis: Readonly<Record<string, string>> = {
 /** Methods of elements that no other common object has. */
 export const missingMethods: Readonly<Record<string, string>> = {
   attachShadow: missing + " Use ordinary elements.",
+  showPopover: missing + " Use a dialog element and showModal().",
+  togglePopover: missing + " Use a dialog element and showModal().",
   transferControlToOffscreen: missing + " Draw on the canvas in the page.",
 };

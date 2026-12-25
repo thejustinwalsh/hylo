@@ -1,4 +1,5 @@
 import postcss from "postcss";
+import { matchStates } from "./states.mjs";
 
 // Chrome and the HTML standard size these controls by their border box. Blitz's
 // default stylesheet does not. `:where` keeps any rule of the page stronger.
@@ -10,7 +11,14 @@ const controls =
 // style. Here `::before` is the bar or track, and `::after` the value or thumb.
 // Chrome gives these elements no `::before` and `::after` of their own.
 const range = "input[type=range i]";
+// Blitz has no top layer. Each modal dialog lies over the one before, up to eight.
+const levels = Array.from({ length: 8 }, (_, i) => {
+  const z = 2147480000 + 2 * i;
+  return `hylo-backdrop[hylo-level="${i + 1}"] { z-index: ${z} !important } dialog[hylo-modal="${i + 1}"] { z-index: ${z + 1} !important }`;
+}).join("\n");
 const parts = `
+:where(:root) { color-scheme: light }
+:where(:root:has(meta[name="color-scheme" i][content*="dark" i])) { color-scheme: dark }
 :where(progress, ${range}) {
   --hylo-inset: 25%; --hylo-bar: #efefef; --hylo-edge: 1px; --hylo-round: 99px; --hylo-value: var(--hylo-accent, #0075ff);
   display: inline-block; position: relative; box-sizing: border-box; text-indent: -9999px;
@@ -90,7 +98,16 @@ select option[hylo-shown] { visibility: inherit !important }
 :where(select)::after {
   content: ""; position: absolute; right: 6px; top: 50%; width: var(--hylo-mark); height: var(--hylo-mark); box-sizing: border-box;
   border: solid currentcolor; border-width: 0 calc(var(--hylo-mark) * 2 / 7) calc(var(--hylo-mark) * 2 / 7) 0; transform: translateY(-75%) rotate(45deg);
-}`;
+}
+[inert] { pointer-events: none !important }
+:where(dialog[hylo-modal]) {
+  position: fixed; inset-block: 0; overflow: auto; visibility: visible; pointer-events: auto;
+  max-width: calc(100% - 6px - 2em); max-height: calc(100% - 6px - 2em);
+}
+${levels}
+hylo-backdrop { display: none }
+:where(dialog[hylo-modal][open]) + hylo-backdrop { display: block; pointer-events: auto }
+:where(hylo-backdrop) { position: fixed; inset: 0; background: rgb(0 0 0 / 0.1) }`;
 /** What `appearance: none` leaves of the parts above. */
 const plain = {
   "--hylo-inset": "0px",
@@ -170,13 +187,13 @@ export function transformNativeCss(css) {
     else rule.remove();
     options++;
   });
-  // The style engine never matches this one. The page's `indeterminate` property sets the attribute.
-  root.walkRules(/:indeterminate\b/i, (rule) => {
-    rule.selector = rule.selector.replace(/:indeterminate\b/gi, ":is([hylo-indeterminate], progress:not([value]))");
+  root.walkRules(/:/, (rule) => {
+    const selector = matchStates(rule.selector);
+    if (selector !== rule.selector) rule.selector = selector;
   });
-  // The page's `requestFullscreen` sets the attribute.
-  root.walkRules(/:(-webkit-)?full-?screen\b/i, (rule) => {
-    rule.selector = rule.selector.replace(/:(-webkit-)?full-?screen\b/gi, "[hylo-fullscreen]");
+  // The page's `showModal` puts the backdrop after the dialog.
+  root.walkRules(/::backdrop\b/i, (rule) => {
+    rule.selector = rule.selector.replace(/(^|[\s,>+~])?::backdrop\b/gi, (_, before) => (before === undefined ? "" : before + "*") + " + hylo-backdrop");
   });
   let styled = 0;
   root.walkRules((rule) => {

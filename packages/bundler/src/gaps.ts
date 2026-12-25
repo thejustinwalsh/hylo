@@ -243,6 +243,8 @@ export function htmlGaps(source: string, place: Place | string): Gap[] {
         "<details> without a <summary>",
         "Nothing opens it. Add a <summary>.",
       );
+    if (attribute("popover") !== undefined)
+      reporter(at, gaps)(1, 1, "the popover attribute", "It never opens. Use a dialog element.");
     const gap = elementGap(name, attribute);
     if (gap) reporter(at, gaps)(1, 1, ...gap);
     const style = attribute("style");

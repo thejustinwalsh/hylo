@@ -10,6 +10,8 @@ function blitz(html: string): Uint8Array {
   const { width, height } = size;
   const dom = new DomDocument(html, { pixelWidth: width, pixelHeight: height, scale: 1 });
   dom.querySelector("[autofocus]")?.focus();
+  for (const dialog of dom.querySelectorAll("dialog[data-modal]"))
+    (dialog as unknown as HTMLDialogElement).showModal();
   const pixels = new Uint8Array(width * height * 4);
   dom.paint(0);
   dom.layer(0, pixels);

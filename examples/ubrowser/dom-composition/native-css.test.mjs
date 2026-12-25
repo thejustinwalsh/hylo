@@ -33,7 +33,9 @@ test("the parts of progress bars and sliders become boxes that Blitz draws", () 
   assert.ok(own.startsWith(".a:where(progress)::after{color:red}"));
   assert.ok(own.includes(`:where(.b${range}){height:9px}`));
   assert.ok(own.includes(`.b${range}::before{height:9px}`));
-  assert.ok(own.includes(`}:hover${range}::after{border-radius:0;background:none;appearance:none}`));
+  assert.ok(
+    own.includes(`}:hover${range}::after{border-radius:0;background:none;appearance:none}`),
+  );
   assert.ok(own.endsWith(".c{--hylo-accent:red;accent-color:red}"));
 });
 
@@ -54,4 +56,12 @@ test("gives checkboxes their accent and their third state", () => {
   const { css } = transformNativeCss("input:indeterminate { accent-color: red }");
   assert.match(css, /\[type=radio i\]\) \{ caret-color: var\(--hylo-accent, auto\) !important \}/);
   assert.match(css, /input:is\(\[hylo-indeterminate\], progress:not\(\[value\]\)\) \{/);
+});
+
+test("finds modal dialogs and their backdrops by what the host sets", () => {
+  const { css } = transformNativeCss(
+    "dialog:modal { color: red } .a::backdrop, ::backdrop { color: blue }",
+  );
+  assert.match(css, /dialog\[hylo-modal\] \{ color: red \}/);
+  assert.match(css, /\.a \+ hylo-backdrop, \* \+ hylo-backdrop \{ color: blue \}/);
 });

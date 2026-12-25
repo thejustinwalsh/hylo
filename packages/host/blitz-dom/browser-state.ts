@@ -189,6 +189,7 @@ export const eventClasses = {
   TouchEvent: class TouchEvent extends UiEvent {},
   FocusEvent: class FocusEvent extends UiEvent {},
   InputEvent: class InputEvent extends UiEvent {},
+  CommandEvent: class CommandEvent extends UiEvent {},
   ToggleEvent: class ToggleEvent extends UiEvent {},
   TransitionEvent: class TransitionEvent extends UiEvent {},
   AnimationEvent: class AnimationEvent extends UiEvent {},

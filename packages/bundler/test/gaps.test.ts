@@ -87,3 +87,10 @@ it("gives one warning for each feature", () => {
       "(ui.css:1:6, ui.css:2:6, ui.css:3:6 and 2 more)",
   ]);
 });
+
+it("a popover is reported, and a dialog is not", () => {
+  const page = '<p popover id="a">Hi</p><dialog id="b">Hi</dialog>';
+  expect(found(htmlGaps(page, "index.html"))).toEqual(["1:1 the popover attribute"]);
+  const script = "a.showPopover(); b.showModal();";
+  expect(found(scriptGaps(script, "main.ts"))).toHaveLength(1);
+});
