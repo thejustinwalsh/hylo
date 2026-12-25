@@ -17,6 +17,7 @@ interface Results {
   i32: number;
   u32: number;
   u64: bigint;
+  usize: number;
   f32: number;
   f64: number;
   bool: boolean;
@@ -27,6 +28,7 @@ interface Arguments {
   i32: number;
   u32: number;
   u64: number | bigint;
+  usize: number | bigint;
   f32: number;
   f64: number;
   bool: boolean;

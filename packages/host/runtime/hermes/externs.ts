@@ -11,11 +11,24 @@ export type Table = Readonly<
   Record<string, { readonly args?: readonly unknown[]; readonly returns?: unknown }>
 >;
 
-const kinds = ["ptr", "cstring", "bool", "void", "f32", "f64", "i32", "u32", "u64"] as const;
+const kinds = [
+  "ptr",
+  "cstring",
+  "bool",
+  "void",
+  "f32",
+  "f64",
+  "i32",
+  "u32",
+  "u64",
+  "usize",
+] as const;
 type Kind = (typeof kinds)[number];
 /** A table has the names, or the numbers of bun:ffi's FFIType. */
 function kindOf(type: unknown, name: string): Kind {
-  const kind = kinds.find((kind) => kind === type || FFIType[kind] === type);
+  const kind = kinds.find(
+    (kind) => kind === type || (FFIType as Record<string, unknown>)[kind] === type,
+  );
   if (!kind) throw new Error(`${name}: externs.ts does not know the type ${String(type)}`);
   return kind;
 }
@@ -26,6 +39,8 @@ const types: Record<Kind, readonly [string, string]> = {
   // It crosses as a double, in a C function of the header. As a c_ptr, the value
   // with every bit set would look like one of Hermes's own tagged values.
   u64: ["c_f64", "uint64_t"],
+  // A size is always a whole number that a double has, so it is no BigInt here.
+  usize: ["c_f64", "size_t"],
   i32: ["c_i32", "int32_t"],
   u32: ["c_u32", "uint32_t"],
   f32: ["c_f32", "float"],
@@ -39,6 +54,7 @@ const tests: Record<Exclude<Kind, "bool" | "void">, (a: string) => string> = {
   ptr: wordTest,
   cstring: wordTest,
   u64: wordTest,
+  usize: wordTest,
   i32: (a) => `(${a} | 0) === ${a}`,
   u32: (a) => `(${a} >>> 0) === ${a}`,
   f32: (a) => `typeof ${a} === "number"`,
@@ -69,7 +85,7 @@ function convert(value: any, kind: any, where: any): any {
     if (value === null) return 0;
     if (typeof value === "object") return address(value);
   }
-  if (typeof value === "bigint" && (kind === "ptr" || kind === "u64")) {
+  if (typeof value === "bigint" && (kind === "ptr" || kind === "u64" || kind === "usize")) {
     if (value === all && kind === "u64") return 18446744073709551616;
     const whole: any = Num(value);
     if (whole >= 0 && whole <= 9007199254740991) return whole;
@@ -80,12 +96,13 @@ function convert(value: any, kind: any, where: any): any {
   throw new Fault(where + " needs " + kind + ", not " + typeof value + " " + Text(value));
 }`;
 
-/** A C function that has doubles in place of the u64s of `name`. */
+const isWord = (kind: Kind) => kind === "u64" || kind === "usize";
+/** A C function that has doubles in place of the 64-bit integers of `name`. */
 function narrow(name: string, from: readonly Kind[], to: Kind): string {
-  const type = (kind: Kind) => (kind === "u64" ? "double" : types[kind][1]);
+  const type = (kind: Kind) => (isWord(kind) ? "double" : types[kind][1]);
   const declared = from.map((kind) => types[kind][1]).join(", ") || "void";
   const parameters = from.map((kind, index) => type(kind) + " a" + index).join(", ") || "void";
-  const values = from.map((kind, index) => (kind === "u64" ? `hylo_u64(a${index})` : "a" + index));
+  const values = from.map((kind, index) => (isWord(kind) ? `hylo_u64(a${index})` : "a" + index));
   const result = to === "void" ? "" : "return ";
   return `${types[to][1]} ${name}(${declared});
 static inline ${type(to)} narrow_${name}(${parameters}) {
@@ -109,7 +126,7 @@ export function externs(tables: readonly Table[]): { script: string; header: str
     seen.add(name);
     const from = args.map((type) => kindOf(type, name));
     const to = kindOf(returns, name);
-    const narrowed = to === "u64" || from.includes("u64");
+    const narrowed = [to, ...from].some(isWord);
     if (narrowed) header.push(narrow(name, from, to));
     const options = narrowed ? '{ include: "externs.h" }' : "{}";
     const target = narrowed ? "narrow_" + name : name;
