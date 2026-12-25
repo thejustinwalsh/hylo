@@ -14,7 +14,8 @@ three</textarea><input id="box" type="checkbox"><label id="label" for="box">Box<
 <canvas id="game" style="position:absolute;left:250px;top:0;width:100px;height:60px"></canvas>
 <canvas id="board" tabindex="0" style="position:absolute;left:250px;top:80px;width:100px;height:60px"></canvas>
 <input id="volume" type="range" max="200" value="100" style="position:absolute;left:150px;top:150px;width:216px;height:16px;margin:0">
-<progress id="load" value="3" max="4"></progress>`;
+<progress id="load" value="3" max="4"></progress>
+<select id="level" style="position:absolute;left:250px;top:170px"><option disabled>Zero<option value="1">Easy<option value="2">Hard<option>Expert</select>`;
 
 // `select` is left out: Chrome sends it a moment later than Blitz.
 const types =
@@ -38,10 +39,38 @@ const rightClick = (id) => ({ click: id, button: 2 });
 const drag = (id, from, ...to) => ({ drag: id, at: [from, ...to] });
 const keys = (...names) => names.map((key) => ({ key }));
 const run = (code) => ({ run: code });
+/** Change the select, and return its choice. */
+const chosen = (code) => `const s = $('level'); ${code}; return [s.selectedIndex, s.value, s.selectedOptions.length, s.length]`;
 const typed = [click("name"), ...keys("End")];
 
 export const cases = Object.entries({
   "click a button": [click("plain")],
+  "point below a scroll box": [
+    run("const { left, bottom } = $('menu').getBoundingClientRect(); return document.elementFromPoint(left + 5, bottom + 20)?.id ?? ''"),
+  ],
+  "select, first choice": [run("const s = $('level'); return [s.selectedIndex, s.value, s.type, s.length, s.options[1].text, s.options[1].index]")],
+  "select, choose from code": [
+    run(chosen("s.value = '2'")),
+    run(chosen("s.value = 'nope'")),
+    run(chosen("s.options[3].selected = true")),
+    run(chosen("s.options[3].selected = false")),
+    run(chosen("s.selectedIndex = -1")),
+    run(chosen("s.selectedIndex = 0")),
+  ],
+  "select, change the options": [
+    run(chosen("s.value = '2'; s.options[2].remove()")),
+    run(chosen("s.add(new Option(' New \\n one', 'n', false, true))")),
+    run(chosen("s.remove(3)")),
+    run(chosen("s.innerHTML = '<option>a<option selected>b<option selected>c'")),
+    run(chosen("s.replaceChildren()")),
+  ],
+  "select, letters": [
+    run("$('level').focus()"),
+    ...keys("h"),
+    run("const s = $('level'); return [s.selectedIndex, s.value]"),
+    ...keys("x"),
+    run("const s = $('level'); return [s.selectedIndex, s.value]"),
+  ],
   "right click": [rightClick("p0")],
   "click a canvas": [click("game")],
   "double click a canvas": [click("game"), click("game")],

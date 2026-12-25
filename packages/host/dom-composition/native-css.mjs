@@ -45,9 +45,26 @@ const parts = `
   content: ""; position: absolute; box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%;
   background: var(--hylo-value); top: var(--hylo-top); left: calc(100% * var(--hylo-ratio));
   translate: calc(-100% * var(--hylo-ratio)) var(--hylo-shift);
+}
+:where(select) {
+  --hylo-mark: 7px; --hylo-room: 17px; --hylo-pad: 4px; --hylo-line: 1px;
+  display: inline-grid; position: relative; align-items: center; overflow: hidden; white-space: pre; cursor: default;
+  font: 13.3333px Arial, sans-serif; color: #000; background: #fff; border: 1px solid #767676; border-radius: 1px;
+}
+:where(select:disabled) { opacity: 0.7; color: gray; background: rgb(255 255 255 / 0.65); border-color: rgb(118 118 118 / 0.3) }
+:where(select option:not([hidden])) { display: block }
+select optgroup { display: contents !important }
+select option {
+  grid-area: 1 / 1 !important; visibility: hidden !important; pointer-events: none !important; box-sizing: content-box !important;
+  min-height: 1.125em !important; margin: 0 !important; padding: var(--hylo-line) var(--hylo-room) var(--hylo-line) var(--hylo-pad) !important;
+  border: 0 !important; font: inherit !important; color: inherit !important; background: none !important;
+}
+select optgroup option { padding-right: calc(var(--hylo-room) + 1.11em) !important }
+select option[hylo-shown] { visibility: inherit !important }
+:where(select)::after {
+  content: ""; position: absolute; right: 6px; top: 50%; width: var(--hylo-mark); height: var(--hylo-mark); box-sizing: border-box;
+  border: solid currentcolor; border-width: 0 calc(var(--hylo-mark) * 2 / 7) calc(var(--hylo-mark) * 2 / 7) 0; transform: translateY(-75%) rotate(45deg);
 }`;
-// The style engine takes no state after a part, so `:hover` on a thumb becomes
-// `:hover` on its slider.
 /** What `appearance: none` leaves of the parts above. */
 const plain = {
   "--hylo-inset": "0px",
@@ -56,13 +73,22 @@ const plain = {
   "--hylo-round": "0px",
   "--hylo-value": "green",
   "--hylo-fill": "none",
+  "--hylo-mark": "0px",
+  "--hylo-room": "0px",
+  "--hylo-pad": "0px",
+  "--hylo-line": "0px",
 };
+// The style engine takes no state after a part, so `:hover` on a thumb becomes
+// `:hover` on its slider.
 const partOf = {
   "-webkit-progress-bar": ":where(progress)::before",
   "-webkit-progress-value": ":where(progress)::after",
   "-webkit-slider-runnable-track": `:where(${range})::before`,
   "-webkit-slider-thumb": `:where(${range})::after`,
 };
+// Browsers use the colors of an option in the open list, and never in the closed
+// select. The host's list reads them from these variables.
+const optionRule = /(^|[\s>+~])option(?![\w-])[^\s>+~]*$/i;
 const partName = new RegExp(`::(${Object.keys(partOf).join("|")})((?::[a-z-]+)*)`, "gi");
 
 /**
@@ -92,6 +118,23 @@ export function transformNativeCss(css) {
   root.walkDecls(/^display$/i, (display) => {
     const clamped = display.parent?.some((node) => node.type === "decl" && node.prop === "line-clamp");
     if (clamped && /^-webkit-box$/i.test(display.value)) display.value = "flow-root";
+  });
+  let options = 0;
+  root.walkRules(/option/i, (rule) => {
+    // Without a choice of its own, a select shows an option that lacks the attribute.
+    rule.selector = rule.selector.replace(/\boption:checked/gi, "option[selected]");
+    const own = rule.selectors.filter((selector) => optionRule.test(selector));
+    if (!own.length) return;
+    const list = rule.clone({ selectors: own });
+    const others = rule.selectors.filter((selector) => !own.includes(selector));
+    list.walkDecls((look) => {
+      const [, name] = /^(color|background)(-color)?$/i.exec(look.prop) ?? [];
+      if (name) look.prop = "--hylo-" + name.toLowerCase();
+    });
+    rule.before(list);
+    if (others.length) rule.selectors = others;
+    else rule.remove();
+    options++;
   });
   let styled = 0;
   root.walkRules((rule) => {
@@ -138,6 +181,7 @@ export function transformNativeCss(css) {
     changes: [
       "sized form controls by their border box",
       ...(clamps ? [`replaced ${clamps} -webkit-line-clamp with line-clamp`] : []),
+      ...(options ? [`gave the colors of options in ${options} rules to the open list`] : []),
       ...(styled ? [`moved the parts of progress bars and sliders in ${styled} rules`] : []),
     ],
   };
