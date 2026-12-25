@@ -1,6 +1,7 @@
 // The entry of a built page on Hermes, without a window. stage.ts wrote the table.
 import { native } from "../../../runtime/hermes/native.ts";
 import { installWorkers, resolve } from "../../worker.ts";
+import { endThread } from "../threads.ts";
 import { moduleOf } from "./worker-table.ts";
 
 const href = `file://${native.files()}index.html`;
@@ -24,5 +25,5 @@ Object.assign(globalThis, {
 const { log } = console;
 console.log = (...values) => {
   log(...values);
-  if (values[0] === "worker: end") Object.assign(globalThis, { hyloTurn: () => -1 });
+  if (values[0] === "worker: end") endThread();
 };

@@ -40,6 +40,7 @@ import { makeMacApp, type AppOptions } from "./mac-app.ts";
 import { copyLibraries, hardwareAdapter, hostFolder, nativeFiles } from "./native-app.ts";
 import { PAGE_BUILD } from "./vite.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
+import { stageWorkers, writeAddresses } from "./worker-stage.ts";
 import { prepareWorkers, type Workers } from "./workers.ts";
 
 const host = join(hostFolder, "blitz-dom");
@@ -482,6 +483,13 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
       };
     }
 
+    const { entries, dynamic } = page.workers;
+    const interpret = dynamic.length > 0;
+    const workers =
+      entries.length || interpret
+        ? stageWorkers({ workers: entries, page: dist, stage, target: "bun", interpret })
+        : [];
+    writeAddresses(dist);
     execFileSync(
       native.bun,
       [
@@ -490,11 +498,11 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
           page: join(dist, "index.html"),
           entry: join(stage, "entry.ts"),
           outfile: join(app, file),
-          workers: page.workers.entries,
+          workers,
           wasm: [...files(dist)]
             .filter((path) => path.endsWith(".wasm"))
             .map((path) => relative(dist, path)),
-          interpret: page.workers.dynamic.length > 0,
+          interpret,
           splash,
           title: options.title ?? null,
           id: appId(name, options.app ? options.app.id : undefined),
@@ -507,7 +515,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
       { stdio: ["ignore", "inherit", "inherit"] },
     );
 
-    const inApp = new Set([...scripts, ...page.workers.entries.map(({ file }) => file)]);
+    const inApp = new Set([...scripts, ...entries.flatMap(({ file }) => [file, file + ".cjs"])]);
     // The code and the page's own styles are in the executable. The rest stay
     // files, with the styles that the game links to when it loads a module.
     for (const file of files(dist)) {
@@ -518,7 +526,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
         writeFileSync(target, transformNativeCss(readFileSync(file, "utf8")).css);
       }
       // A script that is in no module of the page can be a library that the game fetches.
-      const compiled = /\.m?js$/.test(path) && inApp.has(path.replaceAll("\\", "/"));
+      const compiled = /\.(?:m?js|cjs)$/.test(path) && inApp.has(path.replaceAll("\\", "/"));
       if (!compiled && !/\.(?:css|map)$|^index\.html$/.test(path))
         cpSync(file, join(app, "resources", path), { recursive: true });
     }

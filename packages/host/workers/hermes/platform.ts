@@ -67,6 +67,8 @@ export function prepare(): void {
   if (!threads.port || Object.hasOwn(globalThis, "postMessage")) return;
   // This is a worker.
   Object.assign(globalThis, {
+    // scope.ts calls it. A module can only assign to a name that exists.
+    onerror: null,
     postMessage(value: unknown, transfer?: unknown) {
       if (!arguments.length) throw new TypeError("postMessage needs a value");
       send(threads.port, value, transferOf(transfer));

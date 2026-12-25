@@ -4,10 +4,9 @@ import { rmSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inlinePage } from "../../host/blitz-dom/inline-page.ts";
+import { webScript } from "../../host/workers/web-script.ts";
 import type { WindowsDetails } from "./build.ts";
-import type { WorkerEntry } from "./workers.ts";
 import { platformOf } from "./platforms.ts";
-import { appScript, stageWorkers } from "./worker-stage.ts";
 
 const hostFile = (path: string) => fileURLToPath(new URL("../../host/" + path, import.meta.url));
 // wgpu-bun does not export these modules by name, so the entry imports them by path.
@@ -37,7 +36,8 @@ const {
   aot: boolean;
   /** The icon and details of a Windows executable. */
   windows?: WindowsDetails;
-  workers: WorkerEntry[];
+  /** The modules of worker-stage.ts, beside the entry. */
+  workers: string[];
   /** The game's WebAssembly files. */
   wasm: string[];
   /** Keep the interpreter, for workers whose code only exists at run time. */
@@ -57,11 +57,7 @@ const specifier = (path: string) => {
 };
 const stage = dirname(entry);
 const hostWorkers = (name: string) => specifier(hostFile("workers/" + name));
-const usesWorkers = workers.length > 0 || interpret;
-// Bun starts a worker from an entry point of the executable.
-const workerEntries = usesWorkers
-  ? stageWorkers({ workers, page: dirname(page), stage, target: "bun", interpret })
-  : [];
+const usesWorkers = workers.length > 0;
 const source = `
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -166,7 +162,7 @@ try {
     // from the bytes, wherever the game reads them. It interprets any other, slowly.
     entrypoints: [
       entry,
-      ...workerEntries.map((name) => join(stage, name + ".ts")),
+      ...workers.map((name) => join(stage, name + ".ts")),
       ...(aot ? wasm.map((file) => join(dirname(page), file)) : []),
     ],
     // The workers are found beside the entry.
@@ -175,16 +171,12 @@ try {
     minify: true,
     plugins: [
       {
-        // In the executable a script's own address is inside it. The game names its files
-        // and workers from the address that the script has on the web.
-        name: "hylo:address",
+        name: "hylo:web-script",
         setup(build) {
           build.onLoad({ filter: /\.(?:m?js|cjs)$/ }, async ({ path }) => {
-            const name = relative(dirname(page), path)
-              .replaceAll("\\", "/")
-              .replace(/\.cjs$/, "");
+            const name = relative(dirname(page), path);
             if (name.startsWith("..") || isAbsolute(name)) return undefined;
-            return { loader: "js", contents: appScript(await Bun.file(path).text(), name) };
+            return { loader: "js", contents: webScript(await Bun.file(path).text()) };
           });
         },
       },
@@ -271,6 +263,4 @@ export class AudioWorklet {
   if (!result.success) process.exitCode = 1;
 } finally {
   rmSync(entry, { force: true });
-  for (const name of [...workerEntries, "worker-table", "worker-scope"])
-    rmSync(join(stage, name + ".ts"), { force: true });
 }

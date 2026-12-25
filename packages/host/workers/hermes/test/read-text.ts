@@ -3,7 +3,7 @@ import { native } from "../../../runtime/hermes/native.ts";
 
 export function read(href: string): string {
   if (href.startsWith("data:")) return decodeURIComponent(href.slice(href.indexOf(",") + 1));
-  const bytes = native.readFile(decodeURIComponent(href.replace("file://", "")));
+  const bytes = native.readFile(decodeURIComponent(new URL(href).pathname));
   if (!bytes) throw new Error(href + " does not exist");
   return new TextDecoder().decode(bytes);
 }

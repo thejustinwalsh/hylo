@@ -159,6 +159,12 @@ The app also ships the recording as `shaders/pipelines.json`. Before the game's 
 
 The build prints which compiler made each shader. Today all of them come from the naga inside wgpu-native. The [Hylo shader compiler](../../native/shader/README.md) can now compile 25 of the 30 fragment shaders of Match-3D from their WGSL, and the app can use them when the shaders folder has a `hylo.json`. The build does not write that file yet.
 
+## Workers
+
+`new Worker` works as in a browser. The build compiles each worker into the app, also those that three.js's DRACOLoader and KTX2Loader make from text. If a page can start one from text that the build does not know, the app gets Bun's interpreter, about 9 MB, and the build names the script. [The design](../host/workers/DESIGN.md) has what can be sent, the numbers and the state on Hermes.
+
+A `.wasm` file in the built page is compiled too, and the app finds the code by the file's bytes. WebAssembly from anywhere else is interpreted, which can be more than 10 times slower.
+
 ## Splash screen
 
 The window opens with a splash page. It stays while the app prepares its pipelines, loads the game's code and runs the game's first frames out of sight, until one takes less than 40 ms. The window is transparent until macOS has its first frames, so it never shows black. Put `hylo-splash.html` in the game's folder or pass `--splash file`. `--splash none` shows none. `hylo splash <folder>` shows the page with made-up progress, and `--shot out.png` writes one frame.
@@ -190,4 +196,6 @@ The page is HTML and CSS without scripts. Its images (PNG, JPEG, WebP), fonts (T
 
 Run `bunx vitest run packages/bundler` for the unit tests. `bun run test:bundler` also checks scene precaching on [a small scene](test/fixtures/hidden-objects/main.js), builds [Match-3D](../../examples/match-3d/README.md), checks the executable's size, moves the app to another folder and plays it there. The play must compile no pipeline, although the build saw only the menu and the recordings. It also checks that the moved app uses its packed shaders and rejects a damaged archive. It needs the host's setup steps and `npm --prefix examples/match-3d ci`. `bun run verify:webgpu:async` checks pipelines made on other threads. `bun run verify:webgpu:shaders` compares the pixels of precompiled and normally compiled shaders and damages each kind of file. For another game pass `--play script.ts` and run the output with `--hylo-offscreen`. A page or library error gives a non-zero exit code.
 
-Not built yet: the Hylo optimizer passes, workers and WebGL.
+`node packages/bundler/verify-workers.ts` starts workers in every way and compares the app with Chrome.
+
+Not built yet: the Hylo optimizer passes and WebGL.

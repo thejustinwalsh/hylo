@@ -1,12 +1,12 @@
-// The files that join a page's workers to an app, for each target. A worker's own
+// The files that join a page's workers to an app, for each target. The command runs this,
+// not Bun, because the npm package has TypeScript only inside the command. A worker's own
 // module puts a browser's worker scope on the thread, and then runs the script. The
 // table finds that module for an address, or for a text that the build compiled.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { textKey } from "../../host/workers/text-key.ts";
-import { webScript } from "../../host/workers/web-script.ts";
+import { textKey } from "./text-key.ts";
 import { classicScript } from "./classic-script.ts";
 import type { WorkerEntry } from "./workers.ts";
 
@@ -52,7 +52,7 @@ export function stageWorkers({ workers, page, stage, target, interpret }: StageO
   if (interpret) add("worker-text", host("run-text.ts"));
   write(
     "worker-table",
-    `import { textKey } from ${host("text-key.ts")};
+    `import { textKey } from ${specifier(fileURLToPath(new URL("text-key.ts", import.meta.url)))};
 const modules: Record<string, string> = ${JSON.stringify(modules)};
 const texts: Record<string, string> = ${JSON.stringify(texts)};
 /** The addresses of Blobs whose text the build compiled. */
@@ -82,23 +82,29 @@ installWorkers({ href: start.href, base: start.base, module: (href) => moduleOf(
 }
 
 /**
- * A script of the page for an app. There its own address is inside the program, but the
- * game names its files and workers from the address that the script has on the web.
+ * In an app a script's own address is inside the program. The game names its files and
+ * workers from the address that the script has on the web, so this puts that one there.
  */
-export function appScript(code: string, name: string): string {
-  // A worker's address is its own script's, and its modules are beside it.
-  const own = `new URL(typeof document === "undefined" ? ${JSON.stringify(basename(name))} : ${JSON.stringify(name)}, globalThis.location.href).href`;
-  let text = webScript(code);
-  if (!text.includes("import.meta.url")) return text;
-  const places: number[] = [];
-  const visit = (node: ts.Node): void => {
-    // The words can also be in a string, as in Vite's inline workers.
-    if (ts.isPropertyAccessExpression(node) && node.getText() === "import.meta.url")
-      places.push(node.getStart());
-    ts.forEachChild(node, visit);
-  };
-  visit(ts.createSourceFile(name, text, ts.ScriptTarget.ESNext, true));
-  for (const at of places.reverse())
-    text = `${text.slice(0, at)}(${own})${text.slice(at + "import.meta.url".length)}`;
-  return text;
+export function writeAddresses(page: string): void {
+  for (const name of readdirSync(page, { recursive: true, encoding: "utf8" })) {
+    if (!/\.(?:m?js|cjs)$/.test(name)) continue;
+    const file = join(page, name);
+    const code = readFileSync(file, "utf8");
+    if (!code.includes("import.meta.url")) continue;
+    const places: number[] = [];
+    const visit = (node: ts.Node): void => {
+      // The words can also be in a string, as in Vite's inline workers.
+      if (ts.isPropertyAccessExpression(node) && node.getText() === "import.meta.url")
+        places.push(node.getStart());
+      ts.forEachChild(node, visit);
+    };
+    visit(ts.createSourceFile(name, code, ts.ScriptTarget.ESNext, true));
+    // A worker's address is its own script's, and its modules are beside it.
+    const web = name.replaceAll("\\", "/").replace(/\.cjs$/, "");
+    const own = `new URL(typeof document === "undefined" ? ${JSON.stringify(basename(web))} : ${JSON.stringify(web)}, globalThis.location.href).href`;
+    let text = code;
+    for (const at of places.reverse())
+      text = `${text.slice(0, at)}(${own})${text.slice(at + "import.meta.url".length)}`;
+    writeFileSync(file, text);
+  }
 }

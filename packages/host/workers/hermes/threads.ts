@@ -14,7 +14,6 @@ interface Threads {
   expects(): boolean;
   spawn(module: string, data: string): [worker: number, port: number];
   terminate(worker: number): void;
-  exit(): void;
 }
 const scope = globalThis as unknown as { hyloWorkers: Threads; hyloTurn: () => number };
 export const threads = scope.hyloWorkers;
@@ -29,9 +28,9 @@ export function forget(port: number): void {
 }
 
 let ended = false;
+/** Ends this thread after the current task. */
 export function endThread(): void {
   ended = true;
-  threads.exit();
 }
 
 // The timers of the preset return the time until the next one, and native.cpp sleeps. With
