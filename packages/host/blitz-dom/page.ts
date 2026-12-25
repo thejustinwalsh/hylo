@@ -648,7 +648,7 @@ export function openPage(options: PageOptions) {
   /** Tell the page when the player leaves the window or comes back. */
   const watchWindow = () => {
     if (offscreen) return;
-    const { hidden, focused, fullscreen, dark } = host.window.state;
+    const { hidden, focused, fullscreen, dark = false } = host.window.state;
     if (dark !== document.dark) {
       document.dark = dark;
       document.resize(host.metrics.pixelWidth, host.metrics.pixelHeight, scale());
