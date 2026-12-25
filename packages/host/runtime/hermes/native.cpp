@@ -331,8 +331,9 @@ void install(Runtime &rt) {
     uint8_t *pixels = size > INT32_MAX ? nullptr : hylo_image_decode(data, (int)size, &width, &height);
     if (!pixels) throw jsi::JSError(rt, hylo_image_error() ? hylo_image_error() : "no image");
     auto result = std::make_shared<Bytes>();
-    result->bytes.assign(pixels, pixels + static_cast<size_t>(width) * height * 4);
-    hylo_image_free(pixels);
+    const size_t length = static_cast<size_t>(width) * height * 4;
+    result->bytes.assign(pixels, pixels + length);
+    hylo_image_free(pixels, length);
     return Value(rt, jsi::Array::createWithElements(
         rt, Value(width), Value(height), Value(rt, jsi::ArrayBuffer(rt, std::move(result)))));
   });

@@ -139,7 +139,7 @@ if [ "$1" != macos ]; then
 fi
 $cc $flags $window -c "$here/../../webgpu/window.c" -o "$to/window.o"
 for file in image.c wgpu-shim.c gpu-queue.c ../../webgpu/surface.c; do
-  $cc $flags $one ${HYLO_TEST_FLAGS:-} -c "$here/$file" -o "$to/$(basename "$file" .c).o"
+  $cc $flags $one -DHYLO_DOM ${HYLO_TEST_FLAGS:-} -c "$here/$file" -o "$to/$(basename "$file" .c).o"
 done
 $cc $flags "-DUNITS=$units" ${fast:+-DHYLO_INSTALL=hylo_fast_install} -c "$here/main.c" -o "$to/$program-main.o"
 $cxx $flags -std=c++20 -fno-rtti -c "$here/vm.cpp" -o "$to/vm.o"

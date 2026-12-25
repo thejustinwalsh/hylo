@@ -3,6 +3,7 @@ import { getEventAttributeValue, setEventAttributeValue } from "event-target-shi
 import { ErrorEvent, EventTarget, globalTarget } from "../../runtime/hermes/apis/events.ts";
 import { send, transferOf } from "./clone.ts";
 import { deliverTo, MessageChannel, MessagePort, structuredClone } from "./ports.ts";
+import { createImageBitmap } from "../../runtime/hermes/apis/images.ts";
 import { onReport } from "../../runtime/hermes/apis/report.ts";
 import { endThread, forget, threads } from "./threads.ts";
 
@@ -15,7 +16,11 @@ class NativeWorkerClass extends (EventTarget as unknown as typeof globalThis.Eve
     if (/^[a-z]+:/i.test(module)) {
       const message = `The app has no worker for ${module}. The build names the scripts that make one at run time`;
       console.error(message);
-      setTimeout(() => this.dispatchEvent(new ErrorEvent("error", { message, cancelable: true }) as unknown as Event));
+      setTimeout(() =>
+        this.dispatchEvent(
+          new ErrorEvent("error", { message, cancelable: true }) as unknown as Event,
+        ),
+      );
       return;
     }
     [this.#worker, this.#port] = threads.spawn(module, JSON.stringify(workerData ?? null));
@@ -59,6 +64,7 @@ export const NativeWorker = NativeWorkerClass as unknown as typeof Worker;
 export const given: unknown = threads.data ? JSON.parse(threads.data) : undefined;
 /** Hermes has no SharedArrayBuffer and no Atomics. */
 export const sharesMemory = false;
+export { createImageBitmap };
 export const onUncaught = onReport;
 export const end = endThread;
 

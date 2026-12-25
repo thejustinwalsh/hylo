@@ -479,6 +479,7 @@ export async function fetch(input: unknown, init?: RequestInit): Promise<Respons
   const request = new Request(input, init);
   request.signal.throwIfAborted();
   const response = (await network?.(request)) ?? read(request);
+  request.signal.throwIfAborted();
   // The result comes in a later turn, so an abort can still arrive.
   await new Promise<void>((resolve, reject) => {
     const forget = onAbort(request.signal, () => reject(request.signal.reason));

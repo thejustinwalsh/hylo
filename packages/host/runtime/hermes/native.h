@@ -38,7 +38,7 @@ void *hylo_install_wasm(void *vmRuntime);
 void hylo_end_wasm(void *state);
 // image.c
 uint8_t *hylo_image_decode(const uint8_t *bytes, int length, int *width, int *height);
-void hylo_image_free(uint8_t *pixels);
+void hylo_image_free(uint8_t *pixels, size_t length);
 const char *hylo_image_error(void);
 
 #ifdef __cplusplus
