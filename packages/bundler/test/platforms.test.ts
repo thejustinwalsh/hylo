@@ -516,6 +516,19 @@ describe("a build in a container", () => {
     expect(forwarded(["build", "--title=A b"])).toEqual(["--title=A b"]);
   });
 
+  it("replaces an earlier build, also one without a library for Blitz", async () => {
+    const { checkOutput } = await import("../src/output.ts");
+    for (const [index, lib] of ["lib", "Game.app/Contents/Frameworks"].entries()) {
+      const out = mkdtempSync(join(tmpdir(), "hylo-output-"));
+      folders.push(out);
+      const platform = platforms[index]!;
+      mkdirSync(join(out, lib), { recursive: true });
+      expect(() => checkOutput(out, platform)).toThrow("not a native build");
+      writeFileSync(join(out, lib, platform.libraries.window), "");
+      checkOutput(out, platform);
+    }
+  });
+
   it("keeps a folder that no build made", async () => {
     const { buildInContainer } = await import("../src/container.ts");
     const root = mkdtempSync(join(tmpdir(), "hylo-output-"));
