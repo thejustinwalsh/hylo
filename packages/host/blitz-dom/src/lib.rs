@@ -49,6 +49,9 @@ use style::computed_values::visibility::T as Visibility;
 struct Cutout;
 
 impl Widget for Cutout {
+    fn handles_events(&self) -> bool {
+        false
+    }
     fn paint(
         &mut self,
         _: &mut dyn RenderContext,

@@ -4,7 +4,7 @@ import { DomDocument } from "./dom.ts";
 // @ts-expect-error the cases are plain JavaScript, which Node also runs
 import { cases, code, page, setup } from "./input-cases.mjs";
 
-type Step = { key?: string; click?: string; run?: string; frame?: boolean };
+type Step = { key?: string; click?: string; button?: number; run?: string; frame?: boolean };
 const chrome = Bun.spawnSync(["node", new URL("input-browser.mjs", import.meta.url).pathname], {
   stderr: "inherit",
 });
@@ -53,8 +53,9 @@ function play(document: DomDocument, steps: Step[]): string[] {
       const { left, top } = document.getElementById(step.click)!.getBoundingClientRect();
       const at = { clientX: left + 6, clientY: top + 8, ...buttons };
       document.pointerInput("move", { ...at, button: -1, buttons: 0 });
-      document.pointerInput("down", { ...at, button: 0, buttons: 1 });
-      document.pointerInput("up", { ...at, button: 0, buttons: 0 });
+      const button = step.button ?? 0;
+      document.pointerInput("down", { ...at, button, buttons: button === 2 ? 2 : 1 });
+      document.pointerInput("up", { ...at, button, buttons: 0 });
     } else results.push(evaluate(code(step.run!)) ?? null);
   }
   const { eventLog } = globalThis as unknown as { eventLog: string[] };
@@ -65,6 +66,8 @@ let failed = 0;
 for (const [index, [name, steps]] of (cases as [string, Step[]][]).entries()) {
   if (only && name !== only) continue;
   const document = new DomDocument(page, { pixelWidth: 400, pixelHeight: 500, scale: 1 });
+  // As `getContext("webgpu")` does.
+  for (const canvas of document.querySelectorAll("canvas")) document.cutout(canvas);
   let result: string[];
   try {
     result = play(document, steps);

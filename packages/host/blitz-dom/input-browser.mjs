@@ -23,8 +23,9 @@ for (const [, steps] of cases) {
       await page.mouse.move(x + 6, y + 8);
       count = last === step.click ? count + 1 : 1;
       last = step.click;
-      await page.mouse.down({ clickCount: count });
-      await page.mouse.up({ clickCount: count });
+      const button = step.button === 2 ? "right" : "left";
+      await page.mouse.down({ button, clickCount: count });
+      await page.mouse.up({ button, clickCount: count });
     } else results.push((await page.evaluate(`(() => {${code(step.run)}})()`)) ?? null);
   }
   out.push([...(await page.evaluate("eventLog")), ...results.map((value) => JSON.stringify(value))]);

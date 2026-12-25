@@ -38,6 +38,69 @@ diff -ru a/assets/default.css b/assets/default.css
  }
  
  button,
+diff -ru a/src/events/mod.rs b/src/events/mod.rs
+--- a/src/events/mod.rs
++++ b/src/events/mod.rs
+@@ -174,7 +174,7 @@
+             // The pointer has pressed or lifted whether or not the page wanted the default
+             // action.
+             DomEventData::PointerDown(data) => {
+-                record_pointerdown(doc, data, event.timestamp);
++                record_pointerdown(doc, event.target, data, event.timestamp);
+             }
+             DomEventData::PointerUp(data) => {
+                 handle_pointerup(doc, event.target, data, true, event.timestamp);
+@@ -249,6 +249,7 @@
+     if let Some(widget_data) = node
+         .element_data_mut()
+         .and_then(|el| el.custom_widget_data_mut())
++        .filter(|data| data.widget.handles_events())
+     {
+         let set_focus = matches!(
+             &event.data,
+@@ -293,7 +294,7 @@
+             // Do nothing (handled in PointerMove)
+         }
+         DomEventData::PointerDown(event) => {
+-            record_pointerdown(doc, event, timestamp);
++            record_pointerdown(doc, target_node_id, event, timestamp);
+             handle_pointerdown(doc, target_node_id, event, timestamp);
+         }
+         DomEventData::MouseDown(_) => {
+diff -ru a/src/events/pointer.rs b/src/events/pointer.rs
+--- a/src/events/pointer.rs
++++ b/src/events/pointer.rs
+@@ -393,6 +393,7 @@
+ /// action was prevented.
+ pub(crate) fn record_pointerdown(
+     doc: &mut BaseDocument,
++    target: NodeId,
+     event: &BlitzPointerEvent,
+     timestamp: Timestamp,
+ ) {
+@@ -416,6 +417,11 @@
+     doc.mousedown_position = taffy::Point { x, y };
+     doc.drag_mode = DragMode::None;
+     doc.scroll_animation = ScrollAnimationState::None;
++
++    // The context menu opens on press, except on Windows
++    if event.button == MouseEventButton::Secondary && !cfg!(windows) {
++        doc.queue_ua_event(target, DomEventData::ContextMenu(event.clone()), timestamp);
++    }
+ }
+ 
+ /// The default action of a `pointerdown`, which [`record_pointerdown`] has recorded.
+@@ -624,7 +630,9 @@
+             }
+             MouseEventButton::Secondary => {
+                 doc.queue_ua_event(target, DomEventData::AuxClick(event.clone()), timestamp);
+-                doc.queue_ua_event(target, DomEventData::ContextMenu(event.clone()), timestamp);
++                if cfg!(windows) {
++                    doc.queue_ua_event(target, DomEventData::ContextMenu(event.clone()), timestamp);
++                }
+             }
+             MouseEventButton::Auxiliary | MouseEventButton::Fourth | MouseEventButton::Fifth => {
+                 doc.queue_ua_event(target, DomEventData::AuxClick(event.clone()), timestamp);
 diff -ru a/src/events/queue.rs b/src/events/queue.rs
 --- a/src/events/queue.rs
 +++ b/src/events/queue.rs
@@ -235,6 +298,24 @@ diff -ru a/src/mutator.rs b/src/mutator.rs
                      | local_name!("checked")
                      | local_name!("width")
                      | local_name!("height")
+diff -ru a/src/node/custom_widget.rs b/src/node/custom_widget.rs
+--- a/src/node/custom_widget.rs
++++ b/src/node/custom_widget.rs
+@@ -107,6 +107,14 @@
+         false
+     }
+ 
++    /// Whether the widget handles input events itself.
++    ///
++    /// Returning `false` leaves them to the document, which then handles the widget's
++    /// element like any other: it sends clicks, moves the focus and scrolls.
++    fn handles_events(&self) -> bool {
++        true
++    }
++
+     /// Handle input events (mouse, keyboard, etc)
+     ///
+     /// A drag over the widget is refused unless the widget sets the `dropEffect` of the
 diff -ru a/src/node/element.rs b/src/node/element.rs
 --- a/src/node/element.rs
 +++ b/src/node/element.rs
