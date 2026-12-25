@@ -244,6 +244,8 @@ export interface PageOptions {
   readonly optimize: Optimize;
   /** Change three.js so that it prepares hidden objects. */
   readonly scenes: boolean;
+  /** Keep the names in the page's code. */
+  readonly debug: boolean;
   /** Takes the optimizer's record of its changes to one file. */
   onDecisions(file: string, decisions: readonly DecisionRecord[]): void;
   /** Takes the path of each file that the page is made from. */
@@ -256,7 +258,7 @@ export interface PageOptions {
 const vitePage: PageBundler = async (
   root,
   dist,
-  { optimize, scenes, onDecisions, source, script },
+  { optimize, scenes, debug, onDecisions, source, script },
 ) => {
   const vite = await loadVite(root);
   // Some configs read the working directory.
@@ -269,7 +271,13 @@ const vitePage: PageBundler = async (
       root,
       base: "./",
       logLevel: "warn",
-      build: { outDir: dist, emptyOutDir: true, sourcemap: false, modulePreload: false },
+      build: {
+        outDir: dist,
+        emptyOutDir: true,
+        sourcemap: false,
+        modulePreload: false,
+        ...(debug && { minify: false }),
+      },
       experimental: {
         // Assets sit beside the page, but the code moves into the executable. The
         // address of a worker is its own script's, and it names its files from there.
@@ -347,6 +355,7 @@ export async function buildPage(
   optimize: Optimize,
   scenes = true,
   bundle = vitePage,
+  debug = false,
 ): Promise<
   Pick<BuildResult, "dynamic" | "gaps" | "optimizations" | "fonts" | "workers"> & {
     /** The page's own scripts, which go into the executable. */
@@ -360,6 +369,7 @@ export async function buildPage(
   await bundle(root, dist, {
     optimize,
     scenes,
+    debug,
     onDecisions(_, decisions) {
       for (const { status, optimization } of decisions)
         if (status === "applied")
@@ -497,6 +507,7 @@ async function buildForPhone(
       options.optimize ?? "none",
       options.precacheScenes ?? true,
       bundle,
+      !!options.debug,
     );
     const made = join(stage, "app");
     const result = buildPhone({
@@ -539,7 +550,9 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
   // Fails here, with the reason, on a system that has no native files.
   const native = nativeFiles();
   const { platform } = native;
-  const aot = options.aot ?? true;
+  const debug = !!options.debug;
+  // A debugger needs Bun's usual runtime.
+  const aot = options.aot ?? !debug;
   if (options.explain && !aot)
     throw new Error("--explain needs an app that is compiled ahead of time. Add --aot.");
   const root = resolve(options.root);
@@ -561,6 +574,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
       options.optimize ?? "none",
       options.precacheScenes ?? true,
       bundle,
+      !!options.debug,
     );
 
     const app = join(stage, "app");
@@ -611,7 +625,8 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
           interpret,
           splash,
           title: options.title ?? null,
-          id: appId(name, options.app ? options.app.id : undefined),
+          id: appId(name, options.app ? options.app.id : undefined) + (debug ? ".dev" : ""),
+          debug,
           ...(options.play && { play: resolve(options.play) }),
           aot,
           ...(windows && { windows }),
@@ -659,7 +674,9 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
         ...makeMacApp(
           built,
           { folder: app, name, title: options.title ?? name, root, dist, work: stage },
-          options.app ?? {},
+          debug
+            ? { ...options.app, id: appId(name, options.app?.id) + ".dev" }
+            : (options.app ?? {}),
         ),
       );
       macApp = join(out, name + ".app");

@@ -27,6 +27,7 @@ const {
   splash,
   title: named,
   id,
+  debug,
 } = JSON.parse(process.argv[2]!) as {
   page: string;
   entry: string;
@@ -50,6 +51,8 @@ const {
   title: string | null;
   /** Names the folder of the player's data. */
   id: string;
+  /** Keep names, source maps and Bun's inspector. */
+  debug: boolean;
 };
 const { html, scripts, title } = inlinePage(page);
 const specifier = (path: string) => {
@@ -170,7 +173,9 @@ const unreachable = [
   "sql",
   "sqlite",
   "test",
-].filter((name) => name !== "interpreter" || (aot && !interpret));
+].filter(
+  (name) => (name !== "interpreter" || (aot && !interpret)) && (name !== "inspector" || !debug),
+);
 await Bun.write(entry, source);
 try {
   const result = await Bun.build({
@@ -184,7 +189,8 @@ try {
     // The workers are found beside the entry.
     root: stage,
     target: "bun",
-    minify: true,
+    minify: !debug,
+    ...(debug && { sourcemap: "inline" }),
     plugins: [
       {
         name: "hylo:web-script",
