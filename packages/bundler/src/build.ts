@@ -42,7 +42,7 @@ import { makeMacApp, type AppOptions } from "./mac-app.ts";
 import { copyLibraries, hardwareAdapter, hostFolder, nativeFiles } from "./native-app.ts";
 import { buildPhone, checkPhone } from "./phone-app.ts";
 import { isPhone, type PhoneTarget } from "./phone-tools.ts";
-import { PAGE_BUILD } from "./vite.ts";
+import { PAGE_BUILD, type ModuleTransform } from "./vite.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
 import { stageWorkers, writeAddresses } from "./worker-stage.ts";
 import { prepareWorkers, type Workers } from "./workers.ts";
@@ -236,6 +236,17 @@ export async function loadVite(root: string) {
   const file = (typeof target === "string" ? target : target?.default) ?? module;
   if (!file) throw new Error("Cannot find the entry point of Vite in " + root);
   return import(pathToFileURL(join(entry, "..", file)).href);
+}
+
+/** Vite's transform of a module's code to a function, for an engine without modules. */
+export async function moduleTransform(
+  root: string,
+  server: { readonly ssrTransform?: ModuleTransform },
+): Promise<(code: string, url: string, map: object | null) => ReturnType<ModuleTransform>> {
+  const vite = (await loadVite(root)) as { moduleRunnerTransform?: ModuleTransform };
+  const transform = vite.moduleRunnerTransform ?? server.ssrTransform?.bind(server);
+  if (!transform) throw new Error("hylo dev for a phone needs Vite 5 or newer");
+  return (code, url, map) => transform(code, map, url, code);
 }
 
 /** Bundles the game's page into `dist` for the app. */

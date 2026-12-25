@@ -45,13 +45,16 @@ const entries = [
   "packages/host/runtime/hermes/audio/worklet.ts",
   "packages/host/runtime/hermes.ts",
   "packages/host/runtime/hermes/phone/run-app.ts",
+  "packages/host/runtime/hermes/phone/dev-app.ts",
+  "packages/host/runtime/hermes/phone/dev-worker.ts",
+  "packages/host/runtime/hermes/phone/dev-read-text.ts",
   "packages/host/runtime/hermes/phone/host.ts",
   "packages/host/runtime/hermes/phone/provider.ts",
   "packages/host/runtime/hermes/phone/pipeline-recorder.ts",
 ];
 
 /** What Node or Bun runs: the command, the plugins, and the modules that the Vite plugin loads by address. */
-const commands = ["cli.ts", "vite.ts", "bun.ts", "build.ts", "dev.ts", "oxlint.ts"];
+const commands = ["cli.ts", "vite.ts", "bun.ts", "build.ts", "dev.ts", "phone-dev.ts", "oxlint.ts"];
 
 /** The files behind the imports of μBrowser by name. */
 const ubrowser = { "ubrowser/core": "packages/ubrowser/core.ts" };

@@ -104,7 +104,10 @@ export function openDevApp(address: string, cache: string): DevApp {
 }
 
 /** Run the game's own Vite dev server, with the app beside it. */
-export async function serve(folder: string): Promise<void> {
+export async function serve(folder: string, target?: string, device?: string): Promise<void> {
+  // The config can have the plugin already, with other options.
+  if (target) process.env.HYLO_DEV_TARGET = target;
+  if (device) process.env.HYLO_DEV_DEVICE = device;
   // Vite takes files behind a symbolic link for files outside the root.
   const root = realpathSync(resolve(folder));
   const { native } = await import("./vite.ts");

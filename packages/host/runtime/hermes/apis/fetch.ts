@@ -368,6 +368,11 @@ function readData(url: URL): Response {
     { headers: { "content-type": mime } },
   );
 }
+let network: ((request: Request) => Promise<Response> | undefined) | undefined;
+/** Who answers requests first. Without an answer, a request can only read the app's own files. */
+export function setNetwork(answer: typeof network): void {
+  network = answer;
+}
 function read(request: Request): Response {
   const url = new URL(request.url);
   if (request.method !== "GET" && request.method !== "HEAD")
@@ -386,7 +391,7 @@ function read(request: Request): Response {
 export async function fetch(input: unknown, init?: RequestInit): Promise<Response> {
   const request = new Request(input, init);
   request.signal.throwIfAborted();
-  const response = read(request);
+  const response = (await network?.(request)) ?? read(request);
   // The result comes in a later turn, so an abort can still arrive.
   await new Promise<void>((resolve, reject) => {
     const forget = onAbort(request.signal, () => reject(request.signal.reason));
@@ -397,4 +402,6 @@ export async function fetch(input: unknown, init?: RequestInit): Promise<Respons
   });
   return make(response, "basic", request.url);
 }
+/** The bytes that a request sends, for setNetwork's function. */
+export const requestBody = (request: Request): Uint8Array<ArrayBuffer> | null => bodyOf(request);
 export { DOMException };

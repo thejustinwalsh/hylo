@@ -110,12 +110,14 @@ export class File extends Blob {
 }
 
 const addresses = new Map<string, Blob>();
+// Workers have their own, so an address must not repeat on another thread.
+const scope = Math.random().toString(36).slice(2);
 let nextAddress = 1;
 export const blobAt = (address: string) => addresses.get(address.replace(/#.*$/, ""));
 Object.assign(URL, {
   createObjectURL(blob: unknown): string {
     if (!(blob instanceof Blob)) throw new TypeError("URL.createObjectURL needs a Blob");
-    const address = `blob:null/${nextAddress++}`;
+    const address = `blob:null/${scope}-${nextAddress++}`;
     addresses.set(address, blob);
     return address;
   },

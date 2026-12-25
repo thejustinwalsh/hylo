@@ -28,7 +28,8 @@ options="-G Ninja -DCMAKE_BUILD_TYPE=$type -DHERMES_ENABLE_DEBUGGER=$debugger -D
   -DJSI_UNSTABLE=ON ${HERMES_OPTIONS:-}"
 # JSI_UNSTABLE has the structured clone with a transfer list, which workers need.
 defines="-DJSI_UNSTABLE"
-[ "$debugger" = OFF ] || defines="$defines -DHERMES_ENABLE_DEBUGGER"
+# The debugger brings the memory instrumentation, which changes the layout of objects.
+[ "$debugger" = OFF ] || defines="$defines -DHERMES_ENABLE_DEBUGGER -DHERMES_MEMORY_INSTRUMENTATION"
 echo "$defines" >"$out/defines"
 rm -f "$out/llvm"
 if [ "${HERMES_LLVM:-0}${HERMES_LTO:-0}" != 00 ]; then

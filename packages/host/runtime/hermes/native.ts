@@ -31,6 +31,15 @@ export interface Native {
   urlParse(url: string, base: string | undefined): UrlParts | null;
   urlSet(href: string, part: string, value: string): UrlParts | null;
   decodeImage(file: ArrayBuffer): [width: number, height: number, rgba: ArrayBuffer];
+  /** Only in the dev variant (dev-channel.h). */
+  readonly dev?: {
+    connect(port: number): string | undefined;
+    send(message: ArrayBuffer): boolean;
+    receive(): ArrayBuffer | undefined | null;
+    evaluate(code: string, name: string): unknown;
+    share(address: string, text: string): void;
+    shared(address: string): string | undefined;
+  };
   /** One checked function for each C function that the app links. */
   readonly calls?: Readonly<Record<string, (...args: unknown[]) => unknown>>;
   readonly signatures?: Readonly<Record<string, string>>;

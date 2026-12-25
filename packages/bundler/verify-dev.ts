@@ -1,5 +1,5 @@
 // Runs `hylo dev` on a small game, edits its files and checks that each change
-// reaches the running app.
+// reaches the running app. `verify-dev.ts ios|android <device>` does it on a phone.
 import { spawn } from "node:child_process";
 import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const [target, device] = process.argv.slice(2);
+const phone = target ? ["--target", target, ...(device ? ["--device", device] : [])] : [];
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const folder = mkdtempSync(join(tmpdir(), "hylo-dev-"));
 const game = join(folder, "game");
@@ -22,7 +24,7 @@ writeFileSync(
 );
 const write = (file: string, text: string) => writeFileSync(join(game, file), text);
 
-const server = spawn(process.execPath, [here("src/cli.ts"), "dev", game], {
+const server = spawn(process.execPath, [here("src/cli.ts"), "dev", game, ...phone], {
   env: { ...process.env, HYLO_DEV_OFFSCREEN: "1" },
 });
 let log = "";
@@ -32,7 +34,7 @@ for (const stream of [server.stdout, server.stderr])
 
 /** Wait for new output that matches. */
 async function until(pattern: RegExp): Promise<RegExpExecArray> {
-  const limit = performance.now() + 20_000;
+  const limit = performance.now() + (target ? 60_000 : 20_000);
   while (performance.now() < limit && server.exitCode === null) {
     const match = pattern.exec(log.slice(read));
     if (match) {
