@@ -2,6 +2,7 @@
 // reaches the running app.
 import { spawn } from "node:child_process";
 import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,9 +12,13 @@ const folder = mkdtempSync(join(tmpdir(), "hylo-dev-"));
 const game = join(folder, "game");
 cpSync(here("test/fixtures/hot"), game, { recursive: true });
 symlinkSync(here("../../examples/match-3d/node_modules"), join(game, "node_modules"));
+// Another server has the port, so the dev server takes the next one.
+const other = createServer();
+await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+const { port } = other.address() as AddressInfo;
 writeFileSync(
   join(game, "vite.config.js"),
-  `export default { cacheDir: "cache", server: { host: "127.0.0.1", port: 0 } };`,
+  `export default { cacheDir: "cache", server: { host: "127.0.0.1", port: ${port} } };`,
 );
 const write = (file: string, text: string) => writeFileSync(join(game, file), text);
 
@@ -57,8 +62,18 @@ try {
   write("index.html", `<canvas id="game"></canvas><script type="module" src="/main.js"></script>`);
   const [, next] = await until(/^game (\S+) 0,0,1,1$/m);
   if (next === boot) throw new Error("A page change did not load the page again");
+  if (!/http:\/\/127\.0\.0\.1:\d+/.test(log)) throw new Error("No address was printed:\n" + log);
+  const stopped = new Promise((done) => server.once("exit", done));
+  server.kill();
+  const late = setTimeout(() => {
+    server.kill("SIGKILL");
+    throw new Error("The dev server did not stop within 5 s");
+  }, 5000);
+  await stopped;
+  clearTimeout(late);
   console.log(`A change of the code reached the running app in ${time.toFixed(0)} ms`);
 } finally {
-  server.kill();
+  server.kill("SIGKILL");
+  other.close();
   rmSync(folder, { recursive: true, force: true });
 }

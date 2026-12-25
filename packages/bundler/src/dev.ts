@@ -1,4 +1,5 @@
 // Runs the native app beside a Vite dev server.
+import { createServer } from "node:net";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -111,6 +112,24 @@ export async function serve(folder: string): Promise<void> {
   // Some configs read the working directory.
   process.chdir(root);
   const server = await vite.createServer({ root, plugins: [native()] });
-  await server.listen();
+  const { port = 5173, host, strictPort } = server.config.server;
+  // In Bun, Vite never learns that it listens after it found its port taken.
+  await server.listen(process.versions.bun && !strictPort ? await freePort(port, host) : undefined);
   server.printUrls();
+}
+
+/** The first port from `port` on that nothing listens to. Port 0 lets the system choose. */
+export async function freePort(port: number, host?: string | boolean): Promise<number> {
+  const free = (candidate: number) =>
+    new Promise<boolean>((done, fail) => {
+      const probe = createServer()
+        .once("error", (error: NodeJS.ErrnoException) =>
+          error.code === "EADDRINUSE" ? done(false) : fail(error),
+        )
+        .once("listening", () => probe.close(() => done(true)));
+      probe.listen(candidate, host === true ? undefined : host || "localhost");
+    });
+  if (port === 0) return port;
+  while (!(await free(port))) port++;
+  return port;
 }

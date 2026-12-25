@@ -29,7 +29,12 @@ function verify(tool: string) {
     cpSync(join(repository, "packages/bundler/test/fixtures/hidden-objects"), game, {
       recursive: true,
     });
-    symlinkSync(join(repository, "examples/match-3d/node_modules"), join(game, "node_modules"));
+    // Bun does not find Vite's second config file when node_modules itself is a link.
+    const installed = join(repository, "examples/match-3d/node_modules");
+    mkdirSync(join(game, "node_modules"));
+    for (const name of readdirSync(installed))
+      if (name !== ".vite-temp")
+        symlinkSync(join(installed, name), join(game, "node_modules", name));
     rmSync(join(game, "vite.config.js"));
     const plugin = JSON.stringify(join(repository, `packages/bundler/src/${tool}.ts`));
     if (tool === "bun")
