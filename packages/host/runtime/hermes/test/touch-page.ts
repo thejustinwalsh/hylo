@@ -1,7 +1,7 @@
 // A page that logs what a finger does, for the phone app of touch.ts and for
 // Chrome (touch-run.ts). The steps are in points of the page.
 export const html = `<!DOCTYPE html><html><head>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <meta name="theme-color" content="#203040">
 <style>
 body { margin: 0; background: #405060; }
@@ -16,12 +16,13 @@ div { position: absolute; }
 #claimed { left: 200px; top: 350px; width: 100px; height: 60px; background: #40e0e0; }
 #free { left: 20px; top: 450px; width: 100px; height: 60px; background: #e040e0; touch-action: none; }
 #other { left: 200px; top: 450px; width: 100px; height: 60px; background: #a0a0a0; touch-action: none; }
+#pan { left: 240px; top: 530px; width: 100px; height: 60px; background: #a06020; touch-action: pan-y; }
 #slider { position: absolute; left: 20px; top: 540px; width: 200px; height: 20px; margin: 0; }
 </style></head><body><canvas id="screen"></canvas><input id="slider" type="range">
 <select id="choice" style="position:absolute;left:20px;top:600px;font-size:18px"><option>Easy<option>Hard<option disabled>Never
 ${Array.from({ length: 30 }, (_, i) => `<option>Level ${i + 1}`).join("")}</select>
 <div id="tap"><div id="inner"></div></div><div id="drag"></div><div id="list"><div id="long"></div></div>
-<div id="quiet"></div><div id="claimed"></div><div id="free"></div><div id="other"></div>
+<div id="quiet"></div><div id="claimed"></div><div id="free"></div><div id="other"></div><div id="pan"></div>
 </body></html>`;
 
 /** What the fingers do at once: finger, "down", "move", "up" or "cancel", x and y. */
@@ -83,6 +84,40 @@ export const cases: Record<string, Step[]> = {
     [[0, "move", 181, 520]],
     [[0, "move", 182, 490]],
     [[0, "up", 182, 490]],
+  ],
+  // Nothing scrolls here, and #tap has no touch-action. #drag has "none".
+  "a sideways drag that the browser can take": [
+    [[0, "down", 50, 130]],
+    [[0, "move", 90, 131]],
+    [[0, "move", 130, 132]],
+    [[0, "move", 170, 133]],
+    [[0, "up", 170, 133]],
+  ],
+  "a drag down that the browser can take": [
+    [[0, "down", 100, 110]],
+    [[0, "move", 101, 140]],
+    [[0, "move", 102, 170]],
+    [[0, "up", 102, 170]],
+  ],
+  "a drag with touch-action: none": [
+    [[0, "down", 60, 220]],
+    [[0, "move", 61, 250]],
+    [[0, "move", 62, 280]],
+    [[0, "up", 62, 280]],
+  ],
+  "a drag with only pan-y": [
+    [[0, "down", 260, 560]],
+    [[0, "move", 290, 561]],
+    [[0, "move", 320, 562]],
+    [[0, "up", 320, 562]],
+  ],
+  "two fingers that the browser can take": [
+    [[0, "down", 40, 120]],
+    [[1, "down", 110, 115]],
+    [[0, "move", 40, 150]],
+    [[1, "move", 110, 145]],
+    [[0, "up", 40, 150]],
+    [[1, "up", 110, 145]],
   ],
   "the system takes the finger": [
     [[0, "down", 60, 250]],
@@ -147,7 +182,7 @@ export function start(): void {
     "lostpointercapture touchstart touchmove touchend touchcancel mousemove mousedown mouseup click dblclick " +
     "input change focusin focusout";
   for (const type of types.split(" ")) window.addEventListener(type, log);
-  for (const id of ["tap", "inner", "drag", "list", "quiet", "claimed", "free", "other"])
+  for (const id of ["tap", "inner", "drag", "list", "quiet", "claimed", "free", "other", "pan"])
     for (const type of ["pointerenter", "pointerleave"]) $(id).addEventListener(type, log);
   $("quiet").addEventListener("pointerdown", (event) => event.preventDefault());
   $("claimed").addEventListener("touchstart", (event) => event.preventDefault(), {

@@ -35,6 +35,8 @@ interface Contact {
   quiet: boolean;
   /** No mouse events and no click: the page prevented a touch event, or it was no tap. */
   claimed: boolean;
+  /** The page prevented `touchstart`, so the browser takes no drag. */
+  prevented: boolean;
   scrolling: DomElement | null;
   /** The slider that the finger moves: its value before, and the finger's place in the thumb. */
   slide?: { from: string; offset: number };
@@ -242,6 +244,7 @@ function down(finger: number, x: number, y: number, pressure: number): void {
     moved: false,
     quiet: false,
     claimed: !primary,
+    prevented: false,
     scrolling: null,
     cancelled: false,
   };
@@ -253,7 +256,7 @@ function down(finger: number, x: number, y: number, pressure: number): void {
   if (primary) press(contact);
   moveOver(contact, target, 1);
   contact.quiet = !firePointer("pointerdown", contact, target, { buttons: 1 });
-  if (!fireTouch("touchstart", [contact], true)) contact.claimed = true;
+  if (!fireTouch("touchstart", [contact], true)) contact.claimed = contact.prevented = true;
   else if (primary && target.isSlider && !target.disabled) hold(contact);
 }
 
@@ -287,15 +290,15 @@ function letGo({ target, slide }: Contact): void {
   if (target.value !== slide!.from) fire("change", target, "Event", {}, { cancelable: false });
 }
 
-/** The element that a drag scrolls, if touch-action lets the browser do it. */
-function scroller(from: DomElement, sideways: boolean): DomElement | null {
+/** Whether touch-action lets the browser take a drag, and the element that it then scrolls. */
+function pan(from: DomElement, sideways: boolean): { scrolls: DomElement | null } | undefined {
   for (const node of parents(from)) {
     const action = String(getComputedStyle(node).touchAction || node.style.touchAction || "auto");
     if (!/auto|manipulation/.test(action) && !action.includes(sideways ? "pan-x" : "pan-y"))
-      return null;
-    if (node.scrolls()) return node;
+      return undefined;
+    if (node.scrolls()) return { scrolls: node };
   }
-  return null;
+  return { scrolls: null };
 }
 type Points = { x: number; y: number; pressure: number }[];
 /** Each finger's moves since the last frame, as one event for each. */
@@ -319,17 +322,22 @@ function move(moves: Map<Contact, Points>): void {
     for (const contact of changed) drag(contact, before.get(contact)!, free);
   }
 }
+/** Like Chrome, take a drag that touch-action allows, also when nothing scrolls. The page gets
+ *  `pointercancel` for each finger, and its touch events go on. */
+function take(contact: Contact, sideways: boolean): void {
+  const fingers = [...contacts.values()];
+  const allows = (finger: Contact) => !finger.prevented && pan(finger.target, sideways);
+  if (!fingers.every(allows)) return;
+  if (!fingers.some((finger) => finger.scrolling))
+    contact.scrolling = pan(contact.target, sideways)!.scrolls;
+  for (const finger of fingers) cancelPointer(finger);
+}
 function drag(contact: Contact, { x, y }: Contact, free: boolean): void {
   const [dx, dy] = [contact.x - contact.startX, contact.y - contact.startY];
   if (!contact.moved && Math.hypot(dx, dy) > slop) {
     contact.moved = true;
-    if (free && !contact.claimed) {
-      const sideways = Math.abs(dx) > Math.abs(dy);
-      // The browser takes a drag up or down, also when nothing scrolls.
-      const taken = contact.slide && !sideways;
-      if (!contact.slide || taken) contact.scrolling = scroller(contact.target, sideways);
-      if (taken || contact.scrolling) cancelPointer(contact);
-    }
+    const sideways = Math.abs(dx) > Math.abs(dy);
+    if (free && !(contact.slide && sideways)) take(contact, sideways);
     contact.claimed = true;
   }
   contact.scrolling?.scrollBy(x - contact.x, y - contact.y);
@@ -342,7 +350,7 @@ function endPointer(contact: Contact): void {
 }
 function cancelPointer(contact: Contact): void {
   if (contact.cancelled) return;
-  capture(contact, 0);
+  // As in Chrome, a capture that waits for the next event never comes.
   contact.cancelled = true;
   firePointer("pointercancel", contact, contact.captured ?? contact.target, { cancelable: false });
   endPointer(contact);
