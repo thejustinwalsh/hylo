@@ -22,6 +22,11 @@ if [[ "${1:-}" == --compare-css || "${1:-}" == --compare-dom || "${1:-}" == --co
   entry="${1#--compare-}-support.ts"
   shift
 fi
+# Change a page in random order.
+if [[ "${1:-}" == --check-mutations ]]; then
+  entry=mutation-support.ts
+  shift
+fi
 # Check the pointer, the gamepads and the window's state.
 if [[ "${1:-}" == --check-window ]]; then
   entry=window-support.ts

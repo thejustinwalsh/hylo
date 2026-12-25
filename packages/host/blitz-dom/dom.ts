@@ -173,6 +173,11 @@ export class DomNode {
       for (const node of child.childNodes) this.insertBefore(node, anchor);
       return child;
     }
+    if (anchor && anchor.parentNode !== this)
+      throw new DOMException("The node before which to insert is not a child of this node.", "NotFoundError");
+    if (child === (this as DomNode) || (child.firstChild && child.contains(this)))
+      throw new DOMException("The new child contains the parent.", "HierarchyRequestError");
+    if (anchor === (child as DomNode)) anchor = child.nextSibling;
     const { observers } = this.ownerDocument;
     this.ownerDocument.leaves(child);
     if (observers.size) child.detached();
@@ -185,6 +190,8 @@ export class DomNode {
   /** Runs after the node gets a parent. */
   inserted(): void {}
   #insert(nodes: (DomNode | string)[], anchor: DomNode | null): void {
+    // The place is before the first one that does not move itself.
+    while (anchor && nodes.includes(anchor)) anchor = anchor.nextSibling;
     for (const node of nodes)
       this.insertBefore(
         node instanceof DomNode ? node : this.ownerDocument.createTextNode(String(node)),
@@ -207,7 +214,7 @@ export class DomNode {
   }
   replaceWith(...nodes: (DomNode | string)[]): void {
     this.before(...nodes);
-    this.remove();
+    if (!nodes.includes(this)) this.remove();
   }
   replaceChild<T extends DomNode>(node: DomNode, child: T): T {
     child.replaceWith(node);
@@ -1888,7 +1895,7 @@ export class DomDocument {
   }
   /** Where the pointer was last. */
   #at = { x: 0, y: 0 };
-  /** The CSS name of the pointer's shape. */
+  /** The CSS name of the pointer's shape, and a line for each of its images. */
   get cursor(): string {
     return this.read((len) => native.dom_cursor(this.pointer, len)) ?? "default";
   }
