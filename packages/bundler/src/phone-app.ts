@@ -63,6 +63,49 @@ export interface PhoneOptions {
   readonly app: AppOptions;
 }
 
+const keyAlias = (app: AppOptions) => app.android?.keyAlias ?? process.env.HYLO_KEY_ALIAS;
+/** The names of the private keys in what `keytool -list` prints. */
+export const keysIn = (list: string): string[] =>
+  [...list.matchAll(/^(.+?), .*\bPrivateKeyEntry\b/gm)].map(([, name]) => name!);
+/** Reads the password from the environment, since other processes can see a command line. */
+function keyNames(keystore: string, java: string): string[] {
+  const list = run(join(java, "bin/keytool"), [
+    "-J-Duser.language=en",
+    "-list",
+    "-keystore",
+    keystore,
+    "-storepass:env",
+    "HYLO_KEYSTORE_PASSWORD",
+  ]);
+  return keysIn(list);
+}
+/** The key to sign with. Never one of several without being told. */
+export function chooseKey(names: readonly string[], wanted?: string): string {
+  const all = names.join(", ") || "none";
+  // A keystore keeps the names in lower case.
+  const found = names.find((name) => name.toLowerCase() === wanted?.toLowerCase());
+  if (wanted !== undefined && !found)
+    throw new Error(`The keystore has no key ${wanted}. Its keys: ${all}`);
+  if (found) return found;
+  if (names.length !== 1)
+    throw new Error(
+      names.length
+        ? `The keystore has more than one key. Set HYLO_KEY_ALIAS to one of: ${all}`
+        : "The keystore has no private key",
+    );
+  return names[0]!;
+}
+
+/** Texts that are only in a program with the part. */
+const devParts = {
+  "the debugger": "Hermes profile output could not be parsed",
+  "the connection to hylo dev": "HYLO_DEV",
+  "the JavaScript compiler": "invalid statement encountered",
+};
+/** What a program has that must not be in a release. */
+export const partsOfDev = (program: Buffer): string[] =>
+  Object.entries(devParts).flatMap(([part, text]) => (program.includes(text) ? [part] : []));
+
 /** What the build checks before it starts, so that a mistake costs no time. */
 export function checkPhone(options: PhoneOptions): PhoneTools {
   const { target, debug, app, name } = options;
@@ -78,7 +121,10 @@ export function checkPhone(options: PhoneOptions): PhoneTools {
       throw new Error("Set HYLO_KEYSTORE_PASSWORD to the password of the keystore");
   }
   phoneId(target, name, app.id, debug);
-  return phoneTools({ target, debug });
+  const tools = phoneTools({ target, debug });
+  if (target === "android" && keystore !== undefined)
+    chooseKey(keyNames(keystore, tools.android!.java), keyAlias(app));
+  return tools;
 }
 
 /** The app's identifier. A debug build has its own, so that both can be on one phone. */
@@ -273,6 +319,8 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
     if (!tools.cc) throw new Error(NO_NDK);
     program = link(build, scripts, names, page.wasm, machineCode);
   } else program = join(kit.folder, "program", target === "ios" ? "HyloApp" : "libmain.so");
+  const unwanted = debug || build.live ? [] : partsOfDev(readFileSync(program));
+  if (unwanted.length) throw new Error(`This release would contain ${unwanted.join(" and ")}`);
   if (!machineCode) {
     bytecode("app", join(files, "app.hbc"), false);
     for (const worker of names) bytecode(worker, join(files, worker), true);
@@ -725,7 +773,8 @@ function makeApk(build: Packing): string {
     execFileSync("zip", ["-q", ...args], { cwd: folder, stdio: ["ignore", "ignore", "inherit"] });
   zip("base.apk", "classes.dex");
   zip("-0", "base.apk", "lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libSDL3.so");
-  const { keystore, keyAlias } = app.android ?? {};
+  const { keystore } = app.android ?? {};
+  const alias = keyAlias(app);
   const signed = keystore !== undefined || debug;
   const apk = join(out, name + (signed ? "" : "-unsigned") + ".apk");
   run(join(sdk, "zipalign"), ["-f", "-P", "16", "4", base, apk]);
@@ -749,7 +798,7 @@ function makeApk(build: Packing): string {
             "--ks-pass",
             "env:HYLO_KEYSTORE_PASSWORD",
             ...(process.env.HYLO_KEY_PASSWORD ? ["--key-pass", "env:HYLO_KEY_PASSWORD"] : []),
-            ...(keyAlias ? ["--ks-key-alias", keyAlias] : []),
+            ...(alias ? ["--ks-key-alias", alias] : []),
           ]),
       "--v4-signing-enabled",
       "false",
