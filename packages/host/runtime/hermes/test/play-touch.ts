@@ -107,7 +107,7 @@ while (Date.now() < end) {
   if (!state) continue;
   const { page } = state;
   [matches, score] = [Math.max(matches, state.lines ?? 0), Math.max(score, state.score ?? 0)];
-  // The page ends at the bottom of the screen. The status bar is above it.
+  // The page ends at the bottom of the screen. Above it there is at most a cutout.
   const top = screenHeight - page[1] * page[2];
   const tap = ([x, y]: [number, number]) => {
     touches++;

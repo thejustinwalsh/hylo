@@ -10,12 +10,12 @@ static jmethodID method(JNIEnv *env, jobject activity, const char *name, const c
   return found;
 }
 
-void hylo_phone_fit(bool cover, uint32_t color) {
+void hylo_phone_fit(bool cover, uint32_t color, bool bars) {
   JNIEnv *env = SDL_GetAndroidJNIEnv();
   (*env)->PushLocalFrame(env, 8);
   jobject activity = SDL_GetAndroidActivity();
-  jmethodID fit = method(env, activity, "fit", "(ZI)V");
-  if (fit) (*env)->CallVoidMethod(env, activity, fit, (jboolean)cover, (jint)color);
+  jmethodID fit = method(env, activity, "fit", "(ZIZ)V");
+  if (fit) (*env)->CallVoidMethod(env, activity, fit, (jboolean)cover, (jint)color, (jboolean)bars);
   (*env)->PopLocalFrame(env, NULL);
 }
 

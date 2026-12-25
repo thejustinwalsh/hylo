@@ -5,7 +5,7 @@ export const html = `<!DOCTYPE html><html><head>
 <meta name="theme-color" content="#203040">
 <style>
 body { margin: 0; background: #405060; }
-#screen { position: fixed; left: 0; top: 0; width: 100%; height: 100%; }
+#screen { position: fixed; left: 0; top: 0; width: 100%; height: 100%; touch-action: none; }
 div { position: absolute; }
 #tap { left: 20px; top: 100px; width: 100px; height: 60px; background: #e04040; }
 #inner { left: 10px; top: 10px; width: 60px; height: 40px; background: #f0a0a0; }
@@ -62,6 +62,21 @@ export const cases: Record<string, Step[]> = {
     [[0, "cancel", 100, 250]],
   ],
 };
+
+/** Fingers at the edges of a page of this size, where the system also looks for them.
+ *  A swipe from the top or the bottom is the system's, and bars.sh does one. */
+export const edgeCases = (width: number, height: number): Record<string, Step[]> => ({
+  "a tap at the left edge": tap(1, 330),
+  "a tap at the right edge": tap(width - 2, 330),
+  "a tap at the top edge": tap(150, 1),
+  "a tap at the bottom edge": tap(150, height - 2),
+  "a drag from the left edge": [
+    [[0, "down", 2, 230]],
+    [[0, "move", 60, 230]],
+    [[0, "move", 120, 230]],
+    [[0, "up", 120, 230]],
+  ],
+});
 
 /** Log every event of the page. `caseLog` takes the lines since the last call. */
 export function start(): void {

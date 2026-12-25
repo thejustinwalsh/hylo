@@ -3,14 +3,32 @@
 #include "window-phone-system.h"
 #import <AVFAudio/AVFAudio.h>
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 
-static bool fitted, covers;
+static bool fitted, covers, bars;
 static uint32_t around;
 
-void hylo_phone_fit(bool cover, uint32_t color) {
+void hylo_phone_fit(bool cover, uint32_t color, bool shows_bars) {
   fitted = true;
   covers = cover;
   around = color;
+  bars = shows_bars;
+}
+
+static BOOL yes(id self, SEL name) {
+  (void)self, (void)name;
+  return YES;
+}
+/** SDL's controller hides the status bar of a window without a border, and defers the
+ *  system's gestures at all edges. It never also lets the home indicator hide. */
+static void hide_bars(SDL_Window *window, UIViewController *controller) {
+  if (bars || (SDL_GetWindowFlags(window) & SDL_WINDOW_BORDERLESS)) return;
+  SEL name = @selector(prefersHomeIndicatorAutoHidden);
+  class_replaceMethod(controller.class, name, (IMP)yes,
+                      method_getTypeEncoding(class_getInstanceMethod(UIViewController.class, name)));
+  SDL_SetWindowBordered(window, false);
+  [controller setNeedsUpdateOfHomeIndicatorAutoHidden];
+  [controller setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
 }
 
 /** What the system covers of the whole window. */
@@ -25,8 +43,8 @@ static UIEdgeInsets margins(UIView *view) {
 
 void hylo_phone_place(SDL_Window *window, void *metal) {
   UIView *view = (__bridge UIView *)metal;
-  (void)window;
   if (!fitted || !view.superview) return;
+  hide_bars(window, view.window.rootViewController);
   view.window.backgroundColor = view.superview.backgroundColor =
       [UIColor colorWithRed:(around >> 16 & 255) / 255. green:(around >> 8 & 255) / 255.
                        blue:(around & 255) / 255. alpha:1];
