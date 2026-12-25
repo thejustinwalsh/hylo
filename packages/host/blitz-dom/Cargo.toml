@@ -28,6 +28,7 @@ wgpu_context = "=0.11.0"
 
 # patch-crates.sh makes this folder. See blitz-paint.patch.
 [patch.crates-io]
+fontique = { path = "vendor/fontique" }
 blitz-dom = { path = "vendor/blitz-dom" }
 blitz-paint = { path = "vendor/blitz-paint" }
 parley_engine = { path = "vendor/parley_engine" }

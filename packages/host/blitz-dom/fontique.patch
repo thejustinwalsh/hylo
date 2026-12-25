@@ -1,0 +1,71 @@
+--- a/src/backend/android.rs
++++ b/src/backend/android.rs
+@@ -187,6 +187,22 @@
+         }
+     }
+ 
++    /// All families, to look for a character that no other font has: those with many symbols
++    /// first, and the others by name, so that each phone of one kind chooses the same.
++    #[cfg(target_os = "android")]
++    pub(crate) fn by_character(&self) -> Vec<FamilyId> {
++        let symbols = ["Noto Sans Symbols", "Noto Sans Symbols 2", "Noto Sans Symbols2", "Noto Sans Math"];
++        let rank = |name: &str| symbols.iter().position(|each| *each == name).unwrap_or(symbols.len());
++        let mut families: Vec<_> = self
++            .family_map
++            .values()
++            // Its glyphs only say that there is none.
++            .filter(|family| !family.name().contains("LastResort"))
++            .collect();
++        families.sort_by_key(|family| (rank(family.name()), family.name()));
++        families.iter().map(|family| family.id()).collect()
++    }
++
+     pub(crate) fn family(&self, id: FamilyId) -> Option<FamilyInfo> {
+         self.family_map.get(&id).cloned()
+     }
+--- a/src/backend/coretext.rs
++++ b/src/backend/coretext.rs
+@@ -61,6 +61,22 @@
+         }
+     }
+ 
++    /// All families, to look for a character that no other font has: those with many symbols
++    /// first, and the others by name, so that each phone of one kind chooses the same.
++    #[cfg(target_os = "ios")]
++    pub(crate) fn by_character(&self) -> Vec<FamilyId> {
++        let symbols = ["Apple Symbols", "STIX Two Math"];
++        let rank = |name: &str| symbols.iter().position(|each| *each == name).unwrap_or(symbols.len());
++        let mut families: Vec<_> = self
++            .family_map
++            .values()
++            // Its glyphs only say that there is none.
++            .filter(|family| !family.name().contains("LastResort"))
++            .collect();
++        families.sort_by_key(|family| (rank(family.name()), family.name()));
++        families.iter().map(|family| family.id()).collect()
++    }
++
+     pub(crate) fn family(&mut self, id: FamilyId) -> Option<FamilyInfo> {
+         self.family_map.get(&id).cloned()
+     }
+--- a/src/collection/mod.rs
++++ b/src/collection/mod.rs
+@@ -455,9 +455,15 @@
+             if let Some(families) = self.data.fallbacks.get(selector) {
+                 self.fallback_cache.set(script, lang_key, families);
+             } else if let Some(system) = self.system.as_ref() {
+-                let family = system.fonts.lock().unwrap().fallback(selector);
+-                self.data.fallbacks.set(selector, family.into_iter());
+-                self.fallback_cache.set(script, lang_key, family.as_slice());
++                #[allow(unused_mut, reason = "not for all systems")]
++                let mut fonts = system.fonts.lock().unwrap();
++                #[allow(unused_mut, reason = "not for all systems")]
++                let mut families: Vec<FamilyId> = fonts.fallback(selector).into_iter().collect();
++                // A symbol has the script of the text around it, so its own fallback has no glyph.
++                #[cfg(any(target_os = "android", target_os = "ios"))]
++                families.extend(fonts.by_character());
++                self.data.fallbacks.set(selector, families.iter().copied());
++                self.fallback_cache.set(script, lang_key, &families);
+             }
+             #[cfg(not(feature = "system"))]
+             if let Some(families) = self.data.fallbacks.get(selector) {
