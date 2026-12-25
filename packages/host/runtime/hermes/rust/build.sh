@@ -35,6 +35,17 @@ if [ -n "${HYLO_LTO:-}" ]; then
   export CARGO_PROFILE_RELEASE_LTO=off RUSTFLAGS="$flags -Clinker-plugin-lto" CARGO_TARGET_DIR="$root/.reports/rust-build-lto"
 fi
 bash "$here/../../../one-wgpu/fetch.sh"
+# The crate of ../../../one-wgpu, but for linking into this library.
+one="$here/../../../one-wgpu/Cargo.toml"
+mkdir -p "$here/one-wgpu"
+sed -e '/^\[patch/,$d' -e 's/crate-type = \["cdylib"\]/crate-type = ["rlib"]/' \
+  -e 's|"\.\./blitz-dom/|"../../../../blitz-dom/|' -e 's|"vendor/|"../../../../one-wgpu/vendor/|' \
+  "$one" >"$here/one-wgpu/Cargo.toml.new"
+grep -q '"rlib"' "$here/one-wgpu/Cargo.toml.new" || { echo "$one has another crate-type now" >&2; exit 1; }
+# Cargo builds again when the file is newer.
+cmp -s "$here/one-wgpu/Cargo.toml.new" "$here/one-wgpu/Cargo.toml" ||
+  cp "$here/one-wgpu/Cargo.toml.new" "$here/one-wgpu/Cargo.toml"
+rm "$here/one-wgpu/Cargo.toml.new"
 (cd "$here" && cargo rustc --lib --release -j"${JOBS:-3}" --target "$triple" -- --print native-static-libs)
 mkdir -p "$out"
 cp "$CARGO_TARGET_DIR/$triple/release/libhylo_app_rust.a" "$out/"
