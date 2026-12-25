@@ -1,11 +1,14 @@
 package dev.hylo.app;
 
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.system.ErrnoException;
+import android.system.Os;
 import android.view.DisplayCutout;
 import android.view.SurfaceHolder;
 import android.view.View;
@@ -90,6 +93,15 @@ public class HyloActivity extends SDLActivity {
 
   @Override
   protected void onCreate(Bundle state) {
+    // `hylo dev` starts a debug app with its port.
+    String port = getIntent().getStringExtra("hylo_dev");
+    if (port != null && (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+      try {
+        Os.setenv("HYLO_DEV", port, true);
+      } catch (ErrnoException error) {
+        throw new RuntimeException(error);
+      }
+    }
     super.onCreate(state);
     if (mLayout == null) return;
     if (Build.VERSION.SDK_INT >= 28) {

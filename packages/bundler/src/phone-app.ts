@@ -35,6 +35,8 @@ export interface PhoneScriptsOptions {
   readonly workers: readonly string[];
   /** The page's and the workers' own scripts, which it prepares for the app. */
   readonly code: readonly string[];
+  /** The app of `hylo dev`, which gets its page from there. */
+  readonly live: boolean;
 }
 /** What it says about the page. */
 export interface PhoneScripts {
@@ -126,6 +128,8 @@ export interface PhoneBuild extends PhoneOptions {
   readonly workers: Workers;
   readonly splash: string | null;
   readonly recorded: Recording;
+  /** The app of `hylo dev`, which gets its page from there. */
+  readonly live?: boolean;
   /** Copies what the page reads as files. */
   copyFiles(into: string, compiled: ReadonlySet<string>): void;
 }
@@ -148,16 +152,19 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
   // The scripts.
   const scripts = join(stage, "scripts");
   mkdirSync(scripts, { recursive: true });
-  const names = workers.entries.length
-    ? stageWorkers({
-        workers: workers.entries,
-        page: dist,
-        stage: scripts,
-        target: "hermes",
-        interpret: false,
-      })
-    : [];
-  writeAddresses(dist);
+  // `hylo dev` has one, which loads any worker of the page. See dev-worker.ts of the host.
+  const names = build.live
+    ? ["worker-live"]
+    : workers.entries.length
+      ? stageWorkers({
+          workers: workers.entries,
+          page: dist,
+          stage: scripts,
+          target: "hermes",
+          interpret: false,
+        })
+      : [];
+  if (!build.live) writeAddresses(dist);
   const compiled = new Set([
     ...build.scripts,
     ...workers.entries.flatMap(({ file }) => [file, file + ".cjs"]),
@@ -180,6 +187,7 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
         safeArea: build.safeArea,
         workers: names,
         code: [...compiled].map((file) => join(dist, file)).filter((file) => existsSync(file)),
+        live: !!build.live,
       } satisfies PhoneScriptsOptions),
     ])
       .trim()
@@ -259,6 +267,62 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
     notes,
     pipelines,
   };
+}
+
+/** The app that `hylo dev` starts. It has no page of its own. */
+export function buildDevApp(options: {
+  readonly target: PhoneTarget;
+  readonly tools: PhoneTools;
+  readonly root: string;
+  readonly cache: string;
+  readonly name: string;
+  readonly app: AppOptions;
+}): PhoneResult {
+  const { target, tools, root, cache, name, app } = options;
+  const stage = join(cache, "phone-stage");
+  const out = join(cache, "phone-app");
+  rmSync(stage, { recursive: true, force: true });
+  rmSync(out, { recursive: true, force: true });
+  // The page's head, for the icon and the web app manifest, with their files where Vite serves them.
+  const dist = join(stage, "dist");
+  mkdirSync(dist, { recursive: true });
+  const page = readFileSync(join(root, "index.html"), "utf8");
+  const html = page
+    .replace(/<script\b[^>]*>[^]*?<\/script>/gi, "")
+    .replace(
+      /(<link\b[^>]*\bhref\s*=\s*["']?)([^"'\s>]+)/gi,
+      (all, before: string, link: string) => {
+        if (/^(?:[a-z][a-z+.-]*:|\/\/)/i.test(link)) return all;
+        const file = link.replace(/[?#].*/, "").replace(/^(?:\.?\/)+/, "");
+        const from = [join(root, "public", file), join(root, file)].find((path) =>
+          existsSync(path),
+        );
+        if (from) cpSync(from, join(dist, file), { recursive: true });
+        return before + file;
+      },
+    );
+  writeFileSync(join(dist, "index.html"), html);
+  const result = buildPhone({
+    target,
+    tools,
+    root,
+    name,
+    app,
+    title: name,
+    live: true,
+    debug: true,
+    safeArea: false,
+    dist,
+    stage,
+    out,
+    scripts: new Set(),
+    workers: { entries: [], dynamic: [] },
+    splash: null,
+    recorded: { version: 1, modules: {}, pipelines: {} },
+    copyFiles() {},
+  });
+  rmSync(stage, { recursive: true, force: true });
+  return result;
 }
 
 /** Links the kit's parts with the game's machine code or its WebAssembly. */
@@ -506,6 +570,8 @@ export function versionCode(version: string): number {
 
 export function androidManifest(
   app: Pick<Packing, "id" | "label" | "debug"> & {
+    /** It connects to `hylo dev`, and Android asks for a permission even for that. */
+    readonly live: boolean;
     readonly version: string;
     readonly orientation: PhoneScripts["orientation"];
     readonly icon: boolean;
@@ -520,7 +586,7 @@ export function androidManifest(
     android:versionCode="${versionCode(app.version)}" android:versionName="${app.version}">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
   <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" />
-  <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+${app.live ? '  <uses-permission android:name="android.permission.INTERNET" />\n' : ""}  <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
   <application android:label="${xml(app.label)}"${app.icon ? ' android:icon="@mipmap/icon"' : ""}
       android:appCategory="game" android:hasCode="true" android:extractNativeLibs="false"
       android:allowNativeHeapPointerTagging="false"${app.debug ? ' android:debuggable="true"' : ""}>
@@ -588,7 +654,13 @@ function makeApk(build: Packing): string {
   const manifest = join(stage, "AndroidManifest.xml");
   writeFileSync(
     manifest,
-    androidManifest({ ...build, version, orientation: page.orientation, icon: !!icon }),
+    androidManifest({
+      ...build,
+      live: !!build.live,
+      version,
+      orientation: page.orientation,
+      icon: !!icon,
+    }),
   );
   const compiled = join(stage, "res.zip");
   run(join(sdk, "aapt2"), ["compile", "--dir", res, "-o", compiled]);

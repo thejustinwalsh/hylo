@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { BuildOptions } from "./build.ts";
@@ -7,7 +7,17 @@ import type { BuildOptions } from "./build.ts";
 export interface NativeOptions extends Omit<BuildOptions, "root"> {
   /** Also open the app beside the dev server, with hot updates. The default is true. */
   dev?: boolean;
+  /** Where the app for a phone opens: a simulator's name, or the serial of an Android device. */
+  device?: string;
 }
+
+export type ModuleTransform = (
+  code: string,
+  /** The map of the code that goes in. */
+  map: object | null,
+  url: string,
+  original: string,
+) => Promise<{ code: string; map: object | null; deps?: string[] } | null>;
 
 /** `vite build --mode development` makes the debug variant, unless the options say it. */
 const variant = (options: Omit<BuildOptions, "root">, mode: string) =>
@@ -34,6 +44,8 @@ interface ViteConfig {
 }
 
 interface ViteServer {
+  /** Vite 5. Later versions export its successor from the package. */
+  ssrTransform?: ModuleTransform;
   readonly httpServer: Server | null;
   readonly watcher: { on(event: "change", listener: () => void): unknown };
 }
@@ -63,7 +75,7 @@ function address(server: Server, base: string): string {
  * open the app beside the dev server. A system that cannot run apps gets a
  * warning and the web page.
  */
-export function native({ dev = true, ...options }: NativeOptions = {}): NativePlugin {
+export function native({ dev = true, device, ...options }: NativeOptions = {}): NativePlugin {
   let root = "";
   let cache = "";
   let base = "/";
@@ -85,20 +97,47 @@ export function native({ dev = true, ...options }: NativeOptions = {}): NativePl
       // A server bundle has no page, and an app build is too slow for each change.
       skip = !!config.build.ssr || !!config.build.watch;
     },
-    configureServer({ httpServer, watcher }) {
+    configureServer(server) {
+      const { httpServer, watcher } = server;
       // A server inside another one has no address of its own.
       if (!httpServer || !first) return;
       httpServer.once("listening", () => {
         void (async () => {
-          const { unsupported } = (await load("./build.ts")) as typeof import("./build.ts");
-          const reason = unsupported() ?? ("setSecureContext" in httpServer && "Turn off HTTPS.");
+          const builder = (await load("./build.ts")) as typeof import("./build.ts");
+          const https = "setSecureContext" in httpServer && "Turn off HTTPS.";
+          // The command line says it like this, because the config can have the plugin already.
+          const target = process.env.HYLO_DEV_TARGET ?? options.target;
+          if (target === "ios" || target === "android") {
+            if (https) return console.warn(`hylo: only the web page is served. ${https}`);
+            const { openPhoneApp } = (await load(
+              "./phone-dev.ts",
+            )) as typeof import("./phone-dev.ts");
+            const where = process.env.HYLO_DEV_DEVICE ?? device;
+            const { app } = builder.fromRoot(root, options);
+            const phone = await openPhoneApp({
+              target,
+              root,
+              address: address(httpServer, base),
+              cache,
+              transform: await builder.moduleTransform(root, server),
+              name: options.name ?? basename(root),
+              app: app || {},
+              ...(where !== undefined && { device: where }),
+            });
+            watcher.on("change", () => phone.changed());
+            httpServer.once("close", () => phone.close());
+            return;
+          }
+          const reason = builder.unsupported() ?? https;
           if (reason) return console.warn(`hylo: only the web page is served. ${reason}`);
           const { openDevApp } = (await load("./dev.ts")) as typeof import("./dev.ts");
           if (!httpServer.listening) return;
           const app = openDevApp(address(httpServer, base), cache);
           watcher.on("change", () => app.changed());
           closeApp = () => app.close();
-        })();
+        })().catch((error: unknown) =>
+          console.error("hylo:", error instanceof Error ? error.message : error),
+        );
       });
     },
     // A dev server calls this when it begins to close. Its HTTP server closes only

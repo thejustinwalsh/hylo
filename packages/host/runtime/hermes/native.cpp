@@ -164,6 +164,10 @@ void add(Runtime &rt, jsi::Object &object, const char *name, unsigned count, Hos
       }));
 }
 
+#ifdef HYLO_DEV
+#include "dev-channel.h"
+#endif
+
 void install(Runtime &rt) {
   jsi::Object native(rt);
   add(rt, native, "now", 0, [](Runtime &, const Value *, size_t) { return Value(now()); });
@@ -332,6 +336,9 @@ void install(Runtime &rt) {
   native.setProperty(rt, "system", "macos");
 #endif
   native.setProperty(rt, "address", rt.global().getProperty(rt, "hyloAddress"));
+#ifdef HYLO_DEV
+  installDev(rt, native);
+#endif
   native.setProperty(rt, "detach", rt.global().getProperty(rt, "hyloDetach"));
   rt.global().setProperty(rt, "hyloHermes", native);
 }

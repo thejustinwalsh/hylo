@@ -53,13 +53,24 @@ async function bundle(name: string, phone: boolean, more: Record<string, string>
 
 const threadModules = {
   "/platform.ts": join(threads, "platform.ts"),
-  "/report.ts": join(threads, "report.ts"),
+  ...(options.live && { "/read-text.ts": host("runtime/hermes/phone/dev-read-text.ts") }),
 };
 mkdirSync(stage, { recursive: true });
 const display = displayOf(page);
-writeFileSync(
-  join(stage, "app-entry.ts"),
-  `import { runApp } from ${specifier(host("runtime/hermes/phone/run-app.ts"))};
+if (options.live) {
+  // The modules of the app read this when they start.
+  writeFileSync(
+    join(stage, "live.ts"),
+    `Object.assign(globalThis, { hyloDevApp: ${JSON.stringify({ id, display })} });\n`,
+  );
+  writeFileSync(
+    join(stage, "app-entry.ts"),
+    `import "./live.ts";\nimport ${specifier(host("runtime/hermes/phone/dev-app.ts"))};\n`,
+  );
+} else
+  writeFileSync(
+    join(stage, "app-entry.ts"),
+    `import { runApp } from ${specifier(host("runtime/hermes/phone/run-app.ts"))};
 ${workers.length ? 'import { moduleOf } from "./worker-table.ts";' : ""}
 await runApp({
   title: ${JSON.stringify(title)},
@@ -74,12 +85,12 @@ await runApp({
   },
 });
 `,
-);
+  );
 await bundle("app", true, threadModules);
 for (const name of workers) {
   writeFileSync(
     join(stage, name + "-entry.ts"),
-    `import ${specifier(join(threads, "ready.ts"))};\nimport "./${name}.ts";\n`,
+    `import ${specifier(join(threads, "ready.ts"))};\nimport ${options.live ? specifier(host("runtime/hermes/phone/dev-worker.ts")) : `"./${name}.ts"`};\n`,
   );
   const file = await bundle(name, false, threadModules);
   // The bundle is an async function. Messages start when it is done.

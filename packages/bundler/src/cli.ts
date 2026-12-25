@@ -14,9 +14,9 @@ import { readPlist } from "./mac-app.ts";
 import { installBrowser } from "./native-app.ts";
 import { record } from "./record.ts";
 import { previewSplash, readSplash } from "./splash.ts";
-import { isPhone } from "./phone-tools.ts";
+import { isPhone, phoneTools } from "./phone-tools.ts";
 
-const usage = `Usage: hylo dev [folder]
+const usage = `Usage: hylo dev [folder] [--target ios|android] [--device name]
        hylo build [folder] [--out folder] [--name name] [--title title] [--optimize none|game|all] [--explain trim|allocations] [--shader-seconds N] [--metallib] [--splash file|none] [--no-scene-precache] [--aot | --no-aot]
                   [--no-app] [--app-id id] [--app-version version] [--icon file]
                   [--category type] [--info-plist file] [--entitlements file] [--sign identity]
@@ -27,6 +27,9 @@ const usage = `Usage: hylo dev [folder]
        hylo browser [--with-deps]
 
 hylo dev starts the game's Vite dev server and opens the game in a native window, with hot updates.
+--target ios opens it in the iOS Simulator instead, and --target android on an emulator or on a phone with USB debugging.
+Each needs what hylo build needs for that target. --device is the simulator's name, or the serial that adb devices shows.
+Without it hylo takes the device that runs, or starts one.
 
 hylo build makes a native app folder from a Vite game, for the system that it runs on:
 macOS on arm64, Linux on x64 or arm64, or Windows on x64. The game's files don't change.
@@ -110,6 +113,7 @@ try {
       "no-aot": { type: "boolean" },
       target: { type: "string" },
       dev: { type: "boolean" },
+      device: { type: "string" },
       "safe-area": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
@@ -117,10 +121,19 @@ try {
   const [command, root = ".", ...extra] = positionals;
   if (values.help) console.log(usage);
   else if (extra.length) throw new Error(usage);
-  else if (command === "dev" && Object.keys(values).length === 0) {
-    const reason = unsupported();
+  else if (
+    command === "dev" &&
+    Object.keys(values).every((name) => name === "target" || name === "device")
+  ) {
+    const { target, device } = values;
+    if (target !== undefined && !isPhone(target))
+      throw new Error("hylo dev --target is ios or android. Without it the game opens here.");
+    if (device !== undefined && !target) throw new Error("--device needs --target ios or android.");
+    // What is missing shows before Vite starts.
+    if (target) phoneTools({ target, debug: true });
+    const reason = target ? undefined : unsupported();
     if (reason) throw new Error(reason);
-    await serve(root);
+    await serve(root, target, device);
   } else if (command === "check" && Object.keys(values).length === 0) {
     const warnings = check(root);
     console.log(
@@ -155,6 +168,7 @@ try {
     )
       throw new Error(usage);
     if (seconds !== undefined && !(Number(seconds) >= 0)) throw new Error(usage);
+    if (values.device !== undefined) throw new Error("--device is for hylo dev.");
     const { target } = values;
     if (isPhone(target)) {
       const other = (
