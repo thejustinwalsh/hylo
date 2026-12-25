@@ -121,9 +121,9 @@ const declarations: readonly (readonly [RegExp, RegExp, string, string])[] = [
   ],
   [
     /^cursor$/,
-    /\burl\(/,
-    "a cursor from an image",
-    "The pointer has the shape that follows the image. Use cursor: none and move an element.",
+    /\burl\([^)]*(\.(svg|cur|ani)\b|image\/svg)/,
+    "a cursor from an SVG, CUR or ANI file",
+    "The pointer has the shape that follows the image. Use a PNG file.",
   ],
   [
     /^(anchor-name|position-anchor|position-area)$/,

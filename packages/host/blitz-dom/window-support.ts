@@ -2,12 +2,14 @@
 // the page gets. Pass the path of the SDL library that the window library uses.
 import { dlopen, ptr } from "bun:ffi";
 import { createHost } from "../webgpu/host.ts";
+import { Cursors } from "./cursor.ts";
 import { DomDocument, type DomEvent } from "./dom.ts";
 import { documentPointer } from "./input.ts";
 
 const sdl = dlopen(Bun.argv[2]!, {
   SDL_GetWindows: { args: ["ptr"], returns: "ptr" },
   SDL_GetWindowID: { args: ["u64"], returns: "u32" },
+  SDL_GetCursor: { args: [], returns: "ptr" },
   SDL_SetHint: { args: ["ptr", "ptr"], returns: "bool" },
   SDL_PushEvent: { args: ["ptr"], returns: "bool" },
   SDL_AttachVirtualJoystick: { args: ["ptr"], returns: "u32" },
@@ -52,6 +54,8 @@ const move = (x: number, y: number, dx: number, dy: number, held = 0) =>
 const button = (type: number, number: number, x: number, y: number) =>
   push(type, ["u32", number | (type === down ? 0x100 : 0) | 0x10000], ["f32", x], ["f32", y]);
 
+const png =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
 const document = new DomDocument(
   "<!doctype html><style>body{margin:0}div{width:100px;height:100px}#a{cursor:pointer}#b{cursor:none}</style><div id=a></div><div id=b></div>",
   { pixelWidth: 400, pixelHeight: 300, scale: 1 },
@@ -104,6 +108,27 @@ same("cursor: none", document.cursor, "none");
 push(leave);
 same("leaving the window", drain(), ["b pointerleave 12,150 0"]);
 same("cursor outside", document.cursor, "default");
+
+a.style.cursor = `url("${png}") 3 4, url("http://page.test/other.png"), pointer`;
+move(12, 10, 0, -140);
+drain();
+const [shape, image, other] = document.cursor.split("\n");
+same("cursor from an image", [shape, image, other?.split(" ").slice(0, 2)], ["pointer", `3 4 ${png}`, ["0", "0"]]);
+const cursors = new Cursors(host.window);
+const shown = () => sdl.SDL_GetCursor();
+cursors.show("pointer");
+const plain = shown();
+cursors.show(`pointer\n0 0 ${png}`);
+same("cursor while its image loads", shown(), plain);
+await Bun.sleep(50);
+cursors.show(`pointer\n0 0 ${png}`);
+const custom = shown();
+same("cursor image shown", custom !== plain && custom !== null, true);
+cursors.show("pointer");
+same("cursor after an image", shown(), plain);
+move(12, 150, 0, 140);
+push(leave);
+drain();
 
 const asked: string[] = [];
 document.shell = {

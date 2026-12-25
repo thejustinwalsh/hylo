@@ -80,7 +80,7 @@ export class NativeWindow {
   #sizes = new Int32Array(4);
   #pointer = new Float32Array(9);
   #gamepad = new Float32Array(21);
-  #cursor = "default";
+  #cursor: string | object = "default";
   #texture = new BigUint64Array(1);
   #key = new Uint32Array(16);
   #typing = "undefined";
@@ -169,6 +169,14 @@ export class NativeWindow {
     if (name === this.#cursor) return;
     this.#cursor = name;
     check(native.hylo_window_set_cursor(this.handle, name === "none" ? -1 : (cursors[name] ?? 0)));
+  }
+
+  /** Show an image as the pointer. The page asks in each frame, with the same object. */
+  setImageCursor(image: { width: number; height: number; data: Uint8Array; x: number; y: number }) {
+    if (image === this.#cursor) return;
+    this.#cursor = image;
+    const { width, height, data, x, y } = image;
+    check(native.hylo_window_set_image_cursor(this.handle, data, width, height, x, y));
   }
 
   startGamepads(): void {
