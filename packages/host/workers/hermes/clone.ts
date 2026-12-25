@@ -76,12 +76,7 @@ function hasWeb(value: unknown, seen: Set<object>): boolean {
   return false;
 }
 /** The message with a plain object in the place of each web object. Buffers stay the same. */
-function pack(
-  value: unknown,
-  ports: MessagePort[],
-  special: Special,
-  seen: Map<object, unknown>,
-): unknown {
+function pack(value: unknown, ports: MessagePort[], special: Special, seen: Map<object, unknown>): unknown {
   if (typeof value !== "object" || value === null) return value;
   if (seen.has(value)) return seen.get(value);
   const again = (next: unknown) => pack(next, ports, special, seen);
@@ -119,16 +114,9 @@ function pack(
     for (const item of value) copy.add(again(item));
     return copy;
   }
-  if (
-    !Array.isArray(value) &&
-    (isLanguage(value) ||
-      value instanceof Error ||
-      (Object(value.valueOf()) !== value && !isPlain(value)))
-  )
+  if (!Array.isArray(value) && (isLanguage(value) || value instanceof Error || Object(value.valueOf()) !== value && !isPlain(value)))
     return value;
-  const copy: Record<string, unknown> | unknown[] = Array.isArray(value)
-    ? new Array(value.length)
-    : {};
+  const copy: Record<string, unknown> | unknown[] = Array.isArray(value) ? new Array(value.length) : {};
   seen.set(value, copy);
   for (const key of Object.keys(value))
     Object.defineProperty(copy, key, {
@@ -177,10 +165,8 @@ export function transferOf(options: unknown): Transfer {
   if (new Set(list).size !== list.length) fail("The transfer list has a value twice");
   for (const item of list)
     if (item instanceof ArrayBuffer) {
-      if ((item as { detached?: boolean }).detached)
-        fail("The transfer list has a detached buffer");
-      if (isWasmMemory(item))
-        throw new TypeError("The memory of WebAssembly cannot be transferred");
+      if ((item as { detached?: boolean }).detached) fail("The transfer list has a detached buffer");
+      if (isWasmMemory(item)) throw new TypeError("The memory of WebAssembly cannot be transferred");
       buffers.push(item);
     } else if (item instanceof MessagePort) {
       if (portAt(item) === 0) fail("The transfer list has a port that has moved");

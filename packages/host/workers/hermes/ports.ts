@@ -1,5 +1,9 @@
 // MessagePort, MessageChannel and structuredClone on Hermes.
-import { EventTarget, DOMException, MessageEvent } from "../../runtime/hermes/apis/events.ts";
+import {
+  EventTarget,
+  DOMException,
+  MessageEvent,
+} from "../../runtime/hermes/apis/events.ts";
 import { getEventAttributeValue, setEventAttributeValue } from "event-target-shim";
 import { open, send, transferOf } from "./clone.ts";
 import { forget, receiveAt, threads } from "./threads.ts";
