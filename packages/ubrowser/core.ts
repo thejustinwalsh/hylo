@@ -26,7 +26,7 @@ export interface UbEvent {
 }
 export type EventListenerLike = (event: UbEvent) => void;
 
-// Listener options are accepted and ignored.
+// Of the listener options, `once` and `signal` work. The others are ignored.
 export interface EventDispatch {
   addEventListener(type: string, listener: EventListenerLike, options?: unknown): void;
   removeEventListener(type: string, listener: EventListenerLike, options?: unknown): void;
@@ -325,15 +325,21 @@ export function override<M extends object>(module: M, overrides: Overrides<M>): 
 
 // Spread one target into each host window, document and canvas.
 export function makeEventTarget(): EventDispatch {
-  const listeners = new Map<string, Set<EventListenerLike>>();
-  return {
-    addEventListener(type, listener) {
+  const listeners = new Map<string, Map<EventListenerLike, boolean>>();
+  const target: EventDispatch = {
+    addEventListener(type, listener, options) {
+      const { once, signal } = ((typeof options === "object" && options) || {}) as {
+        once?: boolean;
+        signal?: { aborted: boolean; addEventListener(type: "abort", f: () => void): void };
+      };
+      if (!listener || signal?.aborted) return;
+      signal?.addEventListener("abort", () => target.removeEventListener(type, listener));
       let group = listeners.get(type);
       if (!group) {
-        group = new Set();
+        group = new Map();
         listeners.set(type, group);
       }
-      group.add(listener);
+      if (!group.has(listener)) group.set(listener, once === true);
     },
     removeEventListener(type, listener) {
       const group = listeners.get(type);
@@ -344,13 +350,17 @@ export function makeEventTarget(): EventDispatch {
       if (group) {
         // A listener can unregister another one before its turn. New listeners wait.
         const snapshot = [...group];
-        for (const listener of snapshot) {
-          if (group.has(listener)) listener.call(event.target, event);
+        for (const [listener, once] of snapshot) {
+          if (!group.has(listener)) continue;
+          if (once) target.removeEventListener(event.type, listener);
+          if (typeof listener === "function") listener.call(event.target, event);
+          else (listener as { handleEvent(event: UbEvent): void }).handleEvent(event);
         }
       }
       return true;
     },
   };
+  return target;
 }
 
 // Wrap event data (a *Init shape) into the event a listener receives: its type, target, and the no-op

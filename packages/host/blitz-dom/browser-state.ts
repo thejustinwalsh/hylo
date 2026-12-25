@@ -134,7 +134,11 @@ class UiEvent extends Event {
   constructor(type: string, options: EventInit & Record<string, unknown> = {}) {
     super(type, options);
     for (const [name, value] of Object.entries(options))
-      if (!(name in this)) Object.defineProperty(this, name, { value, enumerable: true });
+      if (!Object.hasOwn(Event.prototype, name))
+        Object.defineProperty(this, name, { value, enumerable: true, configurable: true });
+  }
+  get detail() {
+    return 0;
   }
 }
 export const eventClasses = {

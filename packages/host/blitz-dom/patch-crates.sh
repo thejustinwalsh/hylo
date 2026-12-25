@@ -2,7 +2,8 @@
 # Unpack the pinned Blitz crates into vendor/ and apply our patches.
 # Cargo.toml builds those copies.
 #   blitz-paint.patch  effects look as they do in a browser
-#   blitz-dom.patch    inline SVG gets the colors and strokes of the page's CSS
+#   blitz-dom.patch    inline SVG gets the colors and strokes of the page's CSS,
+#                      text fields show a placeholder and their text as Chrome does
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 version=0.3.0-beta.8

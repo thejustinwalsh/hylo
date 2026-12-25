@@ -12,6 +12,15 @@
 
 // Keys received between two frames. Later keys are dropped when it is full.
 #define KEY_QUEUE 64
+#define KEY_TEXT 60
+// Marks a key of a scripted run, for which the system gives no text.
+#define PUSHED_KEY 0xffff
+
+// A key, or a piece of the text that keys or an input method typed.
+typedef struct {
+    SDL_KeyboardEvent key;
+    char text[KEY_TEXT + 1];
+} HyloKey;
 
 typedef struct {
     SDL_Window *window;
@@ -26,9 +35,11 @@ typedef struct {
     bool outstanding;
     bool closing;
     int32_t metrics[4];
-    SDL_KeyboardEvent keys[KEY_QUEUE];
+    HyloKey keys[KEY_QUEUE];
     uint32_t key_head;
     uint32_t key_count;
+    char *clipboard;
+    SDL_Keymod pushed; // the modifiers that a scripted run holds
 } HyloWindow;
 
 static char error_text[512];
@@ -54,6 +65,7 @@ void hylo_window_close(HyloWindow *host) {
     if (host->surface) wgpuSurfaceRelease(host->surface);
     hylo_surface_destroy_view(host->view);
     if (host->window) SDL_DestroyWindow(host->window);
+    SDL_free(host->clipboard);
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     active = false;
     free(host);
@@ -100,6 +112,29 @@ sdl_error:
     return NULL;
 }
 
+static HyloKey *add_key(HyloWindow *host) {
+    if (host->key_count == KEY_QUEUE) return NULL;
+    HyloKey *entry = &host->keys[(host->key_head + host->key_count++) % KEY_QUEUE];
+    entry->text[0] = 0;
+    return entry;
+}
+
+// An input method can type a whole sentence at once. Cut it between characters.
+static void add_text(HyloWindow *host, const char *text) {
+    while (*text) {
+        size_t size = SDL_strlen(text);
+        if (size > KEY_TEXT) {
+            size = KEY_TEXT;
+            while (((unsigned char)text[size] & 0xc0) == 0x80) --size;
+        }
+        HyloKey *entry = add_key(host);
+        if (!entry || !size) return;
+        memcpy(entry->text, text, size);
+        entry->text[size] = 0;
+        text += size;
+    }
+}
+
 int32_t hylo_window_pump(HyloWindow *host) {
     if (!host) return -1;
     SDL_Event event;
@@ -109,8 +144,11 @@ int32_t hylo_window_pump(HyloWindow *host) {
             (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == id)) {
             host->closing = true;
         } else if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) &&
-                   event.key.windowID == id && host->key_count < KEY_QUEUE) {
-            host->keys[(host->key_head + host->key_count++) % KEY_QUEUE] = event.key;
+                   event.key.windowID == id) {
+            HyloKey *entry = add_key(host);
+            if (entry) entry->key = event.key;
+        } else if (event.type == SDL_EVENT_TEXT_INPUT && event.text.windowID == id) {
+            add_text(host, event.text.text);
         }
     }
     if (!read_metrics(host)) {
@@ -163,17 +201,26 @@ uint32_t hylo_window_pointer(HyloWindow *host, float *xy) {
            ((buttons & SDL_BUTTON_X2MASK) ? 16u : 0u);
 }
 
-// Take the oldest key: scancode, layout-dependent keycode, modifiers, down, repeat.
+// Take the oldest key and return 1: scancode, layout-dependent keycode, modifiers,
+// down, repeat, scripted. For typed text return 2: the length in bytes, then UTF-8. `out` has
+// 16 words.
 int32_t hylo_window_next_key(HyloWindow *host, uint32_t *out) {
     if (!host || !out || !host->key_count) return 0;
-    const SDL_KeyboardEvent *key = &host->keys[host->key_head];
+    const HyloKey *entry = &host->keys[host->key_head];
+    host->key_head = (host->key_head + 1) % KEY_QUEUE;
+    --host->key_count;
+    if (entry->text[0]) {
+        out[0] = (uint32_t)SDL_strlen(entry->text);
+        memcpy(out + 1, entry->text, out[0]);
+        return 2;
+    }
+    const SDL_KeyboardEvent *key = &entry->key;
     out[0] = (uint32_t)key->scancode;
     out[1] = SDL_GetKeyFromScancode(key->scancode, key->mod, false);
     out[2] = key->mod;
     out[3] = key->down;
     out[4] = key->repeat;
-    host->key_head = (host->key_head + 1) % KEY_QUEUE;
-    --host->key_count;
+    out[5] = key->raw == PUSHED_KEY;
     return 1;
 }
 
@@ -185,8 +232,40 @@ int32_t hylo_window_push_key(HyloWindow *host, uint32_t scancode, bool down) {
     event.key.windowID = SDL_GetWindowID(host->window);
     event.key.scancode = (SDL_Scancode)scancode;
     event.key.down = down;
+    event.key.raw = PUSHED_KEY;
+    static const SDL_Keymod modifiers[] = {SDL_KMOD_LCTRL, SDL_KMOD_LSHIFT, SDL_KMOD_LALT, SDL_KMOD_LGUI,
+                                           SDL_KMOD_RCTRL, SDL_KMOD_RSHIFT, SDL_KMOD_RALT, SDL_KMOD_RGUI};
+    if (scancode >= SDL_SCANCODE_LCTRL && scancode <= SDL_SCANCODE_RGUI) {
+        const SDL_Keymod modifier = modifiers[scancode - SDL_SCANCODE_LCTRL];
+        host->pushed = down ? host->pushed | modifier : host->pushed & ~modifier;
+    }
+    event.key.mod = host->pushed;
     if (!SDL_PushEvent(&event)) return fail("push key", SDL_GetError());
     return 1;
+}
+
+// While text is typed, keys also give their text, and an input method shows its
+// choices beside the area.
+int32_t hylo_window_text_input(HyloWindow *host, bool on, int32_t x, int32_t y, int32_t width, int32_t height) {
+    if (!host) return fail("text input", "closed window");
+    const SDL_Rect area = {x, y, width, height};
+    if (on ? !SDL_SetTextInputArea(host->window, &area, 0) || !SDL_StartTextInput(host->window)
+           : !SDL_StopTextInput(host->window))
+        return fail("text input", SDL_GetError());
+    return 1;
+}
+
+// The text stays valid until the next call.
+const char *hylo_window_clipboard(HyloWindow *host) {
+    if (!host) return "";
+    SDL_free(host->clipboard);
+    host->clipboard = SDL_GetClipboardText();
+    return host->clipboard ? host->clipboard : "";
+}
+
+int32_t hylo_window_set_clipboard(HyloWindow *host, const char *text) {
+    if (!host || !text) return fail("clipboard", "closed window");
+    return SDL_SetClipboardText(text) ? 1 : fail("clipboard", SDL_GetError());
 }
 
 typedef struct {

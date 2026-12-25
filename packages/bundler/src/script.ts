@@ -18,6 +18,8 @@ export interface ScriptApi {
   sleep(ms: number): Promise<void>;
   /** Press a key and let it go after `ms`, or in the same frame. */
   press(key: KeyCode, ms?: number): Promise<void>;
+  /** Type text into the focused field at once. Use `press` for the events of the keys. */
+  type(text: string): Promise<void>;
   /** Move the pointer to an element or a CSS selector and click it. */
   click(target: string | Element): Promise<void>;
   /** Move the pointer. `buttons` is a bit field, as in `PointerEvent.buttons`. */
@@ -65,6 +67,7 @@ export interface ScriptHost {
   readonly document: Document;
   key(scancode: number, down: boolean): void;
   point(x: number, y: number, buttons: number): void;
+  type(text: string): void;
   /** How many different pipelines the page has created. */
   pipelines(): number;
 }
@@ -122,6 +125,9 @@ export function createScriptApi(host: ScriptHost): { api: ScriptApi; steps: Step
       host.key(code, true);
       if (ms) await sleep(ms);
       host.key(code, false);
+    },
+    async type(text) {
+      host.type(text);
     },
     async click(target) {
       const element = typeof target === "string" ? host.document.querySelector(target) : target;

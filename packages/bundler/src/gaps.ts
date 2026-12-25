@@ -195,14 +195,9 @@ function elementGap(
 ): [string, string] | undefined {
   const advice = Object.hasOwn(elements, name) ? elements[name] : undefined;
   if (advice) return [`<${name}>`, advice];
-  if (name !== "input" && name !== "textarea") return undefined;
+  if (name !== "input") return undefined;
   const type = attribute("type")?.toLowerCase() ?? "";
-  if (name === "input" && Object.hasOwn(inputs, type))
-    return [`<input type="${type}">`, inputs[type]!];
-  if (type === "checkbox" || type === "radio")
-    return [`<input type="${type}">`, "A click does not change it. Use a button."];
-  if (/^(button|submit|reset|hidden|image)$/.test(type)) return undefined;
-  return [name === "input" ? "text fields" : "<textarea>", "The player cannot type in it yet."];
+  return Object.hasOwn(inputs, type) ? [`<input type="${type}">`, inputs[type]!] : undefined;
 }
 
 /** The place at an offset of a text that starts at `place`. */
