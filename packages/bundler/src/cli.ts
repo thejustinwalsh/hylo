@@ -30,6 +30,7 @@ hylo dev starts the game's Vite dev server and opens the game in a native window
 --target ios opens it in the iOS Simulator instead, and --target android on an emulator or on a phone with USB debugging.
 Each needs what hylo build needs for that target. --device is the simulator's name, or the serial that adb devices shows.
 Without it hylo takes the device that runs, or starts one.
+Chrome's DevTools connect to the app: open chrome://inspect in Chrome.
 
 hylo build makes a native app folder from a Vite game, for the system that it runs on:
 macOS on arm64, Linux on x64 or arm64, or Windows on x64. The game's files don't change.
@@ -60,6 +61,7 @@ described here, and --info-plist adds to the iOS app's Info.plist. The page's we
 "display" says whether the system's bars show.
 On Android --sign is your keystore file, with its password in HYLO_KEYSTORE_PASSWORD. Without it a release has no
 signature, and a phone does not install it. The build never looks for a certificate or a key by itself.
+A release for a phone has no compiler for JavaScript, so eval and new Function throw there.
 --safe-area keeps the page clear of the camera cutout, also when it has viewport-fit=cover.
 --dev makes a debug variant for any target except Linux from another system: readable code with source maps, and an app
 id that ends with .dev, so that it can be installed beside the release. On Android it is signed with a key for tests.

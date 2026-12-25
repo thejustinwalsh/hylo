@@ -26,8 +26,8 @@ export interface AppPage {
   /** Keep the page clear of the display's cutouts. */
   safeArea?: boolean;
   splash?: string;
-  /** Runs the page's own scripts. */
-  scripts(): Promise<unknown>;
+  /** Each runs one of the page's own scripts. */
+  scripts: (() => Promise<unknown>)[];
   /** The unit or the bytecode file of a worker's script. */
   worker?(href: string, base: string): string | undefined;
 }
@@ -43,9 +43,8 @@ export async function runApp({ scripts, worker, id, ...page }: AppPage): Promise
   unpackDocumentFiles(id);
   const recorded = file("shaders/pipelines.json");
   const baseUrl = "file://" + encodeURI(native.files()) + "web/index.html";
-  const { run, splash } = openPage({
+  const { load, run, splash } = openPage({
     ...page,
-    goesOn: true,
     baseUrl,
     storage: dataFolder(id) + "/local-storage.json",
     precache: recorded && (JSON.parse(new TextDecoder().decode(recorded)) as Recording),
@@ -62,8 +61,6 @@ export async function runApp({ scripts, worker, id, ...page }: AppPage): Promise
   });
   Object.assign(globalThis.window, builtins);
   await splash();
-  await scripts();
-  const { errors } = await run();
-  // Printing one can add another.
-  for (const error of [...errors]) console.error(error);
+  for (const script of scripts) await load(script);
+  await run();
 }

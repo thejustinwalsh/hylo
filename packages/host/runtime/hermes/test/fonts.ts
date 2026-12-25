@@ -19,6 +19,7 @@ const lines = [
   "none: \u{10ffff}",
 ];
 const { run } = openPage({
+  stopOnError: true,
   title: "Fonts",
   html: `<!DOCTYPE html><html><head>
 <meta name="viewport" content="width=device-width, initial-scale=1">

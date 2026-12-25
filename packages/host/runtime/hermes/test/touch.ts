@@ -15,6 +15,7 @@ const page = globalThis as unknown as Record<string, any>;
 provideWgpuInternals({ Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor });
 const cover = page.testCover === true;
 const { run } = openPage({
+  stopOnError: true,
   title: "Touch",
   html: cover
     ? html
