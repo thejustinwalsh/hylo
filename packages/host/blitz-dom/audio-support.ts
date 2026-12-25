@@ -19,6 +19,16 @@ class SilentContext extends NativeContext {
 setAudioContext(SilentContext);
 supportMediaElements(NativeContext);
 
+// On a busy machine the clock of the first sound can stand still and then jump, so let it run first.
+const steady = new SilentContext() as AudioContext;
+for (let at = 0, even = 0, tries = 0; even < 5 && tries < 100; tries++) {
+  await Bun.sleep(50);
+  const step = steady.currentTime - at;
+  at += step;
+  even = step > 0.02 && step < 0.1 ? even + 1 : 0;
+}
+await steady.close();
+
 const results: string[] = [];
 for (const [, code] of cases as [string, string][]) {
   const document = new DomDocument(

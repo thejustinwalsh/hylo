@@ -27,6 +27,7 @@ const url = ${JSON.stringify(tone())}, log = [];
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // A slow computer needs longer than the 250 ms which are enough elsewhere.
 const until = async (test) => { for (let i = 0; i < 100 && !test(); i++) await wait(50); };
+const end = async (a) => { await until(() => a.ended); await wait(20); };
 const ready = (a) => until(() => a.readyState === 4);
 const watch = (a) => {
   for (const type of ["loadstart", "durationchange", "loadedmetadata", "loadeddata", "canplay", "canplaythrough", "play", "playing", "pause", "waiting", "seeking", "seeked", "timeupdate", "ended", "volumechange", "ratechange", "emptied", "abort", "error"])
@@ -44,11 +45,11 @@ export const cases = Object.entries({
     "const a = watch(new Audio(url)); const before = state(a); await wait(250); await ready(a); await wait(20); return [before, state(a), events(), a.preload, a.volume, a.loop, a.src === url, a.currentSrc === url]",
   "without a source": "const a = new Audio(); return [state(a), a.src, a.preload, a.localName]",
   "play to the end":
-    "const a = await loaded(); const promise = a.play(); const now = state(a); const result = await name(promise); await wait(700); return [now, result, state(a), events()]",
+    "const a = await loaded(); const promise = a.play(); const now = state(a); const result = await name(promise); await end(a); return [now, result, state(a), events()]",
   "play before it is loaded":
     "const a = watch(new Audio(url)); const result = await name(a.play()); await wait(50); a.pause(); return [result, events()]",
   "pause and go on":
-    "const a = await loaded(); await a.play(); await wait(200); a.pause(); const at = a.currentTime; await wait(100); const stopped = a.currentTime === at && at > 0.05; await a.play(); await wait(500); return [stopped, state(a), events()]",
+    "const a = await loaded(); await a.play(); await until(() => a.currentTime > 0.1); a.pause(); const at = a.currentTime; await wait(100); const stopped = a.currentTime === at && at > 0.05; await a.play(); await end(a); return [stopped, state(a), events()]",
   "pause before it is loaded":
     "const a = new Audio(url); const promise = a.play(); a.pause(); return [await name(promise), a.paused]",
   "seek when paused":
@@ -56,9 +57,9 @@ export const cases = Object.entries({
   "seek too far":
     "const a = await loaded(); a.currentTime = 9; await wait(100); return [state(a).slice(4)]",
   "play again":
-    "const a = await loaded(); await a.play(); await wait(700); log.length = 0; await a.play(); await wait(50); a.pause(); return events()",
+    "const a = await loaded(); await a.play(); await end(a); log.length = 0; await a.play(); await wait(50); a.pause(); return events()",
   "from the start as it plays":
-    "const a = await loaded(); await a.play(); await wait(150); log.length = 0; a.currentTime = 0; a.play(); await wait(60); const on = !a.paused; await wait(700); return [on, a.ended]",
+    "const a = await loaded(); await a.play(); await wait(150); log.length = 0; a.currentTime = 0; a.play(); await wait(60); const on = !a.paused; await end(a); return [on, a.ended]",
   "volume, mute and rate":
     "const a = await loaded(); a.volume = 0.5; a.volume = 0.5; await wait(20); const one = events(); a.muted = true; await wait(20); const two = events(); a.playbackRate = 2; await wait(20); return [one, two, events(), a.volume, a.muted, a.playbackRate]",
   "a wrong volume": "const a = new Audio(); try { a.volume = 2 } catch (error) { return [error.name, a.volume] }",
@@ -80,5 +81,5 @@ export const cases = Object.entries({
   "canPlayType":
     "const a = new Audio(); return ['audio/mpeg', 'audio/ogg', 'audio/ogg; codecs=vorbis', 'audio/ogg; codecs=\"vorbis\"', 'audio/wav', 'audio/mp4', 'audio/mp4; codecs=\"mp4a.40.2\"', 'audio/flac', 'audio/foo', ''].map((type) => a.canPlayType(type))",
   "in a graph":
-    "const context = new AudioContext(); const a = await loaded(); const node = context.createMediaElementSource(a); node.connect(context.destination); context.resume(); await a.play(); await wait(700); return [node.mediaElement === a, a.ended]",
+    "const context = new AudioContext(); const a = await loaded(); const node = context.createMediaElementSource(a); node.connect(context.destination); context.resume(); await a.play(); await end(a); return [node.mediaElement === a, a.ended]",
 });
