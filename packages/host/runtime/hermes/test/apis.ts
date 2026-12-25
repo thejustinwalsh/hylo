@@ -168,6 +168,8 @@ await test("an address of a game", () => {
 });
 await test("console.log", () => {
   console.log("CONSOLE %s has %d and %i%% of %f", "text", 4, 5.5, "1.5", "rest", 7);
+  console.log("CONSOLE 100%% alone");
+  console.log("CONSOLE 100%% beside", 1);
   console.info("CONSOLE", 1, true, null, undefined, "text");
 });
 

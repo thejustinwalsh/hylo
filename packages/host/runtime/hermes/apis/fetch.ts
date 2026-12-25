@@ -4,7 +4,7 @@ import { native } from "../native.ts";
 import { Blob, blobAt, bytesOf } from "./blob.ts";
 import { AbortSignal, DOMException, onAbort } from "./events.ts";
 import { FormData, packForm, readForm } from "./form-data.ts";
-import { isDisturbed, readAll, ReadableStream, streamFrom } from "./streams.ts";
+import { boxed, isDisturbed, readAll, ReadableStream, streamFrom } from "./streams.ts";
 import { URL, URLSearchParams } from "./url.ts";
 
 const token = /^[!#$%&'*+\-.^_`|~\dA-Za-z]+$/;
@@ -199,35 +199,35 @@ class Body {
   get bodyUsed(): boolean {
     return this.#used || (this.#stream !== null && isDisturbed(this.#stream));
   }
-  async #take(): Promise<Uint8Array<ArrayBuffer>> {
+  async #take(): Promise<{ bytes: Uint8Array<ArrayBuffer> }> {
     if (this.bodyUsed) throw new TypeError("The body was already read");
     if (this.#stream?.locked) throw new TypeError("The body's stream has a reader");
     const [bytes, stream] = [this.#bytes, this.#stream];
-    if (!bytes && !stream) return new Uint8Array(0);
+    if (!bytes && !stream) return boxed(new Uint8Array(0));
     this.#used = true;
     this.#bytes = null;
     if (!bytes) return readAll(stream!, mostBytes);
     void stream?.cancel();
-    return bytes;
+    return boxed(bytes);
   }
   async arrayBuffer(): Promise<ArrayBuffer> {
-    const bytes = await this.#take();
+    const { bytes } = await this.#take();
     return bytes.length === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
   }
   async bytes(): Promise<Uint8Array<ArrayBuffer>> {
-    return this.#take();
+    return (await this.#take()).bytes;
   }
   async blob(): Promise<Blob> {
-    return new Blob([await this.#take()], { type: this.headers.get("content-type") ?? "" });
+    return new Blob([(await this.#take()).bytes], { type: this.headers.get("content-type") ?? "" });
   }
   async text(): Promise<string> {
-    return new TextDecoder("utf-8").decode(await this.#take());
+    return new TextDecoder("utf-8").decode((await this.#take()).bytes);
   }
   async json(): Promise<unknown> {
     return JSON.parse(await this.text());
   }
   async formData(): Promise<FormData> {
-    return readForm(await this.#take(), this.headers.get("content-type"));
+    return readForm((await this.#take()).bytes, this.headers.get("content-type"));
   }
 }
 

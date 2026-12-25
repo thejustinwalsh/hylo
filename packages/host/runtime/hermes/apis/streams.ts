@@ -1428,7 +1428,9 @@ export function streamFrom(
   const source = newSource(
     plain(0),
     async () => {
-      const chunk = await next();
+      const given = next();
+      // Bytes that are there go past the promises, as in readAll.
+      const chunk = given instanceof Promise ? await given : given;
       if (chunk) enqueue(source, chunk);
       else closeSource(source);
     },
@@ -1438,38 +1440,61 @@ export function streamFrom(
   start(source, done());
   return streamOf(source);
 }
-/** All bytes of a stream, at most `limit` of them. */
-export async function readAll(
+/**
+ * All bytes of a stream, at most `limit` of them. They are in an object without a prototype:
+ * a promise looks for `then` in what it is resolved with, and a page can add one to
+ * Object.prototype.
+ */
+export function readAll(
   stream: ReadableStream,
   limit: number,
-): Promise<Uint8Array<ArrayBuffer>> {
+): Promise<{ bytes: Uint8Array<ArrayBuffer> }> {
   const reader = lockSource(sourceOf(stream));
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
-  for (;;) {
-    const chunk = await new Promise<unknown>((chunk, error) =>
-      readFrom(reader, { chunk, close: () => chunk(undefined), error }),
-    );
-    if (chunk === undefined && reader.source!.state === "closed") break;
-    let problem: Error | undefined;
-    if (!(chunk instanceof Uint8Array))
-      problem = new TypeError("A body's stream must give Uint8Arrays");
-    else if ((size += chunk.length) > limit)
-      problem = new RangeError(
-        `The body is larger than ${limit / 2 ** 20} MB, which is the most that Hylo holds in memory. Read it in parts from response.body.`,
-      );
-    if (problem) {
-      void quiet(cancelSource(reader.source!, problem));
-      throw problem;
-    }
-    chunks.push(chunk as Uint8Array<ArrayBuffer>);
-  }
-  if (chunks.length === 1) return chunks[0]!;
-  const whole = new Uint8Array(size);
-  let at = 0;
-  for (const chunk of chunks) {
-    whole.set(chunk, at);
-    at += chunk.length;
-  }
-  return whole;
+  return new Promise((resolve, reject) => {
+    let more = false;
+    let reading = false;
+    // A loop, because a stream with a full queue answers at once.
+    const next = () => {
+      more = true;
+      if (reading) return;
+      reading = true;
+      while (more) {
+        more = false;
+        readFrom(reader, { chunk, close, error: reject });
+      }
+      reading = false;
+    };
+    const chunk = (chunk: unknown) => {
+      let problem: Error | undefined;
+      if (!(chunk instanceof Uint8Array))
+        problem = new TypeError("A body's stream must give Uint8Arrays");
+      else if ((size += chunk.length) > limit)
+        problem = new RangeError(
+          `The body is larger than ${limit / 2 ** 20} MB, which is the most that Hylo holds in memory. Read it in parts from response.body.`,
+        );
+      if (problem) {
+        void quiet(cancelSource(reader.source!, problem));
+        return reject(problem);
+      }
+      chunks.push(chunk as Uint8Array<ArrayBuffer>);
+      next();
+    };
+    const close = () => {
+      let bytes = chunks[0]!;
+      if (chunks.length !== 1) {
+        bytes = new Uint8Array(size);
+        let at = 0;
+        for (const chunk of chunks) {
+          bytes.set(chunk, at);
+          at += chunk.length;
+        }
+      }
+      resolve(boxed(bytes));
+    };
+    next();
+  });
 }
+export const boxed = (bytes: Uint8Array<ArrayBuffer>): { bytes: Uint8Array<ArrayBuffer> } =>
+  Object.assign(Object.create(null), { bytes });

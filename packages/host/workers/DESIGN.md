@@ -90,7 +90,7 @@ A 16 MB buffer keeps its address over 10,000 trips, and memory does not grow.
 
 - `bun packages/host/workers/test/bench.ts <transfer | stress | property>` on Bun, and [hermes/test/build.sh](hermes/test/build.sh) for the same files on Hermes. The property tests send random values and move ports in random orders.
 - `node packages/bundler/verify-workers.ts` starts a worker in 21 ways, and runs DRACOLoader and KTX2Loader. It compares every line with Chrome. `hermes` is one of its targets.
-- `bun packages/host/workers/test/wpt.ts` runs the [Web Platform Tests](https://github.com/web-platform-tests/wpt) in [wpt.txt](test/wpt.txt) beside Chrome. `HYLO_RUNNER` is another program, such as the one for Hermes.
+- `bun packages/host/workers/test/wpt.ts` runs the [Web Platform Tests](https://github.com/web-platform-tests/wpt) in [wpt.txt](test/wpt.txt) beside Chrome. `HYLO_RUNNER` is another program. Hermes' needs a script that puts the three arguments in `WPT`, as a JSON list.
 
 | Web Platform Tests that pass                       | Chrome | Bun   | Hermes |
 | -------------------------------------------------- | ------ | ----- | ------ |
@@ -98,6 +98,8 @@ A 16 MB buffer keeps its address over 10,000 trips, and memory does not grow.
 | Ports and channels (98 on Bun, 104 on Hermes)      | 81     | 87    | 88     |
 | Workers (554)                                      | 513    | 442   | 415    |
 | Which interfaces exist in a worker (271)           | 247    | 185   | 176    |
+
+In all, Hermes passed 1,161 of 1,510 in the latest run, and 1,143 in the one of this table.
 
 What fails, on both: canvas objects and streams in a message, the `cause` of errors, `SharedWorker`, `setTimeout` with a string, and interfaces that Hylo does not have, such as IndexedDB and XMLHttpRequest. On Hermes also: resizable buffers, `performance.mark`, and tests that need the source text of a function, which Hermes does not keep.
 
