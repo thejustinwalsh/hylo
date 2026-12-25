@@ -3,7 +3,7 @@
 import { DomElement, DomNode, type DomDocument } from "../../../blitz-dom/dom.ts";
 import { openPage as open, type PageOptions } from "../../../blitz-dom/page.ts";
 import { on, phone, safeArea } from "./app.ts";
-import { errors, nativeWindow } from "./host.ts";
+import { nativeWindow } from "./host.ts";
 import { openKeyboard } from "./keyboard.ts";
 import { readable } from "./document-files.ts";
 import type { Display } from "./manifest.ts";
@@ -17,8 +17,6 @@ export interface PhonePageOptions extends PageOptions {
   display?: Display;
   /** Keep the page clear of the display's cutouts, also when it has viewport-fit=cover. */
   safeArea?: boolean;
-  /** Go on after an error, as a browser does. A test ends at the first one. */
-  goesOn?: boolean;
 }
 
 const styleId = "hylo-safe-area";
@@ -76,16 +74,12 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
   phone.hylo_phone_open(openingColor(options));
   const style = `<style id="${styleId}"></style>`;
   const text = useVariables(html);
-  errors.ignored = !!options.goesOn;
-  const { error } = console;
   const page = open({
     ...options,
     html: /<head\b[^>]*>/i.test(text)
       ? text.replace(/<head\b[^>]*>/i, (head) => head + style)
       : style + text,
   });
-  // blitz-dom/page.ts ends its loop at an error that something logs.
-  if (options.goesOn) console.error = error;
   rewriteScripts();
   const { document, window } = globalThis as unknown as {
     document: DomDocument;

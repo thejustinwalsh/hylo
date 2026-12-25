@@ -38,6 +38,7 @@ const {
 provideWgpuInternals({ Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor });
 
 const { run, splash } = openPage({
+  stopOnError: true,
   title: "Match-3D",
   html,
   display,

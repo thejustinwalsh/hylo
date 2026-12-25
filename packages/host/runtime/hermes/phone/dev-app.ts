@@ -103,17 +103,20 @@ async function open(page: DevPage): Promise<void> {
     const { message: reason, frame = "" } = message.err;
     showError(reason.includes(frame) ? reason : `${reason}\n${frame}`);
   };
-  try {
-    for (const script of page.scripts) {
-      const url = new URL(script, page.base);
+  let loaded = true;
+  for (const script of page.scripts) {
+    const url = new URL(script, page.base);
+    try {
       await load(url.href.slice(url.origin.length));
+    } catch (error) {
+      // As in browsers, the next one runs.
+      loaded = false;
+      console.error(error);
+      failed(error);
+      send({ type: "failed", message: String(error) });
     }
-    send({ type: "loaded" });
-  } catch (error) {
-    console.error(error);
-    failed(error);
-    send({ type: "failed", message: String(error) });
   }
+  if (loaded) send({ type: "loaded" });
   await run();
 }
 

@@ -23,8 +23,9 @@ export function onReport(take: (error: unknown) => void): void {
 export function reportUncaught(error: unknown): void {
   if (taker) return taker(error);
   const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-  if (passes(new ErrorEvent("error", { error, message, cancelable: true }) as never))
-    console.error("Uncaught", error);
+  const passed = passes(new ErrorEvent("error", { error, message, cancelable: true }) as never);
+  // A page prints it itself. See `report` in blitz-dom/page.ts.
+  if (passed && !("document" in globalThis)) console.error("Uncaught", error);
 }
 /** The same for a promise that nothing handles. True if the program did not take it. */
 export function reportRejection(reason: unknown): boolean {

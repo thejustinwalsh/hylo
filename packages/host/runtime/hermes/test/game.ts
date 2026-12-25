@@ -76,6 +76,7 @@ let reading: Promise<void> | undefined;
 
 if (page.gameSetup.cold) makeShadersCold();
 const { run, splash } = openPage({
+  stopOnError: true,
   // The other runs have no window for it, and count their frames.
   ...(live === "window" && { precache: page.gameSetup.precache, splash: page.gameSetup.splash }),
   title: "Match-3D",

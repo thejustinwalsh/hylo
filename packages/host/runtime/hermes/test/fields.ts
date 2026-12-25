@@ -11,6 +11,7 @@ import {
 const page = globalThis as unknown as Record<string, any>;
 provideWgpuInternals({ Arena, packComputePipelineDescriptor, packRenderPipelineDescriptor });
 const { run } = openPage({
+  stopOnError: true,
   title: "Fields",
   html: `<!DOCTYPE html><html><head>
 <meta name="viewport" content="width=device-width, initial-scale=1">

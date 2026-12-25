@@ -80,9 +80,7 @@ await runApp({
   safeArea: ${!!options.safeArea},
   ${splash === null ? "" : `splash: ${JSON.stringify(splash)},`}
   ${workers.length ? "worker: moduleOf," : ""}
-  async scripts() {
-    ${scripts.map((script) => `await import(${specifier(script)});`).join("\n    ")}
-  },
+  scripts: [${scripts.map((script) => `() => import(${specifier(script)})`).join(", ")}],
 });
 `,
   );
