@@ -1,6 +1,8 @@
 // play-touch.ts <seconds>: plays match-3d in the running play app with the
 // system's touches (adb shell input). It reads the board and finds the best place
-// for each column. It fails when no match happened.
+// for each column. It fails when no match happened. In the simulator, with
+// HYLO_TOUCHES and HYLO_OUTPUT from ios-touch.sh, the touches are those of a UI test.
+import { appendFileSync, readFileSync } from "node:fs";
 const seconds = Number(process.argv[2] ?? 25);
 const adb =
   (process.env.ANDROID_HOME ?? process.env.HOME + "/Library/Android/sdk") + "/platform-tools/adb";
@@ -21,17 +23,35 @@ interface State {
   lines: number;
   over: boolean;
 }
+const { HYLO_TOUCHES: touchFile, HYLO_OUTPUT: outputFile } = process.env;
 const read = (): State | undefined => {
-  const line = shell("run-as dev.hylo.hermes.test tail -n 12 files/output.txt")
+  const output = outputFile
+    ? readFileSync(outputFile, "utf8").slice(-20000)
+    : shell("run-as dev.hylo.hermes.test tail -n 12 files/output.txt");
+  const line = output
     .split("\n")
     .filter((text) => text.startsWith("STATE ") && text.trimEnd().endsWith("}"))
     .at(-1);
   return line ? JSON.parse(line.slice(6)) : undefined;
 };
-const [, screenHeight] = /(\d+)x(\d+)\s*$/.exec(shell("wm size"))!.slice(1).map(Number) as [
-  number,
-  number,
-];
+const [, screenHeight] = touchFile
+  ? [0, 0]
+  : (/(\d+)x(\d+)\s*$/.exec(shell("wm size"))!.slice(1).map(Number) as [number, number]);
+/** Does the lines of a UI test, or shell commands with a pause between them. */
+let sent = 0;
+const perform = async (steps: string[]) => {
+  if (!touchFile) return void (await perform(steps));
+  appendFileSync(touchFile, steps.map((step) => step + "\n").join(""));
+  sent += steps.length;
+  const done = () => {
+    try {
+      return Number(readFileSync(touchFile + ".done", "utf8"));
+    } catch {
+      return 0;
+    }
+  };
+  for (const start = Date.now(); done() < sent && Date.now() - start < 10000; ) await Bun.sleep(20);
+};
 
 /** How many gems go away, with what falls after. */
 function clears(grid: Grid, rows: number, cols: number): number {
@@ -111,10 +131,11 @@ while (Date.now() < end) {
   const top = screenHeight - page[1] * page[2];
   const tap = ([x, y]: [number, number]) => {
     touches++;
+    if (touchFile) return `tap ${x / page[0]} ${y / page[1]}`;
     return `input tap ${Math.round(x * page[2])} ${Math.round(top + y * page[2])}`;
   };
   if (state.start) {
-    shell(tap(state.start));
+    await perform([tap(state.start)]);
     await Bun.sleep(700);
   } else if (state.falling && state.grid && state.left) {
     const { x, turns } = best(state);
@@ -124,7 +145,7 @@ while (Date.now() < end) {
       ...Array.from({ length: Math.abs(x - state.falling.x) }, () => tap(side)),
       tap(state.drop),
     ];
-    shell(steps.join("; sleep 0.08; "));
+    await perform(steps);
     await Bun.sleep(900);
   }
 }

@@ -192,9 +192,15 @@ SDL_WindowFlags hylo_phone_window_flags(SDL_Window *target) {
   return SDL_GetWindowFlags(target) | (paused || !current ? SDL_WINDOW_MINIMIZED : 0);
 }
 bool hylo_phone_window_size(SDL_Window *target, int *width, int *height) {
+#ifdef HYLO_TEST_WINDOW // Tests draw off screen at the size of the desktop's run.
+  return (void)target, *width = 1280, *height = 800, true;
+#endif
   return hylo_phone_size(target, view, width, height, false);
 }
 bool hylo_phone_window_pixels(SDL_Window *target, int *width, int *height) {
+#ifdef HYLO_TEST_WINDOW
+  return (void)target, *width = 2560, *height = 1600, true;
+#endif
   return hylo_phone_size(target, view, width, height, true);
 }
 
