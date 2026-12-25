@@ -55,7 +55,6 @@ check("an abort during a fetch", (await aborted) === "AbortError");
 // What is not in Hylo on Hermes.
 const refusals: [string, () => unknown][] = [
   ["fetch of another scheme", () => fetch("ftp://example.com/")],
-  ["new WebSocket", () => new WebSocket("ws://example.com/")],
   ["new Worker", () => new Worker("a.js")],
   ["fetch outside the app", () => fetch("file:///etc/hosts")],
   ["fetch outside the app with escapes", () => fetch(files + "/..%2f..%2fbundle.ts")],

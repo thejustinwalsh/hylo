@@ -85,7 +85,13 @@ async function open(page: DevPage): Promise<void> {
     parent: globalThis,
     top: globalThis,
     frames: globalThis,
-    WebSocket: DevSocket,
+    // The dev server is on this Mac, and the app has only its own connection to it.
+    WebSocket: new Proxy(WebSocket, {
+      construct: (type, [url, protocols]: [string | URL, string[]?]) =>
+        new URL(url, page.base).host === new URL(page.base).host
+          ? new DevSocket(url, protocols)
+          : new type(url, protocols),
+    }),
   });
   Object.assign(globalThis.window, builtins);
   installWorkers({ href: page.base, base: page.base, module: workerOf(page.base) });

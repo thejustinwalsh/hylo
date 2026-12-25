@@ -8,8 +8,8 @@ import { URL } from "./url.ts";
 
 const { net } = native;
 
-/** Who waits for something new of a request. */
-const waiting = new Map<number, () => void>();
+/** Who waits for something new of a request or a WebSocket. */
+export const waiting = new Map<number, () => void>();
 
 // What arrives gets a few milliseconds, and then a timer or a frame has its turn. A frame waits
 // for the display, so with one part of a file for each a download would be slow.

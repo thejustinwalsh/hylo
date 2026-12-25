@@ -878,7 +878,7 @@ function makeApk(build: Packing): string {
   zip("-0", "base.apk", "lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libSDL3.so");
   if (build.network)
     notes.push(
-      "with Android's INTERNET permission, for fetch from https addresses. --no-network " +
+      "with Android's INTERNET permission, for fetch and WebSocket. --no-network " +
         "(network: false) leaves it out",
     );
   const { keystore } = app.android ?? {};

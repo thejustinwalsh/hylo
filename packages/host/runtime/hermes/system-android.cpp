@@ -4,6 +4,7 @@
 
 JavaVM *hyloVm;
 void hyloNetLoad(JNIEnv *env);
+void hyloStreamLoad(JNIEnv *env);
 void hyloIntlLoad(JNIEnv *env);
 
 extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *machine, void *) {
@@ -11,6 +12,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *machine, void *) {
   JNIEnv *env = nullptr;
   if (machine->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK) {
     hyloNetLoad(env);
+    hyloStreamLoad(env);
     hyloIntlLoad(env);
   }
   return JNI_VERSION_1_6;
