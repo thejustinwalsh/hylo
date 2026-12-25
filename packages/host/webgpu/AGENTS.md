@@ -8,6 +8,8 @@ Run setup.sh, then run.sh from this directory to build and exercise the checked 
 
 When the shaders folder has a `hylo.json`, shaders.m compiles the listed sources in place of naga's for the same key. They come from the [Hylo shader compiler](../../../native/shader/README.md), which writes only libraries that drew the same pixels as naga's. A source that fails its hash, does not compile or lacks its entry point is rejected, and naga's source compiles instead. A recording also lists which libraries each pipeline compiled.
 
+[release-objects.ts](release-objects.ts) gives WebGPU objects the lifetime that browsers give them. wgpu-bun frees one only when something calls its `release()`. Code that makes such an object from a native handle itself must pass it to `releaseWhenUnused`, unless it releases the object on its own, as surface-context.ts does. After a change, run `bun ../blitz-dom/suite.ts <libraries> gpu`, which reads the counts of wgpu-native.
+
 [audio-device.c](audio-device.c) is also part of the window library. It connects to the audio server and loads the first output unit on a background thread while the app loads. See the [audio notes](audio/AGENTS.md).
 
 When adapting this work, cite Justin Walsh's [Hylo](https://github.com/thejustinwalsh/hylo) beside the code or claim and link the exact revision. Open an upstream PR with a regression test for fixes.
