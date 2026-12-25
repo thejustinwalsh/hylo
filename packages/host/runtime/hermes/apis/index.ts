@@ -11,7 +11,7 @@ import { fetch, Headers, Request, Response } from "./fetch.ts";
 import { createImageBitmap, Image, ImageBitmap } from "./images.ts";
 import { missing } from "./missing.ts";
 import { toLocaleString } from "./numbers.ts";
-import { reportUncaught } from "./report.ts";
+import { reportRejection, reportUncaught } from "./report.ts";
 import * as timers from "./timers.ts";
 import { URL, URLSearchParams } from "./url.ts";
 import { makeWasm } from "./wasm.ts";
@@ -111,8 +111,7 @@ interface RejectionTracker {
 (own.HermesInternal as RejectionTracker).enablePromiseRejectionTracker({
   allRejections: true,
   onUnhandled(_, reason) {
-    console.error("Uncaught (in promise)", reason);
-    setExitCode(1);
+    if (reportRejection(reason)) setExitCode(1);
   },
   onHandled() {},
 });

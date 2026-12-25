@@ -3,7 +3,7 @@ import { getEventAttributeValue, setEventAttributeValue } from "event-target-shi
 import { ErrorEvent, EventTarget, globalTarget } from "../../runtime/hermes/apis/events.ts";
 import { send, transferOf } from "./clone.ts";
 import { deliverTo, MessageChannel, MessagePort, structuredClone } from "./ports.ts";
-import { onReport } from "./report.ts";
+import { onReport } from "../../runtime/hermes/apis/report.ts";
 import { endThread, forget, threads } from "./threads.ts";
 
 class NativeWorkerClass extends (EventTarget as unknown as typeof globalThis.EventTarget) {

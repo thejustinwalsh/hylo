@@ -7,12 +7,24 @@ import { phone, run } from "./app.ts";
 import { preparePipelines } from "./pipeline-recorder.ts";
 import { drainTouches } from "./touch.ts";
 
+/** page.ts sets it for an app that goes on after an error, as a page in a browser does. */
+export const errors = { ignored: false };
 /** The window of the last host, for page.ts. */
 export let nativeWindow: NativeWindow | undefined;
 
 export const createHost: typeof create = (options) => {
   const host = create(options);
   nativeWindow = host.window;
+  if (errors.ignored) {
+    // The first listener for errors is blitz-dom/page.ts's own, which ends the page's loop.
+    const { window } = host.platform;
+    const listen = window.addEventListener;
+    let first = true;
+    window.addEventListener = (type, listener, options) => {
+      if (type === "error" && first) first = false;
+      else listen(type, listener, options);
+    };
+  }
   const { gpu } = host;
   const requestAdapter = gpu.requestAdapter.bind(gpu);
   gpu.requestAdapter = async (wanted) => {

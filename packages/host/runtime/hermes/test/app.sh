@@ -92,7 +92,7 @@ if [ -n "${HYLO_WORKERS:-}" ]; then
     worker=$(basename "$file" .ts)
     printf 'import "%s/ready.ts";\nimport "%s";\n' "$threads" "$file" >"$own/$worker-entry.ts"
     HYLO_FOR=hermes "$bun" "$here/bundle.ts" "$own/$worker-entry.ts" "$own/$worker.part" "wgpu-bun=$wgpu" \
-      "/platform.ts=$threads/platform.ts" "/report.ts=$threads/report.ts" ${HYLO_BUNDLE:-}
+      "/platform.ts=$threads/platform.ts" ${HYLO_BUNDLE:-}
     # The bundle is an async function. Messages start when it is done.
     sed '$ s/^})();$/})().then(() => hyloWorkerReady(), hyloWorkerReady);/' "$own/$worker.part" >"$own/$worker.js"
     if [ -n "${HYLO_WORKERS_BYTECODE:-}" ]; then
