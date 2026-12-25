@@ -36,6 +36,7 @@ import {
 } from "./recordings.ts";
 import { saveFonts } from "./fonts.ts";
 import { precacheScenes } from "./scene-precache.ts";
+import { editMap, type Edit } from "./source-maps.ts";
 import { readSplash } from "./splash.ts";
 import { appIcon, appId, appVersion, NO_ICON } from "./app-info.ts";
 import { makeMacApp, type AppOptions } from "./mac-app.ts";
@@ -257,19 +258,21 @@ export interface PageOptions {
   readonly scenes: boolean;
   /** Keep the names in the page's code. */
   readonly debug: boolean;
+  /** Write a source map beside each script. The app does not get it. */
+  readonly maps: boolean;
   /** Takes the optimizer's record of its changes to one file. */
   onDecisions(file: string, decisions: readonly DecisionRecord[]): void;
   /** Takes the path of each file that the page is made from. */
   source(path: string): void;
   /** Changes one bundled script so that Bun can drop unused parts of its runtime. */
-  script(name: string, code: string): string;
+  script(name: string, code: string, edited?: (edits: readonly Edit[]) => void): string;
 }
 
 /** Bundle the page with the game's own Vite and config, without changing its files. */
 const vitePage: PageBundler = async (
   root,
   dist,
-  { optimize, scenes, debug, onDecisions, source, script },
+  { optimize, scenes, debug, maps, onDecisions, source, script },
 ) => {
   const vite = await loadVite(root);
   // Some configs read the working directory.
@@ -285,7 +288,7 @@ const vitePage: PageBundler = async (
       build: {
         outDir: dist,
         emptyOutDir: true,
-        sourcemap: false,
+        sourcemap: maps && "hidden",
         modulePreload: false,
         ...(debug && { minify: false }),
       },
@@ -344,11 +347,20 @@ const vitePage: PageBundler = async (
           generateBundle(
             this: { getModuleIds(): Iterable<string> },
             _: unknown,
-            bundle: Record<string, { type: string; code: string }>,
+            bundle: Record<string, { type: string; code: string; source?: string | Uint8Array }>,
           ) {
             for (const id of this.getModuleIds()) source(id.replace(/[?#].*$/, ""));
             for (const [name, chunk] of Object.entries(bundle))
-              if (chunk.type === "chunk") chunk.code = script(name, chunk.code);
+              if (chunk.type === "chunk") {
+                const { code } = chunk;
+                chunk.code = script(name, code, (edits) => {
+                  const map = bundle[name + ".map"];
+                  if (map?.source)
+                    map.source = JSON.stringify(
+                      editMap(JSON.parse(String(map.source)) as object, code, edits),
+                    );
+                });
+              }
           },
         },
       ],
@@ -367,6 +379,7 @@ export async function buildPage(
   scenes = true,
   bundle = vitePage,
   debug = false,
+  maps = false,
 ): Promise<
   Pick<BuildResult, "dynamic" | "gaps" | "optimizations" | "fonts" | "workers"> & {
     /** The page's own scripts, which go into the executable. */
@@ -381,16 +394,18 @@ export async function buildPage(
     optimize,
     scenes,
     debug,
+    maps,
     onDecisions(_, decisions) {
       for (const { status, optimization } of decisions)
         if (status === "applied")
           optimizations[optimization] = (optimizations[optimization] ?? 0) + 1;
     },
     source: (path) => void sources.add(resolve(path)),
-    script(file, code) {
+    script(file, code, edited) {
       scripts.add(file);
       const result = resolveWindowAccess(code);
       for (const access of result.dynamic) dynamic.push({ file, ...access });
+      if (result.edits.length) edited?.(result.edits);
       return result.code;
     },
   });
@@ -522,6 +537,7 @@ async function buildForPhone(
       options.precacheScenes ?? true,
       bundle,
       !!options.debug,
+      true,
     );
     const made = join(stage, "app");
     const result = buildPhone({

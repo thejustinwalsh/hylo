@@ -111,7 +111,12 @@ const { outputs } = await Bun.build({
   ],
 });
 const code = await outputs[0]!.text();
-if (process.env.HYLO_MAP) await Bun.write(output + ".map", await outputs[0]!.sourcemap!.text());
+if (process.env.HYLO_MAP) {
+  const map = JSON.parse(await outputs[0]!.sourcemap!.text());
+  // The code starts on the second line of the script.
+  if (!forBun) map.mappings = ";" + map.mappings;
+  await Bun.write(output + ".map", JSON.stringify(map));
+}
 if (forBun) await Bun.write(output, code);
 else {
   const module = /^(import|export)\b.*/m.exec(code);
