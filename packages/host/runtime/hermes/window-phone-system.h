@@ -9,6 +9,8 @@
  *  hidden, and with it the status bar does not cover the page.
  *  `color` is 0xRRGGBB, for what is around the page. */
 void hylo_phone_fit(bool cover, uint32_t color, bool bars);
+/** Fill the screen with 0xRRGGBB until SDL's window opens, which is with the first picture. */
+void hylo_phone_open(uint32_t color);
 /** Put the view of a new surface at the page's place. */
 void hylo_phone_place(SDL_Window *window, void *view);
 bool hylo_phone_size(SDL_Window *window, void *view, int *width, int *height, bool pixels);

@@ -77,3 +77,34 @@ it("gives a pipeline for the window the format of this window", () => {
   expect(formats(recorded("bgra8unorm"), "bgra8unorm")).toEqual(["bgra8unorm"]);
   expect(formats(recorded("rgba16float"), "rgba8unorm")).toEqual(["rgba16float"]);
 });
+
+it("waits only for the pipelines of the first picture", async () => {
+  const { made, device } = fakeDevice();
+  const [now, later] = [recorded("rgba8unorm"), recorded("rgba16float")];
+  for (const key in later.pipelines) Object.assign(later.pipelines[key]!, { later: true });
+  const recording = { ...now, pipelines: { ...now.pipelines, ...later.pipelines } };
+  const asked: [number, boolean][] = [];
+  let nextFrame = () => {};
+  await handOut(
+    device,
+    recording,
+    async (maker, each, isLater) => {
+      asked.push([Object.keys(each.pipelines).length, isLater]);
+      const format = isLater ? "rgba16float" : "rgba8unorm";
+      await maker.createRenderPipelineAsync(describe(maker, format));
+    },
+    () => new Promise<void>((next) => (nextFrame = next)),
+  );
+  expect(asked).toEqual([[1, false]]);
+  // The page is faster than the frame that would make it.
+  device.createRenderPipeline(describe(device, "rgba16float"));
+  expect(made).toEqual(["async", "page"]);
+  nextFrame();
+  await new Promise((done) => setTimeout(done));
+  expect(asked).toEqual([
+    [1, false],
+    [1, true],
+  ]);
+  device.createRenderPipeline(describe(device, "rgba16float"));
+  expect(made).toEqual(["async", "page", "async"]);
+});

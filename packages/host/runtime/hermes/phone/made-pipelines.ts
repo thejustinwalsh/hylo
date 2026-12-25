@@ -1,5 +1,10 @@
 // Pipelines that a device made before the page asks for them.
-import { toJson, type Json, type Recording } from "../../../../bundler/src/recordings.ts";
+import {
+  toJson,
+  type Json,
+  type PipelineRecord,
+  type Recording,
+} from "../../../../bundler/src/recordings.ts";
 
 type Fields = Record<string, any>;
 const stages = ["vertex", "fragment", "compute"] as const;
@@ -25,14 +30,29 @@ export function forWindow(recording: Recording, format: string): Recording {
   return { ...recording, pipelines };
 }
 
+/** A mark on what the recorded page first used after its first picture. */
+type Marked = PipelineRecord & { readonly later?: boolean };
+
+/** The recording in two parts: what the page's first picture needs, and the rest. */
+export function split(recording: Recording): [first: Recording, later: Recording] {
+  const entries = Object.entries(recording.pipelines);
+  const part = (later: boolean): Recording => ({
+    ...recording,
+    pipelines: Object.fromEntries(entries.filter(([, each]) => !!(each as Marked).later === later)),
+  });
+  return [part(false), part(true)];
+}
+
 /**
  * Makes the recorded pipelines on the page's device with `precache`. The device then gives
  * each of them to the page in place of a new one with the same descriptor.
+ * It waits only for those of the first picture. The others follow, one in each frame of the running page.
  */
 export async function handOut(
   device: GPUDevice,
   recording: Recording,
-  precache: (device: GPUDevice, recording: Recording) => Promise<unknown>,
+  precache: (device: GPUDevice, recording: Recording, later: boolean) => Promise<unknown>,
+  nextFrame = () => new Promise<unknown>((next) => setImmediate(next)),
 ): Promise<void> {
   const made = new Map<string, GPURenderPipeline | GPUComputePipeline>();
   const codes = new Map<string, number>();
@@ -79,12 +99,16 @@ export async function handOut(
     return JSON.stringify([bindings, toJson(rest)]);
   };
 
-  const wrapped: (() => void)[] = [];
+  // What `precache` gets in place of the device. The page never sees these functions.
+  const maker: Record<string, unknown> = {
+    createShaderModule: own.createShaderModule,
+    createBindGroupLayout: own.createBindGroupLayout,
+    createPipelineLayout: own.createPipelineLayout,
+  };
   for (const kind of ["Render", "Compute"]) {
     const create = original(`create${kind}Pipeline`);
     const createAsync = original(`create${kind}PipelineAsync`);
-    // For the recorded ones, while precache runs.
-    own[`create${kind}PipelineAsync`] = async (descriptor) => {
+    maker[`create${kind}PipelineAsync`] = async (descriptor: Fields) => {
       const key = keyOf(descriptor);
       const pipeline = await createAsync(descriptor);
       if (key) made.set(key, pipeline);
@@ -100,13 +124,19 @@ export async function handOut(
       pipeline.label = descriptor.label ?? "";
       return pipeline;
     };
-    wrapped.push(() => {
-      own[`create${kind}Pipeline`] = (descriptor) => take(descriptor) ?? create(descriptor);
-      own[`create${kind}PipelineAsync`] = async (descriptor) =>
-        take(descriptor) ?? createAsync(descriptor);
-    });
+    own[`create${kind}Pipeline`] = (descriptor) => take(descriptor) ?? create(descriptor);
+    own[`create${kind}PipelineAsync`] = async (descriptor) =>
+      take(descriptor) ?? createAsync(descriptor);
   }
+  const [first, later] = split(recording);
   // One that fails is not an error of the page, which then makes it as usual.
-  await precache(device, recording);
-  for (const wrap of wrapped) wrap();
+  await precache(maker as unknown as GPUDevice, first, false);
+  // Waiting for each one before the next leaves more to do when the player starts early.
+  void (async () => {
+    for (const [key, record] of Object.entries(later.pipelines)) {
+      await nextFrame();
+      const recorded = { ...later, pipelines: { [key]: record } };
+      void precache(maker as unknown as GPUDevice, recorded, true).catch(() => {});
+    }
+  })();
 }

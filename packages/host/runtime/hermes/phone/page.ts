@@ -24,10 +24,22 @@ const inset = /env\(\s*(safe-area-inset-(?:top|right|bottom|left))\s*(?=[,)])/gi
 const useVariables = (css: string) =>
   css.includes("safe-area-inset") ? css.replace(inset, "var(--hylo-$1") : css;
 
-function themeColor(html: string): number {
-  const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(meta(html, "theme-color").trim())?.[1];
-  if (!hex) return 0;
+/** #rgb or #rrggbb */
+function hexColor(color: string): number {
+  const hex = color.slice(1);
   return parseInt(hex.length === 3 ? hex.replace(/./g, "$&$&") : hex, 16);
+}
+function themeColor(html: string): number {
+  const color = meta(html, "theme-color").trim();
+  return /^#([\da-f]{3}|[\da-f]{6})$/i.test(color) ? hexColor(color) : 0;
+}
+
+/** The color of the splash page, for the time before its first picture. */
+function openingColor({ splash, html }: PhonePageOptions): number {
+  const named = themeColor(splash ?? "") || themeColor(html);
+  if (named) return named;
+  const css = /background(?:-color)?\s*:\s*(#[\da-f]{6}|#[\da-f]{3})\b/i.exec(splash ?? html);
+  return css ? hexColor(css[1]!) : 0;
 }
 
 /** CSS that a script writes gets the same variables. */
@@ -54,6 +66,7 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
   const { html, display = "fullscreen", safeArea: clear = false } = options;
   const cover = !clear && covers(html);
   phone.hylo_phone_fit(cover, themeColor(html), display !== "fullscreen");
+  phone.hylo_phone_open(openingColor(options));
   const style = `<style id="${styleId}"></style>`;
   const text = useVariables(html);
   const page = open({

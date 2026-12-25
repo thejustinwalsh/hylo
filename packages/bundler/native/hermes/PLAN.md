@@ -830,7 +830,24 @@ About seven of the missed ticks are START.
 
 Before this, Android had 52 frames in a second. `gpu-queue.c` followed only the first device of the app. Since the splash page has a device, that was the wrong one, so each of the game's 200 writes in a frame went to wgpu by itself. The game's function took 11.4 ms in the emulator and 7.2 ms in the simulator. Now the file follows every device, and a measuring build prints `QUEUE` with the number of calls that were not combined: one in a run.
 
-With the splash page the app's largest memory use in the emulator is 410 MB, against 184 MB without it. That is still open.
+**What the splash page costs.** (**measured** with match-3d and 54 recorded pipelines, shaders cold, load average 3 to 6)
+
+- **Memory: 198 MB on Android, against 180 without it.** It was 412. Android's allocator named the owner of the difference: 54 buffers of 4.7 MB in the emulator's own Vulkan driver, which keeps one for every thread that ever called it. `window.c` starts a thread for each pipeline. On phones [window-phone.c](../../../host/runtime/hermes/window-phone.c) now gives these jobs to a few threads that stay. The splash page's own device was freed all along. A phone's driver may never have had this cost.
+- **Time to the game's first picture, on the emulator, in ms:** the pipelines 3,360, on the two threads that its two cores allow; the page's script 330; the first frames 260, of which 105 load textures; the splash page's end 170. On the iOS Simulator the pipelines take 1,900 to 2,000, the script 370, the first frames 210 and the end 150.
+- **Half of the pipelines can wait.** The game takes 26 of them for its first picture, 6 to 8 more at START, and about 20 not at all in 10 s of play. If an entry of a recording has `later: true`, the splash page does not wait for it, and the page's device makes it afterwards, one started in each frame ([made-pipelines.ts](../../../host/runtime/hermes/phone/made-pipelines.ts)). With the last 28 marked by hand:
+
+|                                         | All before | 28 later             |
+| --------------------------------------- | ---------- | -------------------- |
+| Game visible, Android, median           | 3.7 s      | 3.0 s                |
+| Game visible, iOS, median of 12         | 3.5 s      | 2.4 s                |
+| The best of the same                    | 2.7 s      | 2.2 s                |
+| START 0.5 s after the picture, Android  | 106 ms     | 105 ms               |
+| The same on iOS                         | 95 to 101  | 250 to 640           |
+| The game's own warm-up after 1.5 s, iOS | 124 to 136 | 116 to 118, once 305 |
+
+- **Still to do in the recorder:** nothing writes that mark yet, so today every pipeline is made first. A recording has the pipelines in the order of their first use, but not where the first picture ends. The recorder should mark what is first made after the player's first input. Its files are shared with the desktop, where the same mark would shorten the splash page too.
+- On iOS the first ones stay on the splash page's device. On the page's device they were not faster: medians of 3.1 and 3.7 s in 16 rounds each.
+- **The first start after an installation on iOS** showed black for 1.6 s. Metal starts (0.7 to 1.7 s) and compiles Blitz's own shaders (1 s), and iOS has removed its launch screen by then. A plain window in the splash page's color fills that time now. Later starts need 0.15 s. The launch screen itself is white or black, whichever the system uses. The bundler should give it the same color, with `UILaunchScreen` and a color in the asset catalog.
 
 **iOS.** All of this runs in the simulator of an iPhone 17 with iOS 27.2 (**measured**):
 

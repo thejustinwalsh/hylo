@@ -13,6 +13,9 @@ static jmethodID method(JNIEnv *env, jobject activity, const char *name, const c
   return found;
 }
 
+// Android shows its own start window until the app draws.
+void hylo_phone_open(uint32_t color) { (void)color; }
+
 void hylo_phone_fit(bool cover, uint32_t color, bool bars) {
   JNIEnv *env = SDL_GetAndroidJNIEnv();
   (*env)->PushLocalFrame(env, 8);

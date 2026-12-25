@@ -1,10 +1,11 @@
-// blitz-dom/pipeline-recorder.ts for a phone. The splash page has a device of its own. Metal
-// keeps what one device compiled for the next, but a Vulkan driver need not. So on Android
-// the recorded pipelines are made on the page's own device, when the page asks for it, and
-// the page gets them when it creates the same ones. The splash page still shows the progress.
+// blitz-dom/pipeline-recorder.ts for a phone. The splash page waits only for the recorded
+// pipelines of the page's first picture. It has a device of its own: Metal keeps what one device
+// compiled for the next, but a Vulkan driver need not. So on Android these are made on the page's
+// device, when the page asks for it, and the page gets them when it creates the same ones. The
+// others are made there on both systems, while the page runs.
 import type { Recording } from "../../../../bundler/src/recordings.ts";
 import { precachePipelines as precache } from "../../../blitz-dom/pipeline-recorder.ts";
-import { forWindow, handOut } from "./made-pipelines.ts";
+import { forWindow, handOut, split } from "./made-pipelines.ts";
 
 export * from "../../../blitz-dom/pipeline-recorder.ts";
 
@@ -15,9 +16,19 @@ export async function precachePipelines(
   recording: Recording,
   onDone: () => void,
 ): Promise<string[]> {
-  if (process.platform !== "android") return precache(device, recording, onDone);
-  waiting = { recording, onDone };
-  return [];
+  const [first, later] = split(recording);
+  const total = Object.keys(recording.pipelines).length;
+  const needed = Object.keys(first.pipelines).length;
+  let done = 0;
+  let shown = 0;
+  // The splash page counts all of them, so the first ones fill its bar.
+  const progress = () => {
+    done++;
+    while (shown < (total * done) / needed) (shown++, onDone());
+  };
+  const android = process.platform === "android";
+  waiting = { recording: android ? recording : later, onDone: progress };
+  return android ? [] : precache(device, first, progress);
 }
 
 /** Makes what the splash page left. The host calls it with the page's new device. */
@@ -25,5 +36,8 @@ export async function preparePipelines(device: GPUDevice, format: string): Promi
   if (!waiting) return;
   const { recording, onDone } = waiting;
   waiting = undefined;
-  await handOut(device, forWindow(recording, format), (own, each) => precache(own, each, onDone));
+  if (!Object.keys(recording.pipelines).length) return;
+  await handOut(device, forWindow(recording, format), (maker, each, later) =>
+    precache(maker, each, later ? () => {} : onDone),
+  );
 }
