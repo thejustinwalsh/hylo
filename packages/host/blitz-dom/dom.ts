@@ -2113,6 +2113,11 @@ export class DomDocument {
     return element && this.dialogs.behind(element);
   };
 
+  /** The part of the canvas that its picture covers. Its own background shows beside it. */
+  hole(area?: { left: number; top: number; right: number; bottom: number }) {
+    const { left, top, right, bottom } = area ?? { left: 0, top: 0, right: -1, bottom: -1 };
+    native.dom_hole(this.pointer, left, top, right, bottom);
+  }
   /** Present this canvas's pixels underneath the document. */
   cutout(element: DomElement) {
     native.dom_cutout(this.pointer, element.handle);

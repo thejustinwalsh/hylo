@@ -254,6 +254,7 @@ export function openPage(options: PageOptions) {
   const locate = () => {
     const { pixelWidth, pixelHeight } = host.metrics;
     box = presenting && canvasBox(presenting, { width: pixelWidth, height: pixelHeight }, scale());
+    document.hole(box?.hole);
   };
   const background = () => pageColor(document);
   function windowContext(canvas: CanvasElement) {
