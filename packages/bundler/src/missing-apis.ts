@@ -13,7 +13,6 @@ export const missingApis: Readonly<Record<string, string>> = {
   IntersectionObserver: missing + " Compare getBoundingClientRect() with the window.",
   DOMParser: missing + " Set innerHTML of an element.",
   XMLSerializer: missing,
-  Audio: missing + " Use Web Audio.",
   MediaRecorder: missing,
   MediaSource: missing,
   speechSynthesis: missing + " Use recorded audio.",

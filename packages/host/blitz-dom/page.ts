@@ -15,6 +15,7 @@ import { quit } from "./quit.ts";
 import { DomDocument, DomElement, type DomEvent, getComputedStyle } from "./dom.ts";
 import { createHistory, eventClasses, openStorage } from "./browser-state.ts";
 import { patchWgpuBun } from "./gpu.ts";
+import { AudioElement, newAudio, setAudioContext, supportMediaElements } from "./audio-element.ts";
 import { CanvasElement, ImageElement, setMeasurements } from "./media.ts";
 import { checkSizes, MutationObserver, ResizeObserver } from "./observers.ts";
 import { Overlay } from "./overlay.ts";
@@ -148,7 +149,9 @@ export function openPage(options: PageOptions) {
         ? new CanvasElement(owner, handle, windowContext)
         : tag === "img"
           ? new ImageElement(owner, handle)
-          : new DomElement(owner, handle),
+          : tag === "audio"
+            ? new AudioElement(owner, handle)
+            : new DomElement(owner, handle),
     options.dev?.documentUrl ?? options.baseUrl,
   );
   document.inlineImages = !!options.dev;
@@ -264,6 +267,11 @@ export function openPage(options: PageOptions) {
     HTMLElement: DomElement,
     HTMLCanvasElement: CanvasElement,
     HTMLImageElement: ImageElement,
+    HTMLMediaElement: AudioElement,
+    HTMLAudioElement: AudioElement,
+    Audio: function (url?: string) {
+      return newAudio(document, url);
+    },
     Option: function (...values: [string?, string?, boolean?, boolean?]) {
       return newOption(document, ...values);
     },
@@ -367,6 +375,8 @@ export function openPage(options: PageOptions) {
       return trace!.time("audioResume", () => super.resume());
     }
   }
+  setAudioContext(trace ? TracedAudio : Context);
+  supportMediaElements(audio.AudioContext as unknown as { prototype: object });
   const session = install(host.platform, {
     ...host.optional,
     audio: { ...audio, AudioContext: trace ? TracedAudio : Context },
@@ -461,6 +471,8 @@ export function openPage(options: PageOptions) {
   }
 
   async function run() {
+    // Finding an element of the page starts its sound.
+    document.query("audio[autoplay]");
     await firstFrames();
     Object.assign(frames, { count: 0, painted: 0, paint: 0, script: 0 });
     if (host.device) host.device.onuncapturederror = (event) => fail(event.error.message);

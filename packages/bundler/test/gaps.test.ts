@@ -30,7 +30,7 @@ it("leaves CSS that the app draws like a browser", () => {
 
 it("finds elements, and the styles and scripts of a page", () => {
   const html = `<!-- <select> -->
-<select></select><select id="a" multiple></select><select size="1"></select><details><summary></summary></details><input type="range"><input placeholder="Name"><input type="checkbox"><textarea></textarea>
+<select></select><select id="a" multiple></select><select size="1"></select><details><summary></summary></details><audio src="a.mp3"></audio><input type="range"><input placeholder="Name"><input type="checkbox"><textarea></textarea>
 <p style="border-image: url(a.png) 9"><details>a</details><meter></meter>
 <style>
   p::first-line { color: red }

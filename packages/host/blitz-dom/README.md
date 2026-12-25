@@ -18,7 +18,9 @@ Options: `--offscreen` composes frames without presenting them, `--play=script.t
 
 `patch-crates.sh` applies `blitz-paint.patch`, `blitz-dom.patch` and `parley_engine.patch` to the pinned crates. The first makes effects look as they do in a browser. The second gives inline SVG the colors and strokes of the page's CSS, and text fields their placeholders. The third gives Helvetica, Times and Courier the line height that browsers use on macOS. `src/filters.rs` draws the filters that the renderer lacks.
 
-`css-support.ts` compares Blitz with Chrome for each CSS feature in `css-cases.mjs`. [native-css.mjs](../dom-composition/native-css.mjs) rewrites the CSS that differs. `dom-support.ts` runs the scripts in `dom-cases.mjs` in both and fails if a result differs. `input-support.ts` clicks and presses the same keys in both, and compares the events and the values of `input-cases.mjs`. Run them with `./run.sh` and `--compare-css`, `--compare-dom` or `--compare-input`.
+`css-support.ts` compares Blitz with Chrome for each CSS feature in `css-cases.mjs`. [native-css.mjs](../dom-composition/native-css.mjs) rewrites the CSS that differs. `dom-support.ts` runs the scripts in `dom-cases.mjs` in both and fails if a result differs. `input-support.ts` clicks and presses the same keys in both, and compares the events and the values of `input-cases.mjs`. `audio-support.ts` plays the sounds of `audio-cases.mjs` in both, without a sound device in the app. Run them with `./run.sh` and `--compare-css`, `--compare-dom`, `--compare-input` or `--compare-audio`.
+
+`<audio>` and `new Audio()` decode a whole file into memory and play it through Web Audio. They read MP3, WAV, FLAC, AAC, Vorbis and MP4 files with the index first. They do not read Opus.
 
 Blitz handles the input: it finds the target of a click or a key, types, selects, moves the focus and submits forms. `src/events.rs` passes the input to it and calls the page's listeners.
 

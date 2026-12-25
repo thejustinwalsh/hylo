@@ -18,6 +18,7 @@ import type { DecisionRecord } from "@hylo/core";
 import { hylo } from "@hylo/plugin-vite";
 import { checkOutput } from "./output.ts";
 import { describeGaps, gameGaps, type Gap } from "./gaps.ts";
+import { soundGaps } from "./sounds.ts";
 import { transformNativeCss } from "../../host/dom-composition/native-css.mjs";
 import {
   describeShaders,
@@ -373,7 +374,7 @@ export async function buildPage(
   }
   return {
     dynamic,
-    gaps: gameGaps(root, sources),
+    gaps: [...gameGaps(root, sources), ...soundGaps(dist, files(dist))],
     optimizations,
     fonts,
     workers: prepareWorkers(dist),
