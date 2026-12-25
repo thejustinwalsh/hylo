@@ -43,6 +43,7 @@ export async function runApp({ scripts, worker, id, ...page }: AppPage): Promise
   const baseUrl = "file://" + encodeURI(native.files()) + "web/index.html";
   const { run, splash } = openPage({
     ...page,
+    goesOn: true,
     baseUrl,
     storage: dataFolder(id) + "/local-storage.json",
     precache: recorded && (JSON.parse(new TextDecoder().decode(recorded)) as Recording),
@@ -55,5 +56,6 @@ export async function runApp({ scripts, worker, id, ...page }: AppPage): Promise
   await splash();
   await scripts();
   const { errors } = await run();
-  for (const error of errors) console.error(error);
+  // Printing one can add another.
+  for (const error of [...errors]) console.error(error);
 }
