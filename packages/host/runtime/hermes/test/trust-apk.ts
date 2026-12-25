@@ -1,4 +1,4 @@
-// trust-apk.ts <app.apk> <issuer.crt> <app id> <new folder>: the same Android app with a second list
+// trust-apk.ts <app.apk> <issuer.crt> <app id> <new folder> [dev]: the same Android app with a second list
 // of trusted issuers, for net.ts. A release of hylo build has only the system's list, and no option
 // changes that. The program, the Java code and the files stay as they are.
 import { execFileSync } from "node:child_process";
@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { androidManifest } from "../../../../bundler/src/phone-app.ts";
 
-const [apk, issuer, id, to] = process.argv.slice(2) as [string, string, string, string];
+const [apk, issuer, id, to, kind] = process.argv.slice(2) as [string, string, string, string, string?];
 const folder = resolve(to);
 const sdk = process.env.ANDROID_HOME ?? join(homedir(), "Library/Android/sdk");
 const tool = (name: string) => join(sdk, "build-tools/36.0.0", name);
@@ -31,7 +31,7 @@ writeFileSync(
   join(folder, "res/values/app.xml"),
   '<resources><style name="App" parent="@android:style/Theme.NoTitleBar" /></resources>',
 );
-const app = { id, label: id, debug: false, network: true, version: "1.0.0", icon: false };
+const app = { id, label: id, debug: kind === "dev", network: true, version: "1.0.0", icon: false };
 writeFileSync(
   join(folder, "AndroidManifest.xml"),
   androidManifest({ ...app, orientation: "any" }).replace(

@@ -150,6 +150,8 @@ export function externs(tables: readonly Table[]): { script: string; header: str
       cstring: `const r: c_ptr = ${call}; return number(r) === 0 ? null : text($SHBuiltin.c_native_runtime(), r, -1);`,
       ptr: `const r: number = number(${call}); return r === 0 ? null : r <= 9007199254740991 ? r : tagged("${name}");`,
       u64: `return Big(${call});`,
+      // Static Hermes takes C's bool for a number.
+      bool: `const r: number = ${call}; return r !== 0;`,
     };
     const untyped = from.map((_, index) => `a${index}: any`).join(", ");
     calls.push(`  ${name}: function (${untyped}): any { ${bodies[to] ?? `return ${call};`} },`);

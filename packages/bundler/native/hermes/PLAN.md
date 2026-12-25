@@ -1072,7 +1072,7 @@ cd packages/host/runtime/hermes/test
 ./dom-library.sh macos          # the library of the HTML layer; also ios-sim and android
 ./ios.sh play "frames"          # what app.sh ios-sim made, in the simulator that HYLO_SIMULATOR names
 ./audio-library.sh macos        # the library of Web Audio, for the same targets
-./dom.sh macos                  # the DOM cases in Chrome, Bun and Hermes
+./dom.sh macos                  # the DOM cases in Chrome and Hermes
 ./audio.sh <match-3d>           # Web Audio in Bun and Hermes, without a device
 ./game.sh <dist of match-3d>    # makes the scripts of the game, for app.sh and Bun
 ./android.sh <emulator name>    # all of it as Android apps, compared with macOS
