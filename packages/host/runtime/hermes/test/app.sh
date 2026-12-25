@@ -18,6 +18,8 @@
 # HYLO_NO_GPU=1 links WebGPU functions that do nothing (profile/no-gpu.c), in place of wgpu-native.
 # On a phone it links the library of ../../one-wgpu, where Blitz paints on the game's device.
 # An empty HYLO_ONE_WGPU links wgpu-native and Blitz's own library, as on macOS. one-wgpu/build-static.sh made it in .reports/one-wgpu/<target>.
+# HYLO_RUST is a static library with everything of the app that is in Rust, for Android: one-wgpu
+# and audio/. It takes the place of both.
 # HYLO_FAST=1 compiles the script with the fast paths of experiments/lower.
 # With HYLO_BYTECODE=1 the program is bytecode in <name>.hbc, which builds fast.
 set -eu
@@ -172,13 +174,19 @@ if [ -n "${HYLO_NO_GPU:-}" ]; then
     webgpu="$webgpu $to/$file.o"
   done
 fi
+audio=-lhylo_audio
+if [ -n "${HYLO_RUST:-}" ]; then
+  # Without a GPU the functions that do nothing come first.
+  [ -n "${HYLO_NO_GPU:-}" ] && webgpu="$webgpu $HYLO_RUST -Wl,--allow-multiple-definition" || webgpu=$HYLO_RUST
+  audio=
+fi
 objects="$to/$program-main.o $app $to/externs.o $to/image.o $to/wgpu-shim.o $to/gpu-queue.o $to/window.o
   $to/surface.o $to/vm.o $to/wasm.o $to/native.o $to/system.o $to/ada.o"
 if [ "$1" = android ]; then
   # Phones with 16 KB pages need the alignment. The linker drops what neither
   # SDL_main nor JNI_OnLoad reaches.
   printf '{ global: SDL_main; JNI_OnLoad; local: *; };\n' >"$to/exports"
-  $cxx $objects "$library" $webgpu -L"$gpu/lib" -lSDL3 -L"$dom" $blitz -lhylo_audio ${HYLO_TEST_LINK:-} \
+  $cxx $objects "$library" $webgpu -L"$gpu/lib" -lSDL3 -L"$dom" $blitz $audio ${HYLO_TEST_LINK:-} \
     $link -shared -Wl,-soname,libmain.so -Wl,-z,max-page-size=16384 -Wl,-z,defs \
     "-Wl,--version-script=$to/exports" -landroid -lvulkan -lm -ldl -o "$to/lib$program.so"
   exit
