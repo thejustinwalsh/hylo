@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { readableTrace, takeMap } from "./dev-trace.ts";
 import type { DevApp } from "./dev.ts";
+import { networkOf } from "./hosts.ts";
 import { servePage } from "./dev-page.ts";
 import type { AppOptions } from "./mac-app.ts";
 import { lowerForHermes } from "./hermes-syntax.ts";
@@ -40,6 +41,8 @@ export interface PhoneDevOptions {
   readonly device?: string;
   readonly name: string;
   readonly app: AppOptions;
+  /** The build's option. */
+  readonly network?: boolean | readonly string[];
 }
 
 /** Splits a stream into messages: two lengths, a JSON text and bytes. */
@@ -237,13 +240,14 @@ function cached(cache: string): { name: string; bytes: Buffer }[] {
 /** Opens the page on a phone until `close`. */
 export async function openPhoneApp(options: PhoneDevOptions): Promise<DevApp> {
   const { target, address, cache, transform } = options;
+  const { hosts } = networkOf(options.network);
   const tools = phoneTools({ target, debug: true });
   mkdirSync(cache, { recursive: true });
   const device =
     target === "ios"
       ? await simulator(options.device)
       : await androidDevice(tools.android!, options.device);
-  const app = buildDevApp({ ...options, tools });
+  const app = buildDevApp({ ...options, tools, ...(hosts && { hosts }) });
   const base = new URL(address);
   const site = servePage(base, cache);
   const asked = new Set<string>();

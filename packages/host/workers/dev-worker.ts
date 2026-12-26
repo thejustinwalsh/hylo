@@ -1,5 +1,6 @@
 // The entry of every worker beside a dev server. A script of the server loads
 // as a module, with Vite's changes. Any other text runs as in an app.
+import "./dev-network.ts";
 import { serveModules, withMeta } from "../blitz-dom/dev-modules.ts";
 import { hold, start } from "./scope.ts";
 import { installWorkers } from "./worker.ts";

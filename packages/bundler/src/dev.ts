@@ -5,6 +5,7 @@ import { mkdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { loadVite } from "./build.ts";
+import { networkOf } from "./hosts.ts";
 import { hostCommand, hostFolder } from "./native-app.ts";
 
 const host = join(hostFolder, "blitz-dom");
@@ -24,8 +25,13 @@ export interface DevApp {
   close(): void;
 }
 
-/** Open the page at `address` in the native window until `close`. */
-export function openDevApp(address: string, cache: string): DevApp {
+/** Open the page at `address` in the native window until `close`. `network` is the build's option. */
+export function openDevApp(
+  address: string,
+  cache: string,
+  network?: boolean | readonly string[],
+): DevApp {
+  const { hosts } = networkOf(network);
   // For tests: open no window and play no sound.
   const offscreen = !!process.env.HYLO_DEV_OFFSCREEN;
   mkdirSync(cache, { recursive: true });
@@ -56,7 +62,14 @@ export function openDevApp(address: string, cache: string): DevApp {
     const app = spawn(
       runner.command,
       [...runner.arguments, runner.script, address, cache, ...(offscreen ? ["--offscreen"] : [])],
-      { stdio: ["ignore", "inherit", "inherit", "ipc"], env: runner.env },
+      {
+        stdio: ["ignore", "inherit", "inherit", "ipc"],
+        env: {
+          ...runner.env,
+          // The page comes from the dev server.
+          ...(hosts && { HYLO_DEV_HOSTS: JSON.stringify([...hosts, new URL(address).host]) }),
+        },
+      },
     );
     child = app;
     app.on("message", (message: DevMessage) => {

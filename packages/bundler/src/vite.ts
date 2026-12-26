@@ -123,6 +123,7 @@ export function native({ dev = true, device, ...options }: NativeOptions = {}): 
               name: options.name ?? basename(root),
               app: app || {},
               ...(where !== undefined && { device: where }),
+              ...(options.network !== undefined && { network: options.network }),
             });
             // The server can end while the app is still being built.
             if (!httpServer.listening) return phone.close();
@@ -134,7 +135,7 @@ export function native({ dev = true, device, ...options }: NativeOptions = {}): 
           if (reason) return console.warn(`hylo: only the web page is served. ${reason}`);
           const { openDevApp } = (await load("./dev.ts")) as typeof import("./dev.ts");
           if (!httpServer.listening) return;
-          const app = openDevApp(address(httpServer, base), cache);
+          const app = openDevApp(address(httpServer, base), cache, options.network);
           watcher.on("change", () => app.changed());
           closeApp = () => app.close();
         })().catch((error: unknown) =>

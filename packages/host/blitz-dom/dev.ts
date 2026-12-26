@@ -1,6 +1,7 @@
 // Runs a page from a Vite dev server in the native window. It loads the modules
 // that Vite makes for a browser, with Vite's own HMR client, so an update works
 // as it does there. packages/bundler/src/dev.ts starts it.
+import "../workers/dev-network.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";

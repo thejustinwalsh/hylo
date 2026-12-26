@@ -11,6 +11,7 @@ import {
   MessageEvent,
 } from "./events.ts";
 import { getEventAttributeValue, setEventAttributeValue } from "event-target-shim";
+import { refusal } from "../../../workers/allowed-hosts.ts";
 import { waiting } from "./network.ts";
 import { clearTimeout, setTimeout } from "./timers.ts";
 import { URL } from "./url.ts";
@@ -145,12 +146,14 @@ export class WebSocket extends (EventTarget as unknown as typeof globalThis.Even
         `WebSocket: ${url.href} is not encrypted, and a phone app gets only wss addresses.`,
         "SecurityError",
       );
+    const reason = net.refusal() ? "" : refusal(url);
+    if (reason) throw new DOMException(`WebSocket: ${url.href} failed: ${reason}`, "SecurityError");
     this.#url = url;
     this.#wanted = wanted;
-    const refusal = net.refusal();
-    if (refusal)
+    const none = net.refusal();
+    if (none)
       setTimeout(() =>
-        this.#fail(`it needs the network, and ${refusal}. Build it without --no-network (network: false)`),
+        this.#fail(`it needs the network, and ${none}. Build it without --no-network (network: false)`),
       );
     else this.#connect();
   }

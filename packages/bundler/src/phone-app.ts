@@ -27,7 +27,7 @@ import { follow, followMap, mapsBy } from "./source-maps.ts";
 import { licensesOf } from "./app-licenses.ts";
 import { NO_NDK, phoneTools, type PhoneTarget, type PhoneTools } from "./phone-tools.ts";
 import type { Recording } from "./recordings.ts";
-import { stageWorkers, writeAddresses } from "./worker-stage.ts";
+import { stageWorkers, writeAddresses, writeNetwork } from "./worker-stage.ts";
 import type { Workers } from "./workers.ts";
 
 /** What phone-compile.ts gets. */
@@ -44,6 +44,8 @@ export interface PhoneScriptsOptions {
   readonly code: readonly string[];
   /** The app of `hylo dev`, which gets its page from there. */
   readonly live: boolean;
+  /** worker-stage.ts wrote network.ts, for the hosts that the app may reach. */
+  readonly limited: boolean;
 }
 /** What it says about the page. */
 export interface PhoneScripts {
@@ -63,6 +65,8 @@ export interface PhoneOptions {
   readonly safeArea: boolean;
   /** Whether the app may use the network. */
   readonly network: boolean;
+  /** The only ones that it may reach. */
+  readonly hosts?: readonly string[];
   readonly name: string;
   readonly title?: string;
   readonly root: string;
@@ -302,8 +306,10 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
           stage: scripts,
           target: "hermes",
           interpret: false,
+          limited: !!build.hosts,
         })
       : [];
+  if (build.hosts) writeNetwork(scripts, build.hosts, "hermes");
   if (!build.live) writeAddresses(dist);
   const compiled = new Set([
     ...build.scripts,
@@ -329,6 +335,7 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
         workers: names,
         code,
         live: !!build.live,
+        limited: !!build.hosts,
       } satisfies PhoneScriptsOptions),
     ])
       .trim()
@@ -445,8 +452,9 @@ export function buildDevApp(options: {
   readonly cache: string;
   readonly name: string;
   readonly app: AppOptions;
+  readonly hosts?: readonly string[];
 }): PhoneResult {
-  const { target, tools, root, cache, name, app } = options;
+  const { target, tools, root, cache, name, app, hosts } = options;
   const stage = join(cache, "phone-stage");
   const out = join(cache, "phone-app");
   rmSync(stage, { recursive: true, force: true });
@@ -481,6 +489,7 @@ export function buildDevApp(options: {
     debug: true,
     safeArea: false,
     network: true,
+    ...(hosts && { hosts }),
     dist,
     stage,
     out,
