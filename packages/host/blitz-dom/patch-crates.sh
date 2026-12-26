@@ -7,6 +7,7 @@
 #                      and a border can be cut out of an image
 #                      and the layers of a background can blend with each other
 #                      and letters can have an outline
+#                      and an image-set shows the image for the screen
 #   blitz-dom.patch    inline SVG gets the colors and strokes of the page's CSS,
 #                      text fields show a placeholder and their text as Chrome does
 #                      a box that is gone since the last layout does not end the app

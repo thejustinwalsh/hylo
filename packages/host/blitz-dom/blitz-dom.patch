@@ -3255,3 +3255,105 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/traversal.rs b/src/stylo/
                  &el.border_images,
              )
      })
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/damage.rs b/src/layout/damage.rs
+--- a/src/layout/damage.rs
++++ b/src/layout/damage.rs
+@@ -581,8 +581,7 @@
+             ),
+             ImageLayerKind::Mask => (&style.get_svg().mask_image.0[..], &mut elem.mask_images),
+             ImageLayerKind::Border => (
+-                crate::util::border_image_candidate(&style.get_border().border_image_source)
+-                    .map_or(&[][..], |(image, _)| std::slice::from_ref(image)),
++                std::slice::from_ref(&style.get_border().border_image_source),
+                 &mut elem.border_images,
+             ),
+         };
+@@ -591,7 +590,7 @@
+         elem_images.resize(len, None);
+ 
+         for idx in 0..len {
+-            let style_image = &style_images[idx];
++            let (style_image, _) = crate::util::chosen_image(&style_images[idx]);
+             let new_image = match style_image {
+                 StyloImage::Url(ComputedUrl::Valid(new_url)) => {
+                     let old_image = elem_images[idx].as_ref();
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/traversal.rs b/src/stylo/traversal.rs
+--- a/src/stylo/traversal.rs
++++ b/src/stylo/traversal.rs
+@@ -376,6 +376,7 @@
+ /// from the image data currently stored on the node.
+ fn needs_style_image_flush(node: &Node, style: &ComputedValues) -> bool {
+     use crate::node::ImageResourceData;
++    use crate::util::chosen_image;
+     use style::url::ComputedUrl;
+     use style::values::computed::image::Image;
+ 
+@@ -385,11 +386,11 @@
+             // (a style list of `none` layers and empty storage are in sync).
+             return style_images
+                 .iter()
+-                .any(|image| matches!(image, Image::Url(_)))
++                .any(|image| matches!(chosen_image(image).0, Image::Url(_)))
+                 || stored.iter().any(Option::is_some);
+         }
+         std::iter::zip(style_images, stored).any(|(style_image, stored)| {
+-            match (style_image, stored) {
++            match (chosen_image(style_image).0, stored) {
+                 (Image::Url(ComputedUrl::Valid(url)), Some(data)) => **url != *data.url,
+                 (Image::Url(ComputedUrl::Valid(_)), None) => true,
+                 (_, Some(_)) => true,
+@@ -404,8 +405,7 @@
+             &el.background_images,
+         ) || out_of_sync(&style.get_svg().mask_image.0, &el.mask_images)
+             || out_of_sync(
+-                crate::util::border_image_candidate(&style.get_border().border_image_source)
+-                    .map_or(&[][..], |(image, _)| std::slice::from_ref(image)),
++                std::slice::from_ref(&style.get_border().border_image_source),
+                 &el.border_images,
+             )
+     })
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/util.rs b/src/util.rs
+--- a/src/util.rs
++++ b/src/util.rs
+@@ -3,6 +3,7 @@
+ use keyboard_types::Modifiers;
+ use std::borrow::Cow;
+ use style::color::AbsoluteColor;
++use style::values::computed::Image;
+ 
+ #[cfg(any(target_os = "macos", target_os = "ios"))]
+ pub(crate) const ACTION_MOD: Modifiers = Modifiers::META;
+@@ -70,18 +71,22 @@
+     Border(usize),
+ }
+ 
+-/// The border image selected by Stylo and its source pixels per CSS pixel.
+-pub fn border_image_candidate(
+-    mut image: &style::values::computed::Image,
+-) -> Option<(&style::values::computed::Image, f64)> {
+-    use style::values::computed::Image;
+-    let mut density = 1.0;
+-    while let Image::ImageSet(set) = image {
+-        let selected = set.items.get(set.selected_index)?;
+-        density *= f64::from(selected.resolution.dppx());
+-        image = &selected.image;
++/// The image that Stylo selected from an `image-set()`, and its pixels per CSS pixel. An
++/// `image-set()` without one for this screen is returned as it is, and is not drawn.
++pub fn chosen_image(image: &Image) -> (&Image, f64) {
++    let (mut chosen, mut density) = (image, 1.0);
++    while let Image::ImageSet(set) = chosen {
++        let Some(item) = set.items.get(set.selected_index) else {
++            return (image, 1.0);
++        };
++        density *= f64::from(item.resolution.dppx());
++        chosen = &item.image;
++    }
++    if density.is_finite() && density > 0.0 {
++        (chosen, density)
++    } else {
++        (image, 1.0)
+     }
+-    (density.is_finite() && density > 0.0).then_some((image, density))
+ }
+ 
+ /// A point
