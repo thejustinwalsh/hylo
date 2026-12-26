@@ -476,6 +476,7 @@ pub unsafe extern "C" fn dom_new(
         .and_then(|url| url.to_file_path().ok())
         .and_then(|page| page.parent()?.canonicalize().ok());
     style_settings::switch_on();
+    net::keep_place();
     let shell = Arc::new(Shell::default());
     let links = Arc::new(Links::default());
     let loaded = Arc::new(AtomicBool::new(false));

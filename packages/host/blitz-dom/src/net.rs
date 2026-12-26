@@ -30,7 +30,7 @@ pub struct Net {
 }
 
 /// Rust prints each panic, so a fault in every frame would fill the console.
-fn keep_place() {
+pub fn keep_place() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         let others = take_hook();
@@ -52,27 +52,55 @@ fn message(panic: &(dyn Any + Send)) -> &str {
     text.or_else(|| panic.downcast_ref::<&str>().copied()).unwrap_or("unknown fault")
 }
 
+/// What a function of the C ABI may give back after a panic: 0, false or null.
+///
+/// # Safety
+/// All zeros must be a value of the type.
+pub unsafe trait Nothing {}
+unsafe impl Nothing for () {}
+unsafe impl Nothing for bool {}
+unsafe impl Nothing for u32 {}
+unsafe impl Nothing for u64 {}
+unsafe impl Nothing for i32 {}
+unsafe impl Nothing for usize {}
+unsafe impl Nothing for f32 {}
+unsafe impl Nothing for f64 {}
+unsafe impl<T> Nothing for *const T {}
+
+/// Run a function of the C ABI. After a panic the page may miss a part of the change.
+pub fn guard<T: Nothing>(dom: *mut crate::Dom, work: impl FnOnce() -> T) -> T {
+    inside(work).unwrap_or_else(|panic| {
+        // SAFETY: see the note above the `api` macro.
+        let net = unsafe { &mut (*dom).net };
+        net.say(format!("A change or a question to the page failed: {panic}"));
+        // SAFETY: see `Nothing`.
+        unsafe { std::mem::zeroed() }
+    })
+}
+
+/// Returns the message of a panic, which the hook of `keep_place` does not print.
+fn inside<T>(work: impl FnOnce() -> T) -> Result<T, String> {
+    let before = INSIDE.replace(true);
+    let result = catch_unwind(AssertUnwindSafe(work));
+    INSIDE.set(before);
+    result.map_err(|panic| format!("{}{}", message(&*panic), PLACE.take()))
+}
+
 impl Net {
     /// Say it once, and not more than 20 different ones: some have a number that changes.
-    fn report(&mut self, fault: String) {
+    fn say(&mut self, fault: String) {
         if self.reported.len() < 20 && self.reported.insert(fault.clone()) {
-            eprintln!("The page was not painted, and keeps its last picture: {fault}");
+            eprintln!("{fault}");
         }
+    }
+
+    fn report(&mut self, fault: &str) {
+        self.say(format!("The page was not painted, and keeps its last picture: {fault}"));
     }
 
     /// Returns `None` after a panic.
     pub fn catch<T>(&mut self, work: impl FnOnce() -> T) -> Option<T> {
-        keep_place();
-        INSIDE.set(true);
-        let result = catch_unwind(AssertUnwindSafe(work));
-        INSIDE.set(false);
-        match result {
-            Ok(value) => Some(value),
-            Err(panic) => {
-                self.report(format!("{}{}", message(&*panic), PLACE.take()));
-                None
-            }
-        }
+        inside(work).map_err(|panic| self.report(&panic)).ok()
     }
 
     /// Paint a layer. After a panic, try once more with a new renderer. If that fails too, it is
@@ -101,7 +129,7 @@ impl Net {
                     return true;
                 }
                 Some(Err(error)) => {
-                    self.report(error.to_string());
+                    self.report(&error.to_string());
                     break;
                 }
                 None => self.stale = true,
@@ -156,7 +184,7 @@ pub mod tests {
         assert!(!net.paint(0, &mut painter, renew, bad));
         assert_eq!(made.get(), 2);
         assert!(net.rests(0) && !net.rests(1));
-        assert!(net.reported.iter().any(|it| it.starts_with("bad scene (net.rs:")));
+        assert!(net.reported.iter().any(|it| it.contains(": bad scene (net.rs:")));
         // Another layer goes on, with a renderer that saw no panic.
         let good = |_: &mut ()| -> Painted { Ok(()) };
         assert!(net.paint(1, &mut painter, renew, good));
@@ -239,5 +267,14 @@ pub mod tests {
         assert_eq!(page.frame(), (false, RED));
         page.style("b", "margin:0;height:64px;background:blue");
         assert_eq!(page.frame(), (true, BLUE));
+    }
+
+    #[test]
+    fn a_panic_in_a_call_gives_nothing() {
+        let page = Page::new("<p id=p>");
+        let call = |bad: bool| guard(page.0, || if bad { panic!("bad call") } else { 7_u32 });
+        assert_eq!([call(true), call(true), call(false)], [0, 0, 7]);
+        assert_eq!(unsafe { &(*page.0).net }.reported.len(), 1);
+        assert!(!INSIDE.get());
     }
 }
