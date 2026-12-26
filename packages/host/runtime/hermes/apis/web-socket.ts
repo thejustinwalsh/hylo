@@ -12,6 +12,7 @@ import {
 } from "./events.ts";
 import { getEventAttributeValue, setEventAttributeValue } from "event-target-shim";
 import { refusal } from "../../../workers/allowed-hosts.ts";
+import { originFor } from "../../../workers/web-address.ts";
 import { waiting } from "./network.ts";
 import { clearTimeout, setTimeout } from "./timers.ts";
 import { URL } from "./url.ts";
@@ -169,6 +170,8 @@ export class WebSocket extends (EventTarget as unknown as typeof globalThis.Even
       "Sec-WebSocket-Version: 13",
       `User-Agent: ${navigator.userAgent}`,
     ];
+    const origin = originFor(this.#url.href);
+    if (origin) lines.push(`Origin: ${origin}`);
     if (this.#wanted.length) lines.push(`Sec-WebSocket-Protocol: ${this.#wanted.join(", ")}`);
     if (username || password) {
       const secret = `${decodeURIComponent(username)}:${decodeURIComponent(password)}`;

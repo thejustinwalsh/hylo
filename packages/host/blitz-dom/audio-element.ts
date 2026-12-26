@@ -1,6 +1,7 @@
 // `<audio>` and `new Audio()`, which play through Web Audio. A sound is decoded
 // whole, and elements with the same address share it.
 import { DomElement, type DomDocument, type DomEvent } from "./dom.ts";
+import { sourceOf, webPage } from "../workers/web-address.ts";
 
 type Context = AudioContext;
 let Context: (new () => Context) | undefined;
@@ -236,8 +237,9 @@ export class AudioElement extends DomElement {
   }
 
   #resolve(url: string): string {
+    const { baseUrl } = this.ownerDocument;
     try {
-      return new URL(url, this.ownerDocument.baseUrl || undefined).href;
+      return webPage() ? sourceOf(url, baseUrl, baseUrl) : new URL(url, baseUrl || undefined).href;
     } catch {
       return url;
     }

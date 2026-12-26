@@ -296,6 +296,7 @@ export interface Optional {
   wasm?: WasmModule; // Draco / Basis / Meshopt decoders
   input?: InputModule; // interactive tier: pointer / keyboard / gamepad / resize feeds
   baseUrl?: string; // document URL: fills location and resolves relative fetches
+  resolve?: (address: string) => string; // where a request goes, instead of resolving it with baseUrl
 }
 
 // --- Compose + override ------------------------------------------------------------------------
@@ -717,6 +718,8 @@ export function install(
   const base = optional.baseUrl === undefined ? undefined : new URL(optional.baseUrl);
   // In an app the page is a file, and a path from the root starts at its folder.
   const resolve = (input: unknown): unknown => {
+    if (optional.resolve && (typeof input === "string" || input instanceof URL))
+      return optional.resolve(String(input));
     if (base === undefined || typeof input !== "string") return input;
     const inApp = base.protocol === "file:" && /^\/(?!\/)/.test(input);
     return new URL(inApp ? "." + input : input, base).href;

@@ -5,10 +5,11 @@ import { ProgressEvent } from "../webgpu/progress-event.ts";
 import { builtins } from "./builtins.ts";
 import { ImageBitmap, ImageData } from "../blitz-dom/bitmaps.ts";
 import { createImageBitmap, end, given, onUncaught } from "./platform.ts";
+import { onWeb, sourceOf, webPage } from "./web-address.ts";
 import { FAULT, reportFault, resolve, type WorkerFault, type WorkerStart } from "./worker.ts";
 
 export const start = given as WorkerStart;
-const location = new URL(start.href);
+const location = new URL(onWeb(start.href, start.base));
 
 function faultOf(error: unknown): WorkerFault {
   const stack = String((error as Error | null)?.stack ?? "");
@@ -82,11 +83,16 @@ function close(): void {
   end();
 }
 const network = fetch;
-const address = <T>(input: T): T | string =>
-  typeof input === "string" ? resolve(input, start.href, start.base).href : input;
+const address = <T>(input: T): T | string => {
+  if (webPage() && (typeof input === "string" || input instanceof URL))
+    return sourceOf(input, start.href, start.base);
+  return typeof input === "string" ? resolve(input, start.href, start.base).href : input;
+};
 const apis = {
   name: start.name,
   location,
+  // The script's own files are beside it in the app.
+  ...(webPage() && { hyloFiles: start.href }),
   close,
   importScripts,
   reportError: report,

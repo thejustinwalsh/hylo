@@ -31,6 +31,7 @@ import { sharedGpu } from "./shared-gpu.ts";
 import type { MutationObserver, ResizeObserver } from "./observers.ts";
 import { eventClasses } from "./browser-state.ts";
 import { FileCache } from "./file-cache.ts";
+import { inApp, webPage } from "../workers/web-address.ts";
 import type { UbEvent } from "ubrowser/core";
 
 const native = openLibrary(domLibrary, domSymbols);
@@ -1283,7 +1284,8 @@ export class DomElement extends DomNode {
    */
   override inserted() {
     if (this.localName !== "link" || this.rel.toLowerCase() !== "stylesheet" || !this.href) return;
-    const url = new URL(this.href, this.ownerDocument.baseUrl || "file:///");
+    const { baseUrl } = this.ownerDocument;
+    const url = new URL(inApp(this.href, baseUrl), baseUrl || "file:///");
     const type = url.protocol !== "file:" || existsSync(url) ? "load" : "error";
     setImmediate(() =>
       this.invoke({ type, target: this, preventDefault() {}, stopPropagation() {} }),
@@ -2244,7 +2246,7 @@ export class DomDocument {
   createNodeIterator = (root: DomNode | DomDocument, show?: number, filter?: never) =>
     new NodeIterator(root instanceof DomDocument ? root.root : root, show, filter);
   get baseURI() {
-    return this.baseUrl || location.href;
+    return webPage() ?? (this.baseUrl || location.href);
   }
   #closed = false;
   #create: (document: DomDocument, handle: number, tag: string) => DomElement;
@@ -2603,7 +2605,7 @@ export class DomDocument {
   readonly #download = new Uint32Array(1);
   /** The build's `preload` option put these into the app: the name of the file for an address. */
   #preloaded?: Promise<Record<string, string>>;
-  #ownFile = (name: string) => fetch(new URL("hylo-fonts/" + name, this.baseURI));
+  #ownFile = (name: string) => fetch(new URL("hylo-fonts/" + name, this.baseUrl || location.href));
   async #listPreloaded(): Promise<Record<string, string>> {
     // A dev server has none.
     if (!this.baseUrl.startsWith("file:")) return {};

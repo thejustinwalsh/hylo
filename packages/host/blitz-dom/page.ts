@@ -48,6 +48,7 @@ import { createScriptApi, type Script } from "../../../packages/bundler/src/scri
 import type { Recording } from "../../../packages/bundler/src/recordings.ts";
 import { Trace, traceGpu } from "./trace.ts";
 import { FrameTimes } from "../webgpu/frame-times.ts";
+import { sourceOf, webPage } from "../workers/web-address.ts";
 
 export interface PageOptions {
   title: string;
@@ -451,7 +452,7 @@ export function openPage(options: PageOptions) {
     screen: screenSize,
     isSecureContext: true,
     crossOriginIsolated: false,
-    origin: new URL(options.baseUrl).origin,
+    origin: new URL(webPage() ?? options.baseUrl).origin,
     // The page is in no other page.
     parent: host.platform.window,
     top: host.platform.window,
@@ -792,10 +793,15 @@ export function openPage(options: PageOptions) {
     ...host.optional,
     audio: { ...audio, AudioContext: trace ? TracedAudio : Context },
     baseUrl: options.baseUrl,
+    ...(webPage() && {
+      resolve: (address: string) => sourceOf(address, options.baseUrl, options.baseUrl),
+    }),
   });
+  // The build names the app's own files from here, as the page's address is another one.
+  if (webPage()) Object.assign(globalThis, { hyloFiles: options.baseUrl });
   const send = (type: string, fields: object) =>
     void host.platform.window.dispatchEvent(Object.assign(new Event(type), fields) as never);
-  const navigation = createNavigation(options.resume?.href ?? options.baseUrl, {
+  const navigation = createNavigation(options.resume?.href ?? webPage() ?? options.baseUrl, {
     send,
     scroll(id) {
       const named = () => document.querySelectorAll("a[name]").find((link) => link.name === id);
