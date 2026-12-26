@@ -26,7 +26,8 @@ const { symbols } = dlopen("wgpu", {
 });
 const any = symbols as unknown as Record<string, (...args: unknown[]) => unknown>;
 check("a u64 is a BigInt", symbols.wgpu_bun_shim_sizeof(0) === 16n);
-check("the pinned wgpu-native", symbols.wgpuGetVersion() >>> 24 === 29);
+// An app has 30, as one library with the document. On the Mac this test links wgpu-bun's own.
+check("the pinned wgpu-native", [29, 30].includes(symbols.wgpuGetVersion() >>> 24));
 check("a null pointer is null", symbols.wgpu_bun_shim_trampoline(9) === null);
 check("a view is an address", symbols.wgpu_bun_shim_set_callback(9, null) === -1);
 const text = new Uint8Array(100);

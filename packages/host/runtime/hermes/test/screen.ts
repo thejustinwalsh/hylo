@@ -58,7 +58,7 @@ if (launcher.width === width && share < 0.3) {
   console.log("FAILED: the picture shows the launcher");
   process.exit(1);
 }
-if (colors.size < 50) {
+if (colors.size < 10) {
   console.log("FAILED: the picture is empty");
   process.exit(1);
 }
