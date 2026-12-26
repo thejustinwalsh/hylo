@@ -108,7 +108,8 @@ async function paint(name: string, save?: string): Promise<string[]> {
   for (const [index, box] of pictures.entries()) {
     const area = (box.right - box.left) * (box.bottom - box.top);
     const found = count(colored, [box]);
-    if (found < area * 0.1)
+    // On Windows, the woman and her rocket are mostly gray: 7 % of the box has color.
+    if (found < area * 0.05)
       wrong.push(`emoji ${index + 1} has ${found} pixels with color in a box of ${Math.round(area)}`);
     // One glyph, not one for each of its parts. No font has an emoji of two em.
     const size = Number.parseFloat(String(getComputedStyle(dom.querySelector(".emoji")!).fontSize));
