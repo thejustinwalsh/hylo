@@ -422,3 +422,42 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/line.rs b/src/layout/lin
      /// Returns an iterator over the glyphs in the run.
      pub fn glyphs(&self) -> impl Iterator<Item = Glyph> + 'a + Clone + use<'a, B> {
          self.run.glyphs_in(self.shaped_clusters.into())
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/style_metrics.rs b/src/layout/style_metrics.rs
+--- a/src/layout/style_metrics.rs
++++ b/src/layout/style_metrics.rs
+@@ -96,6 +96,8 @@
+     pub(crate) parent: u16,
+     /// The style's font size, against which `sub`/`super` of children are resolved.
+     pub(crate) font_size: f32,
++    /// The length of a CSS pixel, by which browsers move `sub` and `super` further.
++    pub(crate) pixel: f32,
+ }
+ 
+ /// Resolve the [`StyleMetrics`] of every style in `styles`, in table order.
+@@ -130,6 +132,7 @@
+ 
+         let mut metrics = StyleMetrics::from_font(&font_metrics, line_height, scale, quantize);
+         metrics.font_size = style.font_size;
++        metrics.pixel = scale;
+ 
+         if index == 0 {
+             // The root span box (the strut).
+@@ -261,6 +264,7 @@
+             aligned_subtree_root: 0,
+             parent: 0,
+             font_size: 0.,
++            pixel: 0.,
+         }
+     }
+ }
+@@ -284,8 +288,8 @@
+     let shift = match align.shift {
+         BaselineShift::Length(length) => length,
+         // Constants as used by WebKit and Blink.
+-        BaselineShift::Sub => -(parent.font_size / 5.),
+-        BaselineShift::Super => parent.font_size / 3.,
++        BaselineShift::Sub => -(parent.font_size / 5. + parent.pixel),
++        BaselineShift::Super => parent.font_size / 3. + parent.pixel,
+         BaselineShift::Top | BaselineShift::Bottom => 0.,
+     };
+     alignment + shift
