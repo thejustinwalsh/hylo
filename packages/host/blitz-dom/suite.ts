@@ -15,6 +15,7 @@ const parts: Record<string, string[]> = {
   input: ["input-support.ts"],
   audio: ["audio-support.ts"],
   window: ["window-support.ts"],
+  downloads: ["download-support.ts"],
   // Paints on a device of wgpu-native, as in an app, and reads the texture back.
   css: ["css-support.ts", "--check", ...(images ? [images] : [])],
   mutations: ["mutation-support.ts", "60"],

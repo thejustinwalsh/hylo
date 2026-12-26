@@ -156,9 +156,8 @@ it("translates a stylesheet with rules for Blitz", async () => {
     for (const count of [3, 3]) {
       expect(await saveWebFonts(found, folder, { load, originals })).toEqual({
         count: 1,
-        warnings: [
-          "the app does not have the images that stylesheets from the network name: https://cdn.test/d.png",
-        ],
+        // The app gets the image as it runs.
+        warnings: [],
         gaps: [],
       });
       expect(loaded).toHaveLength(count);

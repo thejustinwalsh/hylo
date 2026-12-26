@@ -71,6 +71,8 @@ export const domSymbols = {
   dom_media: { args: ["ptr", "ptr", "usize", "ptr", "ptr"], returns: "ptr" },
   dom_matrix: { args: ["ptr", "ptr", "usize", "ptr"], returns: "u32" },
   dom_title: { args: ["ptr", "ptr"], returns: "ptr" },
+  dom_download: { args: ["ptr", "ptr", "ptr"], returns: "ptr" },
+  dom_downloaded: { args: ["ptr", "u32", "ptr", "usize"], returns: "void" },
   dom_navigation: { args: ["ptr", "ptr"], returns: "ptr" },
   dom_click: { args: ["ptr", "u32", "f64"], returns: "void" },
   dom_focus: { args: ["ptr", "u32"], returns: "void" },

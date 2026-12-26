@@ -45,5 +45,5 @@ Blitz has no top layer. An open modal `<dialog>` gets a `z-index` above the page
 - The document is painted by its own GPU device and copied through memory each frame.
 - `backdrop-filter` does nothing inside a group with opacity, a filter or a blend mode.
 - A color filter such as `brightness()` changes the colors of the elements inside. It does not change the game's canvas.
-- Nothing is loaded from the network. The bundler adds Google Fonts to the app. Other web fonts must be files beside the page.
+- Images and fonts from the network come with the page's own `fetch`, and the page shows before they arrive. The bundler saves the web fonts that it finds, so the app has them offline. A stylesheet from the network works only when the bundler saved it.
 - One WebGPU canvas per page.

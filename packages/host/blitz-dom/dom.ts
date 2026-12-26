@@ -2524,7 +2524,50 @@ export class DomDocument {
    */
   paint(time: number): number {
     markControls(this);
-    return native.dom_paint(this.pointer, time);
+    const layers = native.dom_paint(this.pointer, time);
+    for (;;) {
+      const url = this.read((len) => native.dom_download(this.pointer, this.#download, len));
+      if (!url) return layers;
+      void this.#deliver(this.#download[0]!, url);
+    }
+  }
+  /** Get an image or a font that is not in the app, for Blitz. */
+  async #deliver(id: number, url: string): Promise<void> {
+    let bytes: Uint8Array | undefined;
+    try {
+      bytes = await this.download(url);
+    } catch (error) {
+      console.warn(`${url.slice(0, 200)} failed to load:`, error);
+    }
+    if (this.#closed) return;
+    const { length = 0 } = bytes ?? {};
+    native.dom_downloaded(this.pointer, id, length ? bytes! : new Uint8Array(1), length);
+  }
+  /** The number of the last one that Blitz asked for. */
+  readonly #download = new Uint32Array(1);
+  readonly #downloads = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
+  /** An image element and Blitz ask for the same file, a frame apart or later. */
+  download(url: string): Promise<Uint8Array<ArrayBuffer>> {
+    const known = this.#downloads.get(url);
+    if (known) return known;
+    const load = async () => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`${response.status} ${url}`);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      // Some servers call every file a page, so the first byte has to agree: `<`.
+      if (bytes[0] === 60 && /^text\/html\b/i.test(response.headers.get("content-type") ?? ""))
+        throw new Error(`${url} is a page`);
+      return bytes;
+    };
+    const file = load();
+    this.#downloads.set(url, file);
+    const forget = () => void this.#downloads.delete(url);
+    file.then(() => {
+      // In Bun, the program does not wait for it.
+      const timer = setTimeout(forget, 5000) as unknown as { unref?(): void };
+      timer.unref?.();
+    }, forget);
+    return file;
   }
   /**
    * Paint on this GPU device from now on, so that `layer` can write to its
