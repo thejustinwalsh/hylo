@@ -183,12 +183,6 @@ const declarations: readonly CssGap[] = [
     "hyphens",
     "Words break only where the text allows, and show no hyphen.",
   ],
-  [
-    /^text-wrap(-style)?$/,
-    /\bbalance\b/,
-    "balanced text",
-    "The lines fill from the first. Set the width, or break the line with <br>.",
-  ],
   [/^word-break$/, /^auto-phrase$/, "word-break: auto-phrase", "Lines break between any letters."],
   [
     /^font-variant(-caps)?$/,
