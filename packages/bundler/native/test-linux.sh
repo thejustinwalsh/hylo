@@ -4,7 +4,8 @@
 # 2.31, or 4 with HYLO_STEAM_RUNTIME=4.
 # Usage: test-linux.sh <app folder> <name> <bun>
 # The app is a --no-aot build: one that is compiled ahead of time stops on a
-# software driver. <bun> runs the check. Needs Docker.
+# software driver. It needs --web-address http://127.0.0.1:47150/, where the check
+# has a server. <bun> runs the check. Needs Docker.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repository="$(cd "$here/../../.." && pwd)"

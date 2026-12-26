@@ -308,8 +308,9 @@ jobs:
           node packages/bundler/native/e2e/run.mjs prepare --tarballs "$RUNNER_TEMP/tarballs" --work "$RUNNER_TEMP/game" --manager npm
           cd "$RUNNER_TEMP/game"
           command -v google-chrome >/dev/null || npx --no-install hylo browser --with-deps
-          # The runner has no display, so the build does not run the app.
-          npx --no-install hylo build . --name game --play play.ts --no-aot --shader-seconds 0
+          # The runner has no display, so the build does not run the app. run.mjs has the server at the address.
+          npx --no-install hylo build . --name game --play play.ts --no-aot --shader-seconds 0 \
+            --web-address http://127.0.0.1:47150/
       - name: Run it in the container
         run: |
           HYLO_STEAM_RUNTIME=4 bash packages/bundler/native/test-linux.sh "$RUNNER_TEMP/game/dist-native" game \
