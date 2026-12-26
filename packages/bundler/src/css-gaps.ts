@@ -35,8 +35,6 @@ export const reporter =
       advice,
     });
 
-export const replaced = "The element shows its own content. Use an img element, or ::before.";
-
 /** Property, value, feature and advice. */
 export type CssGap = readonly [RegExp, RegExp, string, string];
 const any = /^(?!none$|auto$|normal$|initial$|unset$|0(px)?$)/;
@@ -59,6 +57,12 @@ const declarations: readonly CssGap[] = [
     /^(?!none$|initial$|unset$)/,
     "-webkit-mask-box-image",
     "The element is not masked. Use a mask.",
+  ],
+  [
+    /^content$/,
+    /\b(image-set|gradient|cross-fade)\(/i,
+    "a gradient or image-set() in content",
+    "Nothing is drawn for it. Use url(), or a background.",
   ],
   [
     /^background(-attachment)?$/,
@@ -345,9 +349,6 @@ export function cssGaps(css: string, place: Place | string): Gap[] {
       const name = node.prop.toLowerCase();
       for (const [property, value, feature, advice] of declarations)
         if (property.test(name) && value.test(node.value)) report(line, column, feature, advice);
-      const { selector = "" } = node.parent as Partial<postcss.Rule>;
-      if (name === "content" && /\burl\(/.test(node.value) && !/:(before|after)\b/i.test(selector))
-        report(line, column, "an image in content", replaced);
     } else if (node.type === "rule") {
       for (const [, name] of node.selector.matchAll(/::?([a-z-]+)/gi)) {
         const part = /^view-transition-/i.test(name!) ? "view-transition" : name!.toLowerCase();

@@ -52,6 +52,26 @@ export const cases = Object.entries({
     'main.innerHTML = "<p>one <b>two</b> three</p><p>four</p>"; const [p, q] = main.children; const s = getSelection(); const show = () => [s.type, s.rangeCount, s.anchorNode?.nodeName, s.anchorOffset, s.focusNode?.nodeName, s.focusOffset, s.isCollapsed, s.direction, String(s)]; const out = [s === document.getSelection()]; s.removeAllRanges(); out.push(show()); s.setBaseAndExtent(p.lastChild, 3, p.firstChild, 1); out.push(show(), s.containsNode(p.children[0]), s.containsNode(p), s.containsNode(p, true)); s.extend(p.lastChild, 6); out.push(show()); s.collapseToStart(); out.push(show()); s.selectAllChildren(q); out.push(show()); s.getRangeAt(0).setEnd(q.firstChild, 2); out.push(String(s), s.focusOffset); s.deleteFromDocument(); out.push(q.innerHTML, String(s), s.isCollapsed); s.empty(); out.push(show()); return out',
   "the boxes of a range":
     'main.innerHTML = "<p style=\'width:120px;font:20px/30px monospace;margin:7px\'>one two <b>three</b> four five six</p>"; const p = main.firstChild; const near = (r) => [r.left, r.top, r.right, r.bottom].map((n) => Math.round(n / 3)); const r = document.createRange(); r.setStart(p.firstChild, 4); r.setEnd(p.firstChild, 7); const out = [near(r.getBoundingClientRect())]; r.setEnd(p.lastChild, 8); out.push(near(r.getBoundingClientRect()), [...r.getClientRects()].filter((r) => r.width > 2).map(near)); r.setStart(p.lastChild, 2); r.collapse(true); out.push(near(r.getBoundingClientRect()), r.getClientRects().length); return out',
+  "an image instead of an element": `const svg = (w, h) => 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '"/>') + '")';
+    const settle = () => wait(150);
+    const size = (e) => { const r = e.getBoundingClientRect(); return [r.width, r.height].map(Math.round) };
+    const s = document.createElement("style"); document.head.append(s);
+    s.textContent = "#main{font:16px/20px monospace;width:200px}.i{content:" + svg(50, 30) + "}.j{content:" + svg(20, 10) + "}.p::before{content:'before';display:block;height:70px}";
+    const show = async (html) => { main.innerHTML = html; await settle(); return [size(main)[1], ...[...main.querySelectorAll(".i,.j,.x")].map(size)] };
+    const out = [];
+    for (const html of [
+      '<div class="i">text</div>', '<div class="i p" style="padding:3px;border:2px solid">text</div>', '<div class="i" style="width:100px"><p>one</p><p>two</p></div>',
+      '<span class="i">text</span>', '<span class="i"><div>block</div></span>', '<div class="i" style="display:flex"><b>a</b></div>', '<div class="i" style="display:inline-block;height:15px">text</div>',
+      '<div style="display:flex"><div class="i">text</div><div class="x" style="width:9px">x</div></div>', '<div class="i" style="display:contents"><div class="x" style="height:40px"></div></div>',
+      '<div class="x" style="content:' + svg(50, 30).replaceAll('"', "'") + ' \\'a\\';height:12px"></div>', '<button class="i" style="box-sizing:border-box;width:90px;height:25px">text</button>', '<div class="x" style="height:9px;content:url(data:image/png,bad)">text</div>',
+    ]) out.push(await show(html));
+    main.innerHTML = '<div id="e" class="p" style="height:80px">text<b>bold</b></div><div id="f"><i>text</i></div>';
+    const e = document.getElementById("e"), f = document.getElementById("f");
+    const steps = [size(main)[1]];
+    for (const [node, name] of [[f, "i"], [f, "j"], [e, "i p"], [f, ""], [e, "p"]]) { node.className = name; await settle(); steps.push([size(main)[1], size(e), size(f)]) }
+    f.className = "i"; await settle(); f.textContent = "new"; await settle(); steps.push(size(f)); f.className = ""; await settle(); steps.push(size(f));
+    main.innerHTML = '<img id="g" style="display:block" src="' + svg(33, 11).slice(5, -2) + '">'; const g = main.firstChild; await settle(); const swap = [size(g)]; g.className = "i"; await settle(); swap.push(size(g)); g.className = ""; await settle(); swap.push(size(g), g.naturalWidth);
+    s.remove(); return [out, steps, swap]`,
   "balanced lines keep the paragraph width for alignment": `const measure = (style, widths, float = false) => {
       main.innerHTML = '<p style="margin:0;font:0/16px monospace;width:140px;text-wrap:balance;' + style + '">' +
         (float ? '<i style="float:left;width:40px;height:32px"></i>' : '') +

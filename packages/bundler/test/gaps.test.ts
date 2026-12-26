@@ -112,7 +112,9 @@ it("popovers and dialogs are not reported", () => {
   expect(found(scriptGaps(script, "main.ts"))).toEqual([]);
 });
 
-it("an image in content is reported where it would replace an element", () => {
-  const css = ".a { content: url(a.png) }\n.b::before { content: url(a.png) 'x' }";
-  expect(found(sourceGaps("ui.css", css))).toEqual(["1:6 an image in content"]);
+it("only an image in content that is not a url() is reported", () => {
+  const css =
+    ".a { content: url(a.png) }\n.b::before { content: url(a.png) 'x' }\n" +
+    ".c::before { content: linear-gradient(red, blue) }\n.d { content: 'image-set' }";
+  expect(found(sourceGaps("ui.css", css))).toEqual(["3:14 a gradient or image-set() in content"]);
 });

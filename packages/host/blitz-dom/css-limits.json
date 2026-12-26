@@ -138,7 +138,6 @@
     "images around text in content": 0.8,
     "an image in a positioned pseudo": 0.2,
     "an image in a flex pseudo": 0.4,
-    "an image instead of an element": 4.5,
     "focus-visible": 0.1,
     "text in Arial": 1.1,
     "text in Helvetica": 1.4,
