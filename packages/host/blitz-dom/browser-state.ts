@@ -19,8 +19,8 @@ export function cacheFolder(id: string): string {
   if (process.platform === "darwin") return join(homedir(), "Library/Caches", id);
   if (process.platform === "win32")
     return join(LOCALAPPDATA || join(homedir(), "AppData/Local"), id, "Cache");
-  // Android gives the app one folder for all.
-  if (process.platform === "android") return join(dataFolder(id), "cache");
+  // Native files of an app from before native.cacheFolder().
+  if (process.platform === "android" && !XDG_CACHE_HOME) return join(dataFolder(id), "cache");
   return join(XDG_CACHE_HOME || join(homedir(), ".cache"), id);
 }
 
