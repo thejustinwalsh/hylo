@@ -1,6 +1,7 @@
 // Paints emoji from the system's font. The fonts keep them in different formats, bitmaps on
 // macOS and Linux and outlines on Windows, and they look different, so nothing is compared with
 // Chrome. An emoji must have color inside its box, and the text beside it must stay in place.
+// Filters, transparency and shadows must show, whatever the font looks like.
 // A picture that the renderer cannot paint ends the process, so each case has its own.
 // Usage: bun suite.ts <libraries> emoji
 import { mkdirSync } from "node:fs";
@@ -14,7 +15,17 @@ const width = 420;
 const height = 260;
 const emoji = (text: string) => `<span class=emoji>${text}</span>`;
 const line = `<b>Hg</b>${emoji("😀")}<b>gH</b>`;
-const cases: Record<string, { html: string; css?: string; later?: string; joined?: boolean; turn?: number }> = {
+interface Case {
+  html: string;
+  css?: string;
+  later?: string;
+  joined?: boolean;
+  turn?: number;
+  look?: "gray" | "faint" | "blue shadow";
+}
+/** How far below the text its shadow is, so that it is outside of every box. */
+const below = 80;
+const cases: Record<string, Case> = {
   "text without emoji": { html: "<b>Hg</b><b>gH</b>" },
   // These are emoji only when U+FE0F follows them.
   "signs that are text": { html: "<b>1©</b><b>❤\u{fe0e}</b>" },
@@ -27,8 +38,15 @@ const cases: Record<string, { html: string; css?: string; later?: string; joined
   // Not a family: that of Noto Color Emoji is gray.
   "a woman and a rocket": { html: `<b>Hg</b>${emoji("👩‍🚀")}<b>gH</b>`, joined: true },
   "opacity on the parent": { html: line, css: "main{opacity:.5}" },
-  // Whether the filter takes the color away is not checked here.
   "in a filter": { html: line, css: "main{filter:blur(1px)}" },
+  gray: { html: line, css: "main{filter:grayscale(1)}", look: "gray" },
+  "in a faint color": { html: line, css: "main{color:rgb(0 0 0/.4)}", look: "faint" },
+  "with a shadow": { html: line, css: `main{text-shadow:0 ${below}px #00f}`, look: "blue shadow" },
+  "with a blurred shadow": {
+    html: line,
+    css: `main{text-shadow:0 ${below}px 4px rgb(0 0 255/.8)}`,
+    look: "blue shadow",
+  },
   "added by a script": { html: "<b>Hg</b>", later: `${emoji("😀")}${emoji("🍎")}<b>gH</b>` },
 };
 const style = `body{margin:0;background:#fff;color:#000} b,.emoji{display:inline-block;font-weight:400}
@@ -37,7 +55,7 @@ main{position:absolute;left:100px;top:80px;font:40px/1.5 Arial,sans-serif;white-
 type Box = { left: number; top: number; right: number; bottom: number };
 
 async function paint(name: string, save?: string): Promise<string[]> {
-  const { html, css = "", later, joined, turn = 0 } = cases[name]!;
+  const { html, css = "", later, joined, turn = 0, look } = cases[name]!;
   // The library that apps ship paints only on a device of its wgpu-native.
   const adapter = sharedGpu()
     ? await create(["backend=" + platform.backend]).requestAdapter()
@@ -107,7 +125,7 @@ async function paint(name: string, save?: string): Promise<string[]> {
   const pictures = boxes(".emoji");
   for (const [index, box] of pictures.entries()) {
     const area = (box.right - box.left) * (box.bottom - box.top);
-    const found = count(colored, [box]);
+    const found = count(look === "gray" ? drawn : colored, [box]);
     // On Windows, the woman and her rocket are mostly gray: 7 % of the box has color.
     if (found < area * 0.05)
       wrong.push(`emoji ${index + 1} has ${found} pixels with color in a box of ${Math.round(area)}`);
@@ -115,6 +133,31 @@ async function paint(name: string, save?: string): Promise<string[]> {
     const size = Number.parseFloat(String(getComputedStyle(dom.querySelector(".emoji")!).fontSize));
     if (joined && box.right - box.left > size * 2)
       wrong.push(`its parts are not joined: it is ${Math.round(box.right - box.left)} px wide`);
+  }
+  if (look === "gray") {
+    const left = count(colored, pictures);
+    if (left) wrong.push(`${left} pixels still have color`);
+  }
+  if (look === "faint") {
+    const strong = count((...color) => Math.min(...color) < 150, pictures);
+    if (strong) wrong.push(`${strong} pixels are not faint`);
+  }
+  if (look === "blue shadow") {
+    const shadows = [...boxes("b"), ...pictures].map((box) => ({
+      ...box,
+      top: box.top + below,
+      bottom: box.bottom + below,
+    }));
+    const blue = (r: number, g: number, b: number) => Math.abs(r - g) < 4 && b > 250;
+    for (const [index, box] of shadows.entries())
+      if (count((...color) => drawn(...color) && blue(...color), [box]) < 60)
+        wrong.push(`shadow ${index + 1} is missing`);
+    const others = count((...color) => !blue(...color), shadows);
+    if (others) wrong.push(`${others} pixels of the shadows have another color`);
+    // It is outside of every box, which the checks below do not expect.
+    for (const box of shadows.map((box) => grow(box, 12)))
+      for (let y = Math.floor(box.top); y < box.bottom; y++)
+        pixels.fill(255, (y * width + Math.floor(box.left)) * 4, (y * width + Math.ceil(box.right)) * 4);
   }
   const strays = count(colored, pictures.map((box) => grow(box, 6)), false);
   if (strays) wrong.push(`${strays} pixels with color are outside of the emoji's box`);
