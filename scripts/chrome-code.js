@@ -1,41 +1,15 @@
-const main = document.getElementById("main"); main.style.cssText="font:16px Arial;width:400px"; const T = [
- '<h1>Hi</h1><h2>Hi</h2><h3>Hi</h3><h4>Hi</h4><h5>Hi</h5><h6>Hi</h6>',
- '<ul><li>a<li>b<ul><li>c</ul></ul><ol><li>d</ol>',
- '<dl><dt>a<dd>b</dl><blockquote>q</blockquote><pre>a\n b</pre><hr><address>x</address>',
- '<table><tr><th>ab<td>c<tr><td>d<td>eee</table>',
- '<table border="1" cellpadding="4"><caption>cap</caption><tr><th>ab<td>c<tr><td colspan="2">ddddd</table>',
- '<table style="width:100%;border-collapse:collapse"><tr><td style="border:1px solid">a<td style="border:3px solid;width:30%">b</table>',
- '<fieldset><legend>Leg</legend><label>a <input size="4"></label></fieldset>',
- '<details open><summary>s</summary>body</details><details><summary>s</summary>body</details>',
- '<p>a <b>b</b> <i>c</i> <code>d</code> <small>e</small> <sub>f</sub> <sup>g</sup> <big>h</big> <kbd>k</kbd> <mark>m</mark></p>',
- '<div style="display:flex;gap:10px;flex-wrap:wrap;width:200px"><div style="flex:1 1 80px">a</div><div style="flex:1 1 80px">b</div><div style="flex:1 1 80px">c</div></div>',
- '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:5px;width:300px"><div>a</div><div>b</div><div style="grid-column:1/-1">c</div></div>',
- '<div style="display:grid;grid-template:auto 1fr auto/60px 1fr;height:200px"><header style="grid-column:1/-1">h</header><nav>n</nav><main>m</main><footer style="grid-column:1/-1">f</footer></div>',
- '<div style="position:relative;height:100px;width:200px"><div style="position:absolute;inset:0;margin:auto;width:50px;height:20px"></div><div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)">center</div><div style="position:absolute;bottom:5px;right:5px">br</div></div>',
- '<div style="width:200px"><img width="50" height="30" style="float:left;margin-right:5px">text that wraps around the picture in more than one line of words<div style="clear:both">end</div></div>',
- '<div style="aspect-ratio:16/9;width:160px"><div style="width:50%;height:50%"></div></div>',
- '<div style="width:min(100%,250px);padding:clamp(4px,2vw,20px);margin:0 auto">x</div>',
- '<div style="display:inline-flex;align-items:center;gap:4px"><span>a</span><button>b</button></div><div style="display:inline-block;vertical-align:middle;height:40px">c</div>',
- '<div style="column-count:2;width:300px;column-gap:20px"><p style="margin:0">a</p><p style="margin:0">b</p><p style="margin:0">c</p><p style="margin:0">d</p></div>',
- '<div style="overflow:auto;height:50px;width:100px"><div style="height:200px">tall</div></div><div style="overflow:scroll;height:50px;width:100px"><div>x</div></div>',
- '<div style="writing-mode:vertical-rl;height:80px">vertical</div>',
- '<div style="margin:20px 0"><div style="margin:30px 0">a</div></div><div style="margin:10px 0">b</div>',
- '<div style="display:flex;flex-direction:column;height:150px"><div style="flex:1;min-height:0;overflow:auto"><div style="height:400px"></div></div><div>foot</div></div>',
- '<div style="display:flex;justify-content:space-between;align-items:baseline;width:250px"><span style="font-size:30px">A</span><span>b</span><button>c</button><input size="3"></div>',
- '<label style="display:block"><input type="checkbox"> check</label><label><input type="radio"> radio</label>',
- '<div style="line-height:2">two<br>lines</div><div style="line-height:0">zero</div><div style="font-size:0">none<span style="font-size:16px">s</span></div>',
- '<div style="text-indent:20px;letter-spacing:3px;word-spacing:5px;width:120px">some spaced text here</div>',
- '<div style="width:80px;overflow-wrap:break-word">averyveryverylongwordhere</div><div style="width:80px;word-break:break-all">averyveryverylongwordhere</div><div style="width:80px">averyveryverylongwordhere</div>',
- '<div style="width:80px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">a long line of text</div><div style="white-space:pre-wrap;width:80px">a  b\n  c</div>',
- '<div style="display:table;width:200px"><div style="display:table-cell;vertical-align:middle;height:60px">a</div><div style="display:table-cell;width:50px">b</div></div>',
- '<center><button>x</button><p>y</p></center><div align="right">r</div>',
- '<div style="display:flex"><div style="flex:1">a</div><div style="flex:0 0 50px">b</div><div style="width:40%">c</div></div>',
- '<div style="display:grid;place-items:center;height:80px;width:80px"><div>x</div></div><div style="display:flex;place-content:center;height:40px"><div>y</div></div>',
- '<div style="box-sizing:border-box;width:100px;padding:10px;border:5px solid;max-height:30px">overflowing text here now</div>',
- '<select><option>One<option>A longer one</select>',
- '<div style="position:sticky;top:0">s</div><div style="width:fit-content;padding:3px">fit</div><div style="width:max-content">max content</div><div style="width:min-content">min content</div>',
- '<span style="padding:5px;border:1px solid;margin:10px">inline box</span> after <span style="display:inline-block;padding:5px;margin:10px">ib</span>',
+const main = document.getElementById("main"); main.style.cssText = "font:16px/24px Arial;width:200px";
+const pad = 'style="padding:3px 8px;border:2px solid;margin:0 5px"';
+const T = [
+ `one <span ${pad}>two</span> three`, `<span ${pad}>first</span> <b>second</b>`, `x <span ${pad}>a <b ${pad}>nested</b></span> y`, `x <span ${pad}><b ${pad}>nested</b> z</span> y`,
+ `some <span ${pad}>words that wrap over more than one line here</span> end`, `<span ${pad}><img width="20" height="30"></span> after`, `a<span ${pad}></span>b`,
+ `<span style="padding-left:10px">left</span><span style="padding-right:10px">right</span>|`, `<span style="margin-left:-5px">neg</span> <span style="margin-right:-5px">neg</span>x`,
+ `<div style="text-align:center"><span ${pad}>mid</span></div>`, `<div style="text-align:right">a <span ${pad}>right</span></div>`, `<div style="display:inline-block"><span ${pad}>shrink</span></div>|`,
+ `<div style="display:flex"><div><span ${pad}>in flex</span></div><i>x</i></div>`, `<a href="#" ${pad}>link</a> and <kbd ${pad}>K</kbd>`, `<span ${pad}>To</span><span ${pad}>AV</span>`,
+ `<span style="font-size:30px;padding:2px 4px">Big<small>small</small></span> x`, `<div dir="rtl">one <span style="padding-left:3px;padding-right:12px">two</span> three</div>`,
+ `<span ${pad}>a<br>b</span>`, `<span style="padding:0 4px;letter-spacing:2px">spaced</span>|`, `<span style="padding:0 20px">averyveryverylongwordthatbreaks</span>`,
+ `long words before the end of a <span ${pad}>badge</span>`, `<label ${pad}><input size="2"> in</label> <span>x</span>`,
 ];
 const out = [];
-for (const html of T) { main.innerHTML = html; const b = main.getBoundingClientRect(); const r1 = (x) => Math.round(x); out.push([Math.round(b.height), ...[...main.querySelectorAll("*")].filter((e) => !["OPTION", "BR", "SELECT"].includes(e.nodeName)).map((e) => { const r = e.getBoundingClientRect(); return e.nodeName.toLowerCase() + ":" + [r.left - b.left, r.top - b.top, r.width, r.height].map(r1).join(","); })]); }
+for (const html of T) { main.innerHTML = html; const b = main.getBoundingClientRect(); const f = (r) => [r.left - b.left, r.top - b.top, r.width, r.height].map((x) => Math.round(x)).join(","); out.push([Math.round(b.height), ...[...main.querySelectorAll("*")].filter((e) => e.nodeName !== "BR").map((e) => e.nodeName.toLowerCase() + ":" + [...e.getClientRects()].map(f).join(" ")), "off:" + [...main.querySelectorAll("span")].map((e) => e.offsetWidth + "x" + e.offsetHeight + "@" + e.offsetLeft).join(" ")]); }
 return out;
