@@ -2,7 +2,8 @@
 //!
 //! The renderer draws the first effect of a filter, and no color matrix. A color
 //! matrix changes each color on its own, so the colors of everything in the
-//! group can change instead. Every other effect gets a group of its own.
+//! group can change instead, also those that a font has for emoji. Every other
+//! effect gets a group of its own.
 
 use crate::backdrop::{IDENTITY, multiply};
 use anyrender::{
@@ -14,9 +15,10 @@ use anyrender::{
     },
 };
 use peniko::{
-    BlendMode, Blob, Color, ImageAlphaType, ImageData, ImageFormat, color::DynamicColor,
+    BlendMode, Blob, Color, FontData, ImageAlphaType, ImageData, ImageFormat, color::DynamicColor,
     color::Srgb, kurbo::{Affine, Vec2},
 };
+use skrifa::{FontRef, raw::TableProvider};
 use std::{collections::HashMap, sync::Arc};
 
 type Matrix = [f32; 20];
@@ -58,11 +60,31 @@ fn change_image(matrix: &Matrix, image: &ImageData) -> ImageData {
     ImageData { data: Blob::from(pixels), ..image.clone() }
 }
 
-/// The changed images, by the image and the matrix. The same image must stay the
-/// same, or the document would count as changed in every frame.
+/// The font with other colors in its palettes, if it has glyphs of layers of
+/// color, such as the emoji of Android.
+fn change_font(matrix: &Matrix, font: &FontData) -> Option<FontData> {
+    let data = font.data.data();
+    let face = FontRef::from_index(data, font.index).ok()?;
+    face.colr().ok()?;
+    let palettes = face.cpal().ok()?;
+    let colors = palettes.color_records_array()?.ok()?;
+    let start = colors.as_ptr() as usize - data.as_ptr() as usize;
+    let mut changed = data.to_vec();
+    for color in changed[start..][..size_of_val(colors)].chunks_exact_mut(4) {
+        let [b, g, r, a] = [0, 1, 2, 3].map(|i| f32::from(color[i]) / 255.);
+        let [r, g, b, _] = change(matrix, [r, g, b, a]).map(|part| (part * 255.).round() as u8);
+        color[..3].copy_from_slice(&[b, g, r]);
+    }
+    Some(FontData::new(Blob::from(changed), font.index))
+}
+
+/// The changed images and fonts, by their data and the matrix. The same image
+/// must stay the same, or the document would count as changed in every frame.
 #[derive(Default)]
 pub struct Filters {
     images: HashMap<(u64, [u32; 20]), (ImageData, bool)>,
+    /// `None` is a font without colors.
+    fonts: HashMap<(u64, u32, [u32; 20]), (Option<FontData>, bool)>,
 }
 
 impl Filters {
@@ -151,12 +173,25 @@ impl Filters {
                 _ if matrix == IDENTITY => {}
                 Stroke(stroke) => self.paint(&matrix, &mut stroke.brush),
                 Fill(fill) => self.paint(&matrix, &mut fill.brush),
-                GlyphRun(run) => self.paint(&matrix, &mut run.brush),
+                GlyphRun(run) => {
+                    self.paint(&matrix, &mut run.brush);
+                    let font = &run.font_data;
+                    let key = (font.data.id(), font.index, matrix.map(f32::to_bits));
+                    let (changed, used) = self
+                        .fonts
+                        .entry(key)
+                        .or_insert_with(|| (change_font(&matrix, font), true));
+                    *used = true;
+                    if let Some(changed) = changed {
+                        run.font_data = changed.clone();
+                    }
+                }
                 BoxShadow(shadow) => shadow.color = change_color(&matrix, shadow.color),
             }
             result.commands.push(command);
         }
         self.images.retain(|_, (_, used)| std::mem::take(used));
+        self.fonts.retain(|_, (_, used)| std::mem::take(used));
         result
     }
 }
@@ -237,7 +272,7 @@ pub fn fit(scene: &mut Scene, page: (u32, u32), limit: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anyrender::{AntiAliasing, PaintScene};
+    use anyrender::{AntiAliasing, Glyph, GlyphPixelSnap, PaintScene};
     use peniko::{Fill, kurbo::Affine, kurbo::Rect};
 
     const AREA: Rect = Rect::new(0., 0., 10., 10.);
@@ -304,5 +339,56 @@ mod tests {
             panic!()
         };
         assert_eq!(change_image(&half.0, &image).data.data(), [0, 0, 50, 128, 7, 7, 7, 0]);
+    }
+
+    /// A font with a palette of one color, and no glyph.
+    fn font(color: [u8; 4]) -> FontData {
+        let colr = [0; 14];
+        let cpal = [&[0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 14, 0, 0][..], &color].concat();
+        let mut data = vec![0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0];
+        for (tag, at, size) in [(b"COLR", 44, colr.len()), (b"CPAL", 58, cpal.len())] {
+            data.extend(tag);
+            data.extend([0, at, size as u32].map(u32::to_be_bytes).concat());
+        }
+        data.extend([&colr[..], &cpal].concat());
+        FontData::new(Blob::from(data), 0)
+    }
+
+    #[test]
+    fn the_colors_of_a_font_change_and_the_font_stays_the_same() {
+        let matrix = |effect: FilterEffect| match effect {
+            FilterEffect::ColorMatrix(matrix) => matrix.0,
+            _ => panic!(),
+        };
+        let changed = change_font(&matrix(FilterEffect::invert(1.)), &font([0, 55, 255, 128])).unwrap();
+        assert_eq!(changed.data.data()[72..], [255, 200, 0, 128]);
+
+        let mut filters = Filters::default();
+        let mut scene = Scene::new();
+        let filter = Some(Arc::new(Filter::linear_list([FilterEffect::brightness(0.5)], AREA)));
+        let blend = BlendMode::default();
+        scene.push_layer(Fill::NonZero, blend, 1., Affine::IDENTITY, &AREA, filter, None);
+        scene.draw_glyphs(
+            &font([0, 0, 200, 255]),
+            10.,
+            GlyphPixelSnap::None,
+            &[],
+            Vec2::ZERO,
+            Fill::NonZero,
+            &Paint::from(Color::BLACK),
+            1.,
+            Affine::IDENTITY,
+            None,
+            [Glyph { id: 0, x: 0., y: 0. }].into_iter(),
+            AntiAliasing::Enabled,
+        );
+        scene.pop_layer();
+        let mut drawn = || match &filters.lower(scene.clone()).commands[1] {
+            GlyphRun(run) => run.font_data.clone(),
+            other => panic!("{other:?}"),
+        };
+        let first = drawn();
+        assert_eq!(first.data.data()[72..], [0, 0, 100, 255]);
+        assert_eq!(first.data.id(), drawn().data.id());
     }
 }
