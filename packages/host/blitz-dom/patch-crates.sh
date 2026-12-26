@@ -4,6 +4,7 @@
 #   blitz-paint.patch  effects look as they do in a browser
 #                      on any screen: their lengths are CSS pixels
 #                      and opacity, filters and clip paths also change shadows and outlines
+#                      and a border can be cut out of an image
 #   blitz-dom.patch    inline SVG gets the colors and strokes of the page's CSS,
 #                      text fields show a placeholder and their text as Chrome does
 #                      a box that is gone since the last layout does not end the app
