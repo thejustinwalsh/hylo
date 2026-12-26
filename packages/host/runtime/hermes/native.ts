@@ -24,6 +24,8 @@ export interface Native {
   rename(from: string, to: string): string | undefined;
   /** Where Android lets the app write, or "" where HOME says it. */
   dataFolder(): string;
+  /** The same for files that Android may delete. An older kit does not have it. */
+  cacheFolder?(): string;
   random(bytes: ArrayBuffer): void;
   locale(): string;
   /** A short form such as 1.2M, on Apple's systems. Elsewhere it is "", and Hermes has it. */

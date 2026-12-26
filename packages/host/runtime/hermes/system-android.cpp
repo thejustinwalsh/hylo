@@ -32,17 +32,19 @@ std::string hyloLocale() {
 
 std::string hyloCompactNumber(double, const std::string &, int, int, int) { return ""; }
 
-std::string hyloDataFolder() {
+static std::string folderOf(const char *method) {
   Frame frame;
   JNIEnv *env = frame.env;
   jobject app = env ? activity() : nullptr;
   if (!app) return "";
   jobject folder = env->CallObjectMethod(
-      app, env->GetMethodID(env->GetObjectClass(app), "getFilesDir", "()Ljava/io/File;"));
+      app, env->GetMethodID(env->GetObjectClass(app), method, "()Ljava/io/File;"));
   if (!folder) return "";
   return frame.text(env->CallObjectMethod(
       folder, env->GetMethodID(env->GetObjectClass(folder), "getAbsolutePath", "()Ljava/lang/String;")));
 }
+std::string hyloDataFolder() { return folderOf("getFilesDir"); }
+std::string hyloCacheFolder() { return folderOf("getCacheDir"); }
 
 std::optional<std::vector<uint8_t>> hyloPackedFile(const std::string &path) {
   Frame frame;

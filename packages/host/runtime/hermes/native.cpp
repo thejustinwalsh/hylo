@@ -165,11 +165,16 @@ const std::string packed = "/android_asset/";
 
 std::optional<std::vector<uint8_t>> readFile(const std::string &path) {
   if (path.compare(0, packed.size(), packed) == 0) return hyloPackedFile(path.substr(packed.size()));
-  std::ifstream stream(path, std::ios::binary);
+  std::ifstream stream(path, std::ios::binary | std::ios::ate);
   if (!stream) return std::nullopt;
-  std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(stream), {}};
-  // A folder opens, but reading it fails.
-  if (stream.bad()) return std::nullopt;
+  std::error_code error;
+  // A folder opens too.
+  if (std::filesystem::is_directory(path, error)) return std::nullopt;
+  const std::streamoff size = stream.tellg();
+  if (size < 0) return std::nullopt;
+  std::vector<uint8_t> bytes(static_cast<size_t>(size));
+  stream.seekg(0);
+  if (!stream.read(reinterpret_cast<char *>(bytes.data()), size)) return std::nullopt;
   return bytes;
 }
 Value reason(Runtime &rt, const std::error_code &error) {
@@ -253,6 +258,8 @@ void install(Runtime &rt) {
   });
   add(rt, native, "dataFolder", 0,
       [](Runtime &rt, const Value *, size_t) { return Value(rt, text(rt, hyloDataFolder())); });
+  add(rt, native, "cacheFolder", 0,
+      [](Runtime &rt, const Value *, size_t) { return Value(rt, text(rt, hyloCacheFolder())); });
   add(rt, native, "hash", 2, [](Runtime &rt, const Value *args, size_t) {
     auto *data = reinterpret_cast<const uint8_t *>(static_cast<uintptr_t>(args[0].getNumber()));
     uint64_t hash = 0xcbf29ce484222325;

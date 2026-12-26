@@ -11,5 +11,7 @@ std::string hyloLocale();
 std::string hyloCompactNumber(double value, const std::string &locale, int least, int most, int digits);
 /** The app's own folder that it can write to, or "" where HOME names it. */
 std::string hyloDataFolder();
+/** The same for files that the system may delete. */
+std::string hyloCacheFolder();
 /** A file inside the app's package, where that is not a folder of the disk. */
 std::optional<std::vector<uint8_t>> hyloPackedFile(const std::string &path);

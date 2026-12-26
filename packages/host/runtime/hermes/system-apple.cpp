@@ -37,4 +37,5 @@ std::string hyloCompactNumber(double value, const std::string &locale, int least
 }
 
 std::string hyloDataFolder() { return ""; }
+std::string hyloCacheFolder() { return ""; }
 std::optional<std::vector<uint8_t>> hyloPackedFile(const std::string &) { return std::nullopt; }
