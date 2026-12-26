@@ -1,7 +1,8 @@
-// Saves the Google Fonts that a page loads, because the app does not load
-// styles or fonts from the network.
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+// Saves the web fonts of a page and its stylesheets from other servers, because the app loads
+// neither from the network.
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
+import { transformNativeCss } from "../../host/dom-composition/native-css.mjs";
 
 /** The file name for a URL: 64-bit FNV-1a. The host computes the same name. */
 export function fontFile(url: string): string {
@@ -11,12 +12,58 @@ export function fontFile(url: string): string {
   return hash.toString(16).padStart(16, "0");
 }
 
-/** The Google Fonts stylesheets that are named in the text of a built page. */
-export function fontStylesheets(source: string): string[] {
-  const urls = source.match(/https:\/\/fonts\.googleapis\.com\/css2?\?[^"'`\s<>\\)]+/g) ?? [];
-  // A URL with a template value in it is not complete.
-  const complete = urls.filter((url) => !url.includes("${"));
-  return [...new Set(complete.map((url) => new URL(url.replaceAll("&amp;", "&")).href))];
+/** The https addresses of stylesheets and fonts. */
+export interface WebFonts {
+  readonly stylesheets: ReadonlySet<string>;
+  readonly fonts: ReadonlySet<string>;
+}
+
+/** Whether Blitz reads this format. Without a hint, the end of the address names it. */
+function readable(address: string, hint: string | undefined): boolean {
+  if (hint !== undefined)
+    return /^(?:collection|otf|ttf|(?:opentype|truetype|woff2?)(?:-variations)?)$/i.test(hint);
+  return !/\.(?:eot|svg)(?:[?#]|$)/i.test(address);
+}
+
+/**
+ * The stylesheets and fonts of other servers in the text of a built page: HTML, CSS, or a script
+ * with CSS in its strings. `from` is the address of a stylesheet, for its relative addresses.
+ */
+export function webFonts(source: string, from?: string): WebFonts {
+  const stylesheets = new Set<string>();
+  const fonts = new Set<string>();
+  const add = (to: Set<string>, address: string) => {
+    // An address with a template value in it is not complete.
+    if (address.includes("${") || !URL.canParse(address, from)) return;
+    const url = new URL(address, from);
+    if (url.protocol === "https:") to.add(url.href);
+  };
+  for (const [url] of source.matchAll(/https:\/\/fonts\.googleapis\.com\/css2?\?[^"'`\s<>\\)]+/g))
+    add(stylesheets, url.replaceAll("&amp;", "&"));
+  // In a script, the quotes of CSS can have a backslash.
+  const text = source.replace(/\\(["'/])/g, "$1").replace(/\\[nrt]/g, " ");
+  for (const [tag] of text.matchAll(/<link\b[^>]*>/gi)) {
+    const href = /\shref\s*=\s*["']?([^"'\s>]+)/i.exec(tag)?.[1];
+    if (href && /\srel\s*=\s*["']?stylesheet\b/i.test(tag))
+      add(stylesheets, href.replaceAll("&amp;", "&"));
+  }
+  for (const [, a, b, c] of text.matchAll(
+    /@import\s*(?:(?:url\(\s*)?(?:"([^"]*)"|'([^']*)')|url\(\s*([^"')\s]+))/gi,
+  ))
+    add(stylesheets, a ?? b ?? c!);
+  for (const [, rule] of text.matchAll(/@font-face\s*\{([^}]*)\}/gi)) {
+    // As in a browser, the last list counts, and in it the first format that Blitz reads.
+    const list = rule!.split(/(?:^|[;\s])src\s*:/i).slice(1);
+    for (const [, a, b, c, hint] of (list.at(-1) ?? "").matchAll(
+      /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]*))\s*\)(?:\s*format\(\s*["']?([^"')\s]*)["']?\s*\))?/gi,
+    )) {
+      const address = a ?? b ?? c ?? "";
+      if (!readable(address, hint)) continue;
+      add(fonts, address);
+      break;
+    }
+  }
+  return { stylesheets, fonts };
 }
 
 async function download(url: string): Promise<Uint8Array> {
@@ -29,32 +76,118 @@ async function download(url: string): Promise<Uint8Array> {
   return new Uint8Array(await response.arrayBuffer());
 }
 
-/** Save the fonts of the page in `dist` to `dist/hylo-fonts`. Returns the font count. */
-export async function saveFonts(dist: string, load = download): Promise<number> {
-  const urls = new Set<string>();
-  for (const file of readdirSync(dist, { recursive: true, encoding: "utf8" }))
-    if ([".html", ".js", ".css"].includes(extname(file)))
-      for (const url of fontStylesheets(readFileSync(join(dist, file), "utf8"))) urls.add(url);
-  return saveStylesheets(urls, dist, load);
+const withoutComments = (css: string) => css.replace(/\/\*[^]*?\*\//g, "");
+/** What CSS has besides fonts and imports. */
+const rulesOf = (css: string): string =>
+  withoutComments(css)
+    .replace(/@font-face\s*\{[^}]*\}/gi, "")
+    .replace(/@(?:import|charset)\s*(?:"[^"]*"|'[^']*'|url\([^)]*\))[^;]*(?:;|$)/gi, "")
+    .trim();
+
+/** The addresses of the pictures in the rules of a stylesheet that was at `from`. */
+function pictures(rules: string, from: string): string[] {
+  const found: string[] = [];
+  for (const [, a, b, c] of rules.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]*))\s*\)/gi)) {
+    const address = a ?? b ?? c ?? "";
+    if (address && !/^(?:data:|#)/i.test(address) && URL.canParse(address, from))
+      found.push(new URL(address, from).href);
+  }
+  return found;
 }
 
-/** Save these stylesheets and the fonts that they name to `folder/hylo-fonts`. */
-export async function saveStylesheets(
-  urls: Iterable<string>,
+export interface SavedFonts {
+  /** The number of web font files in the app. */
+  readonly count: number;
+  /** What the app lacks, and why. */
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Save these stylesheets, what they import, and all fonts to `directory/hylo-fonts`. What does not
+ * load leaves the others there. Blitz reads the files by itself, so a stylesheet with rules is
+ * translated for it. With `originals`, a folder for the stylesheets as they came, a later call
+ * needs no network and still translates them afresh.
+ */
+export async function saveWebFonts(
+  found: WebFonts,
   directory: string,
-  load = download,
-): Promise<number> {
+  { load = download, originals }: { load?: typeof download; originals?: string } = {},
+): Promise<SavedFonts> {
   const folder = join(directory, "hylo-fonts");
-  const fonts = new Set<string>();
-  for (const url of urls) {
-    mkdirSync(folder, { recursive: true });
-    const css = await load(url);
-    writeFileSync(join(folder, fontFile(url)), css);
-    for (const [, font] of new TextDecoder().decode(css).matchAll(/url\(["']?([^"')]+)/g))
-      fonts.add(new URL(font!, url).href);
+  const read = (path: string) => (existsSync(path) ? readFileSync(path) : undefined);
+  const write = (parent: string, url: string, content: string | Uint8Array) => {
+    mkdirSync(parent, { recursive: true });
+    writeFileSync(join(parent, fontFile(url)), content);
+  };
+  const why = (url: string, error: unknown) => {
+    const text = error instanceof Error ? error.message : String(error);
+    return text.includes(url) ? text : `${url}: ${text}`;
+  };
+  const noStyles: string[] = [];
+  const noFonts: string[] = [];
+  const noPictures = new Set<string>();
+
+  async function stylesheet(url: string): Promise<string | undefined> {
+    const saved = read(join(folder, fontFile(url)))?.toString();
+    if (saved !== undefined && !rulesOf(saved)) return saved;
+    let css = originals && read(join(originals, fontFile(url)))?.toString();
+    if (css === undefined)
+      try {
+        css = new TextDecoder().decode(await load(url));
+      } catch (error) {
+        // Google's have only fonts. What another one has is not known.
+        (new URL(url).host === "fonts.googleapis.com" ? noFonts : noStyles).push(why(url, error));
+        return undefined;
+      }
+    const rules = rulesOf(css);
+    if (rules && originals) write(originals, url, css);
+    write(folder, url, rules ? transformNativeCss(css).css : css);
+    for (const each of pictures(rules, url)) noPictures.add(each);
+    return css;
   }
-  await Promise.all(
-    [...fonts].map(async (font) => writeFileSync(join(folder, fontFile(font)), await load(font))),
-  );
-  return fonts.size;
+  async function font(url: string): Promise<void> {
+    if (existsSync(join(folder, fontFile(url)))) return;
+    try {
+      write(folder, url, await load(url));
+    } catch (error) {
+      noFonts.push(why(url, error));
+    }
+  }
+
+  const fonts = new Set(found.fonts);
+  // The loop also visits what it adds to the set.
+  const stylesheets = new Set(found.stylesheets);
+  for (const url of stylesheets) {
+    const css = await stylesheet(url);
+    if (css === undefined) continue;
+    const inside = webFonts(withoutComments(css), url);
+    for (const each of inside.stylesheets) stylesheets.add(each);
+    for (const each of inside.fonts) fonts.add(each);
+  }
+  await Promise.all([...fonts].map(font));
+  const count = [...fonts].filter((url) => existsSync(join(folder, fontFile(url)))).length;
+  const warnings: string[] = [];
+  if (noStyles.length)
+    warnings.push(
+      `styles of the page, and any web fonts in them, are missing in the app: ${noStyles.join(", ")}`,
+    );
+  if (noFonts.length) warnings.push(`web fonts are missing in the app: ${noFonts.join(", ")}`);
+  if (noPictures.size)
+    warnings.push(
+      `the app does not have the images that stylesheets from the network name: ${[...noPictures].join(", ")}`,
+    );
+  return { count, warnings };
+}
+
+/** Save the web fonts of the page in `dist` to `dist/hylo-fonts`. */
+export async function saveFonts(dist: string, load = download): Promise<SavedFonts> {
+  const stylesheets = new Set<string>();
+  const fonts = new Set<string>();
+  for (const file of readdirSync(dist, { recursive: true, encoding: "utf8" }))
+    if ([".html", ".js", ".css"].includes(extname(file))) {
+      const found = webFonts(readFileSync(join(dist, file), "utf8"));
+      for (const url of found.stylesheets) stylesheets.add(url);
+      for (const url of found.fonts) fonts.add(url);
+    }
+  return saveWebFonts({ stylesheets, fonts }, dist, { load });
 }

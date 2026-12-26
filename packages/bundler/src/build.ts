@@ -34,7 +34,7 @@ import {
   RECORDINGS_FOLDER,
   type Recording,
 } from "./recordings.ts";
-import { saveFonts } from "./fonts.ts";
+import { saveFonts, type SavedFonts } from "./fonts.ts";
 import { precacheScenes } from "./scene-precache.ts";
 import { editMap, type Edit } from "./source-maps.ts";
 import { readSplash } from "./splash.ts";
@@ -138,8 +138,7 @@ export interface BuildResult {
   readonly gaps: readonly Gap[];
   /** The scripts that the page starts as workers. */
   readonly workers: Workers;
-  /** The number of web font files in the app, or why they could not be saved. */
-  readonly fonts: number | string;
+  readonly fonts: SavedFonts;
   /** The number of changes that each optimizer pass made. */
   readonly optimizations: Readonly<Record<string, number>>;
   /** The packed shaders, or why there are none. */
@@ -424,13 +423,7 @@ export async function buildPage(
   execFileSync(process.execPath, [join(host, "bake.mjs"), join(dist, "index.html")], {
     stdio: ["ignore", "ignore", "inherit"],
   });
-  let fonts: number | string;
-  try {
-    fonts = await saveFonts(dist);
-  } catch (error) {
-    // Without the network, the app still works with the system's fonts.
-    fonts = error instanceof Error ? error.message : String(error);
-  }
+  const fonts = await saveFonts(dist);
   return {
     dynamic,
     gaps: [
@@ -781,9 +774,8 @@ export function describe(result: BuildResult): string {
         ? `shaders: none, so the app compiles them as it runs (${result.shaders})`
         : describeShaders(result.shaders),
   );
-  if (typeof result.fonts === "string")
-    lines.push(`warning: the web fonts are not in the app: ${result.fonts}`);
-  else if (result.fonts) lines.push(`web fonts: ${result.fonts}`);
+  if (result.fonts.count) lines.push(`web fonts: ${result.fonts.count}`);
+  lines.push(...result.fonts.warnings.map((text) => "warning: " + text));
   for (const { file, line, text } of result.dynamic)
     lines.push(`warning: ${file}:${line} reads the window by a run-time name: ${text}`);
   lines.push(...describeGaps(result.gaps));

@@ -1,9 +1,8 @@
 // The page of a Vite dev server, as the app needs it: with its fonts and styles, and without its
 // scripts, which the app loads itself. The dev app of each system reads it through this.
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { transformNativeCss } from "../../host/dom-composition/native-css.mjs";
-import { fontFile, fontStylesheets, saveStylesheets } from "./fonts.ts";
+import { saveWebFonts, webFonts } from "./fonts.ts";
 
 export interface ServedPage {
   title: string;
@@ -25,16 +24,15 @@ export function servePage(base: URL, folder: string, network = fetch): PageServe
     return response;
   }
 
-  /** The document reads no network, so save the web fonts that this text names. */
+  const told = new Set<string>();
+  /** The document reads no network, so save the stylesheets and fonts that this text names. */
   async function fonts(text: string) {
-    const missing = fontStylesheets(text).filter(
-      (url) => !existsSync(join(folder, "hylo-fonts", fontFile(url))),
-    );
-    if (!missing.length) return;
-    try {
-      await saveStylesheets(missing, folder);
-    } catch (error) {
-      console.warn("hylo: a web font is not available:", String(error));
+    const { warnings } = await saveWebFonts(webFonts(text), folder, {
+      originals: join(folder, "hylo-stylesheets"),
+    });
+    for (const warning of warnings) {
+      if (!told.has(warning)) console.warn("hylo: " + warning);
+      told.add(warning);
     }
   }
 
@@ -81,7 +79,10 @@ export function servePage(base: URL, folder: string, network = fetch): PageServe
     await fonts(source);
     const scripts: string[] = [];
     const attribute = (tag: string, name: string) =>
-      new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`, "i").exec(tag)?.[1];
+      new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i")
+        .exec(tag)
+        ?.slice(1)
+        .find((value) => value !== undefined);
     let html = source
       .replace(/(<script\b[^>]*>)([^]*?)<\/script>/gi, (_, tag: string, code: string) => {
         const src = attribute(tag, "src");
