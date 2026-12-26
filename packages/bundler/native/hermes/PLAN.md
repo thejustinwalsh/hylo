@@ -197,6 +197,40 @@ The ten most expensive functions of a typical frame are all in three.js or in ho
 | `getByIdWithReceiverCore`, 6.3% (Hermes)    | The same                                                                                           |
 | `call`, 4.7% (Hermes)                       | Direct calls of functions that are known when the page is compiled                                 |
 
+### Where the time goes now
+
+match-3d in play with its HTML, one wgpu, `gpu-queue.c` and today's release engine, as machine code on both phones so that the sampler can name the functions (**measured** on December 26, one run of 12 s each, load average 3 to 5). The middle half of the frames, in ms of the main thread. The lines overlap: a part includes all that it calls.
+
+| Part of a frame               | iOS Simulator | Android emulator       |
+| ----------------------------- | ------------- | ---------------------- |
+| Waiting for the display       | 10.7          | 2.0, and 5.7 in driver |
+| three.js, its own code        | 2.2           | 2.9                    |
+| HTML over the game            | 1.3           | 2.7                    |
+| Glue to WebGPU, in JavaScript | 0.9           | 1.2                    |
+| `wgpuCommandEncoderFinish`    | 0.9           | 1.0                    |
+| `wgpuQueueSubmit`             | 0.6           | 2.0                    |
+| The game's own code           | 0.1           | 0.1                    |
+| Garbage collection            | 0.04          | 0.1                    |
+
+What is left, by what it can give:
+
+1. **The HTML layer.** In play about half of the frames on iOS paint it again (208 of 447), because something in the score display changes, and then Blitz draws the whole screen: about 1.9 ms for each of those frames. To draw only the part that changed is the largest single step for a game with a small display over it. It is work in Blitz's painter, and nobody has tried it here.
+2. **Work that three.js repeats.** It makes the same matrices, keys, sort orders and uniform checks in each frame. A trial copy of three.js that skips what did not change draws the same frames ([no GPU](../../../host/runtime/hermes/test/profile/no-gpu.c), seven runs in turn; the same program twice differs by up to 1.5%):
+
+   |                             | Median frame, ms | Skipping | Change | Instructions |
+   | --------------------------- | ---------------- | -------- | ------ | ------------ |
+   | iOS Simulator, machine code | 2.07, 2.07       | 1.96     | -5%    | -5%          |
+   | iOS Simulator, bytecode     | 3.85, 3.79       | 3.66     | -4%    | -6%          |
+   | Android emulator, the JIT   | 2.12, 2.11       | 2.06     | -3%    | Not counted  |
+
+   So it is about 0.1 ms of a frame on a phone, for this game. A scene with more objects gains more.
+
+3. **The end of an encoder and the submit,** 1.4 ms on iOS and 2.9 on Android. The emulator's driver makes the second number, so only a phone can say what a change gives.
+4. **Rare long turns.** wgpu frees what nobody uses for 3 to 7 ms about once in 1,000 frames. Hermes looks through all entries of every `FinalizationRegistry` in each turn, 0.05 to 0.16 ms.
+5. **START** is 85 ms of three.js building its shaders on iOS and 105 on Android. A cold shader cache adds the compiler's time (481 ms here), which the recorded pipelines move behind the splash page. This test had no recording.
+
+The garbage collector, the glue and Hermes itself are no longer worth a project of their own.
+
 ### Which Hermes
 
 **Use Meta's branch `static_h` of December 24, 2026.** [toolchain.sh](toolchain.sh) builds the pinned commit with [build-engine.sh](build-engine.sh). The tables above and in question 2 are from the older pin, a commit of September.
