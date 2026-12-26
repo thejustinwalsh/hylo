@@ -1272,3 +1272,60 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/text_decorations.rs b/src/text_
                  scene.pop_layer();
              }
          }
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/clip_path.rs b/src/render/clip_path.rs
+--- a/src/render/clip_path.rs
++++ b/src/render/clip_path.rs
+@@ -120,13 +120,23 @@
+         match shape {
+             GenericBasicShape::Circle(circle) => {
+                 let (cx, cy) = resolve_position(&circle.position, w, h, ox, oy);
+-                let r = resolve_shape_radius(&circle.radius, w, h, cx - ox, cy - oy);
++                // A percentage is one of the diagonal, divided by the root of 2.
++                let r = match &circle.radius {
++                    GenericShapeRadius::Length(lp) => {
++                        resolve_lp(&lp.0, w.hypot(h) / std::f64::consts::SQRT_2)
++                    }
++                    radius => resolve_shape_radius(radius, w, h, cx - ox, cy - oy),
++                };
+                 Some(Circle::new(Point::new(cx, cy), r).into_path(0.1))
+             }
+             GenericBasicShape::Ellipse(ellipse) => {
+                 let (cx, cy) = resolve_position(&ellipse.position, w, h, ox, oy);
+-                let rx = resolve_shape_radius(&ellipse.semiaxis_x, w, h, cx - ox, cy - oy);
+-                let ry = resolve_shape_radius(&ellipse.semiaxis_y, h, w, cy - oy, cx - ox);
++                // A side is one of the same axis.
++                let semiaxis = |radius: &GenericShapeRadius<LengthPercentage>, size, center| {
++                    resolve_shape_radius(radius, size, size, center, center)
++                };
++                let rx = semiaxis(&ellipse.semiaxis_x, w, cx - ox);
++                let ry = semiaxis(&ellipse.semiaxis_y, h, cy - oy);
+                 Some(Ellipse::new(Point::new(cx, cy), (rx, ry), 0.0).into_path(0.1))
+             }
+             GenericBasicShape::Polygon(polygon) => {
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
+--- a/src/render.rs
++++ b/src/render.rs
+@@ -649,11 +649,6 @@
+         let paints_own_box = !node.is_inline_with_only_block_children();
+         let paints_page_look = paints_own_box && !cx.is_native_check();
+ 
+-        cx.draw_outline(scene);
+-        if paints_own_box {
+-            cx.draw_outset_box_shadow(scene);
+-        }
+-
+         // clip-path clip ayer
+         self.layer_manager.maybe_with_layer(
+             scene,
+@@ -711,6 +706,11 @@
+                     filter,
+                     None,
+                     |scene| {
++                        // The effects also change the outline and the shadow.
++                        cx.draw_outline(scene);
++                        if paints_own_box {
++                            cx.draw_outset_box_shadow(scene);
++                        }
+                         if paints_page_look {
+                             cx.draw_background(scene);
+                             cx.draw_inset_box_shadow(scene);
