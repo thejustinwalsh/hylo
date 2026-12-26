@@ -235,13 +235,13 @@ export const pages = [
     category: "Native app builds",
     title: "Native app bundler for web games",
     intro:
-      "Hylo turns a Vite or Bun project that draws with WebGPU into a macOS app. The game's source stays the same, its HTML and CSS stay on screen, and its shaders are ready before play starts. You don't ship a browser.",
+      "Hylo turns a Vite or Bun project that draws with WebGPU into a native app for macOS, Windows, Linux, iOS or Android. The game's source stays the same, its HTML and CSS stay on screen, and its shaders are ready before play starts. You don't ship a browser.",
     ...featuredResearch(bundlerResearch),
     researchTitle: "Bundler features",
     finding: "What an app can use",
     facts: [
-      "The page runs in Bun with μBrowser's browser APIs. WebGPU goes through wgpu to Metal, and Blitz lays out and paints the HTML and CSS above the game. Blur filters in the page also apply to the game behind them.",
-      "Apps work on Macs with Apple silicon today. The Windows x64 app runs the test game with software rendering in CI, but no one has tried it on a real graphics card yet. A Linux app for players has not run anywhere yet: it needs a graphics card, which CI does not have, so CI builds it and runs a copy made with --no-aot on software rendering instead. The game has to use WebGPU: a WebGL renderer does not run. Web workers run as threads, and the build compiles their scripts.",
+      "The page runs with μBrowser's browser APIs, in Bun on a desktop and in Hermes on a phone. WebGPU goes through wgpu to the system's graphics API, and Blitz lays out and paints the HTML and CSS above the game. Blur filters in the page also apply to the game behind them.",
+      "Apps work on Macs with Apple silicon today. The Windows x64 app runs the test game with software rendering in CI, but no one has tried it on a real graphics card yet. A Linux app for players has not run anywhere yet: it needs a graphics card, which CI does not have, so CI builds it and runs a copy made with --no-aot on software rendering instead. Phone apps are tested in the iOS Simulator and the Android emulator only. The game has to use WebGPU: a WebGL renderer does not run. Web workers run as threads, and the build compiles their scripts.",
       "After a render, the bundled three.js also prepares objects that the scene holds but does not show yet. A recording covers the pipelines that this step cannot see, such as those of materials that change later.",
     ],
     try: "Build Match-3D from a checkout",
