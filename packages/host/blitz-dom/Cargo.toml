@@ -41,6 +41,7 @@ parley = { path = "vendor/parley" }
 parley_engine = { path = "vendor/parley_engine" }
 glifo = { path = "vendor/glifo" }
 stylo = { path = "vendor/stylo" }
+vello_common = { path = "vendor/vello_common" }
 
 [profile.release]
 # A quarter smaller than without, and twice as long to build.

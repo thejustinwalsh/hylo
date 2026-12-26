@@ -264,6 +264,15 @@ mod tests {
     }
 
     #[test]
+    fn a_blur_needs_no_texture_for_what_is_outside_of_the_page() {
+        // With all of the blur, the group is 200 + 6 * 300 pixels wide.
+        for effect in [blur(300.), shadow(30., 300.)] {
+            let scene = scene(&[effect], BlendMode::default(), 1.);
+            assert!(pixels(&scene, Some(1600)) == pixels(&scene, None));
+        }
+    }
+
+    #[test]
     fn a_blur_that_does_not_fit_becomes_smaller() {
         // Room for a margin of 268 pixels.
         let limit = Some(900);

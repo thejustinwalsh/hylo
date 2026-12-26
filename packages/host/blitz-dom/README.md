@@ -68,3 +68,7 @@ Start Chrome with `--enable-webgpu-developer-features`, or turn on `chrome://fla
 - A color filter such as `brightness()` changes the colors of the elements inside. It does not change the game's canvas.
 - Images and fonts from the network come with the page's own `fetch`, and the page shows before they arrive. An app keeps up to 100 MB of them in the system's cache folder and follows the server's cache headers ([file-cache.ts](file-cache.ts)). Without a connection it shows an old copy. The bundler saves the web fonts that it finds, so the app has them offline. A stylesheet from the network works only when the bundler saved it.
 - One WebGPU canvas per page.
+
+## Blurs
+
+With `vello_common.patch` the texture of a large blur has no pixels outside of the page, except for the few that the blur at the edge needs. The picture stays the same. `src/renderer.rs` gives the textures back when the page painted no large blur for 5 seconds.
