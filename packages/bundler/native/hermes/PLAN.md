@@ -950,7 +950,7 @@ Four of the six different lines are classes that Hermes does not have, and one i
 | API                                                                                              | On Hermes                                                                                                 |
 | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
 | `SharedWorker`                                                                                   | Throws. An app has one page, so use a `Worker`                                                            |
-| `EventSource`, `XMLHttpRequest`                                                                  | Throws. `fetch` works, also with `text/event-stream` read from `response.body`                            |
+| `XMLHttpRequest`                                                                                 | Throws. `fetch` works                                                                                     |
 | `fetch` of an `http:` address                                                                    | Rejects. An app gets only `https:` addresses                                                              |
 | A WebAssembly module that the build did not find, or one with threads                            | Throws. The build finds files and base64, so Draco, Basis and Rapier run                                  |
 | `Intl.RelativeTimeFormat`, `ListFormat`, `DisplayNames`, `Locale`, `Segmenter`, `DurationFormat` | `undefined`, so that libraries can test for them. The build names the places that use them without a test |

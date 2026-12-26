@@ -1,6 +1,7 @@
 // The first import of every worker: what a browser's worker has and Bun's lacks.
 // See https://github.com/oven-sh/bun/issues/49114.
 import "./embind.ts";
+import { EventSource } from "../webgpu/event-source.ts";
 import { ProgressEvent } from "../webgpu/progress-event.ts";
 import { builtins } from "./builtins.ts";
 import { ImageBitmap, ImageData } from "../blitz-dom/bitmaps.ts";
@@ -91,6 +92,7 @@ const apis = {
   importScripts,
   reportError: report,
   ProgressEvent,
+  EventSource,
   WorkerGlobalScope,
   DedicatedWorkerGlobalScope,
   createImageBitmap,

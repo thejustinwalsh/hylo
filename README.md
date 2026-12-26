@@ -57,7 +57,7 @@ Known gaps on phones, which `hylo build` names when your code uses them:
 - `SharedArrayBuffer` and `Atomics`
 - `location.reload()`
 
-`WebSocket`, `EventSource` and `XMLHttpRequest` throw an error that says so. `fetch` works, with `https:` addresses only.
+`XMLHttpRequest` throws an error that says so. `fetch` and `EventSource` work with `https:` addresses only, and `WebSocket` with `wss:` addresses only.
 
 ## Build from source
 

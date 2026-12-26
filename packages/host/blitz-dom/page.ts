@@ -14,6 +14,7 @@ import { createHost } from "../webgpu/host.ts";
 import type { NativeDevice } from "../webgpu/types/wgpu-bun";
 import { openShaders } from "../webgpu/shader-cache.ts";
 import { audio } from "../webgpu/audio/provider.ts";
+import { EventSource } from "../webgpu/event-source.ts";
 import { FileReader, XMLSerializer } from "./file-reader.ts";
 import { IntersectionObserver } from "./intersection-observer.ts";
 import { createNavigation } from "./navigation.ts";
@@ -516,6 +517,7 @@ export function openPage(options: PageOptions) {
     MutationObserver,
     ResizeObserver,
     IntersectionObserver,
+    EventSource,
     FileReader,
     XMLSerializer,
     getComputedStyle,
