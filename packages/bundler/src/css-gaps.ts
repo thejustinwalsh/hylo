@@ -61,12 +61,6 @@ const declarations: readonly CssGap[] = [
     "The element is not masked. Use a mask.",
   ],
   [
-    /^background-blend-mode$/,
-    /^(?!normal$)/,
-    "background-blend-mode",
-    "The layers are not blended. Put them in separate elements with mix-blend-mode.",
-  ],
-  [
     /^background(-attachment)?$/,
     /\b(fixed|local)\b/,
     "fixed backgrounds",
