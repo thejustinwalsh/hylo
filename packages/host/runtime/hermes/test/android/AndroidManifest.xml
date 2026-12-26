@@ -9,7 +9,8 @@
       android:allowNativeHeapPointerTagging="false">
     <activity android:name=".TestActivity" android:exported="true" android:launchMode="singleTask"
         android:theme="@android:style/Theme.NoTitleBar"
-        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|fontWeightAdjustment|locale|layoutDirection|colorMode|touchscreen|mcc|mnc"
+        android:stateNotNeeded="true">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />

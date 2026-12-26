@@ -1049,6 +1049,7 @@ The longest frame is START's in every run, from one picture to the next. The mar
 - The sound went to the device through a gain of 0, so that nobody heard it. Its clock ran, and the signal before the gain reached 0.39.
 - WebAssembly gives the same 98 and 13 lines as Bun. iOS checks each access to memory: 10 million loop steps take 10 ms, and a step of Rapier with 500 boxes 1.6 to 2.0 ms.
 - Frames 10, 100 and 300 of the scripted game have the same state and texts as on Android. At most 26 of 256,000 pixels differ from the Mac's by more than 8. Android's emulator differs from the Mac in 713 to 6,454.
+- The differences on Android are text, and what the height of a line moves: 3,986 pixels in the menu and about 585 in play with today's fonts, and none in the 3D scene. Each system has its own fonts, and with one font for both 1,736 and 135 are left. In the menu those come from the arrows, which that font lacks. In play all boxes are equal, and only the edges of letters differ: Blitz draws text bolder and without hinting on Apple's systems, and hints it on the others. This was read in the code, not proven by a build without it.
 
 Three things were wrong in the first run. SDL's Metal view is in the window only after the window shows, so the first size was 0. SDL's touches are relative to that view, not to the window. And a Metal layer in the simulator does not wait for the display, so the page ran at up to 146 frames in a second. A display link paces it now.
 
@@ -1062,6 +1063,21 @@ Three things were wrong in the first run. SDL's Metal view is in the window only
 | Script starts, median                      | 89 ms            | 85 ms                 |
 | Fifth frame, median                        | 376 ms           | 472 ms                |
 | Memory after 1, 10 and 50 reloads          | 51, 67 and 54 MB | 116 MB after 1 and 50 |
+
+**The end of a page on Android.** Android ends the activity at the Back button, and at each change of the phone that the manifest does not name. The page then frees its document, but its timers went on and asked it: a page with one timer crashed at 6 of 6 ends. Now a closed document refuses questions, and the app ends its process, as the desktop app does. [quit.sh](../../../host/runtime/hermes/test/quit.sh) tests what happens (**measured**, two rounds, no crash):
+
+| Change                                                                         | The page                                    |
+| ------------------------------------------------------------------------------ | ------------------------------------------- |
+| Font size, bold text, language, dark mode, rotation, window size, split screen | Goes on                                     |
+| Display size (larger pixels)                                                   | Goes on, and keeps its old pixel ratio      |
+| A new theme of the system, which no manifest can name                          | Starts again by itself, with its saved data |
+| Back, or the system needs the memory, and the player opens the app again       | Starts again, with its saved data           |
+
+After a change of the language `navigator.language` keeps its old value until the next start.
+
+On the iOS Simulator the page goes on through dark mode, a larger font and more contrast. In the background its timers stand still. When the player swipes the app away, the process ends without a crash. **Not tested:** iOS may drop the window of an app in the background and keep its process. As I read SDL's code, it gives such an app no new window.
+
+[reload.sh](../../../host/runtime/hermes/test/reload.sh) loads 25 pages with timers, observers, an animation and open downloads. On both phones none of them asked a closed document.
 
 **Links.** A link and `window.open` open `https:`, `http:`, `mailto:` and `tel:` addresses in the player's own apps, and only after a press: a tap counts as one for five seconds. Other schemes are refused in the page and again in the host. When no app can open an address, the log says so. SDL's own function asks iOS first whether an app can open it, and iOS refuses that question for `tel:`, so [window-ios.m](../../../host/runtime/hermes/window-ios.m) opens it without asking.
 

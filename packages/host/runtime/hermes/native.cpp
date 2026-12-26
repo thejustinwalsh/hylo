@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <unistd.h>
 #include <cstdlib>
 #include <condition_variable>
 #include <cstring>
@@ -209,6 +210,11 @@ void install(Runtime &rt) {
     return Value();
   });
   add(rt, native, "restarts", 0, [](Runtime &, const Value *, size_t) { return Value(next.has_value()); });
+  // Without the clean-up of exit(), which other threads would still need.
+  add(rt, native, "exit", 0, [](Runtime &, const Value *, size_t) -> Value {
+    fflush(nullptr);
+    _exit(0);
+  });
   add(rt, native, "now", 0, [](Runtime &, const Value *, size_t) { return Value(now()); });
   add(rt, native, "print", 2, [](Runtime &rt, const Value *args, size_t) {
     print(args[0].getBool(), args[1].asString(rt).utf8(rt));

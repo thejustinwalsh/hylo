@@ -11,7 +11,7 @@ import { provideWgpuInternals } from "../../../webgpu/wgpu-internals.ts";
 import { builtins } from "../../../workers/builtins.ts";
 import { installWorkers } from "../../../workers/worker.ts";
 import "../../../workers/embind.ts";
-import { native } from "../native.ts";
+import { endApp, native } from "../native.ts";
 // bundle.ts swaps the shared modules for the phone's only outside of this folder.
 import { cacheFolder, dataFolder } from "./browser-state.ts";
 import { unpackDocumentFiles } from "./document-files.ts";
@@ -66,4 +66,5 @@ export async function runApp({ scripts, worker, id, ...page }: AppPage): Promise
   Object.assign(globalThis.window, builtins);
   await splash();
   await run(scripts);
+  endApp();
 }

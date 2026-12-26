@@ -11,6 +11,8 @@ export interface Native {
   restart(resume: string): void;
   /** Whether the page is about to end. */
   restarts(): boolean;
+  /** Ends the process now. An older kit does not have it. */
+  exit?(): never;
   print(error: boolean, text: string): void;
   parallelism(): number;
   env(name: string): string | undefined;
@@ -130,6 +132,13 @@ export function onEnd(step: () => void): void {
         native.print(true, "The page did not end well: " + (error as Error).stack);
       }
   };
+}
+/**
+ * For the end of a page that no other one follows, as when Android ends the activity. The page's
+ * timers would run on, and its document is gone.
+ */
+export function endApp(): void {
+  if (!native.restarts()) native.exit?.();
 }
 export function setExitCode(code: number): void {
   globalThis.hyloExitCode = code;
