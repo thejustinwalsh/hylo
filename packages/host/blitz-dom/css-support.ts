@@ -154,9 +154,7 @@ for (const [index, [name, css, body]] of cases.entries()) {
 if (checks) {
   // The fonts differ between the systems, and so does the smoothing of edges.
   const { darwin, linux, win32 } = limits as Record<string, Record<string, number>>;
-  // Chrome on Linux puts text up to a CSS pixel higher when a CSS pixel has more than one pixel.
-  const retina = platform.os === "linux" && scale > 1 ? limits["linux, retina"] : {};
-  const own = { ...{ darwin, linux, win32 }[platform.os as string], ...retina } as Record<string, number>;
+  const own = { darwin, linux, win32 }[platform.os as string] ?? {};
   // The limits are those of one pixel for each CSS pixel. Chrome also puts some edges between two.
   const extra = (platform.os === "darwin" ? 0.5 : 1.5) + (scale === 1 ? 0 : 0.7);
   const allowed = (name: string) => (own[name] ?? darwin?.[name] ?? 0) + extra;
