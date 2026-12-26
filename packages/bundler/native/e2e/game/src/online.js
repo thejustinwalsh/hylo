@@ -10,7 +10,7 @@ const text = async (...request) => {
 const socket = () =>
   new Promise((done) => {
     try {
-      const socket = new WebSocket(location.origin.replace("http", "ws") + "/play");
+      const socket = new WebSocket("play");
       socket.onmessage = ({ data }) => {
         done(data);
         socket.close();
@@ -30,6 +30,7 @@ const own = async (address) => {
 
 export const online = async () => ({
   origin: location.origin,
+  globalOrigin: globalThis.origin,
   get: await text("/api/get"),
   post: await text(new URL("/api/post", location.href), { method: "POST", body: "a" }),
   socket: await socket(),

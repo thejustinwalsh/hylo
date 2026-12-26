@@ -91,8 +91,7 @@ const address = <T>(input: T): T | string => {
 const apis = {
   name: start.name,
   location,
-  // The script's own files are beside it in the app.
-  ...(webPage() && { hyloFiles: start.href }),
+  ...(webPage() && { origin: location.origin, hyloFiles: start.href }),
   close,
   importScripts,
   reportError: report,

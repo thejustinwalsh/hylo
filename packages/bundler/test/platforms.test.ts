@@ -529,6 +529,7 @@ describe("the end-to-end test", () => {
         (await fetch(at + path, init)).text();
       const answered = {
         origin,
+        globalOrigin: origin,
         get: await text("api/get"),
         post: await text("api/post", { method: "POST", headers }),
         // Node's WebSocket sends no origin.
@@ -539,12 +540,14 @@ describe("the end-to-end test", () => {
         file: "app",
         wholeAddress: "app",
       };
-      expect(answered.socket).toBe("none");
-      const page = { ...answered, socket: origin };
-      const good = { page, worker: page, image: 1 };
+      expect(answered.socket).toBe("/play none");
+      const page = { ...answered, socket: `/play ${origin}` };
+      const worker = { ...answered, socket: `/assets/play ${origin}` };
+      const good = { page, worker, image: 1 };
       expect(() => checkOnline(good, seen)).not.toThrow();
       expect(() => checkOnline({ ...good, worker: "gone" }, seen)).toThrow("The worker's origin");
-      expect(() => checkOnline({ ...good, page: answered }, seen)).toThrow("socket is none");
+      expect(() => checkOnline({ ...good, page: answered }, seen)).toThrow("socket is /play none");
+      expect(() => checkOnline({ ...good, worker: page }, seen)).toThrow("worker's socket");
       expect(() => checkOnline({ ...good, image: 0 }, seen)).toThrow("image");
       expect(() => checkOnline(good, [...seen, "/level.json"])).toThrow("its own file");
     } finally {

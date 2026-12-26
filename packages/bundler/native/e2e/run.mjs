@@ -97,7 +97,7 @@ export async function startServer(seen, port = Number(new URL(webAddress).port))
         `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
     );
     // One text frame, which is short enough for a length of one byte.
-    const text = Buffer.from(headers.origin ?? "none");
+    const text = Buffer.from(`${url} ${headers.origin ?? "none"}`);
     socket.write(Buffer.concat([Buffer.from([0x81, text.length]), text]));
     socket.on("error", () => {});
     // The other side closes first.
@@ -114,14 +114,18 @@ export function checkOnline({ page, worker, image }, seen) {
   const { origin } = new URL(webAddress);
   const wanted = {
     origin,
+    globalOrigin: origin,
     get: "GET none",
     post: `POST ${origin}`,
-    socket: origin,
     file: "app",
     wholeAddress: "app",
   };
+  const socketPath = { page: "/play", worker: "/assets/play" };
   for (const [name, got] of Object.entries({ page, worker }))
-    for (const [key, value] of Object.entries(wanted))
+    for (const [key, value] of Object.entries({
+      ...wanted,
+      socket: `${socketPath[name]} ${origin}`,
+    }))
       if (got?.[key] !== value)
         throw new Error(
           `The ${name}'s ${key} is ${got?.[key] ?? JSON.stringify(got)}, not ${value}`,

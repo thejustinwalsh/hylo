@@ -130,11 +130,15 @@ test("Bun's fetch and WebSocket send it", async () => {
     new WebSocket("/play");
     new WebSocket(new URL("/play", play), "a");
     new WebSocket("ws://b.test/");
+    vi.stubGlobal("location", new URL("https://play.test/assets/worker.js"));
+    new WebSocket("play");
+    expect(() => Reflect.construct(WebSocket, [])).toThrow(TypeError);
     const headers = { origin: "https://play.test" };
     expect(sockets).toEqual([
       ["wss://play.test/play", { protocols: [], headers }],
       ["wss://play.test/play", { protocols: "a", headers }],
       ["ws://b.test/", { protocols: [], headers }],
+      ["wss://play.test/assets/play", { protocols: [], headers }],
     ]);
   } finally {
     vi.unstubAllGlobals();

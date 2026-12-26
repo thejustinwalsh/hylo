@@ -17,8 +17,9 @@ export function sendOrigin(): void {
   globalThis.fetch = Object.assign(named, { preconnect() {} }) as typeof fetch;
   globalThis.WebSocket = class extends WebSocket {
     constructor(address: string | URL, protocols: string | string[] = []) {
-      // As in browsers, it can be relative to the page, and have the scheme of a page.
-      const url = URL.parse(String(address), webPage());
+      if (!arguments.length) throw new TypeError("WebSocket needs an address");
+      // Relative addresses use the location of the page or worker that opens the socket.
+      const url = URL.parse(String(address), globalThis.location?.href ?? webPage());
       const href = url ? url.href.replace(/^http/, "ws") : String(address);
       const origin = /^wss?:/.test(href) ? originFor(href) : undefined;
       // Bun takes the headers beside the protocols.
