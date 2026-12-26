@@ -11,6 +11,7 @@ import {
   elfSignature,
   formatOf,
   machoSignature,
+  namedFolders,
   peSignature,
   problems,
 } from "../native/linkage.mjs";
@@ -221,6 +222,19 @@ describe("linkage", () => {
   0x0020:   Name: GLIBC_2.17  Flags: none  Version: 2
   0x0030:   Name: GLIBC_2.4  Flags: none  Version: 4`;
 
+  it("finds the folders of the machine that built a library", () => {
+    const bytes = Buffer.from(
+      "\0/Users/ann/hylo/src/lib.rs\0/opt/cargo/registry/src/index-1/a/lib.rs\0" +
+        "C:\\Users\\ann\\a.rs\0/rustc/ab12/library/core/src/str.rs\0/usr/share/fonts\0" +
+        "hylo/packages/host/a.rs\0cargo/registry/src/index-1/b/lib.rs\0/Users/ann/hylo/src/lib.rs",
+      "latin1",
+    );
+    expect(namedFolders(bytes)).toEqual([
+      "/Users/ann/hylo/src/lib.rs",
+      "/opt/cargo/registry/src/index-1/a/lib.rs",
+      "C:\\Users\\ann\\a.rs",
+    ]);
+  });
   it("reads what an ELF library needs and its newest glibc symbol", () => {
     expect(elfSignature(dynamic, versions)).toEqual([
       "# linkage v1",

@@ -35,6 +35,7 @@ mkdir -p "$out" "$work"
 out="$(cd "$out" && pwd)"
 tar_options=()
 cmake_options=()
+rust_flags=()
 if [[ $system == win32 ]]; then
   # cmake and cargo are Windows programs and need Windows paths.
   here="$(cygpath -m "$here")"
@@ -44,8 +45,33 @@ if [[ $system == win32 ]]; then
   tar_options=(--force-local)
   # Link the C runtime into each library, so that the app needs no redistributable.
   cmake_options=(-DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded)
-  export RUSTFLAGS="-C target-feature=+crt-static"
+  rust_flags=(-C target-feature=+crt-static)
 fi
+
+# The libraries name source files in their errors. Name them without this machine's folders,
+# which can have the name of a person. The flags are encoded, as a path can have a space.
+cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+if [[ $system == win32 ]]; then
+  # rustc compares with the paths that cargo gives it, which have backslashes.
+  cargo_home="$(cygpath -w "$cargo_home")"
+  folder="$(cygpath -w "$repository")"
+  rust_flags+=("--remap-path-prefix=$folder=hylo")
+  # Microsoft's compiler can only leave out the start of a path. This flag ends at a space too.
+  if [[ "$folder" != *" "* ]]; then
+    export CFLAGS="${CFLAGS:-} -d1trimfile:$folder" CXXFLAGS="${CXXFLAGS:-} -d1trimfile:$folder"
+  fi
+else
+  # Later ones win, so the more special folder comes last.
+  rust_flags+=("--remap-path-prefix=$repository=hylo")
+  for folder in "$repository=hylo" "$cargo_home=cargo"; do
+    # These flags end at a space.
+    if [[ "$folder" == *" "* ]]; then continue; fi
+    export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$folder" CXXFLAGS="${CXXFLAGS:-} -ffile-prefix-map=$folder"
+  done
+fi
+rust_flags+=("--remap-path-prefix=$cargo_home=cargo")
+CARGO_ENCODED_RUSTFLAGS="$(printf '%s\x1f' "${rust_flags[@]}")"
+export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS%$'\x1f'}"
 
 sha256() {
   if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1

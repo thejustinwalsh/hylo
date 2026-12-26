@@ -102,6 +102,16 @@ export function peSignature(bytes) {
   return [HEADER, "format pe", ...[...new Set(names)].sort().map((name) => "import " + name)];
 }
 
+/** The folders of a person or of a CI job that a library names, as in the text of an error. */
+export function namedFolders(bytes) {
+  const found = bytes
+    .toString("latin1")
+    .matchAll(
+      /(?:\/(?:Users|home|root|workspace)|\/[\w./-]*(?=\/registry\/src\/))\/[\w./-]+|[A-Z]:\\(?:Users|a)\\[\w.\\/-]+/g,
+    );
+  return [...new Set(Array.from(found, ([path]) => path))].sort();
+}
+
 /** The signature of one file, or undefined when it is not a library. */
 export function signature(file) {
   const bytes = readFileSync(file);
@@ -166,6 +176,14 @@ function main([verb, ...rest]) {
       console.error(`${name}: not a library of a known format`);
       failed = true;
       continue;
+    }
+    const folders = namedFolders(readFileSync(join(folder, name)));
+    if (folders.length) {
+      const [first] = folders;
+      console.error(
+        `${name}: names ${folders.length} files of the build machine, such as ${first}`,
+      );
+      failed = true;
     }
     const text = lines.join("\n") + "\n";
     const golden = join(goldens, key, name + ".txt");
