@@ -18,6 +18,8 @@ const parts: Record<string, string[]> = {
   downloads: ["download-support.ts"],
   // Paints on a device of wgpu-native, as in an app, and reads the texture back.
   css: ["css-support.ts", "--check", ...(images ? [images] : [])],
+  // The same with two pixels for each CSS pixel, as on a Retina display.
+  retina: ["css-support.ts", "--check", "--scale=2", ...(images ? [join(images, "retina")] : [])],
   emoji: ["emoji-support.ts", ...(images ? [images] : [])],
   mutations: ["mutation-support.ts", "60"],
   // One page for each fault that ended an app or lost its picture. All pages take longer.

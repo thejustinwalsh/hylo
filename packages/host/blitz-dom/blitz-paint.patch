@@ -1,3 +1,109 @@
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/filters.rs b/src/filters.rs
+--- a/src/filters.rs
++++ b/src/filters.rs
+@@ -5,20 +5,20 @@
+ use anyrender::filters::{Filter, FilterEffect};
+ use kurbo::Rect;
+ 
+-pub(crate) fn convert_filters(filters: &[StyloFilter], bounds: Rect) -> Option<Filter> {
++pub(crate) fn convert_filters(filters: &[StyloFilter], bounds: Rect, scale: f32) -> Option<Filter> {
+     if filters.is_empty() {
+         return None;
+     }
+ 
+     Some(Filter::linear_list(
+-        filters.iter().filter_map(convert_single_filter),
++        filters.iter().filter_map(|filter| convert_single_filter(filter, scale)),
+         bounds,
+     ))
+ }
+ 
+-pub(crate) fn convert_single_filter(filter: &StyloFilter) -> Option<FilterEffect> {
++pub(crate) fn convert_single_filter(filter: &StyloFilter, scale: f32) -> Option<FilterEffect> {
+     Some(match filter {
+-        StyloFilter::Blur(radius) => FilterEffect::blur(radius.px()),
++        StyloFilter::Blur(radius) => FilterEffect::blur(radius.px() * scale),
+         StyloFilter::Brightness(amount) => FilterEffect::brightness(amount.0),
+         StyloFilter::Contrast(amount) => FilterEffect::contrast(amount.0),
+         StyloFilter::Grayscale(amount) => FilterEffect::grayscale(amount.0),
+@@ -28,9 +28,9 @@
+         StyloFilter::Saturate(amount) => FilterEffect::saturate(amount.0),
+         StyloFilter::Sepia(amount) => FilterEffect::sepia(amount.0),
+         StyloFilter::DropShadow(shadow) => FilterEffect::drop_shadow(
+-            shadow.horizontal.px(),
+-            shadow.vertical.px(),
+-            shadow.blur.px(),
++            shadow.horizontal.px() * scale,
++            shadow.vertical.px() * scale,
++            shadow.blur.px() * scale,
+             // TODO: pass in correct currentColor
+             shadow
+                 .color
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/gradient.rs b/src/gradient.rs
+--- a/src/gradient.rs
++++ b/src/gradient.rs
+@@ -48,7 +48,6 @@
+ pub(crate) fn to_peniko_gradient(
+     gradient: &StyloGradient,
+     origin_rect: Rect,
+-    bounding_box: Rect,
+     scale: f64,
+     current_color: &AbsoluteColor,
+ ) -> (peniko::Gradient, Option<Affine>) {
+@@ -63,7 +62,6 @@
+         } => linear_gradient(
+             (direction, items, *flags),
+             origin_rect,
+-            bounding_box,
+             scale,
+             current_color,
+         ),
+@@ -74,27 +72,41 @@
+             flags,
+             // compat_mode,
+             ..
+-        } => radial_gradient((shape, position, items, *flags), origin_rect, current_color),
++        } => in_css_pixels(origin_rect, scale, |rect| {
++            radial_gradient((shape, position, items, *flags), rect, current_color)
++        }),
+         GenericGradient::Conic {
+             angle,
+             position,
+             items,
+             flags,
+             ..
+-        } => conic_gradient((angle, position, items, *flags), origin_rect, current_color),
++        } => in_css_pixels(origin_rect, scale, |rect| {
++            conic_gradient((angle, position, items, *flags), rect, current_color)
++        }),
+     }
+ }
+ 
++/// Makes a gradient whose lengths are CSS pixels, for a box in device pixels.
++fn in_css_pixels(
++    rect: Rect,
++    scale: f64,
++    make: impl FnOnce(Rect) -> (peniko::Gradient, Option<Affine>),
++) -> (peniko::Gradient, Option<Affine>) {
++    let (gradient, transform) = make(rect.scale_from_origin(1.0 / scale));
++    let transform = transform.map(|transform| Affine::scale(scale) * transform);
++    (gradient, transform)
++}
++
+ fn linear_gradient(
+     gradient: LinearGradient,
+     rect: Rect,
+-    bounding_box: Rect,
+     scale: f64,
+     current_color: &AbsoluteColor,
+ ) -> (peniko::Gradient, Option<Affine>) {
+     let (direction, items, flags) = gradient;
+ 
+-    let center = bounding_box.center();
++    let center = rect.center();
+     let (start, end) = match direction {
+         LineDirection::Angle(angle) => {
+             let angle = -angle.radians64() + std::f64::consts::PI;
 diff -ruN -x .cargo-ok -x *.orig -x target a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
@@ -33,6 +139,23 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/lib.rs b/src/lib.rs
  
      if width == 0 || height == 0 {
          return None;
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/background.rs b/src/render/background.rs
+--- a/src/render/background.rs
++++ b/src/render/background.rs
+@@ -659,13 +659,11 @@
+         }
+ 
+         let tile_rect = Rect::new(0.0, 0.0, x.rect_len, y.rect_len);
+-        let bounding_box = self.frame.border_box.bounding_box();
+         let current_color = self.style.clone_color();
+ 
+         let (gradient, gradient_transform) = to_peniko_gradient(
+             gradient,
+             tile_rect,
+-            bounding_box,
+             self.scale,
+             &current_color,
+         );
 diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/form_controls.rs b/src/render/form_controls.rs
 --- a/src/render/form_controls.rs
 +++ b/src/render/form_controls.rs
@@ -390,9 +513,10 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
 +                } else {
 +                    border_box
 +                };
-+                let filter = convert_filters(&effects.filter.0, effect_area).map(Arc::new);
++                let filter = convert_filters(&effects.filter.0, effect_area, self.scale as f32).map(Arc::new);
                  let backdrop_filter =
-                     convert_filters(&effects.backdrop_filter.0, border_box).map(Arc::new);
+-                    convert_filters(&effects.backdrop_filter.0, border_box).map(Arc::new);
++                    convert_filters(&effects.backdrop_filter.0, border_box, self.scale as f32).map(Arc::new);
  
 -                // Adjust effect layer clip by filter expansion area
 -                //

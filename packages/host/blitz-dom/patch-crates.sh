@@ -2,6 +2,7 @@
 # Unpack the pinned crates into vendor/ and apply our patches.
 # Cargo.toml builds those copies.
 #   blitz-paint.patch  effects look as they do in a browser
+#                      on any screen: their lengths are CSS pixels
 #   blitz-dom.patch    inline SVG gets the colors and strokes of the page's CSS,
 #                      text fields show a placeholder and their text as Chrome does
 #                      a box that is gone since the last layout does not end the app
