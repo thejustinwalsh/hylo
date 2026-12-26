@@ -125,6 +125,11 @@ const appOptions = `native({
   app: { id: "com.example.game", version: "1.2.0", icon: "icon.png" },
 })`;
 
+const networkOptions = `native({
+  network: ["api.example.com", "*.example.org"],
+  preload: ["https://cdn.example.com/art/*"],
+})`;
+
 export function bundlerRun() {
   const command = (label, code) =>
     `<p>${label}</p><div class="step"><pre><code>${code}</code></pre><button type="button" aria-label="Copy command">Copy</button></div>`;
@@ -148,5 +153,21 @@ export function bundlerRun() {
   <p>The commands work with a Vite game and need no change to its config. Every plugin option has a flag, listed by <code>bun run hylo build --help</code>. The command does not read options from the Vite config. Run it in the Hylo checkout.</p>
   ${command("Open the game in a native window with hot updates.", "bun run hylo dev path/to/your-game")}
   ${command("Build the app from the folder that has your game's <code>index.html</code>.", "bun run hylo build path/to/your-game")}
-  ${command("Play the game once to record its shaders. The next build prepares them.", "bun run hylo record path/to/your-game")}</section>`;
+  ${command("Play the game once to record its shaders. The next build prepares them.", "bun run hylo record path/to/your-game")}
+  <h2 id="check">Find what an app cannot do</h2>
+  <p>An app does not have every feature of a browser. The build warns about CSS, HTML, scripts and sound files that the app cannot reproduce, with the place in your source and what to use instead. A warning does not stop the build. An Oxlint and ESLint plugin shows the same for scripts in your editor: <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/AGENTS.md#css-and-browser-apis">see how to set it up</a>.</p>
+  ${command("List the warnings without a build. The command fails if there are any, for use in CI.", "bun run hylo check path/to/your-game")}
+  <h2 id="phones">Build for phones and Linux</h2>
+  <p>Without <code>--target</code> the app is for the system that builds it. The option also makes an iPhone or Android app, on a Mac with Apple silicon, and a Linux app from any system with Docker. Phone apps run in the iOS Simulator and the Android emulator. Nobody has tested one on a real phone yet, and some features are missing, such as file pickers.</p>
+  ${command("An app for the iOS Simulator needs Xcode. For a real iPhone, also give <code>--profile</code> and <code>--sign</code>.", "bun run hylo build path/to/your-game --target ios")}
+  ${command("An <code>.apk</code> for arm64 phones with Android 8 or newer needs the Android SDK and Java.", "bun run hylo build path/to/your-game --target android")}
+  ${command("A Linux app builds in a Docker container. There is also <code>linux-arm64</code>.", "bun run hylo build path/to/your-game --target linux-x64")}
+  <p>If the game uses WebAssembly, the Android build also needs the Android NDK 28 or newer. <code>hylo dev --target ios</code> and <code>--target android</code> open the game on a simulator, an emulator or an Android phone, with hot updates.</p>
+  <h2 id="network">Choose the servers that the app reaches</h2>
+  <p>An app can reach every server. With <code>network</code>, only the hosts in the list answer images, <code>fetch</code> and <code>WebSocket</code>. <code>network: false</code> allows none, and an Android app then does not ask for the internet permission. A phone app reaches only <code>https:</code> and <code>wss:</code> addresses.</p>
+  <p>The app downloads the page's images from other servers as it runs and keeps them on the disk. <code>preload</code> puts such images into the app instead, and the game keeps its addresses. The build always copies web fonts into the app.</p>
+  ${command("Both options also have flags: <code>--network</code>, <code>--no-network</code> and <code>--preload</code>.", networkOptions)}
+  <h2 id="times">Measure frames and the GPU</h2>
+  <p>Start a built desktop app with <code>--hylo-times</code>. When you close the window it prints the time between frames, the time of the game's code and the GPU time of each pass. The same measurement runs in Chrome, so you can compare both: <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/host/blitz-dom/README.md#frame-and-gpu-times">read how</a>.</p>
+  ${command("Measure for ten seconds.", "path/to/your-game/dist-native/your-game.app/Contents/MacOS/your-game --hylo-times --hylo-seconds=10")}</section>`;
 }
