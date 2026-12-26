@@ -8,7 +8,6 @@ export const missingApis: Readonly<Record<string, string>> = {
   caches: missing + " Load files with fetch.",
   RTCPeerConnection: missing + " Use WebSocket.",
   WebTransport: missing + " Use WebSocket.",
-  EventSource: missing + " Use WebSocket.",
   DOMParser: missing + " Set innerHTML of an element.",
   MediaRecorder: missing,
   MediaSource: missing,
