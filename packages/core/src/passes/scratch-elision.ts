@@ -6,8 +6,10 @@ import {
   enclosingScope,
   findReferences,
   isAnonymousFunctionDefinition,
+  isAssignmentTarget,
   isExportedBinding,
   OBJECT_PROTOTYPE_KEYS,
+  outerReferenceExpression,
   unchangedSince,
 } from "../analysis/references.ts";
 import { getAssertions } from "../analysis/assert.ts";
@@ -134,20 +136,21 @@ function classifyUses(
       if (key === undefined) {
         return { replaceable: false, accessedKeys, badReason: "dynamic property access" };
       }
-      const grand = parent.parent;
+      const reference = outerReferenceExpression(parent);
+      const grand = reference.parent;
       if (ts.isDeleteExpression(grand)) {
         return { replaceable: false, accessedKeys, badReason: "shape mutated by delete" };
       }
       if (
         (ts.isCallExpression(grand) || ts.isNewExpression(grand)) &&
-        grand.expression === parent
+        grand.expression === reference
       ) {
         return { replaceable: false, accessedKeys, badReason: "called as a method (this-binding)" };
       }
-      if (ts.isTaggedTemplateExpression(grand) && grand.tag === parent) {
+      if (ts.isTaggedTemplateExpression(grand) && grand.tag === reference) {
         return { replaceable: false, accessedKeys, badReason: "used as a template tag" };
       }
-      if (namesAssignedFunction(parent)) {
+      if (namesAssignedFunction(reference)) {
         return { replaceable: false, accessedKeys, badReason: FUNCTION_NAME_REASON };
       }
       if (!seen.has(key)) {
@@ -164,17 +167,21 @@ function classifyUses(
       };
     }
     // `parent` is `local.key`.
-    const grand = parent.parent;
+    const reference = outerReferenceExpression(parent);
+    const grand = reference.parent;
     if (ts.isDeleteExpression(grand)) {
       return { replaceable: false, accessedKeys, badReason: "shape mutated by delete" };
     }
-    if ((ts.isCallExpression(grand) || ts.isNewExpression(grand)) && grand.expression === parent) {
+    if (
+      (ts.isCallExpression(grand) || ts.isNewExpression(grand)) &&
+      grand.expression === reference
+    ) {
       return { replaceable: false, accessedKeys, badReason: "called as a method (this-binding)" };
     }
-    if (ts.isTaggedTemplateExpression(grand) && grand.tag === parent) {
+    if (ts.isTaggedTemplateExpression(grand) && grand.tag === reference) {
       return { replaceable: false, accessedKeys, badReason: "used as a template tag" };
     }
-    if (namesAssignedFunction(parent)) {
+    if (namesAssignedFunction(reference)) {
       return { replaceable: false, accessedKeys, badReason: FUNCTION_NAME_REASON };
     }
     const key = parent.name.text;
@@ -440,7 +447,8 @@ function classifyTupleUses(
           badReason: "tuple index is outside the literal length",
         };
       }
-      const grand = parent.parent;
+      const reference = outerReferenceExpression(parent);
+      const grand = reference.parent;
       if (ts.isDeleteExpression(grand)) {
         return {
           replaceable: false,
@@ -451,7 +459,7 @@ function classifyTupleUses(
       }
       if (
         (ts.isCallExpression(grand) || ts.isNewExpression(grand)) &&
-        grand.expression === parent
+        grand.expression === reference
       ) {
         return {
           replaceable: false,
@@ -460,7 +468,15 @@ function classifyTupleUses(
           badReason: "tuple element called as a method (this-binding)",
         };
       }
-      if (namesAssignedFunction(parent)) {
+      if (ts.isTaggedTemplateExpression(grand) && grand.tag === reference) {
+        return {
+          replaceable: false,
+          accessedIndices: accessed,
+          readsLength,
+          badReason: "tuple element used as a template tag",
+        };
+      }
+      if (namesAssignedFunction(reference)) {
         return {
           replaceable: false,
           accessedIndices: accessed,
@@ -483,15 +499,14 @@ function classifyTupleUses(
           badReason: "tuple property access is not length",
         };
       }
-      const grand = parent.parent;
+      const reference = outerReferenceExpression(parent);
+      const grand = reference.parent;
       if (
         ts.isDeleteExpression(grand) ||
+        isAssignmentTarget(reference) ||
         ((ts.isCallExpression(grand) || ts.isNewExpression(grand)) &&
-          grand.expression === parent) ||
-        (ts.isBinaryExpression(grand) &&
-          grand.left === parent &&
-          grand.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-          grand.operatorToken.kind <= ts.SyntaxKind.LastAssignment)
+          grand.expression === reference) ||
+        (ts.isTaggedTemplateExpression(grand) && grand.tag === reference)
       ) {
         return {
           replaceable: false,

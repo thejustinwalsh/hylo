@@ -52,6 +52,26 @@ export function valueSymbol(node: ts.Identifier, checker: ts.TypeChecker): ts.Sy
     : checker.getSymbolAtLocation(node);
 }
 
+/** Parentheses and erased type syntax preserve a property's reference. */
+export function outerReferenceExpression(node: ts.Expression): ts.Expression {
+  let current = node;
+  let parent = current.parent;
+  while (
+    parent &&
+    (ts.isParenthesizedExpression(parent) ||
+      ts.isAsExpression(parent) ||
+      ts.isNonNullExpression(parent) ||
+      ts.isTypeAssertionExpression(parent) ||
+      ts.isSatisfiesExpression(parent) ||
+      ts.isExpressionWithTypeArguments(parent)) &&
+    parent.expression === current
+  ) {
+    current = parent;
+    parent = current.parent;
+  }
+  return current;
+}
+
 /**
  * Replacing an expression by a value loses its assignment target or call receiver.
  * Follow wrappers and nested assignment patterns before testing the consuming node.

@@ -17,6 +17,7 @@ import {
   isAssignmentTarget,
   isDirectEval,
   isExportedBinding,
+  outerReferenceExpression,
   valueSymbol,
 } from "./references.ts";
 
@@ -577,31 +578,33 @@ function ownDataKeys(
         valueSymbol(node, checker) === symbol
       ) {
         const access = node.parent;
-        const call = access.parent;
+        if (!ts.isPropertyAccessExpression(access) || access.expression !== node) {
+          private_ = false;
+          return;
+        }
+        const reference = outerReferenceExpression(access);
+        const use = reference.parent;
         if (
-          !ts.isPropertyAccessExpression(access) ||
-          access.expression !== node ||
-          ts.isDeleteExpression(call) ||
-          ((ts.isCallExpression(call) || ts.isNewExpression(call)) && call.expression === access) ||
-          (ts.isTaggedTemplateExpression(call) && call.tag === access)
+          ts.isDeleteExpression(use) ||
+          ((ts.isCallExpression(use) || ts.isNewExpression(use)) && use.expression === reference) ||
+          (ts.isTaggedTemplateExpression(use) && use.tag === reference)
         ) {
           private_ = false;
-        } else if (isAssignmentTarget(access)) {
+        } else if (isAssignmentTarget(reference)) {
           const stored = keys.get(access.name.text);
-          const assignment = access.parent;
           const plainStore =
-            ts.isBinaryExpression(assignment) &&
-            assignment.left === access &&
-            assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+            ts.isBinaryExpression(use) &&
+            use.left === reference &&
+            use.operatorToken.kind === ts.SyntaxKind.EqualsToken;
           // `o.x += v` and `o.x++` keep a primitive primitive. Any other
           // store, such as a destructuring target, has no value to inspect.
           const keeps =
-            ts.isPrefixUnaryExpression(assignment) ||
-            ts.isPostfixUnaryExpression(assignment) ||
-            (ts.isBinaryExpression(assignment) &&
-              assignment.left === access &&
-              KEEPS_PRIMITIVE.has(assignment.operatorToken.kind));
-          if (stored && !keeps) stored.push(plainStore ? assignment.right : undefined);
+            ts.isPrefixUnaryExpression(use) ||
+            ts.isPostfixUnaryExpression(use) ||
+            (ts.isBinaryExpression(use) &&
+              use.left === reference &&
+              KEEPS_PRIMITIVE.has(use.operatorToken.kind));
+          if (stored && !keeps) stored.push(plainStore ? use.right : undefined);
         }
         return;
       }

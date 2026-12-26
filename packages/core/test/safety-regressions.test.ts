@@ -300,6 +300,13 @@ describe("scratch-elision: a field the literal lacks belongs to Object.prototype
     );
   });
 
+  it.each(["o.zz", 'o["zz"]'])("keeps a delete through the wrapped reference %s", (field) => {
+    same(
+      `function probe(H) { let reads = 0; Object.defineProperty(Object.prototype, "zz", { get() { reads++; return 7; }, configurable: true }); const o = { zz: 1 }; delete ((${field})); const unused = ${field}; return reads; }`,
+      defaultOptimizationPasses,
+    );
+  });
+
   it("still replaces an object whose literal defines every field used", () => {
     const { applied } = same(
       "function probe(H) { Object.prototype.zz = 9; const o = { a: 1, b: H.v(1, 2) }; o.a = o.b + 1; return o.a + o.b; }",
@@ -332,6 +339,28 @@ describe("scratch-elision: a field the literal lacks belongs to Object.prototype
 });
 
 describe("tuple-sroa: an element the literal lacks belongs to Array.prototype", () => {
+  it("keeps the tuple as the receiver of a wrapped template tag", () => {
+    same("function probe(H) { const t = [function() { return this[1]; }, 7]; return (t[0])``; }", [
+      scratchElisionPass,
+    ]);
+  });
+
+  it.each(["++(t.length);", "(t.length)--;", "[(t.length)] = [1];", "for ((t.length) of [1]) {}"])(
+    "keeps length mutations through %s",
+    (mutation) => {
+      same(`function probe(H) { const t = [1, 2]; ${mutation} return [t.length, t[0]]; }`, [
+        scratchElisionPass,
+      ]);
+    },
+  );
+
+  it("still replaces a tuple when its wrapped length is only read", () => {
+    const { applied } = same("function probe(H) { const t = [1, 2]; return (t.length) + t[0]; }", [
+      scratchElisionPass,
+    ]);
+    expect(applied).toContain("tuple-sroa");
+  });
+
   it("keeps a read past the end and a read of a hole", () => {
     same("function probe(H) { Array.prototype[2] = 7; const t = [1, 2]; return t[0] + t[2]; }", [
       scratchElisionPass,
@@ -446,6 +475,24 @@ describe("dead-code-elimination: a discarded value may not do anything", () => {
     );
   });
 
+  it.each(["(o.install)()", "(o.install)``"])(
+    "keeps a getter installed through the wrapped reference %s",
+    (call) => {
+      same(
+        `function probe(H) { let reads = 0; const o = { x: 1, install: function() { Object.defineProperty(this, "x", { get() { reads++; return 2; } }); } }; ${call}; const unused = o.x; return reads; }`,
+        defaultOptimizationPasses,
+      );
+    },
+  );
+
+  it("keeps a getter installed through a type-asserted method", () => {
+    same(
+      'function probe(H: unknown) { let reads = 0; const o = { x: 1, install: function() { Object.defineProperty(this, "x", { get() { reads++; return 2; } }); } }; (o.install as () => void)(); const unused = o.x; return reads; }',
+      defaultOptimizationPasses,
+      { fileName: "probe.ts" },
+    );
+  });
+
   it("keeps an unused value that converts with an effect or can throw", () => {
     same("function probe(H) { const v = H.vo(1, 2); const unused = v + 1; return 0; }", [
       simplifyPass,
@@ -474,7 +521,7 @@ describe("dead-code-elimination: a discarded value may not do anything", () => {
 
   it("still removes an unused read of a local literal's own field", () => {
     const { code } = same(
-      "function probe(H) { const o = { x: 1 }; const unused = o.x; return o.x; }",
+      "function probe(H) { const o = { x: 1 }; const unused = (o.x); return o.x; }",
       [simplifyPass],
     );
     expect(code).not.toContain("unused");
