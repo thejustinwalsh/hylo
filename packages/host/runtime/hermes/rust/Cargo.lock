@@ -4267,8 +4267,6 @@ dependencies = [
 [[package]]
 name = "vello_common"
 version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "174bb29766b3db7ed643b6355331752d1efc22c196f809120a963dd9d4ec0764"
 dependencies = [
  "bytemuck",
  "etagere",
