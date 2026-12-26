@@ -8,6 +8,7 @@
 #                      container queries, and a file input with parts to style
 #   parley_engine.patch  Helvetica, Times and Courier have the line height of
 #                      browsers on macOS, and Thai and its neighbors wrap by their words
+#   parley.patch       an emoji comes from the emoji font before that of `sans-serif`
 #   fontique.patch     on phones, a character that no font of the page or the script has
 #                      comes from any font of the system that has it
 #                      and Apple's systems read their font files in a fixed order
@@ -40,6 +41,7 @@ mkdir -p "$here/vendor"
 cd "$here/vendor"
 patch_crate blitz-paint 0.3.0-beta.8 e8f55c1c1f8e4cfcfa58e70d41a1ea25ac2e99134d49da1bb6c03147fed88298
 patch_crate blitz-dom 0.3.0-beta.8 a719aaa395e5aeaee64bab0203490092c027ae0e9e5f174dfde85743340383d0
+patch_crate parley 0.14.0 61c998861be0826caf644770d2c2471af7c8167d39094dc863fa02e46de7ae73
 patch_crate parley_engine 0.14.0 69dd62a75f25b47df7b5eebb57206a701b92b253b99500169b7aa9c7480d06b9
 patch_crate fontique 0.14.0 ed8fc5fa81f4bf159a67873d2536575bc7b6e4cc21453aa232573372b19aac6b
 patch_crate stylo 0.26.0 202a9a53d71ee689f532dc79e7ebc969a0f33c22718943166c4b552597ba5c78

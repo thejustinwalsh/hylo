@@ -28,11 +28,16 @@ style_config = { package = "stylo_static_prefs", version = "=0.26.0" }
 vello_gpu = "=0.5.0"
 wgpu_context = "=0.11.0"
 
+# For tests/emoji_font.rs.
+[dev-dependencies]
+parley = { version = "=0.14.0", default-features = false, features = ["std"] }
+
 # patch-crates.sh makes this folder. See blitz-paint.patch.
 [patch.crates-io]
 fontique = { path = "vendor/fontique" }
 blitz-dom = { path = "vendor/blitz-dom" }
 blitz-paint = { path = "vendor/blitz-paint" }
+parley = { path = "vendor/parley" }
 parley_engine = { path = "vendor/parley_engine" }
 stylo = { path = "vendor/stylo" }
 

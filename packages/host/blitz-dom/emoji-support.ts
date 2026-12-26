@@ -16,6 +16,9 @@ const emoji = (text: string) => `<span class=emoji>${text}</span>`;
 const line = `<b>Hg</b>${emoji("😀")}<b>gH</b>`;
 const cases: Record<string, { html: string; css?: string; later?: string; joined?: boolean; turn?: number }> = {
   "text without emoji": { html: "<b>Hg</b><b>gH</b>" },
+  // These are emoji only when U+FE0F follows them.
+  "signs that are text": { html: "<b>1©</b><b>❤\u{fe0e}</b>" },
+  "signs as emoji": { html: `<b>1©</b>${emoji("❤\u{fe0f}")}${emoji("1\u{fe0f}\u{20e3}")}` },
   "beside text": { html: line },
   rotated: { html: line, css: "main{transform:rotate(20deg)}", turn: 20 },
   "above 128 px": { html: emoji("😀"), css: "main{font-size:150px;left:20px;top:10px}" },

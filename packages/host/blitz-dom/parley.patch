@@ -1,0 +1,140 @@
+diff -ruN -x .cargo-ok a/src/resolve/mod.rs b/src/resolve/mod.rs
+--- a/src/resolve/mod.rs	2026-12-26 03:13:12
++++ b/src/resolve/mod.rs	2026-12-26 03:13:33
+@@ -128,9 +128,28 @@
+     tmp_families: Vec<FamilyId>,
+     tmp_variations: Vec<FontVariation>,
+     tmp_features: Vec<FontFeature>,
++    /// Hylo: is in a list of families where the first generic one starts. No font has it.
++    generic: Option<FamilyId>,
+ }
+ 
+ impl ResolveContext {
++    /// Hylo: The families that the page names, and those from its first generic one on.
++    pub(crate) fn named_and_generic(
++        &self,
++        stack: Resolved<FamilyId>,
++    ) -> (&[FamilyId], &[FamilyId]) {
++        let families = self.stack(stack).unwrap_or(&[]);
++        let at = families.iter().position(|id| Some(*id) == self.generic);
++        families.split_at(at.unwrap_or(families.len()))
++    }
++
++    fn mark_generic(&mut self) {
++        let mark = *self.generic.get_or_insert_with(FamilyId::new);
++        if !self.tmp_families.contains(&mark) {
++            self.tmp_families.push(mark);
++        }
++    }
++
+     pub(crate) fn resolve_property<B: Brush>(
+         &mut self,
+         fcx: &mut FontContext,
+@@ -230,6 +249,7 @@
+                             }
+                         }
+                         FontFamilyName::Generic(family) => {
++                            self.mark_generic();
+                             self.tmp_families
+                                 .extend(fcx.collection.generic_families(family));
+                         }
+@@ -243,6 +263,7 @@
+                     }
+                 }
+                 FontFamilyName::Generic(family) => {
++                    self.mark_generic();
+                     self.tmp_families
+                         .extend(fcx.collection.generic_families(*family));
+                 }
+@@ -257,6 +278,7 @@
+                             }
+                         }
+                         FontFamilyName::Generic(family) => {
++                            self.mark_generic();
+                             self.tmp_families
+                                 .extend(fcx.collection.generic_families(*family));
+                         }
+diff -ruN -x .cargo-ok a/src/shape/mod.rs b/src/shape/mod.rs
+--- a/src/shape/mod.rs	2026-12-26 03:13:12
++++ b/src/shape/mod.rs	2026-12-26 03:13:33
+@@ -289,16 +289,20 @@
+             let style = &self.styles[style_index as usize];
+ 
+             let fonts_id = style.font_family.id();
+-            let fonts = self.rcx.stack(style.font_family).unwrap_or(&[]);
+-            let fonts = fonts.iter().copied().map(QueryFamily::Id);
++            // Hylo: As in Chrome, a font that the page names comes before the emoji font, but
++            // `sans-serif` does not. On Linux that has black emoji.
++            let (named, generic) = self.rcx.named_and_generic(style.font_family);
++            let named = named.iter().copied().map(QueryFamily::Id);
++            let generic = generic.iter().copied().map(QueryFamily::Id);
+             if is_emoji {
+                 use core::iter::once;
+                 let emoji_family = QueryFamily::Generic(GenericFamily::Emoji);
+-                self.query.set_families(fonts.chain(once(emoji_family)));
++                self.query
++                    .set_families(named.chain(once(emoji_family)).chain(generic));
+                 self.fonts_id = None;
+                 self.query_yields_font = None;
+             } else if self.fonts_id != Some(fonts_id) {
+-                self.query.set_families(fonts);
++                self.query.set_families(named.chain(generic));
+                 self.fonts_id = Some(fonts_id);
+                 self.query_yields_font = None;
+             }
+@@ -359,6 +363,10 @@
+ 
+         let mut selected_font = None;
+         let mut best_coverage = Coverage::NONE;
++        // Hylo: After U+FE0F, a font without color is only for what no font with color has.
++        let needs_color = is_emoji && cluster.chars().iter().any(|char| char.ch == '\u{fe0f}');
++        let mut without_color = None;
++        let mut best_without_color = Coverage::NONE;
+ 
+         self.query.matches_with(|font| {
+             // Only create the charmap if the character is the unicode range, as the the range check
+@@ -377,6 +385,13 @@
+             if let Some(None) = charmap {
+                 return fontique::QueryStatus::Continue;
+             }
++            if needs_color && !has_color(font.blob.as_ref(), font.index) {
++                if coverage > best_without_color {
++                    without_color = Some(font);
++                    best_without_color = coverage;
++                }
++                return fontique::QueryStatus::Continue;
++            }
+             if coverage > best_coverage {
+                 selected_font = Some(font);
+                 best_coverage = coverage;
+@@ -394,12 +409,30 @@
+             }
+         });
+ 
++        if best_without_color > best_coverage || selected_font.is_none() {
++            selected_font = without_color.or(selected_font);
++        }
+         selected_font.map(|font| FontInstanceRef {
+             data: &font.blob,
+             index: font.index,
+             synthesis: &font.synthesis,
+         })
+     }
++}
++
++/// Hylo: Whether a font has a table with glyphs in color.
++fn has_color(data: &[u8], index: u32) -> bool {
++    let word = |at: usize| Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?));
++    let table = |start: usize, i: usize| data.get(start + 12 + i * 16..)?.get(..4);
++    let start = match data.get(..4) {
++        Some(b"ttcf") => word(12 + index as usize * 4),
++        _ => Some(0),
++    };
++    let Some(start) = start.map(|start| start as usize) else {
++        return false;
++    };
++    let tables = word(start + 4).map_or(0, |word| word as usize >> 16);
++    (0..tables).any(|i| matches!(table(start, i), Some(b"COLR" | b"CBDT" | b"sbix" | b"SVG ")))
+ }
+ 
+ /// Just query for any generic family's font from the font collection.
