@@ -58,7 +58,7 @@ bun examples/plugins/optimize-vectors.ts</code></pre><button type="button" aria-
 </div>
 </article>
 <section class="investigation">
-  <div class="body"><h2>Open investigation</h2><p>Hylo removes the temporary direction object from this 20,000-particle simulation. Both versions produce the same position at every step. The next question is how much that helps the frame budget. Our isolated Node and <a href="https://github.com/facebook/hermes">Hermes</a> timing runs have yet to establish a repeatable speedup for this workload.</p>
+  <div class="body"><h2>Open investigation</h2><p>Hylo removes the temporary direction object from this 20,000-particle simulation. Both versions produce the same position at every step. The next question is how much that helps the frame budget. Our isolated Node and <a href="https://github.com/meta/hermes">Hermes</a> timing runs have yet to establish a repeatable speedup for this workload.</p>
   <p>Try both versions and profile the update on your engine. Share a timing distribution, allocation or garbage collection measurements, and any improvement you can reproduce in a <a href="https://github.com/thejustinwalsh/hylo/issues">Hylo issue</a>.</p>
   <p><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/scene.mjs">Reproduce the coordinate check</a> · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/three/sim.ts">Read the simulation</a></p></div>
   <figure class="galaxy">

@@ -18,7 +18,7 @@ const names = [
   ["DXIL", "https://github.com/microsoft/DirectXShaderCompiler/blob/main/docs/DXIL.rst"],
   ["GLSL", "https://github.com/KhronosGroup/GLSL"],
   ["Google Fonts", "https://fonts.google.com"],
-  ["Hermes", "https://github.com/facebook/hermes"],
+  ["Hermes", "https://github.com/meta/hermes"],
   ["HLSL", "https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl"],
   ["Homebrew", "https://brew.sh"],
   ["JSX", "https://react.dev/learn/writing-markup-with-jsx"],
