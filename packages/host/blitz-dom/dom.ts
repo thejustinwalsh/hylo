@@ -2678,5 +2678,11 @@ export class DomDocument {
     this.#closed = true;
     native.dom_free(this.pointer);
     this.#listener.close();
+    // A timer or a promise of the page can still ask, and would read freed memory.
+    Object.defineProperty(this, "pointer", {
+      get() {
+        throw new DOMException("The page has ended", "InvalidStateError");
+      },
+    });
   }
 }
