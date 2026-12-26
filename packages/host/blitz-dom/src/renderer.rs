@@ -254,6 +254,16 @@ mod tests {
     }
 
     #[test]
+    fn a_blur_is_not_larger_than_in_chrome() {
+        let largest = pixels(&scene(&[blur(532.)], BlendMode::default(), 1.), None);
+        assert_ne!(at(&largest, 300, 300), [255, 0, 0, 255]);
+        for deviation in [600., 1e9, f32::INFINITY] {
+            let pixels = pixels(&scene(&[blur(deviation)], BlendMode::default(), 1.), None);
+            assert!(pixels == largest, "{deviation}");
+        }
+    }
+
+    #[test]
     fn a_blur_that_does_not_fit_becomes_smaller() {
         // Room for a margin of 268 pixels.
         let limit = Some(900);
@@ -263,8 +273,8 @@ mod tests {
             assert!(middle[0] > 100 && middle[3] > 100, "{effects:?}: {middle:?}");
             assert_eq!(at(&pixels, 5, 5), [0; 4], "{effects:?}");
         }
-        // No part of an endless blur fits, and the square stays as it is.
-        for effect in [blur(f32::INFINITY), blur(f32::NAN), shadow(1e9, 1.), shadow(1e9, 1e30)] {
+        // A shadow that is too far away is left out, and the square stays as it is.
+        for effect in [shadow(1e9, 1.), shadow(1e9, 1e30)] {
             let pixels = pixels(&scene(&[effect], BlendMode::default(), 1.), limit);
             assert_eq!(at(&pixels, 300, 300), [255, 0, 0, 255]);
             assert_eq!(at(&pixels, 150, 300), [0; 4]);
