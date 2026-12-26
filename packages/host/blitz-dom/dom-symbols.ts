@@ -45,7 +45,7 @@ export const domSymbols = {
   dom_scroll_to: { args: ["ptr", "u32", "f64", "f64", "u32"], returns: "void" },
   dom_hit: { args: ["ptr", "f32", "f32"], returns: "u32" },
   dom_visible: { args: ["ptr", "u32", "u32"], returns: "bool" },
-  dom_rect: { args: ["ptr", "u32", "ptr"], returns: "void" },
+  dom_place: { args: ["ptr", "u32", "ptr"], returns: "void" },
   dom_listen: { args: ["ptr", "ptr"], returns: "void" },
   dom_pointer: {
     args: ["ptr", "u32", "f32", "f32", "u32", "u32", "u32", "f64"],

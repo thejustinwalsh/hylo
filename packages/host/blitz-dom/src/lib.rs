@@ -39,6 +39,7 @@ use style_dom::ElementState;
 mod backdrop;
 #[macro_use]
 mod api;
+mod boxes;
 mod cssom;
 #[cfg(any(target_os = "ios", all(test, target_os = "macos")))]
 mod core_text;
@@ -945,26 +946,15 @@ api! {
         false
     }
 
-    /// Border box in CSS pixels, after flushing style and layout.
-    fn dom_rect(dom, handle: u32, out: *mut f64) {
+    /// Border box in CSS pixels without transforms, and the matrix of the transforms, after
+    /// flushing style and layout. See boxes.rs.
+    fn dom_place(dom, handle: u32, out: *mut f64) {
         dom.layout();
-        if !dom.has_box(handle) {
-            // SAFETY: the caller supplies four doubles.
-            unsafe { std::slice::from_raw_parts_mut(out, 4) }.fill(0.);
-            return;
-        }
-        let rect = dom.node(handle).and_then(|node| dom.doc.get_client_bounding_rect(node));
-        let mut rect = rect.map_or([0.; 4], |r| [r.x, r.y, r.width, r.height]);
-        // Blitz takes off the scroll of the page, but not that of the elements around this one.
-        let around = |id| dom.doc.get_node(id).and_then(|node: &blitz_dom::Node| node.containing_block());
-        let mut at = dom.node(handle).and_then(around);
-        while let Some(node) = at.and_then(|id| dom.doc.get_node(id)) {
-            rect[0] -= node.scroll_offset().x;
-            rect[1] -= node.scroll_offset().y;
-            at = node.containing_block();
-        }
-        // SAFETY: the caller supplies four doubles.
-        unsafe { std::ptr::copy_nonoverlapping(rect.as_ptr(), out, 4) };
+        let shown = dom.node(handle).filter(|_| dom.has_box(handle));
+        let place = shown.and_then(|node| boxes::place(&dom.doc, node, dom.scale as f64));
+        let place = place.unwrap_or([0., 0., 0., 0., 1., 0., 0., 1., 0., 0.]);
+        // SAFETY: the caller supplies ten doubles.
+        unsafe { std::ptr::copy_nonoverlapping(place.as_ptr(), out, place.len()) };
     }
 
     /// The element at a point, without a change to the hover state.

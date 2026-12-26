@@ -51,6 +51,15 @@ const cases = [
   ["a size from a script", "left:100px;top:60px", "", "canvas.width = 200; canvas.height = 100; console.log(canvas.outerHTML, canvas.clientWidth);"],
   ["a box that changes", "left:100px;top:60px;width:400px;height:200px", undefined, "setTimeout(() => { canvas.style.width = '200px'; canvas.style.left = '700px'; }, 400);"],
   ["a box over the whole window that shrinks", "inset:0;width:100%;height:100%", 'width="2560" height="1600"', "setTimeout(() => { canvas.style.width = canvas.style.height = '50%'; }, 400);"],
+  // As games fit a picture of a fixed size to the window.
+  ["scaled to the window", "left:0;top:0;transform:scale(2);transform-origin:0 0", 'width="640" height="400"'],
+  ["scaled from its middle", "left:300px;top:200px;transform:scale(1.5) translate(20px,10px);image-rendering:pixelated", 'width="320" height="160"'],
+  ["contain, scaled", "left:100px;top:60px;width:300px;height:300px;object-fit:contain;border:10px solid red;background:#208040;transform:scale(1.5);transform-origin:0 0"],
+  ["in a scaled element", "left:20px;top:10px", 'width="200" height="100"', `
+const box = document.createElement("div");
+box.style.cssText = "position:absolute;left:100px;top:50px;width:300px;height:200px;background:#208040;transform:scale(2);transform-origin:0 0";
+canvas.replaceWith(box);
+box.append(canvas);`],
   ["a script that waits for frames", "left:100px;top:60px", undefined, `
 for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
 canvas.style.width = "300px";
