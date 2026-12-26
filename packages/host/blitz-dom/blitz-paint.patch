@@ -1824,3 +1824,250 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/background.rs b/src/rend
          scene.push_layer(
              Fill::NonZero,
              Mix::Normal,
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/parley.rs b/src/text/parley.rs
+--- a/src/text/parley.rs
++++ b/src/text/parley.rs
+@@ -3,7 +3,7 @@
+ use blitz_dom::{BaseDocument, Node, NodeId, node::TextBrush};
+ use kurbo::{Affine, Rect, Shape as _};
+ use parley::{Affinity, Cursor, GlyphRun, Layout, Line, PositionedLayoutItem, Selection};
+-use peniko::Fill;
++use peniko::{Fill, Style};
+ use skrifa::MetadataProvider as _;
+ use std::sync::Arc;
+ use style::selector_parser::PseudoElement;
+@@ -11,7 +11,7 @@
+ use crate::color::{Color, ToColorColor as _};
+ use crate::text_decorations::{
+     DecorationRunGeometry, DecorationStackEntry, LineDecoration, ResolvedDecoration,
+-    ResolvedTextShadow, WinAscentCache, draw_line_text_shadows, flush_line_decorations,
++    ResolvedTextShadow, TextStroke, WinAscentCache, draw_line_text_shadows, flush_line_decorations, has_colors,
+     resolve_decoration_entry,
+ };
+ use crate::{FONT_EMBOLDEN_ENABLED, SELECTED_TEXT_COLOR, SELECTION_COLOR};
+@@ -81,6 +81,7 @@
+ /// passes (shadows beneath, then glyphs) without re-resolving styles.
+ pub(crate) struct RunRecord {
+     pub(crate) fill_color: Color,
++    pub(crate) stroke: Option<TextStroke>,
+     pub(crate) shadows: Option<Arc<[ResolvedTextShadow]>>,
+ }
+ 
+@@ -163,7 +164,7 @@
+             x: self.limit + self.advance * index as f32,
+             y: self.run.baseline(),
+         });
+-        draw_glyphs(scene, &self.run, glyphs, color, transform, hint);
++        draw_glyphs(scene, &self.run, glyphs, &Style::Fill(Fill::NonZero), color, transform, hint);
+     }
+ }
+ 
+@@ -266,15 +267,21 @@
+             // top): both inherit, so the innermost inline element already carries the
+             // right values. Shadows are not part of a `background-clip: text` mask, so
+             // they are dropped when the brush is overridden.
+-            let (fill_color, shadows) = stack
++            let (fill_color, stroke, shadows) = stack
+                 .last()
+-                .map(|e| (e.fill_color, e.text_shadows.clone()))
+-                .unwrap_or((Color::BLACK, None));
++                .map(|e| (e.fill_color, e.stroke, e.text_shadows.clone()))
++                .unwrap_or((Color::BLACK, None, None));
++            // An emoji has its own colors, and no outline.
++            let stroke = stroke.filter(|_| !has_colors(font)).map(|stroke| TextStroke {
++                color: brush_override.unwrap_or(stroke.color),
++                ..stroke
++            });
+             let fill_color = brush_override.unwrap_or(fill_color);
+             let shadows = shadows.filter(|_| brush_override.is_none());
+             line_has_shadows |= shadows.is_some();
+             run_records.push(RunRecord {
+                 fill_color,
++                stroke,
+                 shadows,
+             });
+ 
+@@ -361,7 +368,22 @@
+ 
+         // Pass 3: the glyphs themselves.
+         for (glyph_run, record) in glyph_runs(&line).zip(run_records.iter()) {
+-            draw_glyph_run(scene, &glyph_run, record.fill_color, transform, hint, limit);
++            let fill = |scene: &mut _| {
++                let (style, color) = (&Style::Fill(Fill::NonZero), record.fill_color);
++                draw_glyph_run(scene, &glyph_run, style, color, transform, hint, limit);
++            };
++            let Some(stroke) = record.stroke else {
++                fill(scene);
++                continue;
++            };
++            if !stroke.below {
++                fill(scene);
++            }
++            let style = &stroke.style();
++            draw_glyph_run(scene, &glyph_run, style, stroke.color, transform, hint, limit);
++            if stroke.below {
++                fill(scene);
++            }
+         }
+         // The dots have the style of the block, not of the text that they follow.
+         if let Some(ellipsis) = ellipsis {
+@@ -408,10 +430,11 @@
+     })
+ }
+ 
+-/// Draw a glyph run's glyphs in a single colour, up to the horizontal position `limit`.
++/// Draw a glyph run's glyphs, or their outlines, in a single colour, up to the horizontal position `limit`.
+ pub(crate) fn draw_glyph_run(
+     scene: &mut impl PaintScene,
+     glyph_run: &GlyphRun<'_, TextBrush>,
++    style: &Style,
+     color: Color,
+     transform: Affine,
+     hint: bool,
+@@ -425,7 +448,7 @@
+             x: glyph.x,
+             y: glyph.y,
+         });
+-    draw_glyphs(scene, glyph_run, glyphs, color, transform, hint);
++    draw_glyphs(scene, glyph_run, glyphs, style, color, transform, hint);
+ }
+ 
+ /// Draw glyphs with the font of a run.
+@@ -433,6 +456,7 @@
+     scene: &mut impl PaintScene,
+     glyph_run: &GlyphRun<'_, TextBrush>,
+     glyphs: impl Iterator<Item = anyrender::Glyph> + Clone,
++    style: &Style,
+     color: Color,
+     transform: Affine,
+     hint: bool,
+@@ -470,7 +494,7 @@
+         pixel_snap,
+         normalized_coords,
+         embolden,
+-        Fill::NonZero,
++        style,
+         &anyrender::Paint::from(color),
+         1.0,
+         transform,
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/text_decorations.rs b/src/text_decorations.rs
+--- a/src/text_decorations.rs
++++ b/src/text_decorations.rs
+@@ -3,15 +3,16 @@
+ use anyrender::{AntiAliasing, PaintScene};
+ use blitz_dom::CopyStyleGetters;
+ use blitz_dom::{BaseDocument, NodeId, node::TextBrush, util::ToColorColor};
+-use kurbo::{Affine, BezPath, Cap, Circle, Rect, Stroke, Vec2};
++use kurbo::{Affine, BezPath, Cap, Circle, Join, Rect, Stroke, Vec2};
+ use parley::Line;
+-use peniko::{Fill, Mix};
++use peniko::{Fill, Mix, Style};
+ use std::collections::HashMap;
+ use std::sync::Arc;
+ use style::properties::generated::longhands::text_decoration_style::computed_value::T as TextDecorationStyle;
+ use style::values::computed::{
+-    Length, LengthPercentage, TextDecorationLength, TextDecorationLine, TextUnderlinePosition,
++    Length, LengthPercentage, SVGPaintOrder, TextDecorationLength, TextDecorationLine, TextUnderlinePosition,
+ };
++use style::values::specified::svg::PaintOrder;
+ use style::values::generics::text::{GenericTextDecorationInset, GenericTextDecorationLength};
+ 
+ use crate::color::{Color, ToColorColor as _};
+@@ -115,6 +116,8 @@
+     /// This node's (inherited) text fill colour, used for the glyphs of runs whose
+     /// innermost node is this one.
+     pub(crate) fill_color: Color,
++    /// This node's (inherited) `-webkit-text-stroke`, if it has a width.
++    pub(crate) stroke: Option<TextStroke>,
+     /// The decoration this node introduces as a decorating box, if any.
+     pub(crate) decoration: Option<ResolvedDecoration>,
+     /// This node's (inherited) `text-shadow` list, or `None` for `text-shadow: none`.
+@@ -123,6 +126,30 @@
+     pub(crate) text_shadows: Option<Arc<[ResolvedTextShadow]>>,
+ }
+ 
++/// The `-webkit-text-stroke` of text, with its width in device pixels.
++#[derive(Clone, Copy, Debug)]
++pub(crate) struct TextStroke {
++    pub(crate) color: Color,
++    pub(crate) width: f64,
++    /// Whether the letters are painted over it, as with `paint-order: stroke`.
++    pub(crate) below: bool,
++}
++
++impl TextStroke {
++    pub(crate) fn style(&self) -> Style {
++        Stroke::new(self.width)
++            .with_join(Join::Miter)
++            .with_miter_limit(4.0)
++            .with_caps(Cap::Butt)
++            .into()
++    }
++}
++
++fn stroke_is_below(order: SVGPaintOrder) -> bool {
++    let place = |part| (0..3).find(|&at| order.order_at(at) == part);
++    place(PaintOrder::Stroke) < place(PaintOrder::Fill)
++}
++
+ /// One `text-shadow` layer with all lengths resolved to device pixels.
+ #[derive(Clone, Copy, Debug, PartialEq)]
+ pub(crate) struct ResolvedTextShadow {
+@@ -149,6 +176,7 @@
+         return DecorationStackEntry {
+             node_id,
+             fill_color: Color::BLACK,
++            stroke: None,
+             decoration: None,
+             text_shadows: None,
+         };
+@@ -161,6 +189,15 @@
+         ._webkit_text_fill_color
+         .resolve_to_absolute(&itext.color)
+         .as_srgb_color();
++    let stroke_width = itext._webkit_text_stroke_width.to_f64_px() * scale;
++    let stroke = (stroke_width > 0.0).then(|| TextStroke {
++        color: itext
++            ._webkit_text_stroke_color
++            .resolve_to_absolute(&itext.color)
++            .as_srgb_color(),
++        width: stroke_width,
++        below: stroke_is_below(styles.get_inherited_svg().paint_order),
++    });
+ 
+     // `text-shadow` inherits, so the run's innermost node carries the effective list.
+     // Lengths are in CSS pixels; glyph runs are laid out in device pixels, so scale here.
+@@ -227,6 +264,7 @@
+     DecorationStackEntry {
+         node_id,
+         fill_color,
++        stroke,
+         decoration,
+         text_shadows,
+     }
+@@ -664,7 +702,7 @@
+ }
+ 
+ /// Whether a font can have glyphs with colors of their own, such as emoji.
+-fn has_colors(font: &parley::FontData) -> bool {
++pub(crate) fn has_colors(font: &parley::FontData) -> bool {
+     use skrifa::{Tag, raw::FontRef, raw::TableProvider as _};
+     FontRef::from_index(font.data.as_ref(), font.index).is_ok_and(|font| {
+         [b"sbix", b"CBDT", b"COLR"]
+@@ -781,8 +819,14 @@
+             }
+ 
+             let shadow_transform = transform * Affine::translate(shadow.offset);
+-            for run in batch() {
+-                draw_glyph_run(scene, &run, shadow.color, shadow_transform, options.hint, limit);
++            let fill = Style::Fill(Fill::NonZero);
++            for (run, record) in batch().zip(&run_records[start..]) {
++                let (color, transform) = (shadow.color, shadow_transform);
++                draw_glyph_run(scene, &run, &fill, color, transform, options.hint, limit);
++                if let Some(stroke) = record.stroke {
++                    let style = &stroke.style();
++                    draw_glyph_run(scene, &run, style, color, transform, options.hint, limit);
++                }
+             }
+             if let Some(ellipsis) = ellipsis.filter(|_| end == run_records.len()) {
+                 ellipsis.draw(scene, shadow.color, shadow_transform, options.hint);

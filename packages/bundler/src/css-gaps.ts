@@ -85,12 +85,6 @@ const declarations: readonly CssGap[] = [
     "The mask does something else. Use mask-composite, or background-clip: text.",
   ],
   [
-    /^-webkit-text-stroke(-width)?$/,
-    /^(?!0(px)?$)/,
-    "-webkit-text-stroke",
-    "The outline is not drawn. Use text-shadow.",
-  ],
-  [
     /^(-webkit-)?writing-mode$/,
     /^(vertical|sideways)-/,
     "vertical text",
@@ -300,7 +294,6 @@ export const harmless: readonly (readonly [RegExp, string])[] = [
     "Chrome draws the same with and without it.",
   ],
   [/^scrollbar-gutter$/, "Scroll bars lie over the content and need no room."],
-  [/^-webkit-text-stroke-color$/, "Without a width it does nothing, and the width has a warning."],
   [/^accent-color$/, "The translation gives it to the controls."],
   [/^text-decoration-skip-ink$/, "A line keeps clear of letters in either case."],
   [/^speak$/, "No screen reader reads the app yet."],

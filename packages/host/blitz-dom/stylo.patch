@@ -279,3 +279,50 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/values/specified/length.rs b/values
              _ => return Err(()),
          })
      }
+diff -ruN -x .cargo-ok -x *.orig -x target a/properties/longhands.toml b/properties/longhands.toml
+--- a/properties/longhands.toml
++++ b/properties/longhands.toml
+@@ -2520,19 +2520,19 @@
+ type = "Color"
+ initial = "computed_value::T::currentcolor()"
+ struct = "inherited_text"
+-engine = "gecko"
+ ignored_when_colors_disabled = true
+ spec = "https://compat.spec.whatwg.org/#the-webkit-text-stroke-color"
+ affects = "paint"
++servo_restyle_damage = "repaint"
+ 
+ [-webkit-text-stroke-width]
+ type = "LineWidth"
+ initial = "app_units::Au(0)"
+ struct = "inherited_text"
+-engine = "gecko"
+ spec = "https://compat.spec.whatwg.org/#the-webkit-text-stroke-width"
+ animation_type = "discrete"
+ affects = "overflow"
++servo_restyle_damage = "repaint"
+ 
+ [forced-color-adjust]
+ type = "ForcedColorAdjust"
+diff -ruN -x .cargo-ok -x *.orig -x target a/properties/shorthands.rs b/properties/shorthands.rs
+--- a/properties/shorthands.rs
++++ b/properties/shorthands.rs
+@@ -975,7 +975,6 @@
+     }
+ }
+ 
+-#[cfg(feature = "gecko")]
+ pub mod _webkit_text_stroke {
+     pub use crate::properties::generated::shorthands::_webkit_text_stroke::*;
+ 
+diff -ruN -x .cargo-ok -x *.orig -x target a/properties/shorthands.toml b/properties/shorthands.toml
+--- a/properties/shorthands.toml
++++ b/properties/shorthands.toml
+@@ -549,7 +549,6 @@
+ derive_value_info = false
+ 
+ [-webkit-text-stroke]
+-engine = "gecko"
+ sub_properties = ["-webkit-text-stroke-width", "-webkit-text-stroke-color"]
+ spec = "https://compat.spec.whatwg.org/#the-webkit-text-stroke"
+ derive_serialize = true
