@@ -235,33 +235,41 @@ mod tests {
         .unwrap();
         let png = png.into_inner();
         let long = |value: usize| (value as u32).to_be_bytes();
+        // One size of 40 pixels, with nothing for glyph 0.
+        let mut sbix = [&[0, 1, 0, 1][..], &long(1), &long(12), &[0, 40, 0, 72]].concat();
+        sbix.extend([20, 20, 28 + png.len(), 28 + png.len()].map(long).concat());
+        sbix.extend([&[0; 4][..], b"png ", &png].concat());
+        font_of(&[(b"sbix", &sbix)])
+    }
+
+    /// A font of three glyphs with an em of 1000 units, each as wide as that.
+    fn font_of(own: &[(&[u8; 4], &[u8])]) -> FontData {
+        let long = |value: usize| (value as u32).to_be_bytes();
         let mut head = [0; 54];
         head[..4].copy_from_slice(&[0, 1, 0, 0]);
         head[12..16].copy_from_slice(&long(0x5F0F_3CF5));
         head[18..20].copy_from_slice(&1000u16.to_be_bytes());
         let mut hhea = [0; 36];
         hhea[..4].copy_from_slice(&[0, 1, 0, 0]);
-        hhea[34..].copy_from_slice(&[0, 2]);
-        let hmtx = [3, 232, 0, 0, 3, 232, 0, 0];
-        let maxp = [0, 0, 0x50, 0, 0, 2];
-        // One size of 40 pixels, with nothing for glyph 0.
-        let mut sbix = [&[0, 1, 0, 1][..], &long(1), &long(12), &[0, 40, 0, 72]].concat();
-        sbix.extend([16, 16, 24 + png.len()].map(long).concat());
-        sbix.extend([&[0; 4][..], b"png ", &png].concat());
-        let tables: [(&[u8; 4], &[u8]); 5] = [
+        hhea[34..].copy_from_slice(&[0, 3]);
+        let hmtx = [3, 232, 0, 0].repeat(3);
+        let mut maxp = [0; 32];
+        maxp[..6].copy_from_slice(&[0, 1, 0, 0, 0, 3]);
+        let mut tables: Vec<(&[u8; 4], &[u8])> = vec![
             (b"head", &head),
             (b"hhea", &hhea),
             (b"hmtx", &hmtx),
             (b"maxp", &maxp),
-            (b"sbix", &sbix),
         ];
-        let mut font = [&[0, 1, 0, 0][..], &[0, 5, 0, 0, 0, 0, 0, 0]].concat();
+        tables.extend(own);
+        tables.sort();
+        let mut font = [&[0, 1, 0, 0, 0, tables.len() as u8][..], &[0; 6]].concat();
         let mut at = font.len() + 16 * tables.len();
-        for (tag, table) in tables {
+        for (tag, table) in &tables {
             font.extend([&tag[..], &long(0), &long(at), &long(table.len())].concat());
             at += table.len();
         }
-        font.extend(tables.map(|(_, table)| table.to_vec()).concat());
+        font.extend(tables.iter().flat_map(|(_, table)| table.iter().copied()));
         FontData::new(Blob::from(font), 0)
     }
 
@@ -357,5 +365,27 @@ mod tests {
         // Glyph 0 has no picture.
         let other = drawn(&font, 0, Affine::IDENTITY, None);
         assert!(emoji.lower(other.clone()) == other);
+    }
+
+    /// See glifo.patch.
+    #[test]
+    fn a_damaged_glyph_is_empty() {
+        let numbers = |all: &[i16]| {
+            all.iter()
+                .flat_map(|it| it.to_be_bytes())
+                .collect::<Vec<_>>()
+        };
+        // One line around a square from 0 to 1000, and then the four points, each after the last.
+        let mut square = numbers(&[1, 0, 0, 1000, 1000, 3, 0]);
+        square.extend([1; 4]);
+        square.extend(numbers(&[0, 1000, 0, -1000, 0, 0, 1000, 0]));
+        // The line of this one ends at a point that does not exist.
+        let damaged = numbers(&[1, 0, 0, 1000, 1000, 30_000, 0]);
+        let ends = [0, 0, damaged.len(), damaged.len() + square.len()];
+        let loca = numbers(&ends.map(|at| at as i16 / 2));
+        let font = font_of(&[(b"glyf", &[damaged, square].concat()), (b"loca", &loca)]);
+        let middle = (180 * SIDE + 220) * 4;
+        let color = |glyph| picture_of(drawn(&font, glyph, Affine::IDENTITY, None))[middle + 3];
+        assert_eq!([1, 2].map(color), [0, 255]);
     }
 }
