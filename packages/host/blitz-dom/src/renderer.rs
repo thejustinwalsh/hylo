@@ -8,13 +8,17 @@ use anyrender_vello_gpu::{
     ExternalTextures, ImageCache, ImageManager, VelloGpuScenePainter,
     wgpu::{CommandEncoderDescriptor, TextureFormat, TextureUsages, TextureView},
 };
+use peniko::kurbo::Affine;
 use vello_gpu::{
-    RenderOptions, RenderSettings, RenderSize, RenderTarget, RenderTargetConfig, Resources, Scene,
+    LayersConfig, MemorySettings, RenderError, RenderOptions, RenderSettings, RenderSize,
+    RenderTarget, RenderTargetConfig, Resources, Scene, SizeU16,
 };
 use wgpu_context::{BufferRenderer, BufferRendererConfig, DeviceHandle, WGPUContext};
 
 pub struct Painter {
     gpu: DeviceHandle,
+    /// The largest width and height of a texture.
+    limit: u16,
     size: (u32, u32),
     depth: TextureView,
     vello: vello_gpu::Renderer,
@@ -30,7 +34,17 @@ fn render_size(width: u32, height: u32) -> RenderSize {
 
 impl Painter {
     pub fn new(gpu: DeviceHandle, width: u32, height: u32) -> Self {
-        let settings = RenderSettings::default();
+        let limit = gpu.device.limits().max_texture_dimension_2d.min(u16::MAX.into()) as u16;
+        Self::with_limit(gpu, width, height, limit)
+    }
+
+    fn with_limit(gpu: DeviceHandle, width: u32, height: u32, limit: u16) -> Self {
+        // A group has a texture, which is as large as the largest group needs. Vello's own limit
+        // is 4096, and many screens are wider.
+        let layers_config =
+            LayersConfig { max_texture_size: SizeU16::new(limit), ..Default::default() };
+        let settings = RenderSettings::default()
+            .with_memory_settings(MemorySettings { layers_config, ..Default::default() });
         let scene = Scene::new_with(width as u16, height as u16, settings.level());
         let (vello, resources) = vello_gpu::Renderer::new_with(
             &gpu.device,
@@ -44,10 +58,19 @@ impl Painter {
         );
         let depth = vello.create_depth_texture_view(&render_size(width, height));
         let mut images = ImageCache::default();
-        let limit = gpu.device.limits().max_texture_dimension_2d.min(u32::from(u16::MAX));
-        images.set_max_image_size((limit as u16, limit as u16));
+        images.set_max_image_size((limit, limit));
         let size = (width, height);
-        Self { gpu, size, depth, vello, resources, scene, images, textures: Default::default() }
+        Self {
+            gpu,
+            limit,
+            size,
+            depth,
+            vello,
+            resources,
+            scene,
+            images,
+            textures: Default::default(),
+        }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -60,9 +83,24 @@ impl Painter {
         self.depth = self.vello.create_depth_texture_view(&render_size(width, height));
     }
 
-    /// Replace the premultiplied RGBA of `view`, which has the painter's size,
-    /// with what `draw` paints.
-    pub fn paint(&mut self, view: &TextureView, draw: impl FnOnce(&mut VelloGpuScenePainter<'_>)) {
+    /// Replace the premultiplied RGBA of `view`, which has the painter's size, with the scene.
+    pub fn paint(&mut self, view: &TextureView, scene: &anyrender::Scene) {
+        let mut result = self.try_paint(view, scene);
+        if let Err(RenderError::IntermediateTexture(_)) = result {
+            let mut smaller = scene.clone();
+            crate::filters::fit(&mut smaller, self.size, self.limit.into());
+            result = self.try_paint(view, &smaller);
+        }
+        if let Err(error) = result {
+            eprintln!("The document was not painted: {error}");
+        }
+    }
+
+    fn try_paint(
+        &mut self,
+        view: &TextureView,
+        scene: &anyrender::Scene,
+    ) -> Result<(), RenderError> {
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
         let images = ImageManager::new(
             &mut self.resources,
@@ -71,28 +109,26 @@ impl Painter {
             &mut self.images,
             &mut self.textures,
         );
-        draw(&mut VelloGpuScenePainter::new(&mut self.scene, images, &self.gpu));
+        scene.replay(
+            &mut VelloGpuScenePainter::new(&mut self.scene, images, &self.gpu),
+            Affine::IDENTITY,
+        );
         let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor::default());
-        self.vello
-            .render(
-                &self.scene,
-                &mut self.resources,
-                &mut encoder,
-                RenderTarget { view, depth_view: Some(&self.depth) },
-                self.textures.bindings(),
-                RenderOptions::default(),
-            )
-            .expect("failed to render the document");
-        ImageManager::new(
+        let result = self.vello.render(
+            &self.scene,
             &mut self.resources,
-            device,
-            queue,
-            &mut self.images,
-            &mut self.textures,
-        )
-        .finish_frame();
-        queue.submit([encoder.finish()]);
+            &mut encoder,
+            RenderTarget { view, depth_view: Some(&self.depth) },
+            self.textures.bindings(),
+            RenderOptions::default(),
+        );
+        ImageManager::new(&mut self.resources, device, queue, &mut self.images, &mut self.textures)
+            .finish_frame();
+        if result.is_ok() {
+            queue.submit([encoder.finish()]);
+        }
         self.scene.reset();
+        result
     }
 }
 
@@ -116,9 +152,109 @@ impl Renderer {
         self.painter.resize(width, height);
     }
 
-    /// Write premultiplied RGBA for what `draw` paints.
-    pub fn render(&mut self, draw: impl FnOnce(&mut VelloGpuScenePainter<'_>), out: &mut [u8]) {
-        self.painter.paint(&self.target.target_texture_view(), draw);
+    /// Write premultiplied RGBA for the scene.
+    pub fn render(&mut self, scene: &anyrender::Scene, out: &mut [u8]) {
+        self.painter.paint(&self.target.target_texture_view(), scene);
         self.target.copy_texture_to_buffer(out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyrender::{
+        AntiAliasing, Filter, PaintScene,
+        filters::{EdgeMode, FilterEffect, blur::GaussianBlurFilter, shadow::DropShadow},
+    };
+    use peniko::{BlendMode, Color, Fill, Mix, kurbo::Rect};
+    use std::sync::Arc;
+
+    const SIDE: u32 = 600;
+
+    /// The pixels of a scene on a page of 600 by 600, when no texture may be larger than `limit`.
+    fn pixels(scene: &anyrender::Scene, limit: Option<u16>) -> Vec<u8> {
+        let mut renderer = Renderer::new(SIDE, SIDE);
+        if let Some(limit) = limit {
+            let gpu = renderer.painter.gpu.clone();
+            renderer.painter = Painter::with_limit(gpu, SIDE, SIDE, limit);
+        }
+        // As `dom_paint` does.
+        let mut scene = scene.clone();
+        crate::filters::fit(&mut scene, (SIDE, SIDE), crate::filters::LARGEST);
+        let mut pixels = vec![7; (SIDE * SIDE * 4) as usize];
+        renderer.render(&scene, &mut pixels);
+        pixels
+    }
+    fn at(pixels: &[u8], x: usize, y: usize) -> [u8; 4] {
+        let at = (y * SIDE as usize + x) * 4;
+        pixels[at..at + 4].try_into().unwrap()
+    }
+    /// A red square of 200 pixels in the middle, in one group for each filter.
+    fn scene(filters: &[FilterEffect], blend: BlendMode, alpha: f32) -> anyrender::Scene {
+        let mut scene = anyrender::Scene::new();
+        let page = Rect::new(-1e4, -1e4, 1e4, 1e4);
+        let filters: Vec<_> = match filters {
+            [] => vec![None],
+            some => some.iter().map(|it| Some(it.clone())).collect(),
+        };
+        for filter in &filters {
+            let filter = filter.clone().map(|it| Arc::new(Filter::linear_list([it], page)));
+            scene.push_layer(Fill::NonZero, blend, alpha, Affine::IDENTITY, &page, filter, None);
+        }
+        let square = Rect::new(200., 200., 400., 400.);
+        let red = Color::from_rgb8(255, 0, 0);
+        scene.fill(Fill::NonZero, Affine::IDENTITY, red, None, &square, AntiAliasing::Enabled);
+        for _ in &filters {
+            scene.pop_layer();
+        }
+        scene
+    }
+    fn blur(deviation: f32) -> FilterEffect {
+        FilterEffect::GaussianBlur(GaussianBlurFilter {
+            std_deviation_x: deviation,
+            std_deviation_y: deviation,
+            edge_mode: EdgeMode::None,
+        })
+    }
+    fn shadow(distance: f32, deviation: f32) -> FilterEffect {
+        FilterEffect::DropShadow(DropShadow {
+            dx: distance,
+            dy: 0.,
+            std_deviation_x: deviation,
+            std_deviation_y: deviation,
+            color: Color::from_rgb8(0, 0, 255),
+            edge_mode: EdgeMode::None,
+        })
+    }
+
+    #[test]
+    fn what_fits_the_gpu_keeps_its_pixels() {
+        let multiply = BlendMode::from(Mix::Multiply);
+        for scene in [
+            scene(&[], BlendMode::default(), 0.5),
+            scene(&[], multiply, 1.),
+            scene(&[blur(4.)], BlendMode::default(), 1.),
+            scene(&[blur(4.), shadow(20., 3.)], BlendMode::default(), 1.),
+        ] {
+            assert!(pixels(&scene, Some(700)) == pixels(&scene, None));
+        }
+    }
+
+    #[test]
+    fn a_blur_that_does_not_fit_becomes_smaller() {
+        // Room for a margin of 268 pixels.
+        let limit = Some(900);
+        for effects in [vec![blur(200.)], vec![blur(60.), blur(60.)], vec![shadow(100., 200.)]] {
+            let pixels = pixels(&scene(&effects, BlendMode::default(), 1.), limit);
+            let middle = at(&pixels, 300, 300);
+            assert!(middle[0] > 100 && middle[3] > 100, "{effects:?}: {middle:?}");
+            assert_eq!(at(&pixels, 5, 5), [0; 4], "{effects:?}");
+        }
+        // No part of an endless blur fits, and the square stays as it is.
+        for effect in [blur(f32::INFINITY), blur(f32::NAN), shadow(1e9, 1.), shadow(1e9, 1e30)] {
+            let pixels = pixels(&scene(&[effect], BlendMode::default(), 1.), limit);
+            assert_eq!(at(&pixels, 300, 300), [255, 0, 0, 255]);
+            assert_eq!(at(&pixels, 150, 300), [0; 4]);
+        }
     }
 }

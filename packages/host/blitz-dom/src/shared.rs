@@ -10,7 +10,6 @@ use anyrender_vello_gpu::wgpu::{
     Device, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
     TextureViewDescriptor,
 };
-use peniko::kurbo::Affine;
 use wgpu_context::DeviceHandle;
 use wgpu_native::{WGPUDeviceImpl, WGPUTextureImpl};
 
@@ -84,6 +83,6 @@ pub unsafe extern "C" fn dom_layer_texture(
     let target = unsafe { device.texture_from_core_shared(id, &description, owner) };
     let view = target.create_view(&TextureViewDescriptor::default());
     painter.resize(dom.size.0, dom.size.1);
-    painter.paint(&view, |scene| layer.scene.replay(scene, Affine::IDENTITY));
+    painter.paint(&view, &layer.scene);
     true
 }
