@@ -8,7 +8,7 @@ it("finds CSS that the app draws differently", () => {
   const css = `.a { color: red; transform: rotate(3deg) }
 .b {
   transform: rotateY(40deg);
-  border-image: none;
+  -webkit-mask-box-image: none;
   background: url(a.png) fixed;
 }
 @container (width > 9px) { li::marker { width: 5cqw } }
@@ -27,14 +27,14 @@ it("finds CSS that the app draws differently", () => {
 
 it("leaves CSS that the app draws like a browser", () => {
   const css = `.a:has(b):focus-visible { filter: brightness(2) blur(1px); mask: linear-gradient(#000, #0000);
-  text-overflow: ellipsis; -webkit-line-clamp: 2; backdrop-filter: blur(4px); float: left; aspect-ratio: 1; rotate: 20deg }`;
+  border-image: url(a.png) 9 round;  text-overflow: ellipsis; -webkit-line-clamp: 2; backdrop-filter: blur(4px); float: left; aspect-ratio: 1; rotate: 20deg }`;
   expect(cssGaps(css, "a.css")).toEqual([]);
 });
 
 it("finds elements, and the styles and scripts of a page", () => {
   const html = `<!-- <select> -->
 <select></select><select id="a" multiple></select><select size="1"></select><details><summary></summary></details><audio src="a.mp3"></audio><input type="range"><input placeholder="Name"><input type="checkbox"><textarea></textarea>
-<p style="border-image: url(a.png) 9"><details>a</details><meter></meter>
+<p style="-webkit-mask-box-image: url(a.png) 9"><details>a</details><meter></meter>
 <style>
   p::first-line { color: red }
 </style><script type="module">new EventSource("a")</script>
@@ -43,8 +43,8 @@ it("finds elements, and the styles and scripts of a page", () => {
   expect(found(htmlGaps(html, "index.html")).sort()).toEqual(
     [
       "2:18 <select> as a list",
-      "3:1 border-image",
-      "3:39 <details> without a <summary>",
+      "3:1 -webkit-mask-box-image",
+      "3:49 <details> without a <summary>",
       "5:3 ::first-line",
       "6:35 EventSource",
       "7:20 a form with POST",
@@ -89,9 +89,10 @@ let type: OffscreenCanvas;`;
 });
 
 it("gives one warning for each feature", () => {
-  const css = ".a { border-image: url(a.png) 9 }\n".repeat(5);
+  const css = ".a { background-blend-mode: multiply }\n".repeat(5);
   expect(describeGaps(sourceGaps("ui.css", css))).toEqual([
-    "warning: border-image: The image is not drawn. Use a background on a wrapper. " +
+    "warning: background-blend-mode: The layers are not blended. " +
+      "Put them in separate elements with mix-blend-mode. " +
       "(ui.css:1:6, ui.css:2:6, ui.css:3:6 and 2 more)",
   ]);
 });

@@ -44,7 +44,7 @@ An app draws the page with Blitz, not with a browser. Three steps close the diff
 3. The build warns. [src/gaps.ts](src/gaps.ts) lists the rest, with the place in the game's source and what to use instead.
 
 ```text
-warning: border-image: The image is not drawn. Use a background on a wrapper. (src/hud.css:155:3)
+warning: background-blend-mode: The layers are not blended. Put them in separate elements with mix-blend-mode. (src/hud.css:155:3)
 ```
 
 A warning never stops a build. A name that a script tests for, as in `navigator.vibrate?.(10)`, gets none. `hylo check <folder>` gives the same warnings without a build, for every source file in the folder, and fails if there are any.

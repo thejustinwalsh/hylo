@@ -2,6 +2,12 @@
 // backdrop so transparency, filters and clipping all change pixels.
 const box = '<div class="t"></div>';
 const words = '<div class="t">Ag</div>';
+// Nine squares of ten pixels, each with a color of its own and a dot.
+const squares =
+  "url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAB4AAAAeCAYAAAA7MK6iAAAAYklEQVR42u3WsQ0AMQwCQPaf4sfxVv4vcRFE95JDQSqUa+woaKCtPGbaC+6GQVHw6Al49AJnqvfDqO8wUlVW4OZymHdZwNyT8LgvcKZ6P/zPixmYd/kMc0/B80cTOFO9HX4B+/tybcyzKIoAAAAASUVORK5CYII=)";
+const circle = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Crect width='30' height='30' fill='red'/%3E%3Ccircle cx='15' cy='15' r='15' fill='yellow'/%3E%3C/svg%3E")`;
+const framed = (rest, image = squares) =>
+  ".t{width:125px;height:62px;border:10px solid lime;box-sizing:border-box;border-image:" + image + " " + rest + "}";
 export const cases = [
   ["(page only)", "", box],
   ["(plain text)", ".t{font:700 50px sans-serif}", words],
@@ -65,6 +71,14 @@ export const cases = [
   ["rotate scale translate", ".t{width:60px;height:40px;background:red;rotate:12deg;scale:1.2;translate:30px 10px}", box],
   ["dashed border", ".t{width:100px;height:60px;border:4px dashed red}", box],
   ["border-image", ".t{width:80px;height:50px;border:10px solid;border-image:linear-gradient(red,blue) 1}", box],
+  ["border-image, stretched", framed("10"), box],
+  ["border-image, repeated", framed("10 repeat"), box],
+  ["border-image, rounded, filled and larger", framed("10 fill/20px/4px round"), box],
+  ["border-image, with space", framed("10 space"), box],
+  ["border-image, percent and auto", framed("33.4%/auto 1 5px 2 repeat stretch"), box],
+  ["border-image, sides that overlap", framed("10/50px"), box],
+  ["border-image, from an SVG", framed("10 round", circle), box],
+  ["border-image, a missing image", framed("10", "url(data:image/png;base64,AAAA)"), box],
   ["multiple backgrounds", ".t{width:120px;height:70px;background:radial-gradient(circle,red 20%,transparent 21%) 0 0/20px 20px,linear-gradient(blue,lime)}", box],
   ["background-blend-mode", ".t{width:120px;height:70px;background:linear-gradient(red,blue),#888;background-blend-mode:multiply}", box],
   ["text-overflow", ".t{width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:20px sans-serif}", '<div class="t">A long line of text</div>'],

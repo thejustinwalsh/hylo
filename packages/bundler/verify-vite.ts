@@ -61,7 +61,7 @@ export default {
     mkdirSync(join(game, "panel"));
     writeFileSync(
       join(game, "panel/panel.css"),
-      ".panel { width: 123px; height: 45px }\n.name { border-image: linear-gradient(red, blue) 9 }\n",
+      ".panel { width: 123px; height: 45px }\n.name { background-blend-mode: multiply }\n",
     );
     writeFileSync(
       join(game, "panel/panel.js"),
@@ -151,7 +151,7 @@ await import("./panel/panel.js");
       stdio: ["ignore", "pipe", "inherit"],
       timeout: 120_000,
     });
-    if (!log.includes("warning: border-image") || !log.includes("panel/panel.css:2:9"))
+    if (!log.includes("warning: background-blend-mode") || !log.includes("panel/panel.css:2:9"))
       throw new Error("The build did not warn about the styles:\n" + log);
     if (!existsSync(join(game, "dist/index.html"))) throw new Error("There is no web build");
     const left = readdirSync(game).filter((name) => name.startsWith("dist-native."));

@@ -2928,3 +2928,213 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/util.rs b/src/util.rs
  pub(crate) const ACTION_MOD: Modifiers = Modifiers::CONTROL;
  
  pub type Color = AlphaColor<Srgb>;
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/document.rs b/src/document.rs
+--- a/src/document.rs
++++ b/src/document.rs
+@@ -1927,7 +1927,7 @@
+                         self.queue_ua_event(node_id, DomEventData::Load, timestamp);
+                     }
+                 }
+-                ImageType::Background(idx) | ImageType::Mask(idx) => {
++                ImageType::Background(idx) | ImageType::Mask(idx) | ImageType::Border(idx) => {
+                     let Some(node) = self.get_node_mut(node_id) else {
+                         continue;
+                     };
+@@ -1935,6 +1935,7 @@
+                         let images = match image_type {
+                             ImageType::Background(_) => &mut el.background_images,
+                             ImageType::Mask(_) => &mut el.mask_images,
++                            ImageType::Border(_) => &mut el.border_images,
+                             ImageType::Image => unreachable!(),
+                         };
+                         images.get_mut(idx)
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/damage.rs b/src/layout/damage.rs
+--- a/src/layout/damage.rs
++++ b/src/layout/damage.rs
+@@ -548,6 +548,7 @@
+             }
+             self.flush_image_layers_from_style(node_id, ImageLayerKind::Background);
+             self.flush_image_layers_from_style(node_id, ImageLayerKind::Mask);
++            self.flush_image_layers_from_style(node_id, ImageLayerKind::Border);
+         }
+     }
+ 
+@@ -575,10 +576,14 @@
+ 
+         let (style_images, elem_images) = match kind {
+             ImageLayerKind::Background => (
+-                &style.get_background().background_image.0,
++                &style.get_background().background_image.0[..],
+                 &mut elem.background_images,
+             ),
+-            ImageLayerKind::Mask => (&style.get_svg().mask_image.0, &mut elem.mask_images),
++            ImageLayerKind::Mask => (&style.get_svg().mask_image.0[..], &mut elem.mask_images),
++            ImageLayerKind::Border => (
++                std::slice::from_ref(&style.get_border().border_image_source),
++                &mut elem.border_images,
++            ),
+         };
+ 
+         let len = style_images.len();
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/element.rs b/src/node/element.rs
+--- a/src/node/element.rs
++++ b/src/node/element.rs
+@@ -6,7 +6,7 @@
+ use selectors::matching::QuirksMode;
+ use std::str::FromStr;
+ use std::sync::atomic::AtomicBool;
+-use std::sync::{Arc, OnceLock};
++use std::sync::{Arc, Mutex, OnceLock};
+ 
+ use crate::stylo::PresentationalHints;
+ use crate::stylo::author_parser_context;
+@@ -85,6 +85,12 @@
+ 
+     pub mask_images: ThinVec<Option<ImageResourceData>>,
+ 
++    /// The `border-image-source`, a list of one
++    pub border_images: ThinVec<Option<ImageResourceData>>,
++
++    /// The parts that the painter cut out of the `border-image-source`
++    pub border_image_parts: OnceLock<Box<ImageParts>>,
++
+     /// Parley text layout (elements with inline inner display mode only)
+     pub inline_layout_data: Option<Box<TextLayout>>,
+ 
+@@ -304,6 +310,7 @@
+             .field("special_data", &self.special_data)
+             .field("background_images", &self.background_images)
+             .field("mask_images", &self.mask_images)
++            .field("border_images", &self.border_images)
+             .field("inline_layout_data", &self.inline_layout_data)
+             .field("list_item_data", &self.list_item_data)
+             .field("template_contents", &self.template_contents)
+@@ -330,6 +337,8 @@
+             special_data: self.special_data.clone(),
+             background_images: self.background_images.clone(),
+             mask_images: self.mask_images.clone(),
++            border_images: self.border_images.clone(),
++            border_image_parts: OnceLock::new(),
+             inline_layout_data: self.inline_layout_data.clone(),
+             list_item_data: self.list_item_data.clone(),
+             template_contents: self.template_contents,
+@@ -450,6 +459,8 @@
+             template_contents: None,
+             background_images: ThinVec::new(),
+             mask_images: ThinVec::new(),
++            border_images: ThinVec::new(),
++            border_image_parts: OnceLock::new(),
+ 
+             stylo_element_data: Default::default(),
+             selector_flags: AtomicSelectorFlags::default(),
+@@ -949,6 +960,41 @@
+     }
+ }
+ 
++/// Parts of one image as images of their own, which a scaled part needs so that the pixels
++/// next to it don't show at its edges. They are kept for the next frame.
++#[derive(Debug, Default)]
++pub struct ImageParts(Mutex<(Option<u64>, Vec<([u32; 4], RasterImageData)>)>);
++
++impl ImageParts {
++    /// No frame has more parts.
++    const MOST: usize = 9;
++
++    /// The part of the image from `x0`, `y0` to `x1`, `y1`.
++    pub fn get(&self, image: &RasterImageData, part: [u32; 4]) -> RasterImageData {
++        let mut kept = self.0.lock().unwrap();
++        let (from, parts) = &mut *kept;
++        if *from != Some(image.data.id()) {
++            *from = Some(image.data.id());
++            parts.clear();
++        }
++        if let Some((_, data)) = parts.iter().find(|(kept, _)| *kept == part) {
++            return data.clone();
++        }
++        if parts.len() == Self::MOST {
++            parts.clear();
++        }
++        let [x0, y0, x1, y1] = part.map(|at| at as usize);
++        let row = image.width as usize * 4;
++        let pixels = (y0..y1)
++            .flat_map(|y| &image.data.data()[y * row + x0 * 4..y * row + x1 * 4])
++            .copied()
++            .collect();
++        let data = RasterImageData::new(part[2] - part[0], part[3] - part[1], Arc::new(pixels));
++        parts.push((part, data.clone()));
++        data
++    }
++}
++
+ #[derive(Debug, Clone)]
+ pub enum ImageData {
+     Raster(RasterImageData),
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/mod.rs b/src/node/mod.rs
+--- a/src/node/mod.rs
++++ b/src/node/mod.rs
+@@ -21,7 +21,7 @@
+ };
+ pub(crate) use element::parse_classes;
+ pub use element::{
+-    CanvasData, DocumentData, ElementData, ImageData, ImageResourceData, LayoutData,
++    CanvasData, DocumentData, ElementData, ImageData, ImageParts, ImageResourceData, LayoutData,
+     ListItemLayout, ListItemLayoutPosition, Marker, RasterImageData, SpecialElementData,
+     SpecialElementType, Status,
+ };
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/traversal.rs b/src/stylo/traversal.rs
+--- a/src/stylo/traversal.rs
++++ b/src/stylo/traversal.rs
+@@ -371,7 +371,7 @@
+     }
+ }
+ 
+-/// Whether a node's `background-image`/`mask-image` layers need flushing to
++/// Whether a node's `background-image`/`mask-image` layers or `border-image-source` need flushing to
+ /// dedicated storage on the node: the URLs referenced by the new style differ
+ /// from the image data currently stored on the node.
+ fn needs_style_image_flush(node: &Node, style: &ComputedValues) -> bool {
+@@ -403,5 +403,9 @@
+             &style.get_background().background_image.0,
+             &el.background_images,
+         ) || out_of_sync(&style.get_svg().mask_image.0, &el.mask_images)
++            || out_of_sync(
++                std::slice::from_ref(&style.get_border().border_image_source),
++                &el.border_images,
++            )
+     })
+ }
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/util.rs b/src/util.rs
+--- a/src/util.rs
++++ b/src/util.rs
+@@ -42,12 +42,14 @@
+ #[cfg(feature = "svg")]
+ use std::sync::{Arc, Mutex};
+ 
+-/// Which kind of CSS image layer list (`background-image` or `mask-image`) to
++/// Which kind of CSS image layer list (`background-image`, `mask-image` or the one image
++/// of `border-image-source`) to
+ /// flush from style to dedicated storage on the node.
+ #[derive(Clone, Copy, Debug)]
+ pub enum ImageLayerKind {
+     Background,
+     Mask,
++    Border,
+ }
+ 
+ impl ImageLayerKind {
+@@ -55,6 +57,7 @@
+         match self {
+             Self::Background => ImageType::Background(idx),
+             Self::Mask => ImageType::Mask(idx),
++            Self::Border => ImageType::Border(idx),
+         }
+     }
+ }
+@@ -64,6 +67,7 @@
+     Image,
+     Background(usize),
+     Mask(usize),
++    Border(usize),
+ }
+ 
+ /// A point
