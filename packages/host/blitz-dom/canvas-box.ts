@@ -1,6 +1,6 @@
 // Where the picture of the page's canvas goes in the window.
 import type { DomElement } from "./dom.ts";
-import { getComputedStyle } from "./dom.ts";
+import { around, getComputedStyle } from "./dom.ts";
 
 /** In pixels of the window. The picture can reach out of the box, which then cuts it. */
 export interface CanvasBox {
@@ -32,12 +32,13 @@ export function canvasBox(
 ): CanvasBox | undefined {
   const style = getComputedStyle(canvas) as unknown as Record<string, string | undefined>;
   const size = (name: string) => (parseFloat(style[name] ?? "") || 0) * scale;
-  const outer = canvas.getBoundingClientRect();
+  // The sizes in the style are without transforms, which move the finished picture below.
+  const { box: outer, matrix } = canvas.place();
   // The content box. Its edges are on whole pixels, as those of its hole in the document.
-  const left = Math.round(outer.left * scale + size("borderLeftWidth") + size("paddingLeft"));
-  const top = Math.round(outer.top * scale + size("borderTopWidth") + size("paddingTop"));
-  const right = Math.round(outer.right * scale - size("borderRightWidth") - size("paddingRight"));
-  const bottom = Math.round(outer.bottom * scale - size("borderBottomWidth") - size("paddingBottom"));
+  const left = Math.round(outer.x * scale + size("borderLeftWidth") + size("paddingLeft"));
+  const top = Math.round(outer.y * scale + size("borderTopWidth") + size("paddingTop"));
+  const right = Math.round((outer.x + outer.width) * scale - size("borderRightWidth") - size("paddingRight"));
+  const bottom = Math.round((outer.y + outer.height) * scale - size("borderBottomWidth") - size("paddingBottom"));
   const [across, down] = [Math.max(right - left, 0), Math.max(bottom - top, 0)];
   let [width, height] = [across, down];
   const fit = style.objectFit ?? "fill";
@@ -58,12 +59,26 @@ export function canvasBox(
     width,
     height,
   };
+  const [a, b, c, d, e, f] = matrix;
+  const move = (left: number, top: number, right: number, bottom: number) => {
+    const from = { x: left, y: top, width: right - left, height: bottom - top };
+    const to = around(from, [a, b, c, d, e * scale, f * scale]);
+    return { left: to.x, top: to.y, width: to.width, height: to.height };
+  };
+  const shown = move(
+    Math.max(left, Math.round(picture.left)),
+    Math.max(top, Math.round(picture.top)),
+    Math.min(right, Math.round(picture.left + width)),
+    Math.min(bottom, Math.round(picture.top + height)),
+  );
+  // A turned picture is drawn upright in the box around it.
+  const moved = move(picture.left, picture.top, picture.left + width, picture.top + height);
   const box: CanvasBox = {
-    left: Math.max(left, Math.round(picture.left), 0),
-    top: Math.max(top, Math.round(picture.top), 0),
-    right: Math.min(right, Math.round(picture.left + width), window.width),
-    bottom: Math.min(bottom, Math.round(picture.top + height), window.height),
-    picture,
+    left: Math.max(Math.round(shown.left), 0),
+    top: Math.max(Math.round(shown.top), 0),
+    right: Math.min(Math.round(shown.left + shown.width), window.width),
+    bottom: Math.min(Math.round(shown.top + shown.height), window.height),
+    picture: moved,
     sharp: /pixelated|crisp-edges/.test(style.imageRendering ?? ""),
   };
   const [x, y] = [Math.round(picture.left) - left, Math.round(picture.top) - top];
@@ -77,9 +92,9 @@ export function canvasBox(
   // A box can be a part of a pixel smaller than the window.
   const near = (a: number, b: number) => Math.abs(a - b) <= 1;
   const whole =
-    near(picture.left, 0) &&
-    near(picture.top, 0) &&
-    near(picture.left + width, window.width) &&
-    near(picture.top + height, window.height);
+    near(moved.left, 0) &&
+    near(moved.top, 0) &&
+    near(moved.left + moved.width, window.width) &&
+    near(moved.top + moved.height, window.height);
   return whole && !box.sharp ? undefined : box;
 }
