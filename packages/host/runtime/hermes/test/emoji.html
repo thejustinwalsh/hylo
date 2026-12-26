@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Emoji</title>
+<style>
+  body {
+    margin: 0;
+    background: #fff;
+  }
+  /* The corner from which emoji-compare.mjs counts. */
+  #corner {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 12px;
+    height: 12px;
+    background: #f0f;
+  }
+  .cell {
+    position: absolute;
+    width: 160px;
+    height: 56px;
+    overflow: hidden;
+    font: 32px/56px Arial;
+    color: #000;
+    white-space: nowrap;
+  }
+</style>
+<div id="corner"></div>
+<script type="module" src="./main.js"></script>
