@@ -6,12 +6,14 @@
 #                      text fields show a placeholder and their text as Chrome does
 #                      a box that is gone since the last layout does not end the app
 #                      container queries, and a file input with parts to style
+#                      and a page without a font has sans-serif on Android
 #   parley_engine.patch  Helvetica, Times and Courier have the line height of
 #                      browsers on macOS, and Thai and its neighbors wrap by their words
 #   parley.patch       an emoji comes from the emoji font before that of `sans-serif`
 #   fontique.patch     on phones, a character that no font of the page or the script has
 #                      comes from any font of the system that has it
 #                      and Apple's systems read their font files in a fixed order
+#                      and Android has the names of its own list, such as arial and monospace
 #   glifo.patch        a damaged glyph of a font is empty, and does not end the app
 #   stylo.patch        a CSS animation starts after one that already runs in the same
 #                      list, and a removed one leaves the look at once
