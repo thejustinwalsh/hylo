@@ -176,4 +176,5 @@ const valued = new Set([
   "entitlements",
   "sign",
   "shot",
+  "web-address",
 ]);

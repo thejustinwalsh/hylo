@@ -16,7 +16,7 @@ import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { DecisionRecord } from "@hylo/core";
 import { hylo } from "@hylo/plugin-vite";
-import { networkOf } from "./hosts.ts";
+import { networkOf, webAddressOf } from "./hosts.ts";
 import { checkOutput } from "./output.ts";
 import { describeGaps, gameGaps, type Gap } from "./gaps.ts";
 import { soundGaps } from "./sounds.ts";
@@ -116,6 +116,12 @@ export interface BuildOptions {
    * none, and an Android app has no INTERNET permission.
    */
   readonly network?: boolean | readonly string[];
+  /**
+   * The game's address on the web, such as `https://play.example.com/`. The page sees it in
+   * `location`, so requests that are relative to the page reach that server. The app still
+   * answers from its own files where it has them. Without it `location` is a `file:` address.
+   */
+  readonly webAddress?: string;
   /**
    * Images on other servers that the build puts into the app, such as
    * `["https://cdn.example.com/art/*"]`. The game keeps its addresses. A `*` stands for any text,
@@ -320,7 +326,7 @@ const vitePage: PageBundler = async (
           if (hostType !== "js") return { relative: true };
           const beside = posix.relative(posix.dirname(hostId), name);
           return {
-            runtime: `new URL(typeof document === "undefined" ? ${JSON.stringify(beside)} : ${JSON.stringify(name)}, location.href).href`,
+            runtime: `new URL(typeof document === "undefined" ? ${JSON.stringify(beside)} : ${JSON.stringify(name)}, globalThis.hyloFiles ?? location.href).href`,
           };
         },
       },
@@ -481,20 +487,26 @@ function* files(directory: string): Generator<string> {
   }
 }
 
+/** The files that stay files in the app, as addresses from the page. */
+function appFiles(dist: string, inApp: ReadonlySet<string>): string[] {
+  return [...files(dist)]
+    .map((file) => relative(dist, file).replaceAll("\\", "/"))
+    .filter(
+      (path) =>
+        // A script that is in no module of the page can be a library that the game fetches.
+        !(/\.(?:m?js|cjs)$/.test(path) && inApp.has(path)) && !/\.map$|^index\.html$/.test(path),
+    );
+}
+
 /** The code and the page's own styles are in the executable. The rest stay
  *  files, with the styles that the game links to when it loads a module. */
 function copyFiles(dist: string, into: string, inApp: ReadonlySet<string>): void {
-  for (const file of files(dist)) {
-    const path = relative(dist, file);
+  for (const path of appFiles(dist, inApp)) {
+    const [file, target] = [join(dist, path), join(into, path)];
     if (path.endsWith(".css")) {
-      const target = join(into, path);
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, transformNativeCss(readFileSync(file, "utf8")).css);
-    }
-    // A script that is in no module of the page can be a library that the game fetches.
-    const compiled = /\.(?:m?js|cjs)$/.test(path) && inApp.has(path.replaceAll("\\", "/"));
-    if (!compiled && !/\.(?:css|map)$|^index\.html$/.test(path))
-      cpSync(file, join(into, path), { recursive: true });
+    } else cpSync(file, target, { recursive: true });
   }
 }
 
@@ -546,6 +558,9 @@ async function buildForPhone(
     debug: !!options.debug,
     safeArea: !!options.safeArea,
     ...networkOf(options.network),
+    ...(options.webAddress !== undefined && {
+      webAddress: webAddressOf(options.webAddress, true),
+    }),
     name,
     root,
     app: options.app || {},
@@ -582,6 +597,7 @@ async function buildForPhone(
       splash,
       workers: page.workers,
       recorded: recording,
+      appFiles: (compiled) => appFiles(dist, compiled),
       copyFiles: (into, compiled) => copyFiles(dist, into, compiled),
     });
     rmSync(out, { recursive: true, force: true });
@@ -615,6 +631,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
   checkPreload(options.preload ?? []);
   const debug = !!options.debug;
   const { hosts } = networkOf(options.network);
+  const address = options.webAddress === undefined ? undefined : webAddressOf(options.webAddress);
   // A debugger needs Bun's usual runtime.
   const aot = options.aot ?? !debug;
   if (options.explain && !aot)
@@ -680,10 +697,12 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
             stage,
             target: "bun",
             interpret,
-            limited: !!hosts,
+            limited: !!hosts || !!address,
           })
         : [];
-    if (hosts) writeNetwork(stage, hosts, "bun");
+    const inApp = new Set([...scripts, ...entries.flatMap(({ file }) => [file, file + ".cjs"])]);
+    const web = address === undefined ? undefined : { address, files: appFiles(dist, inApp) };
+    const limited = writeNetwork(stage, { hosts, web }, "bun");
     writeAddresses(dist);
     execFileSync(
       native.bun,
@@ -703,7 +722,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
           title: options.title ?? null,
           id: appId(name, options.app ? options.app.id : undefined) + (debug ? ".dev" : ""),
           debug,
-          limited: !!hosts,
+          limited,
           ...(options.play && { play: resolve(options.play) }),
           aot,
           ...(windows && { windows }),
@@ -714,7 +733,6 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
       { stdio: ["ignore", "inherit", "inherit"] },
     );
 
-    const inApp = new Set([...scripts, ...entries.flatMap(({ file }) => [file, file + ".cjs"])]);
     copyFiles(dist, join(app, "resources"), inApp);
     const inputs = JSON.parse(readFileSync(join(stage, "inputs.json"), "utf8")) as string[];
     const licenses = desktopLicenses(native, inputs, dist);

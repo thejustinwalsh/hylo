@@ -24,23 +24,41 @@ export interface StageOptions {
   readonly limited: boolean;
 }
 
-/** Writes the module that keeps the page, or a worker, to these hosts. It must come first. */
+export interface NetworkOptions {
+  /** The only hosts that the app may reach. */
+  readonly hosts?: readonly string[] | undefined;
+  /** The page's address on the web, and the files that the app has beside its page. */
+  readonly web?: { readonly address: string; readonly files: readonly string[] } | undefined;
+}
+
+/**
+ * Writes the module that tells the page, or a worker, which hosts it may reach and which address
+ * it has on the web. It must come first. False if there is nothing to tell.
+ */
 export function writeNetwork(
   stage: string,
-  hosts: readonly string[],
+  { hosts, web }: NetworkOptions,
   target: "bun" | "hermes",
-): void {
-  const [file, name] =
-    target === "bun" ? ["limit-network.ts", "limitNetwork"] : ["allowed-hosts.ts", "allowHosts"];
-  const from = relative(
-    stage,
-    fileURLToPath(new URL("../../host/workers/" + file, import.meta.url)),
-  );
-  const specifier = JSON.stringify(from.replaceAll("\\", "/"));
-  writeFileSync(
-    join(stage, "network.ts"),
-    `import { ${name} } from ${specifier};\n${name}(${JSON.stringify(hosts)});\n`,
-  );
+): boolean {
+  const lines: string[] = [];
+  const call = (file: string, name: string, ...values: unknown[]) => {
+    const from = relative(
+      stage,
+      fileURLToPath(new URL("../../host/workers/" + file, import.meta.url)),
+    );
+    lines.unshift(`import { ${name} } from ${JSON.stringify(from.replaceAll("\\", "/"))};`);
+    lines.push(`${name}(${values.map((value) => JSON.stringify(value)).join(", ")});`);
+  };
+  if (hosts) {
+    if (target === "bun") call("limit-network.ts", "limitNetwork", hosts);
+    else call("allowed-hosts.ts", "allowHosts", hosts);
+  }
+  if (web) {
+    call("web-address.ts", "useWebAddress", web.address, web.files);
+    if (target === "bun") call("send-origin.ts", "sendOrigin");
+  }
+  if (lines.length) writeFileSync(join(stage, "network.ts"), lines.join("\n") + "\n");
+  return lines.length > 0;
 }
 
 /** Writes them. The result has the names of the workers' modules, without `.ts`. */
@@ -129,7 +147,7 @@ export function writeAddresses(page: string): void {
     visit(ts.createSourceFile(name, code, ts.ScriptTarget.ESNext, true));
     // A worker's address is its own script's, and its modules are beside it.
     const web = name.replaceAll("\\", "/").replace(/\.cjs$/, "");
-    const own = `new URL(typeof document === "undefined" ? ${JSON.stringify(basename(web))} : ${JSON.stringify(web)}, globalThis.location.href).href`;
+    const own = `new URL(typeof document === "undefined" ? ${JSON.stringify(basename(web))} : ${JSON.stringify(web)}, globalThis.hyloFiles ?? globalThis.location.href).href`;
     let text = code;
     for (const at of places.reverse())
       text = `${text.slice(0, at)}(${own})${text.slice(at + "import.meta.url".length)}`;

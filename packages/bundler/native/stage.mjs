@@ -29,6 +29,8 @@ const entries = [
   "packages/host/webgpu/adapter-probe.ts",
   "packages/host/workers/dev-worker.ts",
   "packages/host/workers/run-text.ts",
+  // worker-stage.ts names it by path.
+  "packages/host/workers/send-origin.ts",
   "packages/host/webgpu/audio/native-binding.ts",
   "packages/host/blitz-dom/bake.mjs",
   "packages/host/blitz-dom/icon.mjs",
