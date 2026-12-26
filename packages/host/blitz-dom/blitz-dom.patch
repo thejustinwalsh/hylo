@@ -3442,3 +3442,28 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/layout.rs b/src/l
                          }
  
                          line_start_state = has_active_floats.then(|| breaker.state().clone());
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/layout.rs b/src/layout/inline/layout.rs
+--- a/src/layout/inline/layout.rs
++++ b/src/layout/inline/layout.rs
+@@ -124,18 +124,14 @@
+ const FIT_TOLERANCE: f32 = 0.001;
+ 
+ /// The least width that breaks the text into no more lines than `max_advance` does, for
+-/// `text-wrap: balance`. Paragraphs with more than six lines or with a forced line break
+-/// use normal wrapping.
++/// `text-wrap: balance`. Paragraphs with more than six lines use normal wrapping. As in Chrome,
++/// all parts of a paragraph with forced line breaks share one width.
+ #[cfg(feature = "floats")]
+ fn balanced_advance(layout: &mut parley::Layout<TextBrush>, max_advance: f32) -> Option<f32> {
+     const MOST_LINES: usize = 6;
+     layout.break_all_lines(Some(max_advance));
+     let count = layout.len();
+-    if !(2..=MOST_LINES).contains(&count)
+-        || layout
+-            .lines()
+-            .any(|line| line.break_reason() == BreakReason::Explicit)
+-    {
++    if !(2..=MOST_LINES).contains(&count) {
+         return None;
+     }
+     let mut most = max_advance;
