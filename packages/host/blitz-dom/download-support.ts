@@ -104,6 +104,21 @@ async function settle(document: DomDocument): Promise<void> {
   same("a later background", await rows(document, 4), ["red", "blue", "red", "blue"]);
   document.close();
 }
+// A script gives an image its address before or after it is in the page.
+{
+  const document = open("");
+  const data = "data:image/png;base64," + Buffer.from(blue).toString("base64");
+  for (const url of [at("red-3.png"), data])
+    for (const first of [true, false]) {
+      const image = document.createElement("img") as ImageElement;
+      if (first) image.src = url;
+      document.body.append(image);
+      if (!first) image.src = url;
+    }
+  await settle(document);
+  same("images of a script", await rows(document, 4), ["red", "red", "blue", "blue"]);
+  document.close();
+}
 // What does not load leaves the rest alone, and a stylesheet does not keep the page from showing.
 {
   const document = open(

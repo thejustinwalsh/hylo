@@ -579,7 +579,8 @@ export class DomElement extends DomNode {
     return this.getAttribute(name) !== null;
   }
   setAttribute(name: string, value: unknown): void {
-    const oldValue = this.getAttribute(name);
+    // What the document has. An image outside the page keeps its `src` to itself.
+    const oldValue = DomElement.prototype.getAttribute.call(this, name);
     const { pointer } = this.ownerDocument;
     this.#styleMemory.clear();
     if (oldValue !== String(value))
