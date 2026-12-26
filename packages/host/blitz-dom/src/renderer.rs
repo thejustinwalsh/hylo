@@ -84,16 +84,20 @@ impl Painter {
     }
 
     /// Replace the premultiplied RGBA of `view`, which has the painter's size, with the scene.
-    pub fn paint(&mut self, view: &TextureView, scene: &anyrender::Scene) {
-        let mut result = self.try_paint(view, scene);
-        if let Err(RenderError::IntermediateTexture(_)) = result {
-            let mut smaller = scene.clone();
-            crate::filters::fit(&mut smaller, self.size, self.limit.into());
-            result = self.try_paint(view, &smaller);
+    pub fn paint(
+        &mut self,
+        view: &TextureView,
+        scene: &anyrender::Scene,
+    ) -> Result<(), RenderError> {
+        #[cfg(test)]
+        assert!(!crate::net::tests::FAULT.get());
+        let result = self.try_paint(view, scene);
+        if !matches!(result, Err(RenderError::IntermediateTexture(_))) {
+            return result;
         }
-        if let Err(error) = result {
-            eprintln!("The document was not painted: {error}");
-        }
+        let mut smaller = scene.clone();
+        crate::filters::fit(&mut smaller, self.size, self.limit.into());
+        self.try_paint(view, &smaller)
     }
 
     fn try_paint(
@@ -153,9 +157,14 @@ impl Renderer {
     }
 
     /// Write premultiplied RGBA for the scene.
-    pub fn render(&mut self, scene: &anyrender::Scene, out: &mut [u8]) {
-        self.painter.paint(&self.target.target_texture_view(), scene);
+    pub fn render(
+        &mut self,
+        scene: &anyrender::Scene,
+        out: &mut [u8],
+    ) -> Result<(), RenderError> {
+        self.painter.paint(&self.target.target_texture_view(), scene)?;
         self.target.copy_texture_to_buffer(out);
+        Ok(())
     }
 }
 
@@ -182,7 +191,7 @@ mod tests {
         let mut scene = scene.clone();
         crate::filters::fit(&mut scene, (SIDE, SIDE), crate::filters::LARGEST);
         let mut pixels = vec![7; (SIDE * SIDE * 4) as usize];
-        renderer.render(&scene, &mut pixels);
+        renderer.render(&scene, &mut pixels).unwrap();
         pixels
     }
     fn at(pixels: &[u8], x: usize, y: usize) -> [u8; 4] {

@@ -4,7 +4,7 @@
 //! Only the crate in ../../one-wgpu has this module. There, wgpu-native and
 //! Blitz are in one library with one wgpu-core.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyrender_vello_gpu::wgpu::{
     Device, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
@@ -39,9 +39,18 @@ pub unsafe extern "C" fn dom_share_device(dom: *mut Dom, device: *const WGPUDevi
     let (instance, adapter, device, queue) =
         unsafe { Device::from_core_shared(global, adapter, device, queue, owner) };
     // The game can destroy its device. Report what fails then, and carry on.
-    device.on_uncaptured_error(Arc::new(|error| eprintln!("The document was not painted: {error}")));
+    // Such as a window that is wider than the device allows. It fails in every frame.
+    let last = Mutex::new(String::new());
+    device.on_uncaptured_error(Arc::new(move |error| {
+        let error = error.to_string();
+        let mut last = last.lock().unwrap();
+        if *last != error {
+            eprintln!("The document was not painted: {error}");
+            *last = error;
+        }
+    }));
     let handle = DeviceHandle { instance, adapter, device, queue };
-    dom.shared = Some((handle.device.clone(), Painter::new(handle, dom.size.0, dom.size.1)));
+    dom.shared = Some((handle, None));
     dom.changed.fill(true);
 }
 
@@ -64,8 +73,8 @@ pub unsafe extern "C" fn dom_layer_texture(
     unsafe { *backdrop = layer.backdrop.unwrap_or(Backdrop::NONE) };
     let (id, size, format) = owner.core();
     let fits = (size.width, size.height) == dom.size && format == Some(TextureFormat::Rgba8Unorm);
-    let Some((device, painter)) = &mut dom.shared else { return false };
-    if !dom.changed[index] || !fits {
+    let Some((gpu, painter)) = &mut dom.shared else { return false };
+    if !dom.changed[index] || !fits || dom.net.rests(index) {
         return false;
     }
     dom.changed[index] = false;
@@ -80,9 +89,12 @@ pub unsafe extern "C" fn dom_layer_texture(
         view_formats: &[],
     };
     // SAFETY: as for the device.
-    let target = unsafe { device.texture_from_core_shared(id, &description, owner) };
+    let target = unsafe { gpu.device.texture_from_core_shared(id, &description, owner) };
     let view = target.create_view(&TextureViewDescriptor::default());
-    painter.resize(dom.size.0, dom.size.1);
-    painter.paint(&view, &layer.scene);
-    true
+    let (width, height) = dom.size;
+    let renew = || Painter::new(gpu.clone(), width, height);
+    dom.net.paint(index, painter, renew, |painter| {
+        painter.resize(width, height);
+        painter.paint(&view, &layer.scene)
+    })
 }
