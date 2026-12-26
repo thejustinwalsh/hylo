@@ -6,6 +6,7 @@
 #                      and opacity, filters and clip paths also change shadows and outlines
 #                      and a border can be cut out of an image
 #                      and the layers of a background can blend with each other
+#                      and letters can have an outline
 #   blitz-dom.patch    inline SVG gets the colors and strokes of the page's CSS,
 #                      text fields show a placeholder and their text as Chrome does
 #                      a box that is gone since the last layout does not end the app
@@ -25,6 +26,7 @@
 #   stylo.patch        a CSS animation starts after one that already runs in the same
 #                      list, and a removed one leaves the look at once
 #                      container queries and their units, and more media features
+#                      and the outline of letters
 #   vello_common.patch the texture of a blur leaves out what is outside of the page
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
