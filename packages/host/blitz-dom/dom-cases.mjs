@@ -133,8 +133,28 @@ export const cases = Object.entries({
     "const out = []; for (const font of [\"\", \"20px Arial\", \"16px monospace\", \"16px sans-serif\", \"16px serif\", \"24px 'Courier New'\", \"bold 18px Verdana\", \"40px Georgia\"]) { const row = [font]; for (const tag of ['<input size=\"1\">', '<input size=\"6\">', \"<input>\", '<input size=\"40\">', '<input type=\"password\">', '<input type=\"search\">', '<input type=\"number\">', '<input type=\"email\" size=\"6\">', '<textarea cols=\"1\"></textarea>', '<textarea cols=\"9\"></textarea>', \"<textarea></textarea>\", '<textarea style=\"overflow:hidden\"></textarea>', '<textarea rows=\"4\" style=\"line-height:30px\"></textarea>']) { main.innerHTML = tag; const e = main.firstChild; if (font) e.style.font = font; if (/line-height/.test(tag)) e.style.lineHeight = \"30px\"; const s = getComputedStyle(e), r = e.getBoundingClientRect(); const x = parseFloat(s.paddingLeft) + parseFloat(s.paddingRight) + parseFloat(s.borderLeftWidth) * 2; row.push([+(r.width - x).toFixed(3), +r.height.toFixed(3)]); } out.push(row); } return out",
   "controls and percentages in shrinking boxes":
     "const out=[]; for (const m of ['<button style=\"display:block\">Go</button>','<input type=\"submit\" value=\"Go\" style=\"display:block\">','<input style=\"display:block\">','<textarea style=\"display:block\"></textarea>','<div style=\"position:relative\"><input style=\"position:absolute;left:0;right:0\"></div>','<div style=\"position:relative;width:300px\"><button style=\"position:absolute;left:0;right:0\">Go</button></div>','<img style=\"display:block\">','<div style=\"display:inline-block\"><input style=\"width:100%\"></div>','<div style=\"float:left\"><input style=\"width:100%\"></div>','<div style=\"position:absolute\"><button style=\"width:100%\">Go</button></div>','<div style=\"display:inline-block\"><span style=\"display:inline-block;margin-left:50%\">abc</span></div>','<div style=\"display:inline-block;width:120px\"><span style=\"display:inline-block;width:50%\">abc</span></div>','<div style=\"display:inline-block\"><span style=\"display:inline-block;max-width:50%\">abc def</span> ghi</div>','<div style=\"display:flex\"><div><span style=\"display:inline-block;min-width:100%\">abc</span></div></div>','<div style=\"display:inline-block\">wide text <span style=\"display:inline-block;width:50%\">abc</span></div>','<input type=\"checkbox\" style=\"display:block\">','<div style=\"display:flex;flex-direction:column;align-items:flex-start\"><input></div>','<input style=\"display:block;margin:0 auto\">','<button style=\"display:block;margin:0 auto\">Go</button>','<div style=\"width:30px\"><button style=\"display:block\">Go on and on</button></div>','<input style=\"float:left\">','<div style=\"display:inline-block\"><span style=\"display:inline-block;width:100%\">abc</span></div>','<div style=\"display:grid;width:300px;justify-items:start\"><input></div>','<div style=\"display:flex;width:300px\"><input style=\"flex:1\"><button>Go</button></div>','<div style=\"display:flex;width:100px\"><input style=\"flex:1;min-width:0\"><button>Go</button></div>']) { main.innerHTML = m; const r = document.querySelector(\"input,button,textarea,img,span\").getBoundingClientRect(); const b=main.getBoundingClientRect(); out.push([Math.round(r.left - b.left), Math.round(r.width), Math.round(r.height)]); } return out",
-  "a table cell's max-width constrains its authored width": `
-    main.style.cssText = "font:16px/20px Arial";
+  "control size attributes use positive integers": `main.innerHTML = \`
+      <input id="six" size="6"><input id="scientific" size="6e1">
+      <input id="input-default"><input id="input-zero" size="0">
+      <textarea id="textarea-default"></textarea>
+      <textarea id="cols-zero" cols="0"></textarea>
+      <textarea id="rows-negative" rows="-3"></textarea>
+      <textarea id="textarea-sized" cols="6" rows="3"></textarea>
+      <textarea id="textarea-prefix" cols="6.5" rows="3e1"></textarea>
+    \`;
+    const size = (id) => {
+      const { width, height } = main.querySelector("#" + id).getBoundingClientRect();
+      return width + "x" + height;
+    };
+    return [
+      size("scientific") === size("six"),
+      size("input-zero") === size("input-default"),
+      size("cols-zero") === size("textarea-default"),
+      size("rows-negative") === size("textarea-default"),
+      size("textarea-prefix") === size("textarea-sized"),
+    ];
+  `,
+  "a table cell's max-width constrains its authored width": `main.style.cssText = "font:16px/20px Arial";
     main.innerHTML = '<table style="width:200px;border-spacing:0"><tr><td style="width:160px;max-width:45px">a</td><td>b</td></tr></table>';
     return [...main.querySelectorAll("td")].map((cell) => cell.getBoundingClientRect().width);
   `,

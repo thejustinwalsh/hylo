@@ -6755,3 +6755,46 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/node.rs b/src/node/node.rs
          }
      }
  
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/mod.rs b/src/layout/mod.rs
+--- a/src/layout/mod.rs
++++ b/src/layout/mod.rs
+@@ -49,6 +49,14 @@
+ };
+ use self::table::compute_table_layout;
+
++/// The positive integer dimensions requested by HTML form controls.
++fn control_dimension(value: &str) -> Option<f32> {
++    style::servo::attr::parse_unsigned_integer(value.chars())
++        .ok()
++        .filter(|value| *value > 0)
++        .map(|value| value as f32)
++}
++
+ /// The default object size for replaced elements
+ /// (https://drafts.csswg.org/css-images/#default-object-size).
+ const DEFAULT_OBJECT_SIZE: taffy::Size<f32> = taffy::Size {
+@@ -333,12 +341,12 @@
+                 if *element_data.name.local == *"textarea" {
+                     let rows = element_data
+                         .attr(local_name!("rows"))
+-                        .and_then(|val| val.parse::<f32>().ok())
++                        .and_then(control_dimension)
+                         .unwrap_or(2.0);
+
+                     let cols = element_data
+                         .attr(local_name!("cols"))
+-                        .and_then(|val| val.parse::<f32>().ok())
++                        .and_then(control_dimension)
+                         .unwrap_or(20.0);
+                     let natural_size = element_data
+                         .text_input_data()
+@@ -414,8 +422,7 @@
+                         ) => {
+                             let columns = element_data
+                                 .attr(local_name!("size"))
+-                                .and_then(|size| size.trim().parse::<f32>().ok())
+-                                .filter(|size| *size >= 1.0)
++                                .and_then(control_dimension)
+                                 .unwrap_or(20.0);
+                             let natural_size = element_data
+                                 .text_input_data()
