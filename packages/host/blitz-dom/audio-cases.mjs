@@ -66,8 +66,9 @@ export const cases = Object.entries({
     "const a = await loaded(); a.volume = 0.5; a.volume = 0.5; await wait(20); const one = events(); a.muted = true; await wait(20); const two = events(); a.playbackRate = 2; await wait(20); return [one, two, events(), a.volume, a.muted, a.playbackRate]",
   "a wrong volume": "const a = new Audio(); try { a.volume = 2 } catch (error) { return [error.name, a.volume] }",
   // Beside a sound at the normal rate, as the clock of a busy computer can stand still and jump.
+  // After a jump to the end of the fast sound there is nothing to measure, so it starts again.
   "at twice the rate":
-    "const [a, b] = [await loaded(long), await loaded(long)]; b.playbackRate = 2; await Promise.all([a.play(), b.play()]); await until(() => a.currentTime > 0.1 && b.currentTime > 0.1); const [one, two] = [a.currentTime, b.currentTime]; await until(() => a.currentTime > one + 0.4); const rate = (b.currentTime - two) / (a.currentTime - one); a.pause(); b.pause(); return rate > 1.8 && rate < 2.2 || rate",
+    "const [a, b] = [await loaded(long), await loaded(long)]; b.playbackRate = 2; let rate; for (let i = 0; i < 10; i++) { a.currentTime = b.currentTime = 0; await Promise.all([a.play(), b.play()]); await until(() => a.currentTime > 0.1 && b.currentTime > 0.1); const [one, two] = [a.currentTime, b.currentTime]; await until(() => a.currentTime > one + 0.4); const [three, four] = [a.currentTime, b.currentTime]; a.pause(); b.pause(); rate = (four - two) / (three - one); if (four < 2.9) break; } return rate > 1.8 && rate < 2.2 || rate",
   loop: "const a = await loaded(); a.loop = true; await a.play(); let last = 0, again = false; for (let i = 0; i < 1000 && !again; i++) { await wait(5); again = a.currentTime < last; last = a.currentTime; } const on = [a.paused, a.ended, again, a.outerHTML.includes('loop')]; a.loop = false; await until(() => a.ended); return [on, a.ended]",
   "a bad file":
     "const a = watch(new Audio('data:audio/wav;base64,AAAA')); const result = await name(a.play()); await wait(50); return [result, state(a), a.error.code, log.at(-1)]",
