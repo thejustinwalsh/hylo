@@ -101,9 +101,10 @@ await runApp({
   );
 await bundle("app", true, threadModules);
 for (const name of workers) {
+  // ready.ts loads the worker scope, which reads the web address as it starts.
   writeFileSync(
     join(stage, name + "-entry.ts"),
-    `import ${specifier(join(threads, "ready.ts"))};\n${options.live ? `import "./live.ts";\nimport ${specifier(host("runtime/hermes/phone/dev-worker.ts"))}` : `import "./${name}.ts"`};\n`,
+    `${options.live ? "" : limited}import ${specifier(join(threads, "ready.ts"))};\n${options.live ? `import "./live.ts";\nimport ${specifier(host("runtime/hermes/phone/dev-worker.ts"))}` : `import "./${name}.ts"`};\n`,
   );
   const file = await bundle(name, false, threadModules);
   // The bundle is an async function. Messages start when it is done.
