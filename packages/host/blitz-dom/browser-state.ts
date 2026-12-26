@@ -142,12 +142,33 @@ class UiEvent extends Event {
     return 0;
   }
 }
+type Place = {
+  clientLeft: number;
+  clientTop: number;
+  toLocal?(x: number, y: number): { x: number; y: number };
+};
+/** The document gives its own events their offsets, and these are for those that a page creates. */
+class MouseEvent extends UiEvent {
+  #local() {
+    const { clientX = 0, clientY = 0 } = this as { clientX?: number; clientY?: number };
+    const target = this.target as unknown as Place | null;
+    const local = target?.toLocal?.(clientX, clientY);
+    if (!local) return { x: clientX, y: clientY };
+    return { x: local.x - target!.clientLeft, y: local.y - target!.clientTop };
+  }
+  get offsetX() {
+    return this.#local().x;
+  }
+  get offsetY() {
+    return this.#local().y;
+  }
+}
 export const eventClasses = {
   UIEvent: UiEvent,
   KeyboardEvent: class KeyboardEvent extends UiEvent {},
-  MouseEvent: class MouseEvent extends UiEvent {},
-  PointerEvent: class PointerEvent extends UiEvent {},
-  WheelEvent: class WheelEvent extends UiEvent {},
+  MouseEvent,
+  PointerEvent: class PointerEvent extends MouseEvent {},
+  WheelEvent: class WheelEvent extends MouseEvent {},
   TouchEvent: class TouchEvent extends UiEvent {},
   FocusEvent: class FocusEvent extends UiEvent {},
   InputEvent: class InputEvent extends UiEvent {},
@@ -160,7 +181,7 @@ export const eventClasses = {
   ClipboardEvent: class ClipboardEvent extends UiEvent {},
   MediaQueryListEvent: class MediaQueryListEvent extends UiEvent {},
   FormDataEvent: class FormDataEvent extends UiEvent {},
-  DragEvent: class DragEvent extends UiEvent {},
+  DragEvent: class DragEvent extends MouseEvent {},
   PopStateEvent: class PopStateEvent extends UiEvent {},
   HashChangeEvent: class HashChangeEvent extends UiEvent {},
   SubmitEvent: class SubmitEvent extends UiEvent {},

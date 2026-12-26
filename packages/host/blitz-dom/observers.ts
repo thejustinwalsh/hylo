@@ -118,7 +118,7 @@ export class ResizeObserver {
   check(scale: number): void {
     const entries: Resize[] = [];
     for (const [target, last] of this.#targets) {
-      const { width, height } = target.getBoundingClientRect();
+      const { width, height } = target.place().box;
       const size = width + "x" + height;
       if (size === last) continue;
       this.#targets.set(target, size);
