@@ -56,6 +56,33 @@ function difference(a: Uint8Array, b: Uint8Array): number {
     if (Math.max(...[0, 1, 2].map((c) => Math.abs(a[i + c]! - b[i + c]!))) > 40) changed++;
   return (changed * 400) / a.length;
 }
+/** The box of what differs, and how far to move `a` so that the least of it differs. */
+function where(a: Uint8Array, b: Uint8Array): string {
+  const differs = (x: number, y: number, dx: number, dy: number) => {
+    const [i, j] = [((y - dy) * width + x - dx) * 4, (y * width + x) * 4];
+    return [0, 1, 2].some((c) => Math.abs(a[i + c]! - b[j + c]!) > 40);
+  };
+  const box = [width, height, 0, 0];
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++)
+      if (differs(x, y, 0, 0)) {
+        box[0] = Math.min(box[0]!, x);
+        box[1] = Math.min(box[1]!, y);
+        box[2] = Math.max(box[2]!, x);
+        box[3] = Math.max(box[3]!, y);
+      }
+  const most = 6;
+  let best = { count: Infinity, dx: 0, dy: 0 };
+  for (let dy = -most; dy <= most; dy++)
+    for (let dx = -most; dx <= most; dx++) {
+      let count = 0;
+      for (let y = most; y < height - most; y++)
+        for (let x = most; x < width - most; x++) if (differs(x, y, dx, dy)) count++;
+      if (count < best.count) best = { count, dx, dy };
+    }
+  const rest = ((best.count * 100) / (width * height)).toFixed(1);
+  return `in ${box.join(" ")}, and ${rest}% when moved by ${best.dx} ${best.dy}`;
+}
 const documents = cases.map(([, css, body]) => document(css, body));
 const chrome = Bun.spawn(["node", import.meta.dir + "/css-browser.mjs", String(scale)], {
   stdin: new Blob([JSON.stringify(documents)]),
@@ -75,7 +102,7 @@ for (const [index, [name, css, body]] of cases.entries()) {
     await Bun.write(path + "-blitz.png", encodePng(own, width, height));
   }
   const transformed = +difference(own, reference).toFixed(1);
-  if (checks) rows.push({ name, transformed });
+  if (checks) rows.push({ name, transformed, where: () => where(own, reference) });
   else
     rows.push({
       name,
@@ -91,8 +118,10 @@ if (checks) {
   const extra = (platform.os === "darwin" ? 0.5 : 1.5) + (scale === 1 ? 0 : 0.7);
   const allowed = (name: string) => (own?.[name] ?? darwin?.[name] ?? 0) + extra;
   const worse = rows.filter(({ name, transformed }) => transformed > allowed(name));
-  for (const { name, transformed } of worse)
-    console.error(`${name}: ${transformed}% differs, and ${allowed(name).toFixed(1)}% may`);
+  for (const { name, transformed, where } of worse)
+    console.error(
+      `${name}: ${transformed}% differs, and ${allowed(name).toFixed(1)}% may (${where?.()})`,
+    );
   console.log(`${rows.length - worse.length} of ${rows.length} CSS cases look as in Chrome`);
   process.exit(worse.length ? 1 : 0);
 }
