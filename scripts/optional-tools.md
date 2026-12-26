@@ -30,12 +30,12 @@ The manual [shader tool workflow](../.github/workflows/shader-tools.yml) builds 
 
 Run `bash scripts/setup-tools.sh` with one or more tool names. These opt-in builds require the upstream build prerequisites. The setup script runs no comparisons.
 
-| Tool     | Source and scope                                                                                                                                                                                 |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `hermes` | [Hermes](https://github.com/facebook/hermes/tree/2c0e8ff2003a70fb336895f5c3965539ec01a2b2) and hermesc serve runtime parity tests. The test setup also calls [build-hermes.sh](build-hermes.sh). |
-| `ant`    | [Ant v12.1.094641eb.1](https://github.com/themackabu/ant/releases/tag/v12.1.094641eb.1) is a comparison runtime for Apple silicon.                                                               |
-| `lumen`  | [Lumen](https://github.com/lucid-softworks/lumen/tree/8ee97e561d29089fdbbb27c693e82bdbd4684c45) is a comparison runtime built with Cargo.                                                        |
-| `perry`  | [Perry](https://github.com/PerryTS/perry/tree/1d46ef63d309158576d7b16e6a0bec3da0e54bff) builds the comparison compiler and its static runtime in `vendor/perry/lib`.                             |
+| Tool     | Source and scope                                                                                                                                                                             |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hermes` | [Hermes](https://github.com/meta/hermes/tree/2c0e8ff2003a70fb336895f5c3965539ec01a2b2) and hermesc serve runtime parity tests. The test setup also calls [build-hermes.sh](build-hermes.sh). |
+| `ant`    | [Ant v12.1.094641eb.1](https://github.com/themackabu/ant/releases/tag/v12.1.094641eb.1) is a comparison runtime for Apple silicon.                                                           |
+| `lumen`  | [Lumen](https://github.com/lucid-softworks/lumen/tree/8ee97e561d29089fdbbb27c693e82bdbd4684c45) is a comparison runtime built with Cargo.                                                    |
+| `perry`  | [Perry](https://github.com/PerryTS/perry/tree/1d46ef63d309158576d7b16e6a0bec3da0e54bff) builds the comparison compiler and its static runtime in `vendor/perry/lib`.                         |
 
 Set `HYLO_HERMES` to the path of the built executable to include it in `bun run test:three`. The Node benchmark checksum check runs independently. The comparison tools are external and retain their own terms.
 

@@ -6,7 +6,7 @@ trap 'rm -rf "$work"' EXIT
 echo "Building Hermes under $work"
 revision=2c0e8ff2003a70fb336895f5c3965539ec01a2b2
 git init -q "$work/source"
-GIT_TERMINAL_PROMPT=0 git -C "$work/source" -c credential.helper= fetch --depth=1 https://github.com/facebook/hermes.git "$revision"
+GIT_TERMINAL_PROMPT=0 git -C "$work/source" -c credential.helper= fetch --depth=1 https://github.com/meta/hermes.git "$revision"
 git -C "$work/source" checkout -q --detach "$revision"
 test "$(git -C "$work/source" rev-parse HEAD)" = "$revision"
 cmake -S "$work/source" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release
