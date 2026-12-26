@@ -10,6 +10,7 @@ import {
   useWebAddress,
   webPage,
 } from "../../host/workers/web-address.ts";
+import { addressScriptGaps } from "../src/address-gaps.ts";
 import { webAddressOf } from "../src/hosts.ts";
 import { writeNetwork } from "../src/worker-stage.ts";
 
@@ -163,5 +164,26 @@ describe("the module that an app starts with", () => {
     expect(written({ web }, "hermes")).toEqual([`useWebAddress("${play}", ["a.png"]);`]);
     expect(written({ hosts: [] }, "hermes")).toEqual(["allowHosts([]);"]);
     expect(written({}, "bun")).toBeUndefined();
+  });
+});
+
+describe("the warning", () => {
+  const lines = (code: string) => addressScriptGaps("a.ts", code).map(({ line }) => line);
+  test("names a socket at the page's address", () => {
+    expect(lines('new WebSocket(new URL("/play", location.href));')).toEqual([1]);
+    expect(lines("new window.WebSocket(`wss://${window.location.host}/play`);")).toEqual([1]);
+    expect(
+      lines(
+        'const scheme = location.protocol === "https:" ? "wss" : "ws";\nconst to = `${scheme}://a`;\nnew WebSocket(to);',
+      ),
+    ).toEqual([3]);
+    expect(lines("let url;\nurl = document.location.origin;\nnew WebSocket(url);")).toEqual([3]);
+    expect(lines("function url() { return location.host }\nnew WebSocket(url());")).toEqual([2]);
+  });
+  test("leaves every other socket", () => {
+    expect(lines('new WebSocket("wss://a.test/"); console.log(location.href);')).toEqual([]);
+    expect(lines("new WebSocket(player.location);")).toEqual([]);
+    expect(lines("function go(location: string) { new WebSocket(location); }")).toEqual([]);
+    expect(lines("const a = b, b = a; new WebSocket(a); location;")).toEqual([]);
   });
 });

@@ -203,7 +203,7 @@ In the app the page is a file, so `location` is a `file:` address and a request 
 - `WebSocket` sends the address's origin as `Origin`. So does `fetch` to another origin, or with a method other than GET and HEAD.
 - `import.meta.url` and the assets that the build names stay addresses of the app's files.
 
-An address without a file name at the end is a folder. For a phone it must be an `https:` address. `localStorage` does not depend on the address. With `--network`, the list must also have the server's host. `hylo dev` ignores the option, because its page already has a server. [web-address.ts](../host/workers/web-address.ts) decides where a request goes.
+An address without a file name at the end is a folder. For a phone it must be an `https:` address. `localStorage` does not depend on the address. With `--network`, the list must also have the server's host. The build warns when the game opens a `WebSocket` at an address made from `location` and there is no web address. `hylo dev` ignores the option, because its page already has a server. [web-address.ts](../host/workers/web-address.ts) decides where a request goes.
 
 `backdrop-filter` works over the game's canvas. Blitz's renderer ignores it, so [backdrop.rs](../../packages/host/blitz-dom/src/backdrop.rs) splits the painted page there and [overlay.ts](../../packages/host/blitz-dom/overlay.ts) filters the picture between the layers. Elements that do not overlap share a layer. [cover.rs](../../packages/host/blitz-dom/src/cover.rs) finds the parts of the page that a layer draws to, and only those are blended over the game. The filtered area is the element's box without its rounded corners. An element inside a group with opacity, a filter or a blend mode has no backdrop.
 
