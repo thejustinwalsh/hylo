@@ -75,7 +75,7 @@ final class HyloNet {
       end(id, error.toString());
       return;
     }
-    threads(url.getAuthority(), 6).execute(() -> {
+    Runnable task = () -> {
       String failure = "";
       try {
         run(id, work, url, method, headers, sent);
@@ -84,7 +84,13 @@ final class HyloNet {
       }
       open.remove(id);
       end(id, failure);
-    });
+    };
+    try {
+      threads(url.getAuthority(), 6).execute(task);
+    } catch (OutOfMemoryError error) {
+      open.remove(id);
+      throw error;
+    }
   }
 
   private static void run(int id, Work work, URL url, String method, String[] headers, byte[] sent)
