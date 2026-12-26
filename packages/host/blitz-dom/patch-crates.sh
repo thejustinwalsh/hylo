@@ -29,6 +29,7 @@
 #                      list, and a removed one leaves the look at once
 #                      container queries and their units, and more media features
 #                      and the outline of letters
+#   stylo_taffy.patch  a button or a text field that is a block keeps its own width
 #   vello_common.patch the texture of a blur leaves out what is outside of the page
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -62,3 +63,4 @@ patch_crate fontique 0.14.0 ed8fc5fa81f4bf159a67873d2536575bc7b6e4cc21453aa23257
 patch_crate glifo 0.6.0 8f12d45bbb0eaf85805a439703c636124b4e70d7a5b5ca97affac0171189c603
 patch_crate stylo 0.26.0 202a9a53d71ee689f532dc79e7ebc969a0f33c22718943166c4b552597ba5c78
 patch_crate vello_common 0.5.0 174bb29766b3db7ed643b6355331752d1efc22c196f809120a963dd9d4ec0764
+patch_crate stylo_taffy 0.3.0-beta.8 3a11104029f6e1182cfb942706e28f92a93c19e4883b90b38bf27ea6f8b28772

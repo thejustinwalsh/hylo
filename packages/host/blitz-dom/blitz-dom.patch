@@ -3442,3 +3442,16 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/layout.rs b/src/l
                          }
  
                          line_start_state = has_active_floats.then(|| breaker.state().clone());
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/node.rs b/src/node/node.rs
+--- a/src/node/node.rs
++++ b/src/node/node.rs
+@@ -1293,6 +1293,9 @@
+             if el.name.local == local_name!("button") {
+                 flags |= stylo_taffy::StyleFlags::IS_BUTTON;
+             }
++            if crate::matches_tag!(&el.name.local, "button" | "input" | "select" | "textarea" | "progress" | "meter") {
++                flags |= stylo_taffy::StyleFlags::IS_CONTROL;
++            }
+             if el.is_button_input() {
+                 flags |= stylo_taffy::StyleFlags::IS_BUTTON_INPUT;
+             }
