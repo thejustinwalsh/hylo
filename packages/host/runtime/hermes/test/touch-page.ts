@@ -119,6 +119,48 @@ export const cases: Record<string, Step[]> = {
     [[0, "up", 40, 150]],
     [[1, "up", 110, 145]],
   ],
+  "two fingers at the same time": [
+    [
+      [0, "down", 60, 230],
+      [1, "down", 70, 480],
+    ],
+    [
+      [0, "move", 100, 270],
+      [1, "move", 110, 490],
+    ],
+    [
+      [0, "up", 100, 270],
+      [1, "up", 110, 490],
+    ],
+  ],
+  "two fingers at the same time that the browser can take": [
+    [
+      [0, "down", 110, 115],
+      [1, "down", 70, 360],
+    ],
+    [
+      [0, "move", 110, 145],
+      [1, "move", 70, 390],
+    ],
+    [
+      [0, "up", 110, 145],
+      [1, "up", 70, 390],
+    ],
+  ],
+  "two fingers at the same time, one with only pan-y": [
+    [
+      [0, "down", 110, 115],
+      [1, "down", 290, 550],
+    ],
+    [
+      [0, "move", 110, 145],
+      [1, "move", 290, 580],
+    ],
+    [
+      [0, "up", 110, 145],
+      [1, "up", 290, 580],
+    ],
+  ],
   "the system takes the finger": [
     [[0, "down", 60, 250]],
     [[0, "move", 100, 250]],
@@ -161,7 +203,10 @@ export function start(): void {
     } else if ("changedTouches" in event) {
       const { touches, targetTouches, changedTouches } = event as TouchEvent;
       const at = changedTouches[0]!;
-      text += ` finger ${at.identifier} at ${Math.round(at.clientX)} ${Math.round(at.clientY)}`;
+      text +=
+        changedTouches.length > 1
+          ? ` fingers ${changedTouches.length}`
+          : ` finger ${at.identifier} at ${Math.round(at.clientX)} ${Math.round(at.clientY)}`;
       text += ` of ${touches.length} here ${targetTouches.length}`;
     } else {
       const { clientX, clientY, button, buttons, detail } = event as MouseEvent;
@@ -197,6 +242,7 @@ export function start(): void {
       const text = lines.join("\n") + `\nscrolled ${$("list").scrollTop > 0}`;
       lines = [];
       ids = [];
+      cancelled = false;
       $("list").scrollTop = 0;
       ($("slider") as HTMLInputElement).value = "50";
       $("slider").blur();
