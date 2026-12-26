@@ -13,6 +13,17 @@ export function dataFolder(id: string): string {
   return join(XDG_DATA_HOME || join(homedir(), ".local/share"), id);
 }
 
+/** The folder for what the app can get again, which the system may empty. */
+export function cacheFolder(id: string): string {
+  const { LOCALAPPDATA, XDG_CACHE_HOME } = process.env;
+  if (process.platform === "darwin") return join(homedir(), "Library/Caches", id);
+  if (process.platform === "win32")
+    return join(LOCALAPPDATA || join(homedir(), "AppData/Local"), id, "Cache");
+  // Android gives the app one folder for all.
+  if (process.platform === "android") return join(dataFolder(id), "cache");
+  return join(XDG_CACHE_HOME || join(homedir(), ".cache"), id);
+}
+
 function readItems(file: string): [string, string][] {
   if (!existsSync(file)) return [];
   try {

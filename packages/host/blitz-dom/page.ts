@@ -37,6 +37,7 @@ import { DataTransfer } from "./data-transfer.ts";
 import { matrixClass } from "./dom-matrix.ts";
 import { PageFormData } from "./forms.ts";
 import { MediaQueryList } from "./media-queries.ts";
+import { FileCache } from "./file-cache.ts";
 import { filesAt } from "./page-files.ts";
 import { finishPresents, openSplash, type SplashReport } from "./splash.ts";
 import { GPUPipelineError, installAsyncPipelines } from "../webgpu/async-pipelines.ts";
@@ -61,6 +62,8 @@ export interface PageOptions {
   offscreen?: boolean;
   /** The file of `localStorage`. Without it, the items are gone when the app quits. */
   storage?: string;
+  /** The folder for downloaded images. Without it, each run downloads them again. */
+  cache?: string;
   seconds?: number;
   /** End the run at the first error, for tests and recordings. A browser goes on, and so does a game. */
   stopOnError?: boolean;
@@ -228,6 +231,7 @@ export function openPage(options: PageOptions) {
     options.dev?.documentUrl ?? options.baseUrl,
   );
   document.inlineImages = !!options.dev;
+  document.files = new FileCache(options.cache);
   // Before the page's scripts and its first frame, which can ask for the system's colors.
   if (!offscreen && host.window.state.dark) {
     document.dark = true;
@@ -356,6 +360,7 @@ export function openPage(options: PageOptions) {
   const exit = (code: number) => {
     local.save();
     cookies.save();
+    document.files.save();
     quit(code);
   };
   const screenSize = {
@@ -1029,6 +1034,7 @@ export function openPage(options: PageOptions) {
     };
     local.save();
     cookies.save();
+    document.files.save();
     document.close();
     return report;
   }

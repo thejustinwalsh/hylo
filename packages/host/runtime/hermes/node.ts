@@ -68,8 +68,10 @@ export function readFileSync(path: string, encoding?: "utf8"): string | Uint8Arr
 const done = (what: string, path: string, reason: string | undefined) => {
   if (reason) throw new Error(`${what} ${path}: ${reason}`);
 };
-export const writeFileSync = (path: string, text: string) =>
-  done("write", path, native.writeFile(path, new TextEncoder().encode(text).slice().buffer));
+export const writeFileSync = (path: string, data: string | Uint8Array) => {
+  const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
+  done("write", path, native.writeFile(path, bytes.slice().buffer as ArrayBuffer));
+};
 export const mkdirSync = (path: string) => done("make the folder", path, native.makeFolder(path));
 export const renameSync = (from: string, to: string) =>
   done("rename", from, native.rename(from, to));
