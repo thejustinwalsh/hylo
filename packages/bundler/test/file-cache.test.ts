@@ -16,15 +16,24 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 const later = (seconds: number) => vi.setSystemTime(Date.now() + seconds * 1000);
-type Answer = { status?: number; body?: string; headers?: Record<string, string> } | "offline";
+type Answer =
+  | { status?: number; body?: string; headers?: Record<string, string> }
+  | "offline"
+  | "broken";
 
 /** Loads `url` once, and tells what the server was asked. */
-async function load(cache: FileCache, answer: Answer, url = "https://cdn.test/a.png") {
+async function load(cache: FileCache, answer: Answer | Answer[], url = "https://cdn.test/a.png") {
   const asked: Record<string, string>[] = [];
+  const answers = [answer].flat();
   const file = cache.load(
     url,
     async (headers) => {
       asked.push(headers);
+      const answer = answers[asked.length - 1] ?? answers.at(-1)!;
+      if (answer === "broken")
+        return new Response(
+          new ReadableStream({ pull: () => Promise.reject(new TypeError("broken")) }),
+        );
       if (answer === "offline") throw new TypeError("no connection");
       const { status = 200, body = "", headers: given = {} } = answer;
       return new Response(status === 304 ? null : body, { status, headers: given });
@@ -33,10 +42,13 @@ async function load(cache: FileCache, answer: Answer, url = "https://cdn.test/a.
       if (bytes[0] === 60) throw new Error("a page");
     },
   );
-  const text = await file.then(
+  const done = file.then(
     (bytes) => new TextDecoder().decode(bytes),
     (error: Error) => error,
   );
+  // The time until the second try.
+  if (answers.some((each) => typeof each === "string")) await vi.advanceTimersByTimeAsync(1000);
+  const text = await done;
   return { text, asked };
 }
 const hour = { "cache-control": "max-age=3600", etag: '"1"' };
@@ -81,6 +93,32 @@ it("forgets a file that is gone or that nobody may keep", async () => {
   cache.save();
   for (const name of readdirSync(folder))
     if (name !== "index.json") expect(statSync(join(folder, name)).size).toBe(0);
+});
+
+it("asks once more when a connection fails, but not when the server answers", async () => {
+  const cache = new FileCache(folder);
+  const one: Answer = { body: "one", headers: hour };
+  const at = (name: string) => `https://cdn.test/${name}.png`;
+  expect(await load(cache, ["offline", one], at("a"))).toEqual({ text: "one", asked: [{}, {}] });
+  expect(await load(cache, ["broken", one], at("b"))).toEqual({ text: "one", asked: [{}, {}] });
+  const never = await load(cache, "offline", at("c"));
+  expect([never.text, never.asked.length]).toEqual([new TypeError("no connection"), 2]);
+  for (const status of [404, 503])
+    expect((await load(cache, { status }, at("d"))).asked).toEqual([{}]);
+  let requests = 0;
+  const gone = cache.load(
+    at("f"),
+    async () => {
+      requests++;
+      const body = new ReadableStream({ pull: () => Promise.reject(new TypeError("broken")) });
+      return new Response(body, { status: 404 });
+    },
+    () => {},
+  );
+  await Promise.all([expect(gone).rejects.toThrow("404"), vi.advanceTimersByTimeAsync(1000)]);
+  expect(requests).toBe(1);
+  allowHosts(["other.test"]);
+  expect((await load(cache, "offline", at("e"))).asked).toEqual([{}]);
 });
 
 it("a host that is no longer allowed gives nothing from the disk", async () => {

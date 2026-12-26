@@ -20,6 +20,8 @@ interface Entry {
 type Bytes = Uint8Array<ArrayBuffer>;
 
 const LIMIT = 100 * 1024 * 1024;
+/** The time before the second and last try after a connection failed. */
+const RETRY = 1000;
 const YEAR = 365 * 86_400_000;
 
 /** How long the headers of a response allow its use, in milliseconds, or null for not at all. */
@@ -156,8 +158,19 @@ export class FileCache {
     const allowed = entry && [url, entry.from ?? url].every((each) => !refusal(new URL(each)));
     const bytes = allowed ? this.#read(url, entry) : undefined;
     if (!entry || !bytes) {
-      const response = await get({});
-      return this.#take(url, response, check);
+      const ask = async () => {
+        const response = await get({});
+        // An answer such as 404 is final, even when its page breaks off.
+        const body = response.ok ? await response.arrayBuffer() : new ArrayBuffer(0);
+        return [response, new Uint8Array(body)] as const;
+      };
+      const [response, body] = await ask().catch(async (error: unknown) => {
+        if (refusal(new URL(url))) throw error;
+        // On a phone a connection can break off, and an image element does not ask again.
+        await new Promise((done) => setTimeout(done, RETRY));
+        return ask();
+      });
+      return this.#take(url, response, check, body);
     }
     entry.used = ++this.#uses;
     this.#changed();
@@ -186,12 +199,13 @@ export class FileCache {
     url: string,
     response: Response,
     check: (response: Response, bytes: Bytes) => void,
+    body?: Bytes,
   ): Promise<Bytes> {
     if (!response.ok) {
       this.#drop(url);
       throw new Error(`${response.status} ${url}`);
     }
-    const bytes = new Uint8Array(await response.arrayBuffer());
+    const bytes = body ?? new Uint8Array(await response.arrayBuffer());
     check(response, bytes);
     if (!this.#folder) return bytes;
     const { headers } = response;
