@@ -4,6 +4,7 @@ interface Game {
   score: number;
   frames: number;
   pixel: [number, number, number] | null;
+  online(): Promise<unknown>;
 }
 interface Api {
   document: Document;
@@ -31,5 +32,7 @@ export default async function ({ document, until, press, step }: Api) {
   });
   const text = document.querySelector("#score")?.textContent;
   if (text !== "1") throw new Error("The page shows the score " + text);
-  return { before, after: game().pixel, score: game().score, frames: game().frames, text };
+  // Only run.mjs has the server, and it checks the answers.
+  const online = await step("the game's server", () => game().online());
+  return { before, after: game().pixel, score: game().score, frames: game().frames, text, online };
 }

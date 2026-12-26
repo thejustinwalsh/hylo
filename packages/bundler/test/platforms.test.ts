@@ -22,7 +22,7 @@ import { isPublished, planFor } from "../native/publish.mjs";
 // @ts-expect-error plain JavaScript without types
 import { needsBuild } from "../native/release-plan.mjs";
 // @ts-expect-error plain JavaScript without types
-import { checkReport, projectManifest } from "../native/e2e/run.mjs";
+import { checkOnline, checkReport, projectManifest, startServer } from "../native/e2e/run.mjs";
 // @ts-expect-error plain JavaScript without types
 import { closure, relativeImports, withRelativeUbrowser } from "../native/stage.mjs";
 // @ts-expect-error plain JavaScript without types
@@ -529,6 +529,42 @@ describe("the end-to-end test", () => {
       checkReport([script([8, 103, 34], [103, 8, 34], 2), report([])].join("\n")),
     ).toThrow("not 1");
     expect(() => checkReport([good, report([], 0)].join("\n"))).toThrow("no frame");
+  });
+
+  it("checks what the game got from its web address", async () => {
+    const seen: string[] = [];
+    const server = await startServer(seen, 0);
+    const { port } = server.address() as { port: number };
+    const at = `http://127.0.0.1:${port}/`;
+    const origin = "http://127.0.0.1:47150";
+    try {
+      const headers = { origin };
+      const text = async (path: string, init?: RequestInit) =>
+        (await fetch(at + path, init)).text();
+      const answered = {
+        origin,
+        get: await text("api/get"),
+        post: await text("api/post", { method: "POST", headers }),
+        // Node's WebSocket sends no origin.
+        socket: await new Promise((done) => {
+          const socket = new WebSocket(at.replace("http", "ws") + "play");
+          socket.onmessage = ({ data }) => (done(data), socket.close());
+        }),
+        file: "app",
+        wholeAddress: "app",
+      };
+      expect(answered.socket).toBe("none");
+      const page = { ...answered, socket: origin };
+      const good = { page, worker: page, image: 1 };
+      expect(() => checkOnline(good, seen)).not.toThrow();
+      expect(() => checkOnline({ ...good, worker: "gone" }, seen)).toThrow("The worker's origin");
+      expect(() => checkOnline({ ...good, page: answered }, seen)).toThrow("socket is none");
+      expect(() => checkOnline({ ...good, image: 0 }, seen)).toThrow("image");
+      expect(() => checkOnline(good, [...seen, "/level.json"])).toThrow("its own file");
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
   });
 });
 

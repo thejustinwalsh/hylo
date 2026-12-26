@@ -9,9 +9,12 @@
 //     <work>, for a build in a container.
 //   (build <work> with the installed command: npx hylo build, or bunx)
 //   node run.mjs check --app <folder> --name <name>
-//     Runs the app off screen with its play script and checks the report.
-import { execFileSync, spawnSync } from "node:child_process";
+//     Runs the app off screen with its play script and checks the report. The
+//     build needs --web-address http://127.0.0.1:47150/, where this has a server.
+import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -67,6 +70,65 @@ export function checkReport(output) {
     throw new Error(`The score is ${result.score} and the page shows ${result.text}, not 1`);
   if (!(report.presented > 0)) throw new Error("The app presented no frame");
   return { ...result, presented: report.presented, target: report.target };
+}
+
+/** The web address that the test game is built with. */
+export const webAddress = "http://127.0.0.1:47150/";
+const picture = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+/** The game's server. It answers with what it got, and keeps the paths in `seen`. */
+export async function startServer(seen, port = Number(new URL(webAddress).port)) {
+  const server = createServer(({ method, url, headers }, response) => {
+    seen.push(url);
+    if (url.endsWith(".png")) response.setHeader("content-type", "image/png").end(picture);
+    else if (url.endsWith(".json")) response.end('{ "from": "server" }');
+    else response.end(`${method} ${headers.origin ?? "none"}`);
+  });
+  server.on("upgrade", ({ url, headers }, socket) => {
+    seen.push(url);
+    const accept = createHash("sha1")
+      .update(headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+      .digest("base64");
+    socket.write(
+      "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+        `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    // One text frame, which is short enough for a length of one byte.
+    const text = Buffer.from(headers.origin ?? "none");
+    socket.write(Buffer.concat([Buffer.from([0x81, text.length]), text]));
+    socket.on("error", () => {});
+    // The other side closes first.
+    socket.on("data", () => socket.end());
+  });
+  await new Promise((ready, failed) => {
+    server.once("error", failed).listen(port, "127.0.0.1", ready);
+  });
+  return server;
+}
+
+/** Checks what the page and its worker got from the server and from the app's own files. */
+export function checkOnline({ page, worker, image }, seen) {
+  const { origin } = new URL(webAddress);
+  const wanted = {
+    origin,
+    get: "GET none",
+    post: `POST ${origin}`,
+    socket: origin,
+    file: "app",
+    wholeAddress: "app",
+  };
+  for (const [name, got] of Object.entries({ page, worker }))
+    for (const [key, value] of Object.entries(wanted))
+      if (got?.[key] !== value)
+        throw new Error(
+          `The ${name}'s ${key} is ${got?.[key] ?? JSON.stringify(got)}, not ${value}`,
+        );
+  if (image !== 1) throw new Error("The image did not come from the server");
+  const own = seen.find((path) => path.includes("level.json"));
+  if (own) throw new Error(`The app asked the server for its own file ${own}`);
 }
 
 /** Checks that the system shows the magenta icon of the test game for the app. */
@@ -172,13 +234,23 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!existsSync(executable)) throw new Error("There is no app at " + executable);
     checkIcon(executable, name);
     checkLicenses(executable);
-    const { status, stdout, stderr } = spawnSync(executable, ["--hylo-offscreen"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
+    const seen = [];
+    const server = await startServer(seen);
+    // Not spawnSync, because this process must answer the app.
+    const app = spawn(executable, ["--hylo-offscreen"], {
+      stdio: ["ignore", "pipe", "inherit"],
       timeout: 120_000,
     });
-    process.stderr.write(stderr);
+    let stdout = "";
+    app.stdout.setEncoding("utf8").on("data", (text) => (stdout += text));
+    const status = await new Promise((done, failed) => {
+      app.once("error", failed).once("close", (code, signal) => done(code ?? signal));
+    });
+    server.close();
+    server.closeAllConnections();
     if (status !== 0) throw new Error(`The app ended with ${status}:\n${stdout}`);
-    console.log("The app ran its script:", JSON.stringify(checkReport(stdout)));
+    const result = checkReport(stdout);
+    checkOnline(result.online, seen);
+    console.log("The app ran its script:", JSON.stringify(result));
   } else throw new Error("usage: run.mjs prepare|check, see the top of the file");
 }
