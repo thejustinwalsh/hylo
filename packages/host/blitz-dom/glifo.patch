@@ -1,6 +1,30 @@
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/colr.rs b/src/colr.rs
+--- a/src/colr.rs
++++ b/src/colr.rs
+@@ -135,7 +135,8 @@
+                 .cpal()
+                 .ok()?
+                 .color_records_array()?
+-                .ok()?[palette_index as usize];
++                .ok()?
++                .get(palette_index as usize)?;
+ 
+             Some(
+                 AlphaColor::from_rgba8(color.red, color.green, color.blue, color.alpha)
 diff -ruN -x .cargo-ok -x *.orig -x target a/src/glyph.rs b/src/glyph.rs
 --- a/src/glyph.rs
 +++ b/src/glyph.rs
+@@ -1776,8 +1776,8 @@
+         .font
+         .as_skrifa()
+         .head()
+-        .map(|h| h.units_per_em())
+-        .unwrap()
++        // A font can lack the table. Most fonts of its kind have 1000.
++        .map_or(1000, |h| h.units_per_em())
+         .into();
+     let font_info = FontInfo {
+         id: run.font.data.id(),
 @@ -2094,7 +2094,13 @@
                  };
  
