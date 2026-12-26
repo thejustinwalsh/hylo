@@ -14,7 +14,8 @@
 #                      comes from any font of the system that has it
 #                      and Apple's systems read their font files in a fixed order
 #                      and Android has the names of its own list, such as arial and monospace
-#   glifo.patch        a damaged glyph of a font is empty, and does not end the app
+#   glifo.patch        a damaged glyph of a font is empty, a color that it lacks is black,
+#                      and a font without a head table is drawn
 #   stylo.patch        a CSS animation starts after one that already runs in the same
 #                      list, and a removed one leaves the look at once
 #                      container queries and their units, and more media features
