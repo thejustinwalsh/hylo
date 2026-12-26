@@ -5,6 +5,11 @@
 > Branch: feat/web-address
 > PR: https://github.com/thejustinwalsh/hylo/pull/27
 
+### fa7aa8063b1f1bffffa8006e73317a4c32ef97d0
+fix: initialize phone worker web addresses before scope
+Files: packages/bundler/src/phone-compile.ts
+Stats: 1 file changed, 2 insertions(+), 1 deletion(-)
+
 ### e235bda8c6cf6b2f25d910f3d31ac7f97e5e97ab
 fix: resolve web sockets from the worker location
 Files: packages/bundler/native/e2e/game/src/online.js, packages/bundler/native/e2e/run.mjs, packages/bundler/test/platforms.test.ts, packages/bundler/test/web-address.test.ts, packages/host/workers/scope.ts, packages/host/workers/send-origin.ts
