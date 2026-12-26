@@ -1,6 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { displayOf, orientationOf, shortNameOf } from "../../host/runtime/hermes/phone/manifest.ts";
 import { fromRoot } from "../src/build.ts";
@@ -15,13 +17,66 @@ import {
   partsOfDev,
   phoneId,
   versionCode,
+  type PhoneScriptsOptions,
 } from "../src/phone-app.ts";
 import { desktopLicenses, licensesOf } from "../src/app-licenses.ts";
 import { phoneTools, type Machine } from "../src/phone-tools.ts";
+import { stageWorkers, writeNetwork } from "../src/worker-stage.ts";
 
 let folder: string;
 beforeEach(() => void (folder = mkdtempSync(join(tmpdir(), "hylo-phone-"))));
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+test.runIf(process.platform === "darwin" && process.arch === "arm64")(
+  "a compiled phone worker configures the web address before reading its location",
+  () => {
+    const page = join(folder, "page");
+    const stage = join(folder, "stage");
+    mkdirSync(page);
+    mkdirSync(stage);
+    writeFileSync(join(page, "index.html"), "<title>Worker test</title>");
+    writeFileSync(join(page, "worker.js"), "postMessage(location.href);");
+    writeFileSync(
+      join(folder, "event-target-shim.mjs"),
+      `export const { Event, EventTarget } = globalThis;
+export const getEventAttributeValue = () => {};
+export const setEventAttributeValue = () => {};
+export const setErrorHandler = () => {};
+export const setWarningHandler = () => {};`,
+    );
+    const address = "https://play.test/game/";
+    const limited = writeNetwork(stage, { web: { address, files: [] } }, "hermes");
+    const workers = stageWorkers({
+      workers: [{ file: "worker.js", type: "module" }],
+      page,
+      stage,
+      target: "hermes",
+      interpret: false,
+      limited,
+    });
+    const options: PhoneScriptsOptions = {
+      page: join(page, "index.html"),
+      stage,
+      kit: folder,
+      id: "dev.hylo.test",
+      title: null,
+      splash: null,
+      safeArea: false,
+      workers,
+      code: [],
+      live: false,
+      limited,
+    };
+    execFileSync("bun", [
+      fileURLToPath(new URL("../src/phone-compile.ts", import.meta.url)),
+      JSON.stringify(options),
+    ]);
+    const bundle = readFileSync(join(stage, "worker-0.js"), "utf8");
+    const configuration = bundle.indexOf(JSON.stringify(address));
+    expect(configuration).toBeGreaterThan(-1);
+    expect(bundle.search(/new URL\w*\(onWeb\w*\(/)).toBeGreaterThan(configuration);
+  },
+);
 
 /** A Mac with these files, on which no command works. */
 const mac = (files: string[] = [], env = {}): Machine => ({
