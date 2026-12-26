@@ -308,6 +308,69 @@ fn byte_at(text: &str, units: u32) -> usize {
         .map_or(text.len(), |(index, _)| index)
 }
 
+/// A CSS replacement still has a box, but its DOM descendants do not.
+fn replaces_descendant_boxes(node: &blitz_dom::Node, subject: NodeId) -> bool {
+    node.id != subject
+        && node.element_data().is_some_and(|element| element.content_image().is_some())
+}
+
+#[test]
+fn css_content_image_accessibility_follows_replacement() {
+    let mut doc = HtmlDocument::from_html(
+        r#"<div id="owner" aria-label="ARIA label"><button id="child">Original child</button></div>"#,
+        DocumentConfig::default(),
+    );
+    let owner = doc.query_selector("#owner").unwrap().unwrap();
+    let child = doc.query_selector("#child").unwrap().unwrap();
+    let frame = Timestamp::from_duration(Duration::ZERO);
+    doc.resolve_frame(frame);
+    assert!(doc.set_focus_to(child));
+    let tree = doc.build_accessibility_tree();
+    assert_eq!(tree.focus.0, child.as_u64());
+    assert!(tree.nodes.iter().any(|(id, _)| id.0 == child.as_u64()));
+
+    doc.mutate().set_attribute(
+        owner,
+        attr_name("style"),
+        r#"content: url("data:image/svg+xml,%3Csvg/%3E") / "CSS alternative""#,
+    );
+    doc.resolve_frame(frame);
+    let tree = doc.build_accessibility_tree();
+    let row = &tree.nodes.iter().find(|(id, _)| id.0 == owner.as_u64()).unwrap().1;
+    assert_eq!(format!("{:?}", row.role()), "Image");
+    assert_eq!(row.label(), Some("CSS alternative"));
+    assert!(!tree.nodes.iter().any(|(id, _)| id.0 == child.as_u64()));
+    assert_eq!(doc.query_selector("#child").unwrap(), Some(child));
+    assert_eq!(tree.focus.0, u64::MAX);
+
+    doc.mutate().set_attribute(owner, attr_name("style"), "content: none");
+    doc.resolve_frame(frame);
+    let tree = doc.build_accessibility_tree();
+    let row = &tree.nodes.iter().find(|(id, _)| id.0 == owner.as_u64()).unwrap().1;
+    assert_eq!(row.label(), Some("ARIA label"));
+    assert!(tree.nodes.iter().any(|(id, _)| id.0 == child.as_u64()));
+}
+
+#[test]
+fn css_content_image_accessibility_preserves_a_link_role_and_name() {
+    let mut doc = HtmlDocument::from_html(
+        r##"<a id="link" href="#target">Link text</a>"##,
+        DocumentConfig::default(),
+    );
+    let link = doc.query_selector("#link").unwrap().unwrap();
+    let frame = Timestamp::from_duration(Duration::ZERO);
+    let image = r#"content: url("data:image/svg+xml,%3Csvg/%3E")"#;
+    for (alternative, expected) in [("", "Link text"), (r#" / "CSS alt""#, "CSS alt")] {
+        doc.mutate().set_attribute(link, attr_name("style"), &format!("{image}{alternative}"));
+        doc.resolve_frame(frame);
+        let tree = doc.build_accessibility_tree();
+        let row = &tree.nodes.iter().find(|(id, _)| id.0 == link.as_u64()).unwrap().1;
+        assert_eq!(format!("{:?}", row.role()), "Link");
+        assert_eq!(row.label(), Some(expected));
+        assert!(row.children().is_empty());
+    }
+}
+
 impl Dom {
     fn hold(&mut self, node: NodeId) -> u32 {
         if let Some(handle) = self.handles.get(&node) {
@@ -327,12 +390,15 @@ impl Dom {
     /// Whether an element is in the page and not hidden. Blitz keeps the last layout of one
     /// that is, or whose parent is.
     fn has_box(&self, handle: u32) -> bool {
-        let mut at = self.node(handle);
+        let Some(subject) = self.node(handle) else { return false };
+        let mut at = Some(subject);
         while let Some(node) = at.and_then(|id| self.doc.get_node(id)) {
             if node.id == self.doc.root_node().id {
                 return true;
             }
-            if node.primary_styles().is_some_and(|style| style.get_box().display.is_none()) {
+            if replaces_descendant_boxes(node, subject)
+                || node.primary_styles().is_some_and(|style| style.get_box().display.is_none())
+            {
                 return false;
             }
             at = node.parent;
@@ -930,6 +996,9 @@ api! {
         let Some(id) = dom.node(handle) else { return false };
         let mut at = Some(id);
         while let Some(node) = at.and_then(|id| dom.doc.get_node(id)) {
+            if replaces_descendant_boxes(node, id) {
+                return false;
+            }
             if node.is_element() {
                 let Some(styles) = node.primary_styles() else { return false };
                 let hidden = flags & 1 != 0

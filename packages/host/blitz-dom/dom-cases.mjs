@@ -86,6 +86,24 @@ export const cases = Object.entries({
     f.className = "i"; await settle(); f.textContent = "new"; await settle(); steps.push(size(f)); f.className = ""; await settle(); steps.push(size(f));
     main.innerHTML = '<img id="g" style="display:block" src="' + svg(33, 11).slice(5, -2) + '">'; const g = main.firstChild; await settle(); const swap = [size(g)]; g.className = "i"; await settle(); swap.push(size(g)); g.className = ""; await settle(); swap.push(size(g), g.naturalWidth);
     s.remove(); return [out, steps, swap]`,
+  "an image replacement suppresses descendant boxes without disconnecting them": `main.innerHTML = '<div id="owner"><button id="child" style="display:block;box-sizing:border-box;padding:0;border:0;width:71px;height:36px">Child</button></div>';
+    const owner = document.getElementById("owner"), child = document.getElementById("child");
+    const snapshot = () => {
+      const { width, height } = child.getBoundingClientRect();
+      return [child.isConnected, child.parentNode === owner, width, height, child.offsetWidth, child.offsetHeight,
+        child.getClientRects().length, child.checkVisibility()];
+    };
+    const result = [snapshot()];
+    const svg = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="50" height="30"/>');
+    owner.style.content = 'url("data:image/svg+xml,' + svg + '") / "Replacement"';
+    await until(() => owner.getBoundingClientRect().height === 30);
+    result.push(snapshot());
+    child.style.width = "42px";
+    result.push(snapshot());
+    owner.style.content = "";
+    await until(() => child.offsetWidth === 42);
+    result.push(snapshot());
+    return result`,
   "balanced lines keep the paragraph width for alignment": `const measure = (style, widths, float = false) => {
       main.innerHTML = '<p style="margin:0;font:0/16px monospace;width:140px;text-wrap:balance;' + style + '">' +
         (float ? '<i style="float:left;width:40px;height:32px"></i>' : '') +

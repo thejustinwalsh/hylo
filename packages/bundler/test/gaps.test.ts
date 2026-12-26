@@ -118,3 +118,19 @@ it("only an image in content that is not a url() is reported", () => {
     ".c::before { content: linear-gradient(red, blue) }\n.d { content: 'image-set' }";
   expect(found(sourceGaps("ui.css", css))).toEqual(["3:14 a gradient or image-set() in content"]);
 });
+
+it("classifies content functions outside text and URLs once", () => {
+  const css = [
+    '.a { content: url("gradient(red).png") / "cross-fade(a,b)" }',
+    '.b { content: "image-set(url(a.png) 1x)" }',
+    ".c { content: image-set(url(a.png) 1x) }",
+    ".d { content: -webkit-image-set(url(a.png) 1x) }",
+    ".e { content: cross-fade(url(a.png), url(b.png)) }",
+    ".f { content: url(assets/image-set\\(old\\).png) }",
+  ].join("\n");
+  expect(found(sourceGaps("ui.css", css))).toEqual([
+    "3:6 a gradient or image-set() in content",
+    "4:6 a gradient or image-set() in content",
+    "5:6 a gradient or image-set() in content",
+  ]);
+});

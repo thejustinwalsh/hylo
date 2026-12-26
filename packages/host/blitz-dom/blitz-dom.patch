@@ -3892,3 +3892,175 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/util.rs b/src/util.rs
  }
  
  /// The image selected by Stylo and its source pixels per CSS pixel.
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/accessibility.rs b/src/accessibility.rs
+--- a/src/accessibility.rs
++++ b/src/accessibility.rs
+@@ -3,6 +3,7 @@
+ };
+ use accesskit::{Node as AccessKitNode, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
+ use style::properties::longhands::visibility;
++use style::values::generics::counters::{Content, ContentItem};
+ use stylo_taffy::CopyStyleGetters;
+ 
+ impl BaseDocument {
+@@ -15,10 +16,14 @@
+ 
+         self.visit(|node_id, node| {
+             if node.is_hidden_from_accessibility_tree()
+-                || node
+-                    .parent
+-                    .map(|p| hidden_nodes.contains(&p))
+-                    .unwrap_or(false)
++                || node.parent.is_some_and(|p| {
++                    hidden_nodes.contains(&p)
++                        || self
++                            .nodes
++                            .get(p)
++                            .and_then(BlitzDomNode::element_data)
++                            .is_some_and(|el| el.content_image().is_some())
++                })
+             {
+                 hidden_nodes.insert(node_id);
+                 return;
+@@ -28,9 +33,11 @@
+                 .and_then(|parent_id| nodes.get_mut(&parent_id))
+                 .map(|(_, parent)| parent)
+                 .unwrap_or(&mut window);
+-            let (id, builder) = self.build_accessibility_node(node, parent);
+-
+-            if node.attr(local_name!("aria-labelledby")).is_some() {
++            let content_alt = node.content_image_alt();
++            let (id, builder) = self.build_accessibility_node(node, parent, content_alt.as_deref());
++
++            // An explicit CSS alternative names the replacement before ARIA.
++            if content_alt.is_none() && node.attr(local_name!("aria-labelledby")).is_some() {
+                 labelled_by_nodes.push(node_id);
+             }
+             if node.attr(local_name!("aria-describedby")).is_some() {
+@@ -81,6 +88,11 @@
+             nodes.insert(node_id, (id, builder));
+         }
+ 
++        let focus = self
++            .focus_node_id
++            .filter(|id| nodes.contains_key(id))
++            .map(|id| id.as_u64())
++            .unwrap_or(u64::MAX);
+         let mut nodes: Vec<_> = nodes
+             .into_iter()
+             .map(|(_, (id, node))| (id, node))
+@@ -92,7 +104,7 @@
+             tree_id: TreeId::ROOT,
+             nodes,
+             tree: Some(tree),
+-            focus: NodeId(self.focus_node_id.map(|id| id.as_u64()).unwrap_or(u64::MAX)),
++            focus: NodeId(focus),
+         }
+     }
+ 
+@@ -109,6 +121,7 @@
+         &self,
+         node: &BlitzDomNode,
+         parent: &mut AccessKitNode,
++        content_alt: Option<&str>,
+     ) -> (NodeId, AccessKitNode) {
+         let id = NodeId(node.id.as_u64());
+ 
+@@ -123,7 +136,14 @@
+             // https://www.w3.org/TR/wai-aria-1.2/#host_general_conflict.
+             let role = role_attr
+                 .and_then(role_from_name)
+-                .or_else(|| role_from_element_data(element_data))
++                .or_else(|| match role_from_element_data(element_data) {
++                    Some(Role::GenericContainer) | None
++                        if element_data.content_image().is_some() =>
++                    {
++                        Some(Role::Image)
++                    }
++                    role => role,
++                })
+                 .unwrap_or(Role::Unknown);
+ 
+             builder.set_role(role);
+@@ -149,8 +169,20 @@
+                 builder.set_selected(aria_selected);
+             }
+ 
+-            if let Some(aria_label) = element_data.attr(local_name!("aria-label")) {
+-                builder.set_label(aria_label);
++            if let Some(label) =
++                content_alt.or_else(|| element_data.attr(local_name!("aria-label")))
++            {
++                builder.set_label(label);
++            } else if element_data.content_image().is_some()
++                && matches!(role, Role::Link | Role::Button | Role::Heading)
++            {
++                // Keep a semantic element's name from its content when the
++                // CSS image supplies no alternative of its own.
++                let mut label = FlatText::default();
++                node.write_children_text(&mut label);
++                if !label.text.is_empty() {
++                    builder.set_label(label.text.as_str());
++                }
+             }
+             if let Some(aria_description) = element_data.attr(local_name!("aria-description")) {
+                 builder.set_description(aria_description);
+@@ -197,7 +229,31 @@
+             .unwrap_or(false)
+     }
+ 
++    fn content_image_alt(&self) -> Option<String> {
++        self.element_data()?.content_image()?;
++        let style = self.primary_styles()?;
++        let Content::Items(content) = &style.get_counters().content else {
++            return None;
++        };
++        let items = &content.items[content.alt_start..];
++        if items.is_empty() {
++            return None;
++        }
++        let mut text = String::new();
++        for item in items {
++            let ContentItem::String(part) = item else {
++                return None;
++            };
++            text.push_str(part);
++        }
++        Some(text)
++    }
++
+     fn write_text_alternative(&self, out: &mut FlatText) {
++        if let Some(alternative) = self.content_image_alt() {
++            out.push(&alternative);
++            return;
++        }
+         match self
+             .attr(local_name!("aria-label"))
+             .filter(|aria_label| !aria_label.trim_ascii().is_empty())
+@@ -211,11 +267,24 @@
+         match &self.data {
+             NodeData::Text(data) => out.push(&data.content),
+             NodeData::Element(..) | NodeData::AnonymousBlock(..) => {
+-                for &child_id in &self.children {
+-                    self.with(child_id).write_flat_text_content(out);
++                if self
++                    .element_data()
++                    .is_some_and(|el| el.content_image().is_some())
++                {
++                    if let Some(alternative) = self.content_image_alt() {
++                        out.push(&alternative);
++                    }
++                } else {
++                    self.write_children_text(out);
+                 }
+             }
+             _ => {}
++        }
++    }
++
++    fn write_children_text(&self, out: &mut FlatText) {
++        for &child_id in &self.children {
++            self.with(child_id).write_flat_text_content(out);
+         }
+     }
+ }

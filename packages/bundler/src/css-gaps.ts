@@ -39,6 +39,17 @@ export const reporter =
 export type CssGap = readonly [RegExp, RegExp, string, string];
 const any = /^(?!none$|auto$|normal$|initial$|unset$|0(px)?$)/;
 
+/** Look at content functions without mistaking text or a URL for a function. */
+function contentFunctions(value: string): string {
+  return (
+    value
+      .replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\/\*[\s\S]*?\*\//g, " ")
+      .replace(/(?<![-\w])url\((?:\\[\s\S]|[^)\\])*\)/gi, " ")
+      .match(/[-\w]+\(/g)
+      ?.join(" ") ?? ""
+  );
+}
+
 const declarations: readonly CssGap[] = [
   [
     /^grid-template(-columns|-rows)?$|^grid$/,
@@ -60,7 +71,7 @@ const declarations: readonly CssGap[] = [
   ],
   [
     /^content$/,
-    /\b(image-set|gradient|cross-fade)\(/i,
+    /(?:^| )(?:-webkit-gradient|(?:-webkit-)?(?:(?:repeating-)?(?:linear|radial|conic)-gradient|image-set|cross-fade))\(/i,
     "a gradient or image-set() in content",
     "Nothing is drawn for it. Use url(), or a background.",
   ],
@@ -119,7 +130,7 @@ const declarations: readonly CssGap[] = [
     "The element does not move along the path. Animate its transform.",
   ],
   [
-    /^(content|list-style|list-style-image|cursor)$/,
+    /^(list-style|list-style-image|cursor)$/,
     /\bimage-set\(/,
     "image-set()",
     "The image is not drawn. Use url().",
@@ -347,8 +358,9 @@ export function cssGaps(css: string, place: Place | string): Gap[] {
     const { line, column } = node.source!.start!;
     if (node.type === "decl") {
       const name = node.prop.toLowerCase();
+      const shown = name === "content" ? contentFunctions(node.value) : node.value;
       for (const [property, value, feature, advice] of declarations)
-        if (property.test(name) && value.test(node.value)) report(line, column, feature, advice);
+        if (property.test(name) && value.test(shown)) report(line, column, feature, advice);
     } else if (node.type === "rule") {
       for (const [, name] of node.selector.matchAll(/::?([a-z-]+)/gi)) {
         const part = /^view-transition-/i.test(name!) ? "view-transition" : name!.toLowerCase();
