@@ -3205,3 +3205,81 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/util.rs b/src/util.rs
  }
  
  /// A point
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/damage.rs b/src/layout/damage.rs
+--- a/src/layout/damage.rs
++++ b/src/layout/damage.rs
+@@ -9,7 +9,8 @@
+ use crate::stylo::BlitzNode;
+ use crate::tree::NodeTree;
+ use crate::{
+-    BaseDocument, net::ImageHandler, node::ImageResourceData, node::Status, util::ImageLayerKind,
++    BaseDocument, net::ImageHandler, node::ImageResourceData, node::Status,
++    util::{ImageLayerKind, chosen_image},
+ };
+ use style::matching::StyleChange;
+ use style::properties::ComputedValues;
+@@ -590,7 +591,7 @@
+         elem_images.resize(len, None);
+ 
+         for idx in 0..len {
+-            let style_image = &style_images[idx];
++            let (style_image, _) = chosen_image(&style_images[idx]);
+             let new_image = match style_image {
+                 StyloImage::Url(ComputedUrl::Valid(new_url)) => {
+                     let old_image = elem_images[idx].as_ref();
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/traversal.rs b/src/stylo/traversal.rs
+--- a/src/stylo/traversal.rs
++++ b/src/stylo/traversal.rs
+@@ -376,6 +376,7 @@
+ /// from the image data currently stored on the node.
+ fn needs_style_image_flush(node: &Node, style: &ComputedValues) -> bool {
+     use crate::node::ImageResourceData;
++    use crate::util::chosen_image;
+     use style::url::ComputedUrl;
+     use style::values::computed::image::Image;
+ 
+@@ -385,11 +386,11 @@
+             // (a style list of `none` layers and empty storage are in sync).
+             return style_images
+                 .iter()
+-                .any(|image| matches!(image, Image::Url(_)))
++                .any(|image| matches!(chosen_image(image).0, Image::Url(_)))
+                 || stored.iter().any(Option::is_some);
+         }
+         std::iter::zip(style_images, stored).any(|(style_image, stored)| {
+-            match (style_image, stored) {
++            match (chosen_image(style_image).0, stored) {
+                 (Image::Url(ComputedUrl::Valid(url)), Some(data)) => **url != *data.url,
+                 (Image::Url(ComputedUrl::Valid(_)), None) => true,
+                 (_, Some(_)) => true,
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/util.rs b/src/util.rs
+--- a/src/util.rs
++++ b/src/util.rs
+@@ -3,6 +3,7 @@
+ use keyboard_types::Modifiers;
+ use std::borrow::Cow;
+ use style::color::AbsoluteColor;
++use style::values::computed::image::Image;
+ 
+ #[cfg(any(target_os = "macos", target_os = "ios"))]
+ pub(crate) const ACTION_MOD: Modifiers = Modifiers::META;
+@@ -11,6 +12,19 @@
+ 
+ pub type Color = AlphaColor<Srgb>;
+ 
++/// The image to draw, and how many of its pixels a CSS pixel has: the style engine chose
++/// one of an `image-set()` for the screen.
++pub fn chosen_image(image: &Image) -> (&Image, f32) {
++    let mut chosen = (image, 1.0);
++    while let Image::ImageSet(set) = chosen.0 {
++        let Some(item) = set.items.get(set.selected_index) else {
++            break;
++        };
++        chosen = (&item.image, item.resolution.dppx());
++    }
++    chosen
++}
++
+ /// Decode raw font bytes, decompressing WOFF/WOFF2 if the `woff` feature is enabled.
+ /// Returns the original slice unchanged for TTF/OTF input, and also on decompression
+ /// failure. With the `woff` feature disabled, all input passes through unchanged.

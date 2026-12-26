@@ -9,14 +9,14 @@ it("finds CSS that the app draws differently", () => {
 .b {
   transform: rotateY(40deg);
   -webkit-mask-box-image: none;
-  background: url(a.png) fixed;
+  background: url(a.png) local;
 }
 @container (width > 9px) { li::marker { width: 5cqw } }
 .c { scroll-snap-type: x mandatory; margin-trim: none; width: --big(2) }
 @counter-style a { symbols: x }`;
   expect(found(cssGaps(css, "a.css"))).toEqual([
     "3:3 3D transforms",
-    "5:3 fixed backgrounds",
+    "5:3 a background that scrolls with the content",
     "7:28 ::marker",
     "8:6 scroll snapping",
     "8:56 new CSS functions",
@@ -28,6 +28,7 @@ it("finds CSS that the app draws differently", () => {
 it("leaves CSS that the app draws like a browser", () => {
   const css = `.a:has(b):focus-visible { filter: brightness(2) blur(1px); mask: linear-gradient(#000, #0000);
   border-image: url(a.png) 9 round; background-blend-mode: multiply;
+  background: image-set("a.png" 1x, "b.png" 2x) fixed;
   text-overflow: ellipsis; -webkit-line-clamp: 2; backdrop-filter: blur(4px); float: left; aspect-ratio: 1; rotate: 20deg }`;
   expect(cssGaps(css, "a.css")).toEqual([]);
 });
