@@ -62,9 +62,15 @@ const declarations: readonly CssGap[] = [
   ],
   [
     /^background(-attachment)?$/,
-    /\b(fixed|local)\b/,
+    /\bfixed\b/,
     "fixed backgrounds",
-    "The background moves with its element. Put it on a fixed element.",
+    "The background can stay fixed inside a transformed element. Use a scrolling background there.",
+  ],
+  [
+    /^background(-attachment)?$/,
+    /\blocal\b/,
+    "a background that scrolls with the content",
+    "It stays in its place. Put it on an element inside.",
   ],
   [
     /^background(-clip)?$/,
@@ -109,7 +115,7 @@ const declarations: readonly CssGap[] = [
     "The element does not move along the path. Animate its transform.",
   ],
   [
-    /^(background|background-image|content|list-style|list-style-image|cursor)$/,
+    /^(content|list-style|list-style-image|cursor)$/,
     /\bimage-set\(/,
     "image-set()",
     "The image is not drawn. Use url().",

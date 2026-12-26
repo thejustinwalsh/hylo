@@ -5,6 +5,8 @@ const words = '<div class="t">Ag</div>';
 // Nine squares of ten pixels, each with a color of its own and a dot.
 const squares =
   "url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAB4AAAAeCAYAAAA7MK6iAAAAYklEQVR42u3WsQ0AMQwCQPaf4sfxVv4vcRFE95JDQSqUa+woaKCtPGbaC+6GQVHw6Al49AJnqvfDqO8wUlVW4OZymHdZwNyT8LgvcKZ6P/zPixmYd/kMc0/B80cTOFO9HX4B+/tybcyzKIoAAAAASUVORK5CYII=)";
+const maskDisc =
+  'url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAAAQElEQVR42u3XsQkAAAgDMP9/Wl8oOHSJ0LWEbs7kt2FafYCAgICALaBlAAEBAQF/QEsDAgICAvpJAAEBAQFbfQfqdB0OPOVUHQAAAABJRU5ErkJggg==")';
 const circle = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Crect width='30' height='30' fill='red'/%3E%3Ccircle cx='15' cy='15' r='15' fill='yellow'/%3E%3C/svg%3E")`;
 const framed = (rest, image = squares) =>
   ".t{width:125px;height:62px;border:10px solid lime;box-sizing:border-box;border-image:" + image + " " + rest + "}";
@@ -233,7 +235,7 @@ export const cases = [
   ["clip-path polygon in pixels", ".t{width:120px;height:70px;background:red;clip-path:polygon(10px 5px,110px 20px,60px 65px)}", box],
   ["clip-path ellipse in pixels", ".t{width:120px;height:70px;background:red;clip-path:ellipse(50px 20px at 60px 30px)}", box],
   ["mask size and repeat", ".t{width:120px;height:70px;background:red;mask:radial-gradient(circle,#000 8px,transparent 9px) 0 0/20px 20px}", box],
-  ["a mask from a PNG", ".t{width:80px;height:80px;background:red;mask:url(\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAAAQElEQVR42u3XsQkAAAgDMP9/Wl8oOHSJ0LWEbs7kt2FafYCAgICALaBlAAEBAQF/QEsDAgICAvpJAAEBAQFbfQfqdB0OPOVUHQAAAABJRU5ErkJggg==\")}", box],
+  ["a mask from a PNG", `.t{width:80px;height:80px;background:red;mask:${maskDisc}}`, box],
   ["mask url", ".t{width:80px;height:80px;background:red;mask:url(\"data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2780%27 height=%2780%27%3E%3Ccircle cx=%2740%27 cy=%2740%27 r=%2730%27/%3E%3C/svg%3E\")}", box],
   ["filter url", ".t{width:80px;height:60px;background:red;filter:url(#f)}", '<svg width="0" height="0" style="position:absolute"><filter id="f"><feColorMatrix type="hueRotate" values="120"/></filter></svg><div class="t"></div>'],
   ["offset-path", ".t{width:30px;height:30px;background:red;offset-path:path(\"M0 0L100 60\");offset-distance:100%;offset-rotate:0deg}", box],
@@ -242,6 +244,9 @@ export const cases = [
   [":nth-child()", ".t *{display:block;width:60px;height:20px;background:blue}.t :nth-child(2n){background:red}", '<div class="t"><b></b><i></i></div>'],
   ["attribute selector", ".t{width:80px;height:60px;background:blue}[class^=\"t\" i]{background:red}", box],
   ["image-set and image", ".t{width:90px;height:60px;background:image-set(linear-gradient(red,blue) 1x)}", box],
+  ["image-set chooses by screen resolution", ".t{width:90px;height:60px;background:image-set(linear-gradient(red,red) 1x,linear-gradient(blue,blue) 2x)}", box],
+  ["image-set background at twice its intrinsic density", `.t{width:90px;height:60px;background:image-set(${squares} 2x) center no-repeat}`, box],
+  ["image-set mask at twice its intrinsic density", `.t{width:80px;height:80px;background:red;mask:image-set(${maskDisc} 2x) center no-repeat}`, box],
   ["translateZ", ".t{width:80px;height:60px;background:red;transform:translate3d(20px,0,0) translateZ(0)}", box],
   ["scrollbar", ".t{width:100px;height:80px;overflow:auto;scrollbar-width:none}.t b{display:block;height:200px;background:linear-gradient(red,blue)}", '<div class="t"><b></b></div>'],
   ["filter in a clip", ".t{width:100px;height:60px;overflow:hidden;border-radius:20px}.t b{display:block;width:140px;height:60px;background:red;filter:hue-rotate(90deg)}", '<div class="t"><b></b></div>'],

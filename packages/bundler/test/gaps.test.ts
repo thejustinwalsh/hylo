@@ -28,6 +28,7 @@ it("finds CSS that the app draws differently", () => {
 it("leaves CSS that the app draws like a browser", () => {
   const css = `.a:has(b):focus-visible { filter: brightness(2) blur(1px); mask: linear-gradient(#000, #0000);
   border-image: url(a.png) 9 round; background-blend-mode: multiply;
+  background-image: image-set("a.png" 1x, "b.png" 2x); mask-image: image-set("mask.png" 2x);
   text-overflow: ellipsis; -webkit-line-clamp: 2; backdrop-filter: blur(4px); float: left; aspect-ratio: 1; rotate: 20deg }`;
   expect(cssGaps(css, "a.css")).toEqual([]);
 });

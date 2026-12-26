@@ -3255,3 +3255,80 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/traversal.rs b/src/stylo/
                  &el.border_images,
              )
      })
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/util.rs b/src/util.rs
+--- a/src/util.rs
++++ b/src/util.rs
+@@ -70,8 +70,8 @@
+     Border(usize),
+ }
+ 
+-/// The border image selected by Stylo and its source pixels per CSS pixel.
+-pub fn border_image_candidate(
++/// The image selected by Stylo and its source pixels per CSS pixel.
++pub fn image_candidate(
+     mut image: &style::values::computed::Image,
+ ) -> Option<(&style::values::computed::Image, f64)> {
+     use style::values::computed::Image;
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/damage.rs b/src/layout/damage.rs
+--- a/src/layout/damage.rs
++++ b/src/layout/damage.rs
+@@ -581,7 +581,7 @@
+             ),
+             ImageLayerKind::Mask => (&style.get_svg().mask_image.0[..], &mut elem.mask_images),
+             ImageLayerKind::Border => (
+-                crate::util::border_image_candidate(&style.get_border().border_image_source)
++                crate::util::image_candidate(&style.get_border().border_image_source)
+                     .map_or(&[][..], |(image, _)| std::slice::from_ref(image)),
+                 &mut elem.border_images,
+             ),
+@@ -591,9 +591,9 @@
+         elem_images.resize(len, None);
+ 
+         for idx in 0..len {
+-            let style_image = &style_images[idx];
+-            let new_image = match style_image {
+-                StyloImage::Url(ComputedUrl::Valid(new_url)) => {
++            let candidate = crate::util::image_candidate(&style_images[idx]);
++            let new_image = match candidate {
++                Some((StyloImage::Url(ComputedUrl::Valid(new_url)), _)) => {
+                     let old_image = elem_images[idx].as_ref();
+                     let old_image_url = old_image.map(|data| &data.url);
+                     if old_image_url.is_some_and(|old_url| **new_url == **old_url) {
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/traversal.rs b/src/stylo/traversal.rs
+--- a/src/stylo/traversal.rs
++++ b/src/stylo/traversal.rs
+@@ -376,6 +376,7 @@
+ /// from the image data currently stored on the node.
+ fn needs_style_image_flush(node: &Node, style: &ComputedValues) -> bool {
+     use crate::node::ImageResourceData;
++    use crate::util::image_candidate;
+     use style::url::ComputedUrl;
+     use style::values::computed::image::Image;
+ 
+@@ -385,13 +386,13 @@
+             // (a style list of `none` layers and empty storage are in sync).
+             return style_images
+                 .iter()
+-                .any(|image| matches!(image, Image::Url(_)))
++                .any(|image| matches!(image_candidate(image), Some((Image::Url(_), _))))
+                 || stored.iter().any(Option::is_some);
+         }
+         std::iter::zip(style_images, stored).any(|(style_image, stored)| {
+-            match (style_image, stored) {
+-                (Image::Url(ComputedUrl::Valid(url)), Some(data)) => **url != *data.url,
+-                (Image::Url(ComputedUrl::Valid(_)), None) => true,
++            match (image_candidate(style_image), stored) {
++                (Some((Image::Url(ComputedUrl::Valid(url)), _)), Some(data)) => **url != *data.url,
++                (Some((Image::Url(ComputedUrl::Valid(_)), _)), None) => true,
+                 (_, Some(_)) => true,
+                 (_, None) => false,
+             }
+@@ -404,7 +405,7 @@
+             &el.background_images,
+         ) || out_of_sync(&style.get_svg().mask_image.0, &el.mask_images)
+             || out_of_sync(
+-                crate::util::border_image_candidate(&style.get_border().border_image_source)
++                image_candidate(&style.get_border().border_image_source)
+                     .map_or(&[][..], |(image, _)| std::slice::from_ref(image)),
+                 &el.border_images,
+             )
