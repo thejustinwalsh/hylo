@@ -322,6 +322,13 @@ export const cases = [
   ["an image instead of an element", ".t{content:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='30'%3E%3Crect width='50' height='30' fill='red'/%3E%3C/svg%3E\")}", '<div class="t">one</div>'],
   // Keep adjacent text in flow and make text beneath a replacement visible if it leaks.
   ["an image instead of parts of a page", ".t{font:20px/30px sans-serif;width:240px;color:transparent}.a{color:#fff;content:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='30'%3E%3Crect width='50' height='30' fill='red'/%3E%3C/svg%3E\")}.b{width:90px;height:40px;padding:5px;border:3px solid #fc0;background:#234;object-fit:none;border-radius:12px}.b::after{content:'after'}.c{width:70px;opacity:.6}", '<div class="t">one <span class="a c">two <b>three</b></span> four<div class="a b">five<p>six</p></div><div style="display:flex"><i class="a">x</i>seven</div></div>'],
+  ["inline boxes", ".t{font:20px/36px sans-serif;width:200px}.t span{background:#c22;padding:2px 10px;border:2px solid #fc0;border-radius:8px;margin:0 6px}", '<div class="t">one <span>two</span> three <span>a wide one that breaks</span> end</div>'],
+  ["inline boxes in each other", ".t{font:20px/40px sans-serif}.t b{background:#345;padding:4px 8px;border-radius:99px;box-shadow:0 2px 4px #000}.t i{background:linear-gradient(red,blue);padding:0 4px;margin-left:5px}", '<div class="t"><b>a <i>b</i></b> <b><i>c</i> d</b> e</div>'],
+  ["inline boxes, right to left", ".t{font:20px/40px sans-serif;width:200px;direction:rtl}.t b{background:#345;padding:0 20px 0 4px;border-right:6px solid red}", '<div class="t">one <b>two</b> three</div>'],
+  ["an inline link like a button", ".t{font:20px/50px sans-serif;text-align:center}.t a{background:#26a;color:#fff;padding:8px 24px;border-radius:6px;text-decoration:underline}", '<div class="t"><a href="#">Play</a></div>'],
+  ["empty inline boxes", ".t{font:20px/30px sans-serif}.t i{background:red;padding:0 8px;border-radius:50%}", '<div class="t">one<i></i> two</div>'],
+  ["an outline around words", ".t{font:20px/30px sans-serif}.t a{outline:2px solid lime;outline-offset:2px}", '<div class="t">one <a href="#">two</a> three</div>'],
+  ["a background behind words", ".t{font:20px/30px sans-serif;width:200px}.t mark{background:#fc0}", '<div class="t">one <mark>two that goes over the end</mark> three</div>'],
   ["focus-visible", ".t:focus-visible{outline:4px solid cyan}.t{width:80px;height:40px;border:0;background:#333}", '<button class="t" autofocus></button>'],
   ["emoji", ".t{font:40px/60px sans-serif}", '<div class="t">😀🎮</div>'],
   ["emoji, small and see-through", ".t{font:16px sans-serif;color:rgb(255 255 255/.4)}", '<div class="t">one 😀🎮</div>'],

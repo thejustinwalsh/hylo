@@ -10,6 +10,7 @@
 #                      and image-set backgrounds and masks use the selected image
 #                      and object-fit: none has the natural size of an image on any screen
 #                      and buttons and text fields without styles look as in Chrome
+#                      and inline elements have borders, round corners and shadows
 #   blitz-dom.patch    inline SVG gets the colors and strokes of the page's CSS,
 #                      text fields show a placeholder and their text as Chrome does
 #                      a box that is gone since the last layout does not end the app
@@ -19,10 +20,13 @@
 #                      style elements count in their order in the page
 #                      and a page without a font has sans-serif on Android
 #                      and buttons and text fields have the font and the size of Chrome
+#                      and inline elements have margins, borders and paddings
 #   parley_engine.patch  Helvetica, Times and Courier have the line height of
 #                      browsers on macOS, and Thai and its neighbors wrap by their words
+#                      and there can be space beside a character
 #   parley.patch       an emoji comes from the emoji font before that of `sans-serif`
 #                      and on Linux and Android a line has the baseline of Chrome
+#                      and the space beside a character is not selected
 #   fontique.patch     on phones, a character that no font of the page or the script has
 #                      comes from any font of the system that has it
 #                      and Apple's systems read their font files in a fixed order

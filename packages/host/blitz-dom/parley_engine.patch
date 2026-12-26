@@ -109,3 +109,115 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/shape/shaper.rs b/src/shape/sha
 +    let start = table + short(table + 4)? + short(name + 10)?;
 +    data.get(start..start + short(name + 8)?)
  }
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/shape/mod.rs b/src/shape/mod.rs
+--- a/src/shape/mod.rs
++++ b/src/shape/mod.rs
+@@ -13,6 +13,7 @@
+ 
+ pub use cluster::{Char, CharCluster, Coverage, SourceRange, Whitespace};
+ pub use data::{Character, CharacterFlags, ShapedCluster};
++pub use shaped_text::TextEdge;
+ pub use reshape::{
+     Edit, LineEnd, LineStart, PendingLine, ReshapedLine, ReshapedRun, ReshapedText,
+     ReshapedTextMark, Reshaper,
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/shape/reshape.rs b/src/shape/reshape.rs
+--- a/src/shape/reshape.rs
++++ b/src/shape/reshape.rs
+@@ -1127,6 +1127,9 @@
+             (chars.start as usize..chars.end as usize).into(),
+             shaped.has_safe_to_concat_flags,
+         );
++        let clusters = shaped_clusters_range.start as usize..shaped_clusters_range.end as usize;
++        let clusters = &mut reshaped.shaped_clusters[clusters];
++        super::shaped_text::apply_edges(&shaped.edges, clusters, &mut reshaped.glyphs);
+ 
+         reshaped.runs.push(ReshapedRun {
+             run: ShapedRun {
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/shape/shaped_text.rs b/src/shape/shaped_text.rs
+--- a/src/shape/shaped_text.rs
++++ b/src/shape/shaped_text.rs
+@@ -105,6 +105,48 @@
+     }
+ }
+ 
++/// The space to the left and to the right of a character, for the edges of the boxes that begin
++/// or end there.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct TextEdge {
++    /// The index of the character in the text.
++    pub char_index: u32,
++    /// The space to its left.
++    pub before: f32,
++    /// The space to its right.
++    pub after: f32,
++}
++
++/// Make the clusters with `edges` wider, and move their glyphs. The clusters are in the order of
++/// the text.
++pub(crate) fn apply_edges(
++    edges: &[TextEdge],
++    clusters: &mut [ShapedCluster],
++    glyphs: &mut Vec<Glyph>,
++) {
++    for edge in edges {
++        let next = clusters.partition_point(|c| c.chars_range().start <= edge.char_index);
++        let Some(cluster) = next.checked_sub(1).map(|index| &mut clusters[index]) else {
++            continue;
++        };
++        if cluster.chars_range().end <= edge.char_index || cluster.is_inline_object() {
++            continue;
++        }
++        if cluster.has_inline_glyph() {
++            let id = cluster.glyph_offset;
++            cluster.glyph_offset = glyphs.len() as u32;
++            cluster.flags = cluster.flags.with_inline_glyph(false);
++            glyphs.push(Glyph { id, x: 0., y: 0., advance: cluster.advance });
++        }
++        let start = cluster.glyph_offset as usize;
++        if let [first, ..] = &mut glyphs[start..start + usize::from(cluster.glyph_len())] {
++            first.x += edge.before;
++            first.advance += edge.before;
++        }
++        cluster.advance += edge.before + edge.after;
++    }
++}
++
+ /// The result of shaping.
+ ///
+ /// After [analyzing][crate::Analysis] your text, [shape the text][crate::Shaper::shape_text],
+@@ -126,6 +168,8 @@
+     fonts: Vec<FontInstance>,
+     normalized_coords: Vec<NormalizedCoord>,
+     features: Vec<FontFeature>,
++    /// See [`Self::set_edges`].
++    pub(crate) edges: Vec<TextEdge>,
+     /// See [`Self::has_safe_to_concat_flags`].
+     pub(crate) has_safe_to_concat_flags: bool,
+ }
+@@ -156,6 +200,7 @@
+         self.fonts.clear();
+         self.normalized_coords.clear();
+         self.features.clear();
++        self.edges.clear();
+         self.has_safe_to_concat_flags = false;
+     }
+ 
+@@ -190,6 +235,18 @@
+         &self.runs
+     }
+ 
++    /// Add the space that boxes around parts of the text take beside its characters, in the order
++    /// of the characters. It stays with them when a line is shaped again.
++    pub fn set_edges(&mut self, edges: Vec<TextEdge>) {
++        self.edges = edges;
++        apply_edges(&self.edges, &mut self.shaped_clusters, &mut self.glyphs);
++    }
++
++    /// See [`Self::set_edges`].
++    pub fn edges(&self) -> &[TextEdge] {
++        &self.edges
++    }
++
+     /// Set the advance of the inline object whose shaped cluster is at `cluster_index`, which
+     /// indexes into [`Self::shaped_clusters`].
+     ///

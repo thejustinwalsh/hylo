@@ -247,3 +247,178 @@ diff -ruN -x .cargo-ok a/src/shape/mod.rs b/src/shape/mod.rs
  }
  
  /// Just query for any generic family's font from the font collection.
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/editing/cursor.rs b/src/editing/cursor.rs
+--- a/src/editing/cursor.rs
++++ b/src/editing/cursor.rs
+@@ -293,6 +293,11 @@
+                     } else {
+                         cursor_rect(&right, false, width)
+                     }
++                } else if self.affinity == Affinity::Downstream
++                    && !right.is_rtl()
++                    && right.text_edges().0 != 0.0
++                {
++                    cursor_rect(&right, false, width)
+                 } else {
+                     cursor_rect(&left, true, width)
+                 }
+@@ -392,9 +397,8 @@
+ 
+ fn cursor_rect<B: Brush>(cluster: &Cluster<'_, B>, at_end: bool, size: f32) -> BoundingBox {
+     let mut line_x = cluster.visual_offset().unwrap_or_default();
+-    if at_end {
+-        line_x += cluster.advance();
+-    }
++    let (before, after) = cluster.text_edges();
++    line_x += if at_end { cluster.advance() - after } else { before };
+     let line = cluster.line();
+     let metrics = line.metrics();
+     BoundingBox::new(
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/editing/selection.rs b/src/editing/selection.rs
+--- a/src/editing/selection.rs
++++ b/src/editing/selection.rs
+@@ -558,9 +558,10 @@
+             } else {
+                 0.0
+             };
+-            if line_ix == line_start_ix || line_ix == line_end_ix {
++            let has_edges = !layout.data.shaped_text.edges().is_empty();
++            if line_ix == line_start_ix || line_ix == line_end_ix || has_edges {
+                 // We only need to run the expensive logic on the first and
+-                // last lines
++                // last lines, and where there is space beside characters
+                 let mut start_x = metrics.offset as f64 + metrics.inline_min_coord as f64;
+                 let mut cur_x = start_x;
+                 let mut cluster_count = 0;
+@@ -569,7 +570,26 @@
+                         let advance = cluster.advance() as f64;
+                         if text_range.contains(&cluster.text_range().start) {
+                             cluster_count += 1;
++                            // The space beside a character is not a part of the text.
++                            let (before, after) = cluster.text_edges();
++                            let (before, after) = (before as f64, after as f64);
++                            if before != 0.0 {
++                                if cur_x != start_x {
++                                    f(
++                                        BoundingBox::new(start_x, line_min, cur_x, line_max),
++                                        line_ix,
++                                    );
++                                }
++                                start_x = cur_x + before;
++                            }
+                             cur_x += advance;
++                            if after != 0.0 {
++                                f(
++                                    BoundingBox::new(start_x, line_min, cur_x - after, line_max),
++                                    line_ix,
++                                );
++                                start_x = cur_x;
++                            }
+                         } else {
+                             if cur_x != start_x {
+                                 f(
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/cluster.rs b/src/layout/cluster.rs
+--- a/src/layout/cluster.rs
++++ b/src/layout/cluster.rs
+@@ -198,6 +198,29 @@
+             + if owns_after { gaps.after } else { 0. }
+     }
+ 
++    /// The part of the advance to the left and to the right of the glyphs that
++    /// [`Layout::set_text_edges`](crate::Layout::set_text_edges) added.
++    pub fn text_edges(&self) -> (f32, f32) {
++        let edges = self.run.layout.data.shaped_text.edges();
++        if edges.is_empty() {
++            return (0., 0.);
++        }
++        let chars = self.atom.char_range();
++        let first = edges.partition_point(|edge| edge.char_index < chars.start);
++        match edges.get(first) {
++            Some(edge) if edge.char_index < chars.end => {
++                let (is_first, is_last) = (self.grapheme.is_atom_start(), self.grapheme.is_atom_end());
++                let (is_left, is_right) =
++                    if self.is_rtl() { (is_last, is_first) } else { (is_first, is_last) };
++                (
++                    if is_left { edge.before } else { 0. },
++                    if is_right { edge.after } else { 0. },
++                )
++            }
++            _ => (0., 0.),
++        }
++    }
++
+     /// Returns `true` if this is a right-to-left cluster.
+     pub fn is_rtl(&self) -> bool {
+         self.run.is_rtl()
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/layout.rs b/src/layout/layout.rs
+--- a/src/layout/layout.rs
++++ b/src/layout/layout.rs
+@@ -187,6 +187,38 @@
+         self.data.place_inline_object(index);
+     }
+ 
++    /// The byte index and the brush of each character that is not a line break, and whether it
++    /// runs from right to left.
++    pub fn character_brushes(&self) -> impl Iterator<Item = (usize, &B, bool)> + '_ {
++        let characters = self.data.shaped_text.characters();
++        self.data.shaped_text.runs().iter().flat_map(move |run| {
++            let range = run.characters_range.start as usize..run.characters_range.end as usize;
++            characters[range]
++                .iter()
++                .filter(|it| it.whitespace != parley_engine::shape::Whitespace::Newline)
++                .map(|it| {
++                    let style = &self.data.styles[it.style_index as usize];
++                    (it.text_byte_start as usize, &style.brush, run.bidi_level.is_rtl())
++                })
++        })
++    }
++
++    /// Add space to the left and to the right of characters, given by their byte index in
++    /// ascending order. Inline boxes have a width of their own, so theirs is left out.
++    pub fn set_text_edges(&mut self, edges: impl Iterator<Item = (usize, f32, f32)>) {
++        let characters = self.data.shaped_text.characters();
++        let edges = edges
++            .map(|(index, before, after)| parley_engine::shape::TextEdge {
++                char_index: characters
++                    .partition_point(|character| (character.text_byte_start as usize) < index)
++                    as u32,
++                before,
++                after,
++            })
++            .collect();
++        self.data.shaped_text.set_edges(edges);
++    }
++
+     /// Iterator over floated boxes in text index order.
+     pub fn floated_boxes(&self) -> impl ExactSizeIterator<Item = &FloatedBox> + '_ {
+         self.data.floated_boxes.iter()
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/line.rs b/src/layout/line.rs
+--- a/src/layout/line.rs
++++ b/src/layout/line.rs
+@@ -306,6 +306,26 @@
+         self.advance
+     }
+ 
++    /// Returns the part of the advance to the left of the first glyph and to the right of the last
++    /// one that [`Layout::set_text_edges`](crate::Layout::set_text_edges) added.
++    pub fn text_edges(&self) -> (f32, f32) {
++        let edges = self.run.layout.data.shaped_text.edges();
++        if edges.is_empty() {
++            return (0., 0.);
++        }
++        let slice = self.run.line_slice();
++        let clusters = slice.shaped_clusters_in(self.shaped_clusters.into());
++        let edge_of = |cluster: Option<&ShapedCluster>| {
++            let chars = cluster?.chars_range();
++            edges.iter().find(|edge| chars.contains(&edge.char_index))
++        };
++        let (mut left, mut right) = (edge_of(clusters.first()), edge_of(clusters.last()));
++        if self.run.is_rtl() {
++            core::mem::swap(&mut left, &mut right);
++        }
++        (left.map_or(0., |edge| edge.before), right.map_or(0., |edge| edge.after))
++    }
++
+     /// Returns an iterator over the glyphs in the run.
+     pub fn glyphs(&self) -> impl Iterator<Item = Glyph> + 'a + Clone + use<'a, B> {
+         self.run.glyphs_in(self.shaped_clusters.into())
