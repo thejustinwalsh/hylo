@@ -36,7 +36,6 @@ export const missingApis: Readonly<Record<string, string>> = {
   "document.write": missing + " Set innerHTML of an element.",
   "document.startViewTransition": missing + " Use CSS transitions.",
   "document.execCommand": missing,
-  "document.adoptedStyleSheets": missing + " Use a style element.",
 };
 
 /** Methods of elements that no other common object has. */
