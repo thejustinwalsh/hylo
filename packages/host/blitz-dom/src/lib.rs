@@ -40,6 +40,8 @@ mod backdrop;
 #[macro_use]
 mod api;
 mod cssom;
+#[cfg(any(target_os = "ios", all(test, target_os = "macos")))]
+mod emoji;
 mod events;
 mod filters;
 mod history;
@@ -229,6 +231,8 @@ pub struct Dom {
     renderer: Option<Renderer>,
     #[cfg(feature = "shared-gpu")]
     shared: Option<(wgpu::Device, renderer::Painter)>,
+    #[cfg(target_os = "ios")]
+    emoji: emoji::Emoji,
     filters: Filters,
     size: (u32, u32),
     scale: f32,
@@ -485,6 +489,8 @@ pub unsafe extern "C" fn dom_new(
         renderer: (!cfg!(feature = "shared-gpu")).then(|| Renderer::new(width, height)),
         #[cfg(feature = "shared-gpu")]
         shared: None,
+        #[cfg(target_os = "ios")]
+        emoji: Default::default(),
         filters: Filters::default(),
         size: (width, height),
         scale,
@@ -1243,6 +1249,8 @@ api! {
         dom.dirty = false;
         let mut scene = Scene::new();
         paint_scene(&mut scene, &mut dom.doc, 1.0, width, height, 0, 0);
+        #[cfg(target_os = "ios")]
+        let scene = dom.emoji.lower(scene);
         let scene = dom.filters.lower(scene);
         let page = Rect::new(0., 0., f64::from(width), f64::from(height));
         let layers = backdrop::split(scene, page, dom.scale);
