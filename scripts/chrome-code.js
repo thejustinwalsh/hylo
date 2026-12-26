@@ -1,8 +1,7 @@
-const main = document.getElementById("main"); const out=[];
-for (const f of ["13.333px Arial","13.333px system-ui","16px Arial","20px Arial","40px Arial","100px Arial","20px monospace","100px monospace","100px Menlo","100px Courier","100px 'Courier New'","100px Georgia","100px Verdana","bold 100px Verdana","100px Times","100px Helvetica","100px 'Helvetica Neue'","100px system-ui"]) {
- const row=[f];
- for (const s of [1,2,3,10]) { main.innerHTML = `<input size="${s}" style="border:0;padding:0;font:${f}">`; row.push(Math.round(main.firstChild.getBoundingClientRect().width*100)/100); }
- main.innerHTML=`<span style="font:${f}">x</span><span style="font:${f}">0</span>`; row.push(...[...main.children].map(e=>Math.round(e.getBoundingClientRect().width*100)/100));
- out.push(row);
+const main = document.getElementById("main"); main.style.cssText="font:20px/30px monospace;width:300px";
+const out=[]; const b=main.getBoundingClientRect(); const f=(r)=>[r.left-b.left,r.top-b.top,r.width,r.height].map(Math.round).join(",");
+for (const h of ['one <span style="padding:4px 10px;margin:0 5px">two</span> three','<span style="padding:0 10px">two</span>','one <span style="padding:0 10px">two <b style="padding:0 6px">x</b></span> y']) {
+ main.innerHTML=h; const s=main.querySelector("span"), t=s.firstChild; const r=document.createRange();
+ const row=[]; r.selectNodeContents(t); row.push([...r.getClientRects()].map(f)); r.setStart(t,1); r.setEnd(t,3); row.push([...r.getClientRects()].map(f)); r.setStart(t,0); r.setEnd(t,0); row.push(f(r.getBoundingClientRect())); r.setStart(t,3); r.setEnd(t,3); row.push(f(r.getBoundingClientRect())); r.selectNodeContents(main); row.push([...r.getClientRects()].map(f)); out.push(row);
 }
 return out;
