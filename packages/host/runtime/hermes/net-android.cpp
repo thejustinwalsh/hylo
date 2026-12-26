@@ -7,6 +7,7 @@ namespace {
 jclass type;
 jmethodID start, stop, refusal;
 
+/** Without memory it is empty, and an exception waits. */
 std::string plain(JNIEnv *env, jstring value) {
   if (!value) return "";
   const char *bytes = env->GetStringUTFChars(value, nullptr);
@@ -19,15 +20,25 @@ void head(JNIEnv *env, jclass, jint id, jint status, jstring text, jobjectArray 
   for (jsize index = 0, size = env->GetArrayLength(headers); index < size; ++index) {
     auto value = static_cast<jstring>(env->GetObjectArrayElement(headers, index));
     list.push_back(plain(env, value));
+    // HyloNet catches it and ends the request with it.
+    if (env->ExceptionCheck()) return;
     env->DeleteLocalRef(value);
   }
-  hyloNetHead(static_cast<uint32_t>(id), status, plain(env, text), std::move(list));
+  std::string reason = plain(env, text);
+  if (env->ExceptionCheck()) return;
+  hyloNetHead(static_cast<uint32_t>(id), status, std::move(reason), std::move(list));
 }
 jboolean body(JNIEnv *env, jclass, jint id, jobject buffer, jint size) {
   return hyloNetBody(static_cast<uint32_t>(id), env->GetDirectBufferAddress(buffer), size);
 }
 void end(JNIEnv *env, jclass, jint id, jstring error) {
-  hyloNetEnd(static_cast<uint32_t>(id), plain(env, error));
+  std::string text = plain(env, error);
+  // An empty text would make a cut answer look complete.
+  if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+    text = "Java has no memory for a request";
+  }
+  hyloNetEnd(static_cast<uint32_t>(id), std::move(text));
 }
 }  // namespace
 
@@ -58,9 +69,18 @@ void hyloNetStart(uint32_t id, HyloRequest request) {
   JNIEnv *env = frame.env;
   if (!env || !type) return hyloNetEnd(id, "this program has no Java VM");
   auto count = static_cast<jsize>(request.headers.size());
+  // With an exception that waits, no Java may be called.
+  auto failed = [&] {
+    if (!env->ExceptionCheck()) return false;
+    env->ExceptionClear();
+    hyloNetEnd(id, "Java has no memory for a request");
+    return true;
+  };
   jobjectArray headers = env->NewObjectArray(count, env->FindClass("java/lang/String"), nullptr);
+  if (failed()) return;
   for (jsize index = 0; index < count; ++index) {
     jstring value = env->NewStringUTF(request.headers[index].c_str());
+    if (failed()) return;
     env->SetObjectArrayElement(headers, index, value);
     env->DeleteLocalRef(value);
   }
@@ -68,11 +88,18 @@ void hyloNetStart(uint32_t id, HyloRequest request) {
   if (request.body) {
     auto size = static_cast<jsize>(request.body->size());
     body = env->NewByteArray(size);
-    if (!body) return hyloNetEnd(id, "the request's body does not fit into the memory of Java");
+    if (!body) {
+      env->ExceptionClear();
+      return hyloNetEnd(id, "the request's body does not fit into the memory of Java");
+    }
     env->SetByteArrayRegion(body, 0, size, reinterpret_cast<const jbyte *>(request.body->data()));
   }
-  env->CallStaticVoidMethod(type, start, static_cast<jint>(id), env->NewStringUTF(request.url.c_str()),
-                            env->NewStringUTF(request.method.c_str()), headers, body);
+  jstring url = env->NewStringUTF(request.url.c_str());
+  if (failed()) return;
+  jstring method = env->NewStringUTF(request.method.c_str());
+  if (failed()) return;
+  env->CallStaticVoidMethod(type, start, static_cast<jint>(id), url, method, headers, body);
+  failed();
 }
 void hyloNetAbort(uint32_t id) {
   Frame frame;
