@@ -25,6 +25,7 @@ const parts: Record<string, string[]> = {
   // One page for each fault that ended an app or lost its picture. All pages take longer.
   probe: ["probe-support.ts", "--corrected"],
   gpu: ["../webgpu/release-objects-proof.ts"],
+  times: ["../webgpu/frame-times-proof.ts"],
   // Reads the sources of Blitz, which patch-crates.sh gets.
   ...(existsSync(join(import.meta.dir, "vendor/stylo")) && { api: ["api-support.ts"] }),
 };

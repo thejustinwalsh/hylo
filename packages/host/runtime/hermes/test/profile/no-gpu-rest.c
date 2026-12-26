@@ -6,6 +6,7 @@ static int thing;
 unsigned wgpuGetVersion(void) { return 29u << 24 | 1u << 16; }
 // Blitz's painting on the game's device (one-wgpu). A blur below 0 is none.
 CALL(dom_share_device)
+CALL(dom_time_passes)
 unsigned char dom_layer_texture(void *document, unsigned layer, float *values, void *texture) {
   values[4] = -1;
   return 0;

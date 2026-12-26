@@ -22,6 +22,7 @@ import { DomDocument, DomElement, DomText, type DomEvent, getComputedStyle } fro
 import { cssFunctions, DOMPoint, DOMRect, navigatorFields, nodeClasses } from "./browser-basics.ts";
 import { eventClasses, openCookies, openStorage } from "./browser-state.ts";
 import { Cursors } from "./cursor.ts";
+import type { Pointer as Handle } from "../runtime/bun.ts";
 import { patchWgpuBun } from "./gpu.ts";
 import { KeyframeEffect, ScriptAnimation } from "./animate.ts";
 import { AudioElement, newAudio, setAudioContext, supportMediaElements } from "./audio-element.ts";
@@ -39,12 +40,14 @@ import { PageFormData } from "./forms.ts";
 import { MediaQueryList } from "./media-queries.ts";
 import { FileCache } from "./file-cache.ts";
 import { filesAt } from "./page-files.ts";
+import { sharedGpu } from "./shared-gpu.ts";
 import { finishPresents, openSplash, type SplashReport } from "./splash.ts";
 import { GPUPipelineError, installAsyncPipelines } from "../webgpu/async-pipelines.ts";
 import { recordPipelines, replayPipelines } from "./pipeline-recorder.ts";
 import { createScriptApi, type Script } from "../../../packages/bundler/src/script.ts";
 import type { Recording } from "../../../packages/bundler/src/recordings.ts";
 import { Trace, traceGpu } from "./trace.ts";
+import { FrameTimes } from "../webgpu/frame-times.ts";
 
 export interface PageOptions {
   title: string;
@@ -81,6 +84,8 @@ export interface PageOptions {
   splash?: string;
   /** Report what each slow frame spent its time on. */
   trace?: boolean;
+  /** Measure each frame, and the GPU's work in it. */
+  times?: boolean;
   /** Drives the input for a test or a recording. */
   play?: Script;
   /** Runs beside a dev server, which serves the page at `baseUrl`. */
@@ -214,6 +219,8 @@ export function openPage(options: PageOptions) {
   const pipelines = options.recordPipelines ? recordPipelines(options.recordPipelines) : undefined;
   const trace = options.trace ? new Trace() : undefined;
   if (trace) traceGpu(trace);
+  const times = options.times ? new FrameTimes() : undefined;
+  times?.watch(host.gpu as unknown as GPU);
 
   let rendered = false;
   const scale = () => host.metrics.pixelWidth / host.metrics.width;
@@ -324,6 +331,25 @@ export function openPage(options: PageOptions) {
     document.paint = (time) => trace.time("documentPaint", () => paint(time));
     const layer = document.layer.bind(document);
     document.layer = (index, pixels) => trace.time("documentPaint", () => layer(index, pixels));
+  }
+  const shared = times && sharedGpu();
+  if (shared) {
+    // The painter's own passes. While the page has no canvas, another device draws it.
+    const layer = document.layer.bind(document);
+    document.layer = (index, target) =>
+      own
+        ? layer(index, target)
+        : times.outside(
+            "HTML paint",
+            (queries, first, end) =>
+              void shared.dom_time_passes(
+                (queries as unknown as { handle: Handle }).handle,
+                first,
+                end,
+              ),
+            () => shared.dom_time_passes(null, 0, 0),
+            () => layer(index, target),
+          );
   }
   if (pipelines) {
     // Before the page hears of the press, which can make pipelines at once.
@@ -964,6 +990,7 @@ export function openPage(options: PageOptions) {
       .finally(() => (done = true));
 
     trace?.start();
+    times?.reset();
     let saved = started;
     let wait = 0;
     let due = started;
@@ -980,6 +1007,7 @@ export function openPage(options: PageOptions) {
       frames.script += time;
       gameTimes.push(time - paint);
       trace?.endFrame(time);
+      times?.frame(performance.now(), time);
       if (pipelines && before - saved > 2000) {
         saved = before;
         pipelines.save();
@@ -1044,6 +1072,7 @@ export function openPage(options: PageOptions) {
       ...(scripting.steps.length && { steps: scripting.steps }),
       ...(replayed && { replayed }),
       ...(trace && { trace: trace.report() }),
+      ...(times && { times: await times.report() }),
     };
     local.save();
     cookies.save();

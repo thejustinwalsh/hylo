@@ -1,0 +1,46 @@
+--- x/src/metal/command.rs
++++ x/src/metal/command.rs
+@@ -860,6 +860,13 @@
+         offset: wgt::BufferAddress,
+         _: wgt::BufferSize, // Metal doesn't support queries that are bigger than a single element are not supported
+     ) {
++        if let Some((event, last)) = &set.written {
++            self.leave_blit();
++            let value = last.fetch_add(1, core::sync::atomic::Ordering::Relaxed) + 1;
++            let cmd_buf = self.raw_cmd_buf.as_ref().unwrap();
++            cmd_buf.encodeSignalEvent_value(event.as_ref(), value);
++            cmd_buf.encodeWaitForEvent_value(event.as_ref(), value);
++        }
+         let encoder = self.enter_blit();
+         match set.ty {
+             wgt::QueryType::Occlusion => {
+--- x/src/metal/device.rs
++++ x/src/metal/device.rs
+@@ -1934,6 +1934,7 @@
+                     Ok(super::QuerySet {
+                         raw_buffer,
+                         counter_sample_buffer: None,
++                        written: None,
+                         ty: desc.ty,
+                     })
+                 }
+@@ -1978,6 +1979,7 @@
+                     Ok(super::QuerySet {
+                         raw_buffer: destination_buffer,
+                         counter_sample_buffer: Some(counter_sample_buffer),
++                        written: device.newSharedEvent().map(|event| (event, Default::default())),
+                         ty: desc.ty,
+                     })
+                 }
+--- x/src/metal/mod.rs
++++ x/src/metal/mod.rs
+@@ -1242,6 +1242,9 @@
+     raw_buffer: Retained<ProtocolObject<dyn MTLBuffer>>,
+     //Metal has a custom buffer for counters.
+     counter_sample_buffer: Option<Retained<ProtocolObject<dyn MTLCounterSampleBuffer>>>,
++    /// Hylo: makes a copy of the timestamps wait for the passes before it. Metal tracks no
++    /// hazards of a counter sample buffer.
++    written: Option<(Retained<ProtocolObject<dyn MTLSharedEvent>>, Arc<atomic::AtomicU64>)>,
+     ty: wgt::QueryType,
+ }
+ 

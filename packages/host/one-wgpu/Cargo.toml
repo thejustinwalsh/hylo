@@ -46,6 +46,7 @@ parley_engine = { path = "../blitz-dom/vendor/parley_engine" }
 glifo = { path = "../blitz-dom/vendor/glifo" }
 stylo = { path = "../blitz-dom/vendor/stylo" }
 wgpu = { path = "vendor/wgpu" }
+wgpu-hal = { path = "vendor/wgpu-hal" }
 
 [profile.release]
 debug = 0

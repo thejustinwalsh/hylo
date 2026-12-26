@@ -219,6 +219,7 @@ export class Overlay {
     );
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({
+      label: "canvas to window",
       colorAttachments: [
         {
           view: to.createView(),
@@ -292,6 +293,7 @@ export class Overlay {
       const filtered = backdrop && this.#filter(encoder, picture, backdrop, i);
       const loadOp = clear && !i ? "clear" : "load";
       const pass = encoder.beginRenderPass({
+        label: "HTML over the game",
         colorAttachments: [
           { view, loadOp, storeOp: "store", ...(typeof clear === "object" && { clearValue: clear }) },
         ],
@@ -427,6 +429,7 @@ export class Overlay {
     );
     for (const { pipeline, group, view } of steps) {
       const pass = encoder.beginRenderPass({
+        label: "backdrop-filter",
         colorAttachments: [{ view, loadOp: "clear", storeOp: "store" }],
       });
       pass.setPipeline(pipeline);

@@ -106,4 +106,5 @@ export const domSymbols = {
 export const sharedSymbols = {
   dom_share_device: { args: ["ptr", "ptr"], returns: "void" },
   dom_layer_texture: { args: ["ptr", "u32", "ptr", "ptr"], returns: "bool" },
+  dom_time_passes: { args: ["ptr", "u32", "u32"], returns: "u32" },
 } as const satisfies Symbols;

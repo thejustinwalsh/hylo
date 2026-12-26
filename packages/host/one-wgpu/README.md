@@ -15,7 +15,9 @@ The platform package has this `libwgpu_native` and no `libhylo_blitz_dom`. With 
 - The sources are those of blitz-dom, with the feature `shared-gpu`. It adds [shared.rs](../blitz-dom/src/shared.rs) with two C functions: `dom_share_device` takes a `WGPUDevice`, and `dom_layer_texture` paints a layer into a `WGPUTexture`.
 - [fetch.sh](fetch.sh) gets the pinned sources of wgpu and wgpu-native and applies our patches. Nothing of them is committed.
 - [wgpu.patch](wgpu.patch) adds `Device::from_core_shared`. wgpu-native and the wgpu crate are both thin layers over wgpu-core objects that have ids in a shared `Global`. The function makes a `wgpu::Device` from the ids of an existing device. The wrapper frees nothing, and holds a reference to the handle that does.
-- [wgpu-native.patch](wgpu-native.patch) makes the port build with wgpu 30.0.2 from crates.io, and lets Rust code read the ids behind a handle.
+  `Device::time_passes` makes the passes of the painter write their times to a query set of the page.
+- [wgpu-hal.patch](wgpu-hal.patch) fixes timestamps on Metal. wgpu copies them without waiting for the passes that write them, so the last pass had no end time, or that of an earlier frame.
+- [wgpu-native.patch](wgpu-native.patch) makes the port build with wgpu 30.0.2 from crates.io, and lets Rust code read the ids behind a handle. It also gives timestamps in nanoseconds, as WebGPU says, and not in the GPU's own unit.
 
 The other way round, `wgpu-native` on version 29 for both, is not possible: vello_gpu needs wgpu 30.
 
