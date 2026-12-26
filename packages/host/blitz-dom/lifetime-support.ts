@@ -85,3 +85,33 @@ export function checkLargePage(): void {
   // It takes 0.1 s. When each step looked at every node it took minutes.
   if (time > 3000) throw new Error(`Work on a page with 20,000 elements took ${Math.round(time)} ms`);
 }
+
+/** A timer of the page can run after the page has ended. It must not read freed memory. */
+export function checkClosed(): void {
+  const document = new DomDocument("<!doctype html><p id=first>one</p>", {
+    pixelWidth: 400,
+    pixelHeight: 300,
+    scale: 1,
+  });
+  const first = document.getElementById("first")!;
+  document.close();
+  document.close();
+  const late: Record<string, () => unknown> = {
+    "a search": () => document.querySelector("p"),
+    "a change": () => (first.textContent = "two"),
+    "a new element": () => document.createElement("i"),
+    "a style": () => getComputedStyle(first).opacity,
+    "a box": () => first.getBoundingClientRect(),
+    "a frame": () => document.paint(0),
+  };
+  for (const [name, ask] of Object.entries(late)) {
+    let error: unknown;
+    try {
+      ask();
+    } catch (thrown) {
+      error = thrown;
+    }
+    if (!String(error).includes("The page has ended"))
+      throw new Error(`After the end of the page, ${name} gave ${error ?? "no error"}`);
+  }
+}
