@@ -20,6 +20,15 @@ if (adapter === null) throw new Error(`There is no ${platform.backend} adapter`)
 const device = await adapter?.requestDevice();
 const scale = Number(process.argv.find((option) => option.startsWith("--scale="))?.slice(8) ?? 1);
 const [width, height] = [size.width * scale, size.height * scale];
+/** The blur that the host gets for what is behind the page, which `blitz` does not show. */
+function backdropBlur(css: string): number {
+  const html = document(".t{width:90px;height:60px;" + css + "}", '<div class="t"></div>');
+  const dom = new DomDocument(html, { pixelWidth: width, pixelHeight: height, scale });
+  const last = dom.paint(0) - 1;
+  const { backdrop } = dom.layer(last, new Uint8Array(width * height * 4));
+  dom.close();
+  return backdrop?.blur ?? 0;
+}
 async function blitz(html: string): Promise<Uint8Array> {
   const dom = new DomDocument(html, { pixelWidth: width, pixelHeight: height, scale });
   dom.querySelector("[autofocus]")?.focus();
@@ -113,15 +122,22 @@ for (const [index, [name, css, body]] of cases.entries()) {
 if (checks) {
   // The fonts differ between the systems, and so does the smoothing of edges.
   const { darwin, linux, win32 } = limits as Record<string, Record<string, number>>;
-  const own = { darwin, linux, win32 }[platform.os as string];
+  // Chrome on Linux puts text up to a CSS pixel higher when a CSS pixel has more than one pixel.
+  const retina = platform.os === "linux" && scale > 1 ? limits["linux, retina"] : {};
+  const own = { ...{ darwin, linux, win32 }[platform.os as string], ...retina } as Record<string, number>;
   // The limits are those of one pixel for each CSS pixel. Chrome also puts some edges between two.
   const extra = (platform.os === "darwin" ? 0.5 : 1.5) + (scale === 1 ? 0 : 0.7);
-  const allowed = (name: string) => (own?.[name] ?? darwin?.[name] ?? 0) + extra;
+  const allowed = (name: string) => (own[name] ?? darwin?.[name] ?? 0) + extra;
   const worse = rows.filter(({ name, transformed }) => transformed > allowed(name));
   for (const { name, transformed, where } of worse)
     console.error(
       `${name}: ${transformed}% differs, and ${allowed(name).toFixed(1)}% may (${where?.()})`,
     );
+  const behind = backdropBlur("backdrop-filter:blur(8px)");
+  if (Math.abs(behind - 8 * scale) > 0.01) {
+    console.error(`backdrop-filter: blur(8px) is ${behind} pixels of the screen, not ${8 * scale}`);
+    process.exit(1);
+  }
   console.log(`${rows.length - worse.length} of ${rows.length} CSS cases look as in Chrome`);
   process.exit(worse.length ? 1 : 0);
 }
