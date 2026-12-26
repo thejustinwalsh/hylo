@@ -10,9 +10,11 @@ macro_rules! api {
         /// See the note above the `api` macro.
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $name(dom: *mut Dom $(, $arg: $ty)*) $(-> $ret)? {
-            #[allow(unused_variables)]
-            let $dom = unsafe { &mut *dom };
-            $body
+            $crate::net::guard(dom, move || $(-> $ret)? {
+                #[allow(unused_variables)]
+                let $dom = unsafe { &mut *dom };
+                $body
+            })
         }
     )*};
 }
