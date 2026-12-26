@@ -66,12 +66,15 @@ const failures: string[] = [];
 const queue = [...names];
 const work = async () => {
   for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    const start = performance.now();
     const child = Bun.spawn([process.execPath, import.meta.path, "--page", next], {
       stdout: "ignore",
       stderr: "pipe",
       timeout: 60_000,
     });
     const [errors, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
+    const took = (performance.now() - start) / 1000;
+    if (took > 10) console.log(`${next}: ${took.toFixed(1)} s`);
     const lines = errors.split("\n");
     const lost = lines.find((line) => line.includes("not painted"));
     if (!code && !lost) continue;
