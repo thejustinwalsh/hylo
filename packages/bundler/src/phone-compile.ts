@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { inlinePage } from "../../host/blitz-dom/inline-page.ts";
 import { displayOf, orientationOf, shortNameOf } from "../../host/runtime/hermes/phone/manifest.ts";
 import { safeAreaWarning } from "../../host/runtime/hermes/phone/safe-area.ts";
-import { findWasm } from "../../host/runtime/hermes/wasm-find.ts";
+import { findWasm, useStubs } from "../../host/runtime/hermes/wasm-find.ts";
 import { webScript } from "../../host/workers/web-script.ts";
 import type { PhoneScripts, PhoneScriptsOptions } from "./phone-app.ts";
 
@@ -18,6 +18,18 @@ const specifier = (path: string) => {
   const from = relative(stage, path);
   return JSON.stringify(from.startsWith(".") ? from : "./" + from);
 };
+
+// Before the page's scripts and files go anywhere, their modules are taken out. They are linked.
+const wasm: PhoneScripts["wasm"] = [];
+mkdirSync(stage, { recursive: true });
+const folder = resolve(dirname(page));
+const modules = findWasm([folder]);
+for (const [hash, { bytes, from }] of modules) {
+  const file = join(stage, hash + ".wasm");
+  writeFileSync(file, bytes);
+  wasm.push({ file, from: relative(folder, from) });
+}
+useStubs([folder], modules);
 
 // webScript puts a longer text there, and then the page's source map would be wrong.
 const sameLength = (code: string) => code.replace(/\btypeof process\b/g, "typeof void 0 ");
@@ -58,7 +70,6 @@ const threadModules = {
   "/platform.ts": join(threads, "platform.ts"),
   ...(options.live && { "/read-text.ts": host("runtime/hermes/phone/dev-read-text.ts") }),
 };
-mkdirSync(stage, { recursive: true });
 const display = displayOf(page);
 const limited = options.limited ? 'import "./network.ts";\n' : "";
 if (options.live) {
@@ -105,12 +116,6 @@ for (const name of workers) {
   );
 }
 
-const wasm: PhoneScripts["wasm"] = [];
-for (const [hash, { bytes, from }] of findWasm([resolve(dirname(page))])) {
-  const file = join(stage, hash + ".wasm");
-  writeFileSync(file, bytes);
-  wasm.push({ file, from: relative(dirname(page), from) });
-}
 const css = /background(?:-color)?\s*:\s*(#[\da-f]{6}|#[\da-f]{3})\b/i;
 const theme = (text: string) =>
   /<meta\b(?=[^>]*\bname\s*=\s*["']?theme-color)[^>]*\bcontent\s*=\s*["']?\s*(#[\da-f]{6}|#[\da-f]{3})\b/i.exec(

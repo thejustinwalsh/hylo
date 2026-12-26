@@ -3,6 +3,7 @@
 // module by the hash of its bytes, so a loader such as three.js's does not change. Other
 // modules do not run: iOS allows no new machine code, and Hermes has no WebAssembly.
 import { native } from "../native.ts";
+import { readStub } from "../wasm-stub.ts";
 import type { Response } from "./fetch.ts";
 
 type Bytes = ArrayBuffer | ArrayBufferView;
@@ -257,8 +258,13 @@ function make(wasm: Native) {
 
   const isModule = (bytes: Uint8Array) =>
     bytes.length >= 8 && [0, 97, 115, 109, 1, 0, 0, 0].every((byte, i) => bytes[i] === byte);
-  const findLinked = (bytes: Uint8Array): number =>
-    isModule(bytes) ? wasm.find(native.hash(native.address(bytes), bytes.length), bytes.length) : 0;
+  const findLinked = (bytes: Uint8Array): number => {
+    if (!isModule(bytes)) return 0;
+    // The build leaves only a stub of most modules in the page.
+    const stub = readStub(bytes);
+    if (stub) return wasm.find(stub.hash, stub.length);
+    return wasm.find(native.hash(native.address(bytes), bytes.length), bytes.length);
+  };
 
   class Module {
     /** Of a linked module. A module that only passes an import on has 0. */

@@ -75,6 +75,17 @@ export interface Edit {
   readonly end: number;
   readonly text: string;
 }
+/** The code after the edits, which are in its order. */
+export function applyEdits(code: string, edits: readonly Edit[]): string {
+  let changed = "";
+  let from = 0;
+  for (const { start, end, text } of edits) {
+    changed += code.slice(from, start) + text;
+    from = end;
+  }
+  return changed + code.slice(from);
+}
+
 /** The map of `code` after the edits, which are in its order. */
 export function editMap(map: object, code: string, edits: readonly Edit[]): object {
   const starts = (text: string) => {
@@ -83,13 +94,7 @@ export function editMap(map: object, code: string, edits: readonly Edit[]): obje
     return found;
   };
   const before = starts(code);
-  let changed = "";
-  let from = 0;
-  for (const { start, end, text } of edits) {
-    changed += code.slice(from, start) + text;
-    from = end;
-  }
-  const after = starts(changed + code.slice(from));
+  const after = starts(applyEdits(code, edits));
   // Segments come in the order of the code, as the edits do.
   let [next, moved, row] = [0, 0, 0];
   const mappings = rewrite((map as Json).mappings ?? "", ({ line, column, place }) => {

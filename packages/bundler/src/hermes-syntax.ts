@@ -1,7 +1,9 @@
-// What Hermes cannot parse in a page's scripts. The pinned Hermes takes the rest of the language,
+// What Hermes cannot parse in a page's scripts, and copies of memory that it does item by item. The pinned Hermes takes the rest of the language,
 // except for async generators and `using`. They become ordinary functions here, and nothing else
-// changes: async functions stay as they are, because the engine runs its own ones faster.
+// of the syntax changes: async functions stay as they are, because the engine runs its own ones faster.
 import { createRequire } from "node:module";
+import { copyEdits } from "./byte-copies.ts";
+import { applyEdits, editMap } from "./source-maps.ts";
 
 const unknown =
   /\basync\s*(?:function\b\s*)?\*|\busing\s+[\p{ID_Start}$_][\p{ID_Continue}$]*\s*(?:=|of\b)/u;
@@ -10,7 +12,16 @@ const unknown =
 export function lowerForHermes(
   code: string,
   map: object | null,
-): { code: string; map: object } | undefined {
+): { code: string; map: object | null } | undefined {
+  const edits = copyEdits(code);
+  const copied = edits.length
+    ? { code: applyEdits(code, edits), map: map && editMap(map, code, edits) }
+    : undefined;
+  const lowered = lowerSyntax(copied?.code ?? code, copied ? copied.map : map);
+  return lowered ?? copied;
+}
+
+function lowerSyntax(code: string, map: object | null): { code: string; map: object } | undefined {
   // The words can also be in a text or a comment. Then esbuild finds nothing to do.
   if (!unknown.test(code)) return;
   // Only here, so that a build for the desktop does not load it.

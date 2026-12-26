@@ -19,6 +19,7 @@ import { reportRejection, reportUncaught } from "./report.ts";
 import * as streams from "./streams.ts";
 import * as timers from "./timers.ts";
 import { URL, URLSearchParams } from "./url.ts";
+import { copy } from "../copy.ts";
 import { makeWasm } from "./wasm.ts";
 import { WebSocket } from "./web-socket.ts";
 
@@ -40,6 +41,7 @@ const base64 = (convert: (text: string) => string) =>
   };
 
 const apis: Record<string, unknown> = {
+  hyloCopy: copy,
   console,
   setTimeout: timers.setTimeout,
   setInterval: timers.setInterval,
