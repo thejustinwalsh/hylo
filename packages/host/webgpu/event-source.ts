@@ -127,6 +127,7 @@ export class EventSource extends EventTarget {
     while (!this.#isClosed()) {
       try {
         const response = await fetch(this.url, {
+          credentials: this.withCredentials ? "include" : "same-origin",
           headers: {
             accept: "text/event-stream",
             "cache-control": "no-cache",

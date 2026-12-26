@@ -117,6 +117,26 @@ it("connects again with the last id when the stream ends", async () => {
 });
 
 it.each([
+  [undefined, "same-origin"],
+  [{ withCredentials: true }, "include"],
+] as const)(
+  "passes the credential policy to fetch for options %j",
+  async (options, credentials) => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(
+        async () =>
+          new Response("data: ready\n\n", { headers: { "content-type": "text/event-stream" } }),
+      );
+    const url = "https://events.example.com/";
+    const source = new EventSource(url, options);
+    ends.push(() => source.close());
+    expect((await next(source, "message")).data).toBe("ready");
+    expect(fetch).toHaveBeenCalledWith(url, expect.objectContaining({ credentials }));
+  },
+);
+
+it.each([
   ["another status", (response: ServerResponse) => response.writeHead(503).end()],
   [
     "another type",
