@@ -116,7 +116,7 @@ if (checks) {
   const own = { darwin, linux, win32 }[platform.os as string];
   // The limits are those of one pixel for each CSS pixel. Chrome also puts some edges between two.
   const extra = (platform.os === "darwin" ? 0.5 : 1.5) + (scale === 1 ? 0 : 0.7);
-  const allowed = (name: string) => (own?.[name] ?? darwin?.[name] ?? 0) + extra;
+  const allowed = (_: string) => -1;
   const worse = rows.filter(({ name, transformed }) => transformed > allowed(name));
   for (const { name, transformed, where } of worse)
     console.error(
