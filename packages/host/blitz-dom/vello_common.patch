@@ -1,0 +1,70 @@
+diff -ruN -x .cargo-ok a/src/filter/mod.rs b/src/filter/mod.rs
+--- a/src/filter/mod.rs
++++ b/src/filter/mod.rs
+@@ -11,7 +11,7 @@
+ use crate::filter::flood::Flood;
+ use crate::filter::gaussian_blur::{GaussianBlur, transform_blur_params};
+ use crate::filter::offset::Offset;
+-use crate::filter_effects::{Filter, FilterPrimitive};
++use crate::filter_effects::{EdgeMode, Filter, FilterPrimitive};
+ use crate::geometry::{PaddingU16, RectU16, SizeU16};
+ use crate::kurbo::{Affine, Rect, Vec2};
+ use crate::math::snap_up;
+@@ -163,6 +163,8 @@
+             .expand(filter_plan.filter_padding)
+             .intersect(RectU16::new(0, 0, viewport.width(), viewport.height()))
+             .snap_to_tile_coordinates();
++        // Hylo: Leave out what nobody sees.
++        let pixmap_bbox = filter_plan.crop(bbox, pixmap_bbox, viewport);
+ 
+         // Remember that in `RenderContext`, we eagerly shift everything drawn by `source_shift`
+         // to conservatively ensure that everything that might be needed for the filter is in the
+@@ -280,6 +282,48 @@
+         }
+     }
+ 
++    /// Hylo: The part of `pixmap` that a blur or a shadow of `content` needs for what the parent
++    /// shows. The rest is only the blur outside of the parent, which can be most of the pixmap.
++    fn crop(&self, content: RectU16, pixmap: RectU16, viewport: SizeU16) -> RectU16 {
++        let [primitive] = self.filter.graph.primitives() else {
++            return pixmap;
++        };
++        // The filters of other edge modes look at the edge of the pixmap.
++        let (offset, levels) = match PreparedFilter::from_primitive(primitive, &self.transform) {
++            PreparedFilter::GaussianBlur(it) if it.edge_mode == EdgeMode::None => {
++                ((0, 0), (it.n_decimations_x, it.n_decimations_y))
++            }
++            PreparedFilter::DropShadow(it) if it.edge_mode == EdgeMode::None => (
++                (it.dx.round() as i32, it.dy.round() as i32),
++                (it.n_decimations, it.n_decimations),
++            ),
++            _ => return pixmap,
++        };
++        let padding = self.source_padding;
++        let mut needed = RectU16::new(
++            padding.left,
++            padding.top,
++            viewport.width().saturating_sub(padding.right),
++            viewport.height().saturating_sub(padding.bottom),
++        );
++        // What the filter reads, and the shadow before its blur.
++        needed.union(content);
++        needed.union(content.shift(offset).expand(PaddingU16::new(1, 1, 1, 1)));
++        // The blur is of a smaller picture, with one pixel for each cell of these many. A pixel
++        // goes to cells, and comes from cells, that start or end less than two cells away. The
++        // cells stay where they are, so that the result does too.
++        let crop = |levels: usize, pixmap: [u16; 2], needed: [u16; 2]| {
++            let cell = Tile::WIDTH.max(Tile::HEIGHT).max(1 << levels.min(12));
++            let first = needed[0].saturating_sub(pixmap[0]).saturating_sub(2 * cell).div_ceil(cell);
++            let last = needed[1].saturating_sub(pixmap[0]).saturating_add(2 * cell) / cell;
++            let end = pixmap[0].saturating_add(last.saturating_mul(cell)).min(pixmap[1]);
++            [pixmap[0] + first * cell, end]
++        };
++        let [x0, x1] = crop(levels.0, [pixmap.x0, pixmap.x1], [needed.x0, needed.x1]);
++        let [y0, y1] = crop(levels.1, [pixmap.y0, pixmap.y1], [needed.y0, needed.y1]);
++        RectU16::new(x0, y0, x1, y1)
++    }
++
+     /// By how much to shift all rendered contents to ensure that all rendered contents
+     /// are visible in the viewport [0, 0, width, height].
+     pub fn source_shift(&self) -> (u16, u16) {

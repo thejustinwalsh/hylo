@@ -20,6 +20,7 @@
 #   stylo.patch        a CSS animation starts after one that already runs in the same
 #                      list, and a removed one leaves the look at once
 #                      container queries and their units, and more media features
+#   vello_common.patch the texture of a blur leaves out what is outside of the page
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 sha256() {
@@ -51,3 +52,4 @@ patch_crate parley_engine 0.14.0 69dd62a75f25b47df7b5eebb57206a701b92b253b995001
 patch_crate fontique 0.14.0 ed8fc5fa81f4bf159a67873d2536575bc7b6e4cc21453aa232573372b19aac6b
 patch_crate glifo 0.6.0 8f12d45bbb0eaf85805a439703c636124b4e70d7a5b5ca97affac0171189c603
 patch_crate stylo 0.26.0 202a9a53d71ee689f532dc79e7ebc969a0f33c22718943166c4b552597ba5c78
+patch_crate vello_common 0.5.0 174bb29766b3db7ed643b6355331752d1efc22c196f809120a963dd9d4ec0764
