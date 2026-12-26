@@ -1,0 +1,425 @@
+diff --git a/include/hermes/VM/JSObject.h b/include/hermes/VM/JSObject.h
+index 6a0939e..2f9c9d5 100644
+--- a/include/hermes/VM/JSObject.h
++++ b/include/hermes/VM/JSObject.h
+@@ -913,6 +913,41 @@ class JSObject : public GCCell {
+       SymbolID name,
+       NamedPropertyDescriptor &desc);
+ 
++  /// Like getNamedDescriptorUnsafe(), but it can answer from the LookupCache.
++  /// The writable and configurable flags of an inherited property can be out of
++  /// date, because freezing a dictionary changes them without a new class. So
++  /// use it only to read the value.
++  static JSObject *getNamedDescriptorForRead(
++      Handle<JSObject> selfHandle,
++      Runtime &runtime,
++      SymbolID name,
++      NamedPropertyDescriptor &desc);
++
++ private:
++  /// Search the prototypes of \p selfHandle, but not the object itself.
++  static JSObject *getInheritedNamedDescriptor(
++      Handle<JSObject> selfHandle,
++      Runtime &runtime,
++      SymbolID name,
++      NamedPropertyDescriptor &desc);
++
++  /// getInheritedNamedDescriptor() with the LookupCache in front of it.
++  static JSObject *getInheritedNamedDescriptorCached(
++      Handle<JSObject> selfHandle,
++      Runtime &runtime,
++      SymbolID name,
++      NamedPropertyDescriptor &desc);
++
++  /// \tparam ForRead whether to use the LookupCache for inherited properties.
++  template <bool ForRead>
++  static JSObject *getNamedDescriptorImpl(
++      Handle<JSObject> selfHandle,
++      Runtime &runtime,
++      SymbolID name,
++      NamedPropertyDescriptor &desc);
++
++ public:
++
+   /// ES5.1 8.12.2.
+   /// Extract a descriptor \p desc of a named property \p name in this object
+   /// or along the prototype chain.
+diff --git a/include/hermes/VM/LookupCache.h b/include/hermes/VM/LookupCache.h
+new file mode 100644
+index 0000000..5989158
+--- /dev/null
++++ b/include/hermes/VM/LookupCache.h
+@@ -0,0 +1,110 @@
++/*
++ * Copyright (c) Meta Platforms, Inc. and affiliates.
++ *
++ * This source code is licensed under the MIT license found in the
++ * LICENSE file in the root directory of this source tree.
++ */
++
++#ifndef HERMES_VM_LOOKUPCACHE_H
++#define HERMES_VM_LOOKUPCACHE_H
++
++#include "hermes/VM/CompressedPointer.h"
++#include "hermes/VM/SymbolID.h"
++
++#include "hermes/VM/PropertyDescriptor.h"
++
++#include <cstring>
++#include <memory>
++
++namespace hermes {
++namespace vm {
++
++/// A runtime-wide cache for reads by name that end in a prototype or find
++/// nothing, and that the caches in the code miss: a property two or more
++/// prototypes away, a getter, a property that no object of the chain has, and
++/// a place in the code that sees many classes. The key is the hidden class of
++/// the object and the name. An entry has the classes of all objects that the
++/// search visited, and it is used only if they are the same now.
++///
++/// This is sound because a class says which names an object has, in which slots
++/// and with which flags. A class in dictionary mode can gain names, so an entry
++/// never says that such a class lacks one. It can be the last class, the one
++/// that has the property, as in the caches in the code. The parent of an object
++/// is not in its class, so a hit reads the parents from the objects.
++///
++/// The classes are not roots, and a hit returns none of them. The GC calls
++/// clear() before it frees or moves a class or frees a symbol, so that an entry
++/// never matches another one at the same address.
++class LookupCache {
++ public:
++  static constexpr unsigned kLogSize = 10;
++  /// How many objects of a chain an entry can have.
++  static constexpr unsigned kMaxChain = 7;
++
++  struct Entry {
++    CompressedPointer::RawType classes[kMaxChain];
++    uint32_t name;
++    /// How many classes there are. 0: the entry is empty.
++    uint8_t count;
++    /// The last class is the one that has the property. Otherwise nothing has
++    /// it, and the chain ends there.
++    bool found;
++    NamedPropertyDescriptor desc;
++  };
++
++  LookupCache() : table_(new Entry[1u << kLogSize]) {
++    clear();
++  }
++
++  /// Empty the table. Does not change whether it rests.
++  void clear() {
++    std::memset((void *)table_.get(), 0, sizeof(Entry) << kLogSize);
++  }
++
++  /// \return the only entry that can have this class and name.
++  Entry &entryFor(CompressedPointer::RawType clazz, SymbolID name) {
++    uint32_t hash = (uint32_t)(clazz >> 3) * 0x9E3779B1u +
++        name.unsafeGetRaw() * 0x85EBCA6Bu;
++    return table_[hash >> (32 - kLogSize)];
++  }
++
++  /// Call it once for each read. A program that sees new classes all the time
++  /// would only fill the table. So the table rests for a while when hits do not
++  /// pay for the writes, and then tries a few again.
++  /// \return whether to use the table for this read.
++  bool isOn() {
++    if (LLVM_LIKELY(!rest_))
++      return true;
++    if (--rest_ == 0)
++      credit_ = kProbe;
++    return false;
++  }
++
++  /// Count a read that the table answered.
++  void countHit() {
++    if (credit_ < kMaxCredit)
++      ++credit_;
++  }
++
++  /// Count an entry that was written.
++  void countWrite() {
++    if (--credit_ == 0)
++      rest_ = kRest;
++  }
++
++ private:
++  static constexpr uint32_t kMaxCredit = 4096;
++  static constexpr uint32_t kProbe = 512;
++  static constexpr uint32_t kRest = 1u << 17;
++
++  std::unique_ptr<Entry[]> table_;
++  /// How many more writes than hits there can be before the table rests.
++  uint32_t credit_{kMaxCredit};
++  /// For how many reads the table still rests. 0: it is on.
++  uint32_t rest_{0};
++};
++
++} // namespace vm
++} // namespace hermes
++
++#endif // HERMES_VM_LOOKUPCACHE_H
+diff --git a/include/hermes/VM/Runtime.h b/include/hermes/VM/Runtime.h
+index f973121..27298f3 100644
+--- a/include/hermes/VM/Runtime.h
++++ b/include/hermes/VM/Runtime.h
+@@ -22,6 +22,7 @@
+ #include "hermes/VM/CallResult.h"
+ #include "hermes/VM/Casting.h"
+ #include "hermes/VM/ComputedPropertyCache.h"
++#include "hermes/VM/LookupCache.h"
+ #include "hermes/VM/Debugger/Debugger.h"
+ #include "hermes/VM/GC.h"
+ #include "hermes/VM/GCBase-inline.h"
+@@ -709,6 +710,11 @@ class Runtime : public RuntimeBase, public HandleRootOwner {
+     return computedPropertyCache_;
+   }
+ 
++  /// \return the cache for reads by name that the caches in the code miss.
++  LookupCache &getLookupCache() {
++    return lookupCache_;
++  }
++
+   /// \return the low 24 bits of the parent cache epoch: the part an
+   /// AddPropertyCacheEntry stores. Never 0.
+   uint32_t getParentCacheEpoch() const {
+@@ -1463,6 +1469,9 @@ class Runtime : public RuntimeBase, public HandleRootOwner {
+   /// The cache for computed puts with a uniqued string key.
+   ComputedPropertyCache computedPropertyCache_;
+ 
++  /// The cache for reads by name that the caches in the code miss.
++  LookupCache lookupCache_;
++
+   /// See RegExpFlagsFastPathCache.
+   RegExpFlagsFastPathCache regExpFlagsFastPathCache_;
+ 
+diff --git a/lib/VM/JSObject.cpp b/lib/VM/JSObject.cpp
+index 5c2a9af..543a261 100644
+--- a/lib/VM/JSObject.cpp
++++ b/lib/VM/JSObject.cpp
+@@ -1168,45 +1168,12 @@ CallResult<bool> JSObject::getOwnComputedDescriptor(
+   return false;
+ }
+ 
+-JSObject *JSObject::getNamedDescriptorUnsafe(
++LLVM_ATTRIBUTE_NOINLINE
++JSObject *JSObject::getInheritedNamedDescriptor(
+     Handle<JSObject> selfHandle,
+     Runtime &runtime,
+     SymbolID name,
+     NamedPropertyDescriptor &desc) {
+-  if (findProperty(selfHandle, runtime, name, desc))
+-    return *selfHandle;
+-
+-  // Check here for host object flag.  This means that "normal" own
+-  // properties above win over host-defined properties, but there's no
+-  // cost imposed on own property lookups.  This should do what we
+-  // need in practice, and we can define host vs js property
+-  // disambiguation however we want.  This is here in order to avoid
+-  // impacting perf for the common case where an own property exists
+-  // in normal storage.
+-  if (LLVM_UNLIKELY(selfHandle->isHostObject(runtime))) {
+-    desc.flags.hostObject = true;
+-    desc.flags.writable = true;
+-    desc.slot = name.unsafeGetRaw();
+-    return *selfHandle;
+-  }
+-
+-  if (LLVM_UNLIKELY(selfHandle->isLazy(runtime))) {
+-    assert(
+-        !selfHandle->isProxyObject(runtime) &&
+-        "Proxy objects should never be lazy");
+-    // Initialize the object and perform the lookup again.
+-    JSObject::initializeLazyObject(runtime, selfHandle);
+-
+-    if (findProperty(selfHandle, runtime, name, desc))
+-      return *selfHandle;
+-  }
+-
+-  if (LLVM_UNLIKELY(selfHandle->isProxyObject(runtime))) {
+-    desc.flags.proxyObject = true;
+-    desc.slot = name.unsafeGetRaw();
+-    return *selfHandle;
+-  }
+-
+   if (selfHandle->getParentGCPtr(runtime)) {
+     struct : public Locals {
+       PinnedValue<JSObject> head;
+@@ -1250,6 +1217,154 @@ JSObject *JSObject::getNamedDescriptorUnsafe(
+   return nullptr;
+ }
+ 
++/// Look in the LookupCache for a property that \p self itself does not have.
++/// Does not allocate.
++/// \return true if the cache knows. Then \p holder is the object that has it,
++///   described by \p desc, or null if none has it.
++static inline bool lookUpCached(
++    JSObject *self,
++    Runtime &runtime,
++    SymbolID name,
++    JSObject *&holder,
++    NamedPropertyDescriptor &desc) {
++  LookupCache &cache = runtime.getLookupCache();
++  auto raw = self->getClassGCPtr().getRaw();
++  const LookupCache::Entry &entry = cache.entryFor(raw, name);
++  if (entry.classes[0] != raw || entry.name != name.unsafeGetRaw())
++    return false;
++  JSObject *obj = self;
++  for (unsigned i = 1; i < entry.count; ++i) {
++    obj = obj->getParent(runtime);
++    if (!obj || obj->getClassGCPtr().getRaw() != entry.classes[i])
++      return false;
++  }
++  if (entry.found) {
++    holder = obj;
++    desc = entry.desc;
++  } else {
++    // The chain must still end here.
++    if (obj->getParent(runtime))
++      return false;
++    holder = nullptr;
++  }
++  cache.countHit();
++  return true;
++}
++
++/// Put what the search in the prototypes of \p self found into the LookupCache,
++/// unless the classes of the objects cannot tell.
++/// Does not allocate.
++static void recordLookup(
++    JSObject *self,
++    Runtime &runtime,
++    SymbolID name,
++    JSObject *holder,
++    const NamedPropertyDescriptor &desc) {
++  CompressedPointer::RawType classes[LookupCache::kMaxChain];
++  unsigned count = 0;
++  JSObject *obj = self;
++  do {
++    HiddenClass *clazz = obj->getClass(runtime);
++    if (count == LookupCache::kMaxChain || clazz->isLazyObject() ||
++        clazz->isHostObject() || clazz->isProxyObject())
++      return;
++    // A dictionary can gain the name later. The one that has it cannot lose or
++    // change it without a new class, unless it is in no-cache mode.
++    if (obj == holder ? clazz->isDictionaryNoCache() : clazz->isDictionary())
++      return;
++    classes[count++] = obj->getClassGCPtr().getRaw();
++    if (obj == holder)
++      break;
++    obj = obj->getParent(runtime);
++  } while (obj);
++  assert(obj == holder && "the holder must be in the chain");
++
++  LookupCache &cache = runtime.getLookupCache();
++  LookupCache::Entry &entry = cache.entryFor(classes[0], name);
++  std::copy(classes, classes + count, entry.classes);
++  entry.name = name.unsafeGetRaw();
++  entry.count = count;
++  entry.found = holder;
++  entry.desc = desc;
++  cache.countWrite();
++}
++
++LLVM_ATTRIBUTE_NOINLINE
++JSObject *JSObject::getInheritedNamedDescriptorCached(
++    Handle<JSObject> selfHandle,
++    Runtime &runtime,
++    SymbolID name,
++    NamedPropertyDescriptor &desc) {
++  JSObject *holder;
++  if (lookUpCached(*selfHandle, runtime, name, holder, desc))
++    return holder;
++  holder = getInheritedNamedDescriptor(selfHandle, runtime, name, desc);
++  recordLookup(*selfHandle, runtime, name, holder, desc);
++  return holder;
++}
++
++template <bool ForRead>
++inline JSObject *JSObject::getNamedDescriptorImpl(
++    Handle<JSObject> selfHandle,
++    Runtime &runtime,
++    SymbolID name,
++    NamedPropertyDescriptor &desc) {
++  if (findProperty(selfHandle, runtime, name, desc))
++    return *selfHandle;
++
++  // Check here for host object flag.  This means that "normal" own
++  // properties above win over host-defined properties, but there's no
++  // cost imposed on own property lookups.  This should do what we
++  // need in practice, and we can define host vs js property
++  // disambiguation however we want.  This is here in order to avoid
++  // impacting perf for the common case where an own property exists
++  // in normal storage.
++  if (LLVM_UNLIKELY(selfHandle->isHostObject(runtime))) {
++    desc.flags.hostObject = true;
++    desc.flags.writable = true;
++    desc.slot = name.unsafeGetRaw();
++    return *selfHandle;
++  }
++
++  if (LLVM_UNLIKELY(selfHandle->isLazy(runtime))) {
++    assert(
++        !selfHandle->isProxyObject(runtime) &&
++        "Proxy objects should never be lazy");
++    // Initialize the object and perform the lookup again.
++    JSObject::initializeLazyObject(runtime, selfHandle);
++
++    if (findProperty(selfHandle, runtime, name, desc))
++      return *selfHandle;
++  }
++
++  if (LLVM_UNLIKELY(selfHandle->isProxyObject(runtime))) {
++    desc.flags.proxyObject = true;
++    desc.slot = name.unsafeGetRaw();
++    return *selfHandle;
++  }
++
++  if (ForRead && LLVM_LIKELY(runtime.getLookupCache().isOn()))
++    return getInheritedNamedDescriptorCached(selfHandle, runtime, name, desc);
++  return getInheritedNamedDescriptor(selfHandle, runtime, name, desc);
++}
++
++JSObject *JSObject::getNamedDescriptorUnsafe(
++    Handle<JSObject> selfHandle,
++    Runtime &runtime,
++    SymbolID name,
++    NamedPropertyDescriptor &desc) {
++  return getNamedDescriptorImpl<false>(selfHandle, runtime, name, desc);
++}
++
++LLVM_ATTRIBUTE_NOINLINE
++JSObject *JSObject::getNamedDescriptorForRead(
++    Handle<JSObject> selfHandle,
++    Runtime &runtime,
++    SymbolID name,
++    NamedPropertyDescriptor &desc) {
++  return getNamedDescriptorImpl<true>(selfHandle, runtime, name, desc);
++}
++
+ ExecutionStatus JSObject::getComputedPrimitiveDescriptor(
+     Handle<JSObject> selfHandle,
+     Runtime &runtime,
+@@ -1333,7 +1448,8 @@ CallResult<PseudoHandle<>> JSObject::getNamedWithReceiver_RJS(
+   NamedPropertyDescriptor desc;
+   // Locate the descriptor. propObj contains the object which may be anywhere
+   // along the prototype chain.
+-  JSObject *propObj = getNamedDescriptorUnsafe(selfHandle, runtime, name, desc);
++  JSObject *propObj =
++      getNamedDescriptorForRead(selfHandle, runtime, name, desc);
+   if (!propObj) {
+     if (LLVM_UNLIKELY(opFlags.getMustExist())) {
+       return raiseErrorForSymbolName(
+diff --git a/lib/VM/Runtime.cpp b/lib/VM/Runtime.cpp
+index d60d6bc..2062317 100644
+--- a/lib/VM/Runtime.cpp
++++ b/lib/VM/Runtime.cpp
+@@ -800,6 +800,7 @@ void Runtime::markWeakRoots(WeakRootAcceptor &acceptor, bool markLongLived) {
+       acceptor.acceptWeak(entry.clazz);
+     }
+     computedPropertyCache_.markWeakRoots(acceptor);
++    lookupCache_.clear();
+   }
+   // The RegExp flags fast path cache refers to cells which may not be
+   // long-lived, so it is updated on every collection.
