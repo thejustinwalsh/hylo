@@ -5,7 +5,7 @@
 > Branch: feat/web-address
 > PR: https://github.com/thejustinwalsh/hylo/pull/27
 
-### 61c77ca7f6e419563932dfd4aacd5a8d9c83b725
+### b9c231609b041475dc18e84057b450aeceb35d9c
 feat: let a page have the game's address on the web
 The page then sees that address in location, and a request goes to the
 app's own file if the app has it, else to the game's server. WebSocket and

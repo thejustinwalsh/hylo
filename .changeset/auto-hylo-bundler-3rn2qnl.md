@@ -5,14 +5,19 @@
 > Branch: feat/web-address
 > PR: https://github.com/thejustinwalsh/hylo/pull/27
 
-### d658f5ad2a80ca0e89db0f6e8781fe1db13784e2
+### e235bda8c6cf6b2f25d910f3d31ac7f97e5e97ab
+fix: resolve web sockets from the worker location
+Files: packages/bundler/native/e2e/game/src/online.js, packages/bundler/native/e2e/run.mjs, packages/bundler/test/platforms.test.ts, packages/bundler/test/web-address.test.ts, packages/host/workers/scope.ts, packages/host/workers/send-origin.ts
+Stats: 6 files changed, 24 insertions(+), 12 deletions(-)
+
+### f6922bb75734752b1da4df148ff269221b9f70b0
 feat: warn about a WebSocket at the page's own address
 Without a web address, location is a file: address in the app and such a
 connection fails. The build now says where, and names the option.
 Files: packages/bundler/AGENTS.md, packages/bundler/src/address-gaps.ts, packages/bundler/src/build.ts, packages/bundler/test/web-address.test.ts
 Stats: 4 files changed, 127 insertions(+), 1 deletion(-)
 
-### a3a5d1d8f051fbdfaaaefeabd5803811d52a7c95
+### 9cd9d74f68476b05befa79d24e482db2c0d242c3
 feat: set a game's web address in native builds
 --web-address, or webAddress in the plugins, names the address that the
 game has on the web. A game that connects to its own server through
