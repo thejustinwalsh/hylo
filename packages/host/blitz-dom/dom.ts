@@ -1171,10 +1171,11 @@ export class DomElement extends DomNode {
   // Transforms do not count here.
   #offset(side: "left" | "top"): number {
     const parent = this.offsetParent;
+    const { pointer } = this.ownerDocument;
+    if (!parent && !native.dom_visible(pointer, this.handle, 0)) return 0;
     const axis = side === "left" ? "x" : "y";
     // An inline element in several lines is where the first of them is.
     const line = new Float64Array(4);
-    const { pointer } = this.ownerDocument;
     const isInLine = this.#isInline && Number(native.dom_line_rects(pointer, this.handle, line, 1)) > 0;
     const at = isInLine ? line[side === "left" ? 0 : 1]! : this.place().box[axis];
     if (!parent || parent.localName === "body") {

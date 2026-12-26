@@ -112,6 +112,20 @@ export const cases = Object.entries({
     await until(() => child.offsetWidth === 42);
     result.push(snapshot());
     return [result, hidden, overridden]`,
+  "an inline descendant loses its offsets while an ancestor is replaced": `main.innerHTML = '<div id="offset-owner" style="position:relative;margin:9px 0 0 17px"><p style="margin:0;font:16px/18px Arial">before <span id="offset-child" style="padding:4px 7px;border:1px solid">inline</span> after</p></div>';
+    const owner = $("offset-owner"), child = $("offset-child");
+    const offsets = () => [child.offsetLeft, child.offsetTop, child.offsetParent?.id ?? null];
+    const result = [offsets()];
+    child.style.visibility = "hidden";
+    result.push(offsets());
+    child.style.visibility = "";
+    const svg = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="50" height="30"/>');
+    owner.style.content = 'url("data:image/svg+xml,' + svg + '")';
+    await until(() => owner.getBoundingClientRect().height === 30);
+    result.push(offsets());
+    owner.style.content = "";
+    result.push(offsets());
+    return result`,
   "a range retains its text but loses its boxes while an ancestor is replaced": `main.innerHTML = '<div id="owner"><p id="child" style="margin:0">A laid out line of text</p></div>';
     const owner = $("owner"), text = $("child").firstChild;
     const range = document.createRange();
