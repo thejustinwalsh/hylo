@@ -3467,3 +3467,428 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/layout.rs b/src/l
          return None;
      }
      let mut most = max_advance;
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/document.rs b/src/document.rs
+--- a/src/document.rs
++++ b/src/document.rs
+@@ -1932,7 +1932,10 @@
+                         self.queue_ua_event(node_id, DomEventData::Load, timestamp);
+                     }
+                 }
+-                ImageType::Background(idx) | ImageType::Mask(idx) | ImageType::Border(idx) => {
++                ImageType::Background(idx)
++                | ImageType::Mask(idx)
++                | ImageType::Border(idx)
++                | ImageType::Content(idx) => {
+                     let Some(node) = self.get_node_mut(node_id) else {
+                         continue;
+                     };
+@@ -1941,6 +1944,7 @@
+                             ImageType::Background(_) => &mut el.background_images,
+                             ImageType::Mask(_) => &mut el.mask_images,
+                             ImageType::Border(_) => &mut el.border_images,
++                            ImageType::Content(_) => &mut el.content_images,
+                             ImageType::Image => unreachable!(),
+                         };
+                         images.get_mut(idx)
+@@ -1951,6 +1955,10 @@
+                     {
+                         layer_image.status = Status::Ok;
+                         layer_image.image = image.clone();
++                        if matches!(image_type, ImageType::Content(_)) {
++                            node.clear_layout_cache();
++                            node.insert_damage(ALL_DAMAGE);
++                        }
+                     }
+                 }
+             }
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/construct.rs b/src/layout/construct.rs
+--- a/src/layout/construct.rs
++++ b/src/layout/construct.rs
+@@ -34,7 +34,7 @@
+ 
+ use super::{
+     counters::IMAGE_MARK,
+-    damage::ALL_DAMAGE, list::collect_list_item_children, replaced::is_inline_box_element,
++    damage::ALL_DAMAGE, list::collect_list_item_children, 
+     table::build_table_context,
+ };
+ 
+@@ -460,6 +460,14 @@
+ 
+     flush_pseudo_elements(doc, container_node_id);
+ 
++    if shows_content_image(&doc.nodes[container_node_id]) {
++        doc.clear_subtree_hoisted_children(container_node_id);
++        doc.iter_subtree_mut(container_node_id, |id, doc| {
++            doc.nodes[id].remove_damage(CONSTRUCT_BOX | CONSTRUCT_DESCENDENT | CONSTRUCT_FC);
++        });
++        return;
++    }
++
+     if let Some(el) = doc.nodes[container_node_id].data.downcast_element() {
+         // Handle text inputs
+         let tag_name = el.name.local.as_ref();
+@@ -701,6 +709,11 @@
+     }
+ }
+ 
++/// Whether an image in `content` stands in place of the node, its children and pseudo-elements.
++fn shows_content_image(node: &Node) -> bool {
++    node.element_data().is_some_and(|el| el.content_image().is_some())
++}
++
+ fn flush_pseudo_elements(doc: &mut BaseDocument, node_id: NodeId) {
+     let (before_style, after_style, before_node_id, after_node_id) = {
+         let node = &doc.nodes[node_id];
+@@ -709,7 +722,10 @@
+         let after_node_id = node.after();
+ 
+         // Note: yes these are kinda backwards
+-        let style_data = node.try_stylo_element_data().and_then(|s| s.get());
++        let style_data = node
++            .try_stylo_element_data()
++            .and_then(|s| s.get())
++            .filter(|_| !shows_content_image(node));
+         let before_style = style_data
+             .as_ref()
+             .and_then(|d| d.styles.pseudos.as_array()[1].clone());
+@@ -1186,7 +1202,7 @@
+                     (DisplayOutside::Inline, DisplayInside::Flow) => {
+                         let tag_name = &element_data.name.local;
+ 
+-                        if is_inline_box_element(tag_name) {
++                        if element_data.is_inline_box() {
+                             layout_children.push(node_id);
+                         } else if *tag_name == local_name!("br") {
+                             node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/damage.rs b/src/layout/damage.rs
+--- a/src/layout/damage.rs
++++ b/src/layout/damage.rs
+@@ -552,6 +552,27 @@
+         }
+     }
+ 
++    /// Flush the images that stand in place of elements, and lay out again those whose
++    /// image changed. Their boxes depend on it, so this comes before their construction.
++    pub(crate) fn flush_content_images(&mut self) {
++        let is_shown = |doc: &Self, node_id: NodeId| {
++            let element = doc.nodes.get(node_id)?.element_data()?;
++            element.content_image().map(|image| image.url.clone())
++        };
++        for node_id in self.pending_style_image_nodes.clone() {
++            if !self.nodes.contains_key(node_id) {
++                continue;
++            }
++            let before = is_shown(self, node_id);
++            self.flush_image_layers_from_style(node_id, ImageLayerKind::Content);
++            if before != is_shown(self, node_id) {
++                let node = &mut self.nodes[node_id];
++                node.clear_layout_cache();
++                node.insert_damage(ALL_DAMAGE);
++            }
++        }
++    }
++
+     /// Flush a CSS image layer list (`background-image` or `mask-image`) from style
+     /// to dedicated storage on the node, fetching any images which are not yet loaded.
+     fn flush_image_layers_from_style(&mut self, node_id: NodeId, kind: ImageLayerKind) {
+@@ -585,6 +606,10 @@
+                     .map_or(&[][..], |(image, _)| std::slice::from_ref(image)),
+                 &mut elem.border_images,
+             ),
++            ImageLayerKind::Content => (
++                crate::util::content_image(elem, &style),
++                &mut elem.content_images,
++            ),
+         };
+ 
+         let len = style_images.len();
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/build.rs b/src/layout/inline/build.rs
+--- a/src/layout/inline/build.rs
++++ b/src/layout/inline/build.rs
+@@ -13,7 +13,6 @@
+ use crate::{
+     NodeData,
+     layout::list::BULLET_FONT_FAMILY,
+-    layout::replaced::is_inline_box_element,
+     node::{
+         InlineLayoutBox, InlineLayoutBoxKind, ListItemLayout, ListItemLayoutPosition, Marker,
+         TextBrush, TextLayout,
+@@ -186,7 +185,7 @@
+                         builder.pop_span();
+                     }
+                     (DisplayOutside::Inline, DisplayInside::Flow)
+-                        if !is_inline_box_element(tag_name) =>
++                        if !element_data.is_inline_box() =>
+                     {
+                         if *tag_name == local_name!("br") {
+                             // TODO: update span id for br spans
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/mod.rs b/src/layout/mod.rs
+--- a/src/layout/mod.rs
++++ b/src/layout/mod.rs
+@@ -43,7 +43,7 @@
+ 
+ use self::multicol::{LayoutMulticolContainer, MulticolContainerStyle, compute_multicol_layout};
+ use self::replaced::{
+-    IntrinsicSizes, ReplacedContext, compute_replaced_layout, is_replaced_element,
++    IntrinsicSizes, ReplacedContext, compute_replaced_layout,
+ };
+ use self::table::TableTreeWrapper;
+ 
+@@ -448,7 +448,7 @@
+                     }
+                 }
+ 
+-                if is_replaced_element(&element_data.name.local) {
++                if element_data.is_replaced() {
+                     // Width/height attributes are presentational hints mapped to the CSS
+                     // width/height properties by
+                     // `synthesize_presentational_hints_for_legacy_attributes`, so they
+@@ -465,8 +465,11 @@
+                     };
+ 
+                     // Get the element's intrinsic dimensions and default object size
+-                    let (intrinsic_sizes, default_object_size) = match &element_data.special_data {
+-                        SpecialElementData::Image(image_data) => match &**image_data {
++                    let (intrinsic_sizes, default_object_size) = match (
++                        element_data.image_data(),
++                        &element_data.special_data,
++                    ) {
++                        (Some(image_data), _) => match image_data {
+                             ImageData::Raster(image) => {
+                                 let (width, height) = (image.width as f32, image.height as f32);
+                                 (
+@@ -504,13 +507,16 @@
+                             }
+                             ImageData::None => (IntrinsicSizes::default(), taffy::Size::ZERO),
+                         },
+-                        SpecialElementData::Canvas(_)
+-                        | SpecialElementData::SubDocument(_)
+-                        | SpecialElementData::None => {
++                        (
++                            None,
++                            SpecialElementData::Canvas(_)
++                            | SpecialElementData::SubDocument(_)
++                            | SpecialElementData::None,
++                        ) => {
+                             tag_intrinsic_sizes(&element_data.name.local, attr_size)
+                         }
+                         #[cfg(feature = "custom-widget")]
+-                        SpecialElementData::CustomWidget(widget_data) => {
++                        (None, SpecialElementData::CustomWidget(widget_data)) => {
+                             let (fallback, default_object_size) =
+                                 tag_intrinsic_sizes(&element_data.name.local, attr_size);
+                             // A canvas's content attributes determine its intrinsic size,
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/element.rs b/src/node/element.rs
+--- a/src/node/element.rs
++++ b/src/node/element.rs
+@@ -30,6 +30,7 @@
+ #[cfg(feature = "svg")]
+ use super::svg::SvgImageData;
+ use super::{Attribute, Attributes};
++use crate::layout::replaced::{is_inline_box_element, is_replaced_element};
+ use crate::layout::table::TableContext;
+ use crate::mutator::is_data_url;
+ use crate::node::{TextBrush, TextInputData, TextLayout};
+@@ -88,6 +89,9 @@
+     /// The `border-image-source`, a list of one
+     pub border_images: ThinVec<Option<ImageResourceData>>,
+ 
++    /// The image of `content` that stands in place of the element, a list of one
++    pub content_images: ThinVec<Option<ImageResourceData>>,
++
+     /// The parts that the painter cut out of the `border-image-source`
+     pub border_image_parts: OnceLock<Box<ImageParts>>,
+ 
+@@ -311,6 +315,7 @@
+             .field("background_images", &self.background_images)
+             .field("mask_images", &self.mask_images)
+             .field("border_images", &self.border_images)
++            .field("content_images", &self.content_images)
+             .field("inline_layout_data", &self.inline_layout_data)
+             .field("list_item_data", &self.list_item_data)
+             .field("template_contents", &self.template_contents)
+@@ -338,6 +343,7 @@
+             background_images: self.background_images.clone(),
+             mask_images: self.mask_images.clone(),
+             border_images: self.border_images.clone(),
++            content_images: self.content_images.clone(),
+             border_image_parts: OnceLock::new(),
+             inline_layout_data: self.inline_layout_data.clone(),
+             list_item_data: self.list_item_data.clone(),
+@@ -460,6 +466,7 @@
+             background_images: ThinVec::new(),
+             mask_images: ThinVec::new(),
+             border_images: ThinVec::new(),
++            content_images: ThinVec::new(),
+             border_image_parts: OnceLock::new(),
+ 
+             stylo_element_data: Default::default(),
+@@ -610,7 +617,33 @@
+         }
+     }
+ 
++    /// Whether an image in `content` can stand in place of this element.
++    pub(crate) fn can_be_an_image(&self) -> bool {
++        self.name.ns == ns!(html)
++            && (self.is_html_img() || !is_inline_box_element(&self.name.local))
++            && !matches!(&*self.name.local, "select" | "audio" | "object")
++    }
++
++    /// The image of `content` that stands in place of this element. As in Chrome, one that
++    /// cannot be loaded leaves an empty box.
++    pub fn content_image(&self) -> Option<&ImageResourceData> {
++        self.content_images.first()?.as_ref()
++    }
++
++    /// Whether this element is laid out as a leaf box with the size of its content.
++    pub(crate) fn is_replaced(&self) -> bool {
++        self.content_image().is_some() || is_replaced_element(&self.name.local)
++    }
++
++    /// Whether this element has a layout box of its own among text.
++    pub(crate) fn is_inline_box(&self) -> bool {
++        self.content_image().is_some() || is_inline_box_element(&self.name.local)
++    }
++
+     pub fn image_data(&self) -> Option<&ImageData> {
++        if let Some(content) = self.content_image() {
++            return Some(&content.image);
++        }
+         match &self.special_data {
+             SpecialElementData::Image(data) => Some(&**data),
+             _ => None,
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/node.rs b/src/node/node.rs
+--- a/src/node/node.rs
++++ b/src/node/node.rs
+@@ -598,7 +598,11 @@
+         match display.outside() {
+             DisplayOutside::None => false,
+             DisplayOutside::Block => true,
+-            _ => display.inside() == DisplayInside::Flow && self.any_child_is_or_contains_block(),
++            _ => {
++                display.inside() == DisplayInside::Flow
++                    && self.element_data().is_none_or(|el| el.content_image().is_none())
++                    && self.any_child_is_or_contains_block()
++            }
+         }
+     }
+ 
+@@ -1287,7 +1291,7 @@
+ 
+         let mut flags = stylo_taffy::StyleFlags::empty();
+         if let Some(el) = self.data.downcast_element() {
+-            if crate::layout::replaced::is_replaced_element(&el.name.local) {
++            if el.is_replaced() {
+                 flags |= stylo_taffy::StyleFlags::IS_REPLACED;
+             }
+             if el.name.local == local_name!("button") {
+@@ -1914,9 +1918,7 @@
+         let Some(element) = self.element_data() else {
+             return false;
+         };
+-        if self.flags.is_inline_root()
+-            || crate::layout::replaced::is_inline_box_element(&element.name.local)
+-        {
++        if self.flags.is_inline_root() || element.is_inline_box() {
+             return false;
+         }
+         self.primary_styles().is_some_and(|styles| {
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/resolve.rs b/src/resolve.rs
+--- a/src/resolve.rs
++++ b/src/resolve.rs
+@@ -116,6 +116,7 @@
+         }
+ 
+         self.resolve_counters();
++        self.flush_content_images();
+ 
+         // Propagate damage flags (from mutation and restyles) up and down the tree
+         self.propagate_damage_flags(root_node_id);
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/resolved_style.rs b/src/resolved_style.rs
+--- a/src/resolved_style.rs
++++ b/src/resolved_style.rs
+@@ -35,7 +35,6 @@
+ use url::Url;
+ 
+ use crate::BaseDocument;
+-use crate::layout::replaced::is_replaced_element;
+ use crate::local_name;
+ 
+ /// Sets the declarations of `source` as CSSOM does: a property that `block` has keeps its place,
+@@ -396,7 +395,7 @@
+             && !node.flags.is_inline_root()
+             && node.element_data().is_none_or(|data| {
+                 let tag = &data.name.local;
+-                !(is_replaced_element(tag)
++                !(data.is_replaced()
+                     || *tag == local_name!("input")
+                     || *tag == local_name!("textarea")
+                     || *tag == local_name!("button"))
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/traversal.rs b/src/stylo/traversal.rs
+--- a/src/stylo/traversal.rs
++++ b/src/stylo/traversal.rs
+@@ -409,5 +409,6 @@
+                     .map_or(&[][..], |(image, _)| std::slice::from_ref(image)),
+                 &el.border_images,
+             )
++            || out_of_sync(crate::util::content_image(el, style), &el.content_images)
+     })
+ }
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/util.rs b/src/util.rs
+--- a/src/util.rs
++++ b/src/util.rs
+@@ -43,13 +43,14 @@
+ use std::sync::{Arc, Mutex};
+ 
+ /// Which kind of CSS image layer list (`background-image`, `mask-image` or the one image
+-/// of `border-image-source`) to
++/// of `border-image-source` or `content`) to
+ /// flush from style to dedicated storage on the node.
+ #[derive(Clone, Copy, Debug)]
+ pub enum ImageLayerKind {
+     Background,
+     Mask,
+     Border,
++    Content,
+ }
+ 
+ impl ImageLayerKind {
+@@ -58,6 +59,7 @@
+             Self::Background => ImageType::Background(idx),
+             Self::Mask => ImageType::Mask(idx),
+             Self::Border => ImageType::Border(idx),
++            Self::Content => ImageType::Content(idx),
+         }
+     }
+ }
+@@ -68,6 +70,29 @@
+     Background(usize),
+     Mask(usize),
+     Border(usize),
++    Content(usize),
++}
++
++/// The one image that an element shows in place of itself: the address in `content`.
++/// As in Chrome, elements with a box of their own kind leave it out.
++pub fn content_image<'a>(
++    element: &crate::node::ElementData,
++    style: &'a style::properties::ComputedValues,
++) -> &'a [style::values::computed::Image] {
++    use style::values::computed::Image;
++    use style::values::generics::counters::{Content, ContentItem};
++    use style::values::specified::box_::DisplayInside;
++    let Content::Items(content) = &style.get_counters().content else {
++        return &[];
++    };
++    let [ContentItem::Image(image @ Image::Url(_))] = &content.items[..content.alt_start] else {
++        return &[];
++    };
++    let has_no_box = matches!(style.get_box().display.inside(), DisplayInside::Contents);
++    if style.is_pseudo_style() || has_no_box || !element.can_be_an_image() {
++        return &[];
++    }
++    std::slice::from_ref(image)
+ }
+ 
+ /// The image selected by Stylo and its source pixels per CSS pixel.

@@ -6,7 +6,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import postcss from "postcss";
 import ts from "typescript";
-import { cssGaps, type Gap, type Place, replaced, reporter } from "./css-gaps.ts";
+import { cssGaps, type Gap, type Place, reporter } from "./css-gaps.ts";
 import { soundGaps } from "./sounds.ts";
 import { missingApis, missingMethods } from "./missing-apis.ts";
 export { cssGaps, type Gap } from "./css-gaps.ts";
