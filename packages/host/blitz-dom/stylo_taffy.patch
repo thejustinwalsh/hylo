@@ -21,3 +21,52 @@ diff -ruN a/src/wrapper.rs b/src/wrapper.rs
      }
  
      #[inline]
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/wrapper.rs b/src/wrapper.rs
+--- a/src/wrapper.rs
++++ b/src/wrapper.rs
+@@ -60,6 +60,8 @@
+     /// `parent_size.width`, i.e. the containing block's block size.
+     #[cfg(feature = "writing-mode")]
+     pub percent_basis: Option<f32>,
++    /// The borders of a table or a cell where those of neighbors are one line
++    pub collapsed_border: Option<taffy::Rect<f32>>,
+ }
+ 
+ impl<T: Deref<Target = ComputedValues>> TaffyStyloStyle<T> {
+@@ -88,6 +90,7 @@
+             align_axis_is_inline: false,
+             #[cfg(feature = "writing-mode")]
+             percent_basis: None,
++            collapsed_border: None,
+         }
+     }
+ 
+@@ -104,6 +107,7 @@
+             align_axis_is_inline: false,
+             #[cfg(feature = "writing-mode")]
+             percent_basis: None,
++            collapsed_border: None,
+         }
+     }
+ 
+@@ -298,6 +302,10 @@
+     #[inline]
+     fn padding(&self) -> taffy::Rect<taffy::LengthPercentage> {
+         let padding_styles = self.style.get_padding();
++        if self.collapsed_border.is_some() && convert::is_table(self.effective_display()) {
++            // Such a table has no padding.
++            return taffy::Rect::ZERO.map(taffy::LengthPercentage::length);
++        }
+         if let Some(basis) = self.percent_basis() {
+             let resolve = |value: &stylo::LengthPercentage| {
+                 taffy::LengthPercentage::length(
+@@ -322,6 +330,9 @@
+ 
+     #[inline]
+     fn border(&self) -> taffy::Rect<taffy::LengthPercentage> {
++        if let Some(border) = self.collapsed_border {
++            return self.rect(border.map(taffy::LengthPercentage::length));
++        }
+         let border_styles = self.style.get_border();
+         self.rect(taffy::Rect {
+             left: convert::border(
