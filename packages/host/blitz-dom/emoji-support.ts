@@ -24,7 +24,8 @@ const cases: Record<string, { html: string; css?: string; later?: string; joined
   "above 128 px": { html: emoji("😀"), css: "main{font-size:150px;left:20px;top:10px}" },
   // Windows shows the flags of countries as letters, and the pirates' flag has no color.
   flag: { html: `<b>Hg</b>${emoji("🏳️‍🌈")}<b>gH</b>`, joined: true },
-  family: { html: `<b>Hg</b>${emoji("👨‍👩‍👧‍👦")}<b>gH</b>`, joined: true },
+  // Not a family: that of Noto Color Emoji is gray.
+  "a woman and a rocket": { html: `<b>Hg</b>${emoji("👩‍🚀")}<b>gH</b>`, joined: true },
   "opacity on the parent": { html: line, css: "main{opacity:.5}" },
   // Whether the filter takes the color away is not checked here.
   "in a filter": { html: line, css: "main{filter:blur(1px)}" },
