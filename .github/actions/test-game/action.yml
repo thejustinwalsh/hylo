@@ -30,6 +30,8 @@ runs:
       folder: ${{ runner.temp }}/game-npm
       name: game
       play: play.ts
+      # run.mjs has the server at this address.
+      arguments: --web-address http://127.0.0.1:47150/
       runner: npx
       install: false
       node-version: ""
@@ -70,6 +72,8 @@ runs:
       folder: ${{ runner.temp }}/game-bun
       name: game
       play: play.ts
+      # run.mjs has the server at this address.
+      arguments: --web-address http://127.0.0.1:47150/
       runner: bunx
       install: false
       node-version: ""

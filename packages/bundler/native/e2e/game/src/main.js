@@ -1,6 +1,7 @@
 // A small three.js WebGPU game for the end-to-end test: a spinning cube in
 // front of a plain backdrop. Space changes the backdrop's color and adds a point.
 import * as THREE from "three/webgpu";
+import { online } from "./online.js";
 
 const colors = [0x33aa66, 0xaa3366];
 const renderer = new THREE.WebGPURenderer({ antialias: false });
@@ -26,7 +27,7 @@ scene.add(backdrop, cube, light, new THREE.AmbientLight(0xffffff, 0.5));
 
 // The test reads one pixel of the backdrop from a small copy of the frame.
 const probe = new THREE.RenderTarget(32, 32);
-const game = { score: 0, frames: 0, pixel: null, color: colors[0] };
+const game = { score: 0, frames: 0, pixel: null, color: colors[0], online: checkOnline };
 globalThis.__game = game;
 
 addEventListener("keydown", (event) => {
@@ -61,3 +62,23 @@ renderer.setAnimationLoop(async (time) => {
     reading = false;
   }
 });
+
+/** For the play script, which runs it only in the app. */
+async function checkOnline() {
+  const worker = new Worker(new URL("./online-worker.js", import.meta.url), { type: "module" });
+  const answered = new Promise((done) => {
+    worker.onmessage = ({ data }) => done(data);
+    worker.onerror = ({ message }) => done(message);
+  });
+  const image = new Image();
+  const loaded = new Promise((done) => {
+    image.onload = () => done(image.naturalWidth);
+    image.onerror = () => done(0);
+  });
+  image.src = "/api/image.png";
+  document.body.append(image);
+  const result = { page: await online(), worker: await answered, image: await loaded };
+  worker.terminate();
+  image.remove();
+  return result;
+}
