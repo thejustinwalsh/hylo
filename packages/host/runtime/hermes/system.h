@@ -9,6 +9,8 @@
 std::string hyloLocale();
 /** A short form of a number, such as 1.2M, or "" where Hermes' own Intl has it. */
 std::string hyloCompactNumber(double value, const std::string &locale, int least, int most, int digits);
+/** The plural category of a number, such as "few", or "" where the system has no rules for it. */
+std::string hyloPlural(double value, const std::string &locale);
 /** The app's own folder that it can write to, or "" where HOME names it. */
 std::string hyloDataFolder();
 /** The same for files that the system may delete. */

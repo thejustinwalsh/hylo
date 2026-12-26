@@ -121,7 +121,24 @@ const calls: Record<string, () => unknown> = {
   "classes": () => Object.getOwnPropertyNames(Intl).sort().join(" "),
   "Intl.NumberFormat() without new": () => (Intl.NumberFormat as unknown as (locale: string) => Intl.NumberFormat)("de-DE").format(n),
   "an instance": () => [new Intl.NumberFormat() instanceof Intl.NumberFormat, new Intl.Collator().constructor === Intl.Collator, String(new Intl.DateTimeFormat())],
-  "plural": () => [0, 1, 2].map((count) => new Intl.PluralRules("en-US").select(count)),
+  // One line for each language, so that a line names the one that differs.
+  ...Object.fromEntries(
+    ["en", "de", "fr", "es", "it", "pt", "pt-PT", "ru", "uk", "pl", "cs", "sl", "lt", "lv", "ro",
+      "ar", "he", "ja", "zh", "ko", "tr", "sv", "da", "ga", "cy", "hi"].map((locale) => [
+      `plural ${locale}`,
+      () => [0, 1, 2, 3, 5, 6, 11, 12, 21, 22, 100, 101, 1e6, -1, 0.5, 1.5].map((count) => new Intl.PluralRules(locale).select(count)).join(" "),
+    ]),
+  ),
+  "plural, plain": () => [0, 1, 2].map((count) => new Intl.PluralRules().select(count)),
+  "plural, rounded": () => [1.0004, 0.9996, 1.2].map((count) => new Intl.PluralRules("en").select(count)),
+  "plural, no fraction": () => [0.6, 1.4, 1.6].map((count) => new Intl.PluralRules("en", { maximumFractionDigits: 0 }).select(count)),
+  "plural, special numbers": () => [NaN, Infinity].map((count) => new Intl.PluralRules("en").select(count)),
+  "plural, places": () => [1, 2, 3, 4, 11, 12, 13, 21, 22, 103, 111].map((count) => new Intl.PluralRules("en", { type: "ordinal" }).select(count)),
+  "plural, places in Italian": () => [1, 8, 11, 12].map((count) => new Intl.PluralRules("it", { type: "ordinal" }).select(count)),
+  "plural, 1.0": () => new Intl.PluralRules("en", { minimumFractionDigits: 1 }).select(1),
+  "plural, a language not there": () => new Intl.PluralRules(["xx-XX", "ru"]).select(3),
+  "plural, categories": () => ["en", "ru", "ar", "ja"].map((locale) => new Intl.PluralRules(locale).resolvedOptions().pluralCategories.join()),
+  "plural, a bad type": () => new Intl.PluralRules("en", { type: "other" as "ordinal" }),
   "relative time": () => new Intl.RelativeTimeFormat("en-US").format(-1, "day"),
   "a list": () => new Intl.ListFormat("en-US").format(["a", "b", "c"]),
   "a language's name": () => new Intl.DisplayNames("en-US", { type: "language" }).of("de"),
@@ -167,6 +184,10 @@ const format = new Intl.NumberFormat("en-US");
 time("format", (index) => format.format(index * 1000), 1000);
 time("toLocaleString", (index) => (index * 1000).toLocaleString(), 1000);
 time("toLocaleDateString", (index) => new Date(index * 1e9).toLocaleDateString(), 200);
+time("new PluralRules", () => new Intl.PluralRules("sv-SE"), 20);
+time("a frame's new PluralRules and select", (index) => new Intl.PluralRules("ru").select(index), 200);
+const plural = new Intl.PluralRules("ru");
+time("select", (index) => plural.select(index), 1000);
 const words = Array.from({ length: 1000 }, (_, index) => `item ${(index * 7919) % 1000}`);
 time("sort 1000 names", () => words.slice().sort((a, b) => a.localeCompare(b)), 5);
 console.log("INTL end");

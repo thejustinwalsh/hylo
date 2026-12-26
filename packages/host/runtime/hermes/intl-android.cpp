@@ -3,6 +3,7 @@
 // JNI. The work is in Hermes' own Java classes, which HyloIntl.java calls.
 #include "hermes/Platform/Intl/PlatformIntl.h"
 #include "java.h"
+#include "system.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -10,7 +11,7 @@ using namespace hermes;
 
 namespace {
 jclass type, strings;
-jmethodID make, supported, resolved, format, parts, compare, canonical, change;
+jmethodID make, supported, resolved, format, parts, compare, canonical, change, plural;
 }  // namespace
 
 /** Only while the library loads does a native thread find the app's own classes by name. */
@@ -28,8 +29,19 @@ void hyloIntlLoad(JNIEnv *env) {
   compare = method("compare", "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)D");
   canonical = method("canonical", "([Ljava/lang/String;)[Ljava/lang/String;");
   change = method("change", "(Z[Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+  plural = method("plural", "(DLjava/lang/String;)Ljava/lang/String;");
   strings = static_cast<jclass>(env->NewGlobalRef(env->FindClass("java/lang/String")));
   type = static_cast<jclass>(env->NewGlobalRef(found));
+}
+
+std::string hyloPlural(double value, const std::string &locale) {
+  Frame call;
+  if (!call.env || !type) return "";
+  jobject result = call.env->CallStaticObjectMethod(
+      type, plural, value, call.env->NewStringUTF(locale.c_str()));
+  if (!call.env->ExceptionCheck()) return call.text(result);
+  call.env->ExceptionClear();
+  return "";
 }
 
 namespace hermes {

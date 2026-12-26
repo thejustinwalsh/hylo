@@ -4,6 +4,7 @@
 #include <cstring>
 
 extern "C" char *hylo_compact_number(double value, const char *locale, int least, int most, int digits);
+extern "C" char *hylo_plural(double value, const char *locale);
 
 namespace {
 std::string utf8(CFStringRef text) {
@@ -31,6 +32,13 @@ std::string hyloLocale() {
 
 std::string hyloCompactNumber(double value, const std::string &locale, int least, int most, int digits) {
   char *text = hylo_compact_number(value, locale.c_str(), least, most, digits);
+  std::string result = text ? text : "";
+  free(text);
+  return result;
+}
+
+std::string hyloPlural(double value, const std::string &locale) {
+  char *text = hylo_plural(value, locale.c_str());
   std::string result = text ? text : "";
   free(text);
   return result;

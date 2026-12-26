@@ -5,20 +5,21 @@ const places = (code: string) =>
   phoneScriptGaps("a.ts", code).map(({ feature, line }) => `${line} ${feature.split(" ")[0]}`);
 
 it("names the classes of Intl that a phone lacks", () => {
-  expect(places(`new Intl.PluralRules("en");\nnew window.Intl.ListFormat();`)).toEqual([
-    "1 Intl.PluralRules",
+  expect(places(`new Intl.DisplayNames("en");\nnew window.Intl.ListFormat();`)).toEqual([
+    "1 Intl.DisplayNames",
     "2 Intl.ListFormat",
   ]);
-  expect(places(`if (Intl.PluralRules) new Intl.PluralRules("en");`)).toEqual([]);
+  expect(places(`if (Intl.DisplayNames) new Intl.DisplayNames("en");`)).toEqual([]);
   expect(places(`Intl.Segmenter ? new Intl.Segmenter() : plain();`)).toEqual([]);
-  expect(places(`try { new Intl.PluralRules() } catch { plain() }`)).toEqual([]);
-  expect(places(`let format: Intl.PluralRules; const names = { PluralRules: 1 };`)).toEqual([]);
+  expect(places(`try { new Intl.DisplayNames() } catch { plain() }`)).toEqual([]);
+  expect(places(`let format: Intl.DisplayNames; const names = { DisplayNames: 1 };`)).toEqual([]);
 });
 
 it("leaves formats and locales, which work", () => {
   expect(
     places(`new Intl.NumberFormat("de"); n.toLocaleString("de-DE", { style: "percent" });
-d.toLocaleDateString([], { month: "long" }); a.localeCompare(b, "sv"); a.toLocaleUpperCase("tr");`),
+d.toLocaleDateString([], { month: "long" }); a.localeCompare(b, "sv"); a.toLocaleUpperCase("tr");
+new Intl.PluralRules("ru").select(3);`),
   ).toEqual([]);
 });
 
