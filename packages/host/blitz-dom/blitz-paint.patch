@@ -1824,3 +1824,536 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/background.rs b/src/rend
          scene.push_layer(
              Fill::NonZero,
              Mix::Normal,
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
+--- a/src/render.rs
++++ b/src/render.rs
+@@ -49,6 +49,7 @@
+ use style::computed_values::isolation::T as Isolation;
+ use style::computed_values::position::T as Position;
+ use style::values::generics::color::GenericColor;
++use style::values::computed::Image as ComputedImage;
+ use taffy::Layout;
+ 
+ /// An opacity just below 1.0, used to force the renderer to allocate an isolated
+@@ -171,7 +172,15 @@
+                 .map_or(&GenericColor::TRANSPARENT_BLACK, |s| {
+                     s.get_background_color()
+                 });
+-            if *color == GenericColor::TRANSPARENT_BLACK {
++            let has_image = styles.as_ref().is_some_and(|style| {
++                style
++                    .get_background()
++                    .background_image
++                    .0
++                    .iter()
++                    .any(|image| !matches!(image, ComputedImage::None))
++            });
++            if *color == GenericColor::TRANSPARENT_BLACK && !has_image {
+                 root.children.iter().find_map(|id| {
+                     dom.get_node(*id)
+                         .filter(|node| node.data.is_element_with_tag_name(&local_name!("body")))
+@@ -226,33 +235,6 @@
+         let bg_width = (self.width as f32).max(root_element.final_layout().size.width);
+         let bg_height = (self.height as f32).max(root_element.final_layout().size.height);
+ 
+-        let background_color = self
+-            .canvas_background_node_id
+-            .and_then(|id| self.dom.get_node(id))
+-            .and_then(|node| node.primary_styles())
+-            .map(|style| {
+-                let current_color = style.clone_color();
+-                style
+-                    .get_background_color()
+-                    .resolve_to_absolute(&current_color)
+-            });
+-
+-        if let Some(bg_color) = background_color {
+-            let bg_color = bg_color.as_srgb_color();
+-            let rect = Rect::from_origin_size(
+-                (self.initial_x, self.initial_y),
+-                (bg_width as f64, bg_height as f64),
+-            );
+-            scene.fill(
+-                Fill::NonZero,
+-                Affine::IDENTITY,
+-                bg_color,
+-                None,
+-                &rect,
+-                AntiAliasing::Enabled,
+-            );
+-        }
+-
+         // The root clip rectangle is the viewport (in screen coordinates, with the
+         // initial offset already subtracted). Elements outside of this are culled, and
+         // scrollports narrow this rectangle further for their descendants.
+@@ -271,6 +253,29 @@
+                     y: -(viewport_scroll.y * self.scale),
+                 })
+         };
++
++        if let Some(node) = self.canvas_background_node_id.and_then(|id| self.dom.get_node(id))
++            && let Some(style) = node.primary_styles()
++        {
++            let rect = Rect::from_origin_size(
++                (self.initial_x, self.initial_y),
++                (bg_width as f64, bg_height as f64),
++            );
++            if background::background_blends(style.get_background()) {
++                // Paint the propagated background together, behind the root's
++                // content. Its images are positioned from the root element.
++                let canvas = self.element_cx(node, *root_element.final_layout(), root_transform, None);
++                let area = root_transform.inverse().transform_rect_bbox(rect);
++                canvas.draw_blended_canvas_background(scene, area);
++            } else {
++                let current_color = style.clone_color();
++                let color = style
++                    .get_background_color()
++                    .resolve_to_absolute(&current_color)
++                    .as_srgb_color();
++                scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect, AntiAliasing::Enabled);
++            }
++        }
+ 
+         self.render_element(scene, root_id, root_transform, viewport_clip_rect);
+ 
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/background.rs b/src/render/background.rs
+--- a/src/render/background.rs
++++ b/src/render/background.rs
+@@ -129,63 +129,108 @@
+     }
+ }
+ 
++pub(super) fn background_blends(background: &Background) -> bool {
++    (0..background.background_image.0.len()).any(|idx| {
++        convert_blend_mode(*get_cyclic(&background.background_blend_mode.0, idx))
++            != BlendMode::default()
++    })
++}
++
+ impl ElementCx<'_, '_> {
+     pub(super) fn draw_background(&self, scene: &mut impl PaintScene) {
++        let canvas_node = self.context.canvas_background_node_id == Some(self.node.id);
++        if canvas_node && background_blends(self.style.get_background()) {
++            return; // The blended background has already been drawn on the canvas.
++        }
++        self.draw_background_layers(scene, !canvas_node, None);
++    }
++
++    pub(super) fn draw_blended_canvas_background(&self, scene: &mut impl PaintScene, area: Rect) {
++        self.draw_background_layers(scene, true, Some(area));
++    }
++
++    fn draw_background_layers(
++        &self,
++        scene: &mut impl PaintScene,
++        draw_color: bool,
++        canvas: Option<Rect>,
++    ) {
+         let bg_styles = &self.style.get_background();
+         let image_data = &self.element.background_images;
+         let layer_count = bg_styles.background_image.0.len();
++        let clips = &bg_styles.background_clip.0;
+ 
+         // The background color is clipped by the clip of the last layer in the list
+-        let last_clip = *get_cyclic(&bg_styles.background_clip.0, layer_count - 1);
++        let last_clip = *get_cyclic(clips, layer_count - 1);
+         let background_clip: BoxModelBox = last_clip.into();
+-        let background_clip_path = self.box_path(background_clip);
++        let clip_path = |clip| canvas.map_or_else(|| self.box_path(clip), Into::into);
++        let background_clip_path = clip_path(background_clip);
+ 
+         // The layers blend with each other and the color, and not with what is behind the element.
+         let blends = &bg_styles.background_blend_mode.0;
+-        let blended = (0..layer_count)
+-            .any(|idx| convert_blend_mode(*get_cyclic(blends, idx)) != BlendMode::default());
++        let blended = background_blends(bg_styles);
++        let is_text_clip = |idx| *get_cyclic(clips, idx) == StyloBackgroundClip::Text;
++        let mixed_clips = canvas.is_none()
++            && blended
++            && (0..layer_count).any(is_text_clip)
++            && (0..layer_count).any(|idx| !is_text_clip(idx));
+         if blended {
+-            self.begin_isolated_group(scene);
++            self.begin_isolated_group(
++                scene,
++                BlendMode::default(),
++                &clip_path(BoxModelBox::BorderBox),
++            );
+         }
+ 
+         // Draw background color (if any)
+-        let mut text_run = last_clip == StyloBackgroundClip::Text;
++        let mut text_run = canvas.is_none() && last_clip == StyloBackgroundClip::Text;
+         if text_run {
+             self.begin_text_clip_group(scene);
+         }
+-        // The canvas already paints this element's background color.
+-        if self.context.canvas_background_node_id != Some(self.node.id) {
++        if draw_color {
+             self.draw_solid_bg(scene, &background_clip_path);
++        }
++        if text_run && mixed_clips {
++            self.end_text_clip_group(scene);
++            text_run = false;
+         }
+ 
+         for idx in (0..layer_count).rev() {
+             let layer = ImageLayerStyles::from_background(bg_styles, image_data, idx);
+-            if layer.text_clip != text_run {
++            if layer_paints_nothing(&layer) {
++                continue;
++            }
++            let text_clip = canvas.is_none() && layer.text_clip;
++            let blend = convert_blend_mode(*get_cyclic(blends, idx));
++            let separate = mixed_clips && text_clip;
++            if separate {
++                // Mask just this source layer to the glyphs, then blend the
++                // masked source with the backgrounds already in the group.
++                self.begin_isolated_group(scene, blend, &self.frame.border_box_shape());
++            } else if text_clip != text_run {
+                 if text_run {
+                     self.end_text_clip_group(scene);
+                 } else {
+                     self.begin_text_clip_group(scene);
+                 }
+-                text_run = layer.text_clip;
+-            }
+-            if layer_paints_nothing(&layer) {
+-                continue;
+-            }
+-            let background_clip_path = self.box_path(layer.clip);
++                text_run = text_clip;
++            }
++            let background_clip_path = clip_path(layer.clip);
+ 
+             self.context.layer_manager.maybe_with_layer(
+                 scene,
+                 true,
+-                convert_blend_mode(*get_cyclic(blends, idx)),
++                if separate { BlendMode::default() } else { blend },
+                 1.0,
+                 self.transform,
+                 &background_clip_path,
+                 None,
+                 None,
+-                |scene| {
+-                    self.draw_image_layer(scene, &layer);
+-                },
++                |scene| self.draw_image_layer_in(scene, &layer, canvas),
+             );
++            if separate {
++                self.end_text_clip_group(scene);
++            }
+         }
+         if text_run {
+             self.end_text_clip_group(scene);
+@@ -198,16 +243,21 @@
+     /// Starts an isolated group for `background-clip: text` layers; layers drawn
+     /// until [`end_text_clip_group`](Self::end_text_clip_group) are clipped to text.
+     fn begin_text_clip_group(&self, scene: &mut impl PaintScene) {
+-        self.begin_isolated_group(scene);
+-    }
+-
+-    fn begin_isolated_group(&self, scene: &mut impl PaintScene) {
++        self.begin_isolated_group(scene, BlendMode::default(), &self.frame.border_box_shape());
++    }
++
++    fn begin_isolated_group(
++        &self,
++        scene: &mut impl PaintScene,
++        blend: BlendMode,
++        clip: &impl Shape,
++    ) {
+         scene.push_layer(
+             Fill::NonZero,
+-            Mix::Normal,
++            blend,
+             ALMOST_OPAQUE,
+             self.transform,
+-            &self.frame.border_box_shape(),
++            clip,
+             None,
+             None,
+         );
+@@ -251,13 +301,24 @@
+ 
+     /// Draw a single layer of a CSS image layer list (`background-image` or `mask-image`)
+     pub(super) fn draw_image_layer(&self, scene: &mut impl PaintScene, layer: &ImageLayerStyles) {
++        self.draw_image_layer_in(scene, layer, None);
++    }
++
++    fn draw_image_layer_in(
++        &self,
++        scene: &mut impl PaintScene,
++        layer: &ImageLayerStyles,
++        canvas: Option<Rect>,
++    ) {
+         match layer.stylo_image {
+             GenericImage::None => {
+                 // Do nothing
+             }
+-            GenericImage::Gradient(gradient) => self.draw_gradient_layer(scene, gradient, layer),
++            GenericImage::Gradient(gradient) => {
++                self.draw_gradient_layer(scene, gradient, layer, canvas);
++            }
+             GenericImage::Url(_) => {
+-                self.draw_raster_image_layer(scene, layer);
++                self.draw_raster_image_layer(scene, layer, canvas);
+                 #[cfg(feature = "svg")]
+                 self.draw_svg_image_layer(scene, layer);
+             }
+@@ -537,7 +598,12 @@
+         self.context.draw_svg_image(scene, &svg.tree, transform);
+     }
+ 
+-    fn draw_raster_image_layer(&self, scene: &mut impl PaintScene, layer: &ImageLayerStyles) {
++    fn draw_raster_image_layer(
++        &self,
++        scene: &mut impl PaintScene,
++        layer: &ImageLayerStyles,
++        canvas: Option<Rect>,
++    ) {
+         let Some(bg_image) = layer.image_data else {
+             return;
+         };
+@@ -571,11 +637,16 @@
+         let y_ratio = bg_size.height / image_height;
+ 
+         let BackgroundRepeat(repeat_x, repeat_y) = layer.repeat;
++        let painting_area = if self.layer_is_fixed(layer) {
++            origin_rect
++        } else {
++            canvas.unwrap_or(origin_rect)
++        };
+ 
+         let x = raster_axis_tiling(
+             *repeat_x,
+-            origin_rect.x0,
+-            origin_rect.width(),
++            (origin_rect.x0, origin_rect.width()),
++            (painting_area.x0, painting_area.width()),
+             bg_pos.x,
+             bg_size.width,
+             image_width,
+@@ -583,8 +654,8 @@
+         );
+         let y = raster_axis_tiling(
+             *repeat_y,
+-            origin_rect.y0,
+-            origin_rect.height(),
++            (origin_rect.y0, origin_rect.height()),
++            (painting_area.y0, painting_area.height()),
+             bg_pos.y,
+             bg_size.height,
+             image_height,
+@@ -623,6 +694,7 @@
+         scene: &mut impl PaintScene,
+         gradient: &StyloGradient,
+         layer: &ImageLayerStyles,
++        canvas: Option<Rect>,
+     ) {
+         // For a fixed layer the positioning area (the viewport) already covers
+         // everything visible, so it also serves as the clip rect (no extension
+@@ -634,7 +706,7 @@
+             (
+                 self.box_rect(layer.origin),
+                 self.transform,
+-                self.box_rect(layer.clip),
++                canvas.unwrap_or_else(|| self.box_rect(layer.clip)),
+             )
+         };
+ 
+@@ -923,8 +995,8 @@
+ /// pre-scaled by `ratio`), while translations are in device pixels.
+ fn raster_axis_tiling(
+     repeat: BackgroundRepeatKeyword,
+-    origin_start: f64,
+-    origin_len: f64,
++    (origin_start, origin_len): (f64, f64),
++    (paint_start, paint_len): (f64, f64),
+     bg_pos: f64,
+     tile_len: f64,
+     image_len: f64,
+@@ -934,10 +1006,10 @@
+ 
+     match repeat {
+         Repeat | Round => {
+-            let extend_len = extend(bg_pos, tile_len);
++            let extend_len = extend(origin_start - paint_start + bg_pos, tile_len);
+             AxisTiling {
+-                translate: origin_start - extend_len,
+-                rect_len: (origin_len + extend_len) / ratio,
++                translate: paint_start - extend_len,
++                rect_len: (paint_len + extend_len) / ratio,
+                 count: 1,
+                 stride: 0.0,
+             }
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/border_image.rs b/src/render/border_image.rs
+--- a/src/render/border_image.rs
++++ b/src/render/border_image.rs
+@@ -100,9 +100,14 @@
+     let mut tiles = Vec::new();
+     for index in 0.. {
+         let at = start + index as f64 * stride;
+-        // Whole pixels, so that no seam shows between two tiles.
+-        let (x0, x1) = (at.round(), (at + size).round());
+-        if x0 >= to.1 - 0.5 {
++        // Rounded tiles share pixel edges. Repeat and space keep the positions
++        // of their unscaled source tiles, including fractional gaps.
++        let (x0, x1) = if rule == BorderImageRepeatKeyword::Round {
++            (at.round(), (at + size).round())
++        } else {
++            (at, at + size)
++        };
++        if at >= to.1 {
+             break;
+         }
+         let (cut0, cut1) = (x0.max(to.0), x1.min(to.1));
+@@ -123,7 +128,12 @@
+     /// while the image is loading, and when there is none.
+     pub(super) fn draw_border_image(&self, scene: &mut impl PaintScene) -> bool {
+         let border = self.style.get_border();
+-        let source = match &border.border_image_source {
++        let Some((image, density)) =
++            blitz_dom::util::border_image_candidate(&border.border_image_source)
++        else {
++            return false;
++        };
++        let source = match image {
+             ComputedImage::Gradient(gradient) => Source::Gradient(gradient),
+             ComputedImage::Url(_) => {
+                 let image = self.element.border_images.first().and_then(Option::as_ref);
+@@ -156,12 +166,17 @@
+             return true;
+         }
+ 
+-        // The image, in the unit of its source rects, and how many of them a CSS pixel is.
+-        let (size, unit) = match source {
+-            Source::Gradient(_) => (area.size(), self.scale),
+-            Source::Raster(image) => (Size::new(image.width.into(), image.height.into()), 1.0),
++        // A selected raster's density turns CSS slice numbers into source
++        // pixels and turns automatic widths back into CSS pixels.
++        let (size, slice_unit, css_density) = match source {
++            Source::Gradient(_) => (area.size(), self.scale, self.scale),
++            Source::Raster(image) => (
++                Size::new(image.width.into(), image.height.into()),
++                density,
++                density,
++            ),
+             #[cfg(feature = "svg")]
+-            Source::Svg(svg) => (svg_size(svg, area.size() / self.scale), 1.0),
++            Source::Svg(svg) => (svg_size(svg, area.size() / self.scale), 1.0, density),
+         };
+         if size.width <= 0.0 || size.height <= 0.0 {
+             return true;
+@@ -170,7 +185,7 @@
+         let slices = &border.border_image_slice.offsets;
+         let slice = |slice: &NonNegativeNumberOrPercentage, length: f64| {
+             match slice.0 {
+-                NumberOrPercentage::Number(number) => number as f64 * unit,
++                NumberOrPercentage::Number(number) => number as f64 * slice_unit,
+                 NumberOrPercentage::Percentage(part) => part.0 as f64 * length,
+             }
+             .min(length)
+@@ -182,7 +197,7 @@
+                     let length = CSSPixelLength::new((length / self.scale) as f32);
+                     width.0.resolve(length).px() as f64 * self.scale
+                 }
+-                BorderImageSideWidth::Auto => slice / unit * self.scale,
++                BorderImageSideWidth::Auto => slice / css_density * self.scale,
+             };
+             width.round()
+         };
+@@ -224,6 +239,10 @@
+         let from_y = [0.0, top.slice, size.height - bottom.slice, size.height];
+         let part = |edges: &[f64; 4], index: usize| (edges[index], edges[index + 1]);
+         let stretch = BorderImageRepeatKeyword::Stretch;
++        let transform = self.transform.as_coeffs();
++        let pixel_aligned = transform[1] == 0.0
++            && transform[2] == 0.0
++            && transform.iter().all(|value| value.fract() == 0.0);
+ 
+         for row in 0..3 {
+             for column in 0..3 {
+@@ -232,8 +251,12 @@
+                     (1, 1) => (
+                         (rule_x, rule_y),
+                         (
+-                            top.scale().or(bottom.scale()).unwrap_or(self.scale / unit),
+-                            left.scale().or(right.scale()).unwrap_or(self.scale / unit),
++                            top.scale()
++                                .or(bottom.scale())
++                                .unwrap_or(self.scale / css_density),
++                            left.scale()
++                                .or(right.scale())
++                                .unwrap_or(self.scale / css_density),
+                         ),
+                     ),
+                     (_, 1) => {
+@@ -260,9 +283,20 @@
+                     from_x[column + 1],
+                     from_y[row + 1],
+                 );
++                // Adjacent repeat tiles cover a pixel together. On a pixel-aligned
++                // frame, sample only the tile containing its center so that the
++                // backdrop does not show through between two partial coverages.
++                let antialiasing = if pixel_aligned
++                    && (rules.0 == BorderImageRepeatKeyword::Repeat
++                        || rules.1 == BorderImageRepeatKeyword::Repeat)
++                {
++                    AntiAliasing::Disabled
++                } else {
++                    AntiAliasing::Enabled
++                };
+                 for y in &down {
+                     for x in &across {
+-                        self.draw_border_image_tile(scene, &source, size, piece, x, y);
++                        self.draw_border_image_tile(scene, &source, size, piece, x, y, antialiasing);
+                     }
+                 }
+             }
+@@ -278,6 +312,7 @@
+         piece: Rect,
+         x: &Tile,
+         y: &Tile,
++        antialiasing: AntiAliasing,
+     ) {
+         let from = Rect::new(x.from.0, y.from.0, x.from.1, y.from.1);
+         let transform = self
+@@ -296,15 +331,24 @@
+                     anyrender::Paint::Gradient(&gradient),
+                     gradient_transform,
+                     &from,
+-                    AntiAliasing::Enabled,
++                    antialiasing,
+                 );
+             }
+             Source::Raster(image) => {
+                 let quality = to_image_quality(self.style.clone_image_rendering());
+                 // Smooth pixels are mixed with the ones next to them, which are of another piece.
+-                let mixed = quality != ImageQuality::Low && (x.scale() != 1.0 || y.scale() != 1.0);
++                let mixed = quality != ImageQuality::Low
++                    && (x.scale() != 1.0
++                        || y.scale() != 1.0
++                        || (x.to.0 - x.from.0).fract() != 0.0
++                        || (y.to.0 - y.from.0).fract() != 0.0);
+                 let cut = mixed.then(|| {
+-                    let cut = piece.expand();
++                    let nearest = piece.round();
++                    let cut = if nearest.width() > 0.0 && nearest.height() > 0.0 {
++                        nearest
++                    } else {
++                        piece.expand()
++                    };
+                     let edges = [cut.x0, cut.y0, cut.x1, cut.y1].map(|edge| edge as u32);
+                     let parts = self
+                         .element
+@@ -325,7 +369,7 @@
+                     image.as_ref(),
+                     None,
+                     &(from - origin),
+-                    AntiAliasing::Enabled,
++                    antialiasing,
+                 );
+             }
+             #[cfg(feature = "svg")]

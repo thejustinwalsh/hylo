@@ -76,6 +76,7 @@ export const cases = [
   ["border-image, rounded, filled and larger", framed("10 fill/20px/4px round"), box],
   ["border-image, with space", framed("10 space"), box],
   ["border-image, percent and auto", framed("33.4%/auto 1 5px 2 repeat stretch"), box],
+  ["border-image, image-set density and auto width", framed("10/auto", `image-set(${squares} 2x)`), box],
   ["border-image, sides that overlap", framed("10/50px"), box],
   ["border-image, from an SVG", framed("10 round", circle), box],
   ["border-image, a missing image", framed("10", "url(data:image/png;base64,AAAA)"), box],
@@ -84,6 +85,9 @@ export const cases = [
   ["background-blend-mode, a list", ".t{width:120px;height:70px;background:linear-gradient(90deg,red,blue),linear-gradient(lime,#0000),#f80;background-blend-mode:difference,screen}", box],
   ["background-blend-mode without a color", ".t{width:120px;height:70px;background:linear-gradient(90deg,red,#0000),linear-gradient(blue,#ff08);background-blend-mode:multiply}", box],
   ["background-blend-mode in text", ".t{font:700 50px sans-serif;color:transparent;background:linear-gradient(red,blue),#8f8;background-clip:text;background-blend-mode:screen}", words],
+  // The clips case is pixel-identical to black text on lime in each renderer.
+  ["background-blend-mode across text and border clips", ".t{width:180px;font:700 50px sans-serif;color:transparent;background:linear-gradient(red,red),lime;background-clip:text,border-box;background-blend-mode:multiply}", words],
+  ["background-blend-mode on the canvas", "body{background:linear-gradient(red,red),lime;background-blend-mode:multiply}", box],
   ["text-overflow", ".t{width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:20px sans-serif}", '<div class="t">A long line of text</div>'],
   ["ellipsis that fits", ".t{width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:20px sans-serif}", '<div class="t">A long line</div>'],
   ["ellipsis in a span", ".t{width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:20px sans-serif}.t b{color:red;text-decoration:underline}", '<div class="t">One <b>two three four</b></div>'],

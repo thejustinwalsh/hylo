@@ -3205,3 +3205,53 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/util.rs b/src/util.rs
  }
  
  /// A point
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/util.rs b/src/util.rs
+--- a/src/util.rs
++++ b/src/util.rs
+@@ -68,6 +68,20 @@
+     Background(usize),
+     Mask(usize),
+     Border(usize),
++}
++
++/// The border image selected by Stylo and its source pixels per CSS pixel.
++pub fn border_image_candidate(
++    mut image: &style::values::computed::Image,
++) -> Option<(&style::values::computed::Image, f64)> {
++    use style::values::computed::Image;
++    let mut density = 1.0;
++    while let Image::ImageSet(set) = image {
++        let selected = set.items.get(set.selected_index)?;
++        density *= f64::from(selected.resolution.dppx());
++        image = &selected.image;
++    }
++    (density.is_finite() && density > 0.0).then_some((image, density))
+ }
+ 
+ /// A point
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/damage.rs b/src/layout/damage.rs
+--- a/src/layout/damage.rs
++++ b/src/layout/damage.rs
+@@ -581,7 +581,8 @@
+             ),
+             ImageLayerKind::Mask => (&style.get_svg().mask_image.0[..], &mut elem.mask_images),
+             ImageLayerKind::Border => (
+-                std::slice::from_ref(&style.get_border().border_image_source),
++                crate::util::border_image_candidate(&style.get_border().border_image_source)
++                    .map_or(&[][..], |(image, _)| std::slice::from_ref(image)),
+                 &mut elem.border_images,
+             ),
+         };
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/traversal.rs b/src/stylo/traversal.rs
+--- a/src/stylo/traversal.rs
++++ b/src/stylo/traversal.rs
+@@ -404,7 +404,8 @@
+             &el.background_images,
+         ) || out_of_sync(&style.get_svg().mask_image.0, &el.mask_images)
+             || out_of_sync(
+-                std::slice::from_ref(&style.get_border().border_image_source),
++                crate::util::border_image_candidate(&style.get_border().border_image_source)
++                    .map_or(&[][..], |(image, _)| std::slice::from_ref(image)),
+                 &el.border_images,
+             )
+     })

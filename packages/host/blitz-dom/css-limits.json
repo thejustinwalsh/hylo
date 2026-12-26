@@ -11,6 +11,8 @@
     "button cursor and appearance": 0.7,
     "text-shadow": 1.0,
     "background-clip text": 0.4,
+    "background-blend-mode in text": 0.3,
+    "background-blend-mode across text and border clips": 0.5,
     "-webkit-background-clip text": 0.4,
     "border-radius overflow": 0.1,
     "font-variant-numeric": 0.5,
