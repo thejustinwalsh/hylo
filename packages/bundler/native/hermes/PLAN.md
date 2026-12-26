@@ -259,7 +259,16 @@ The decoders are those of three.js 0.184, with its own JavaScript around them, a
 | Rapier starts               | 13      | 120        | 58,000                   | 68,000           |
 | Rapier, one step            | 0.9     | 1.1 to 1.4 | 100 to 140, wrong result | 86 to 112        |
 
-- **What is still slow is JavaScript, not the module.** Draco's wrapper copies the file byte by byte and reads `length` for each one. Rapier's decodes 4 MB of base64 in a loop.
+- **The slow parts were JavaScript, not the module, and the build now removes both.** The table above is from before that. In an app in the iOS Simulator, three runs of each in turn (**measured**), with the same results:
+
+  |                                     | Before        | Now           |
+  | ----------------------------------- | ------------- | ------------- |
+  | Rapier starts                       | 100 to 108 ms | 1.3 to 2.7 ms |
+  | Draco decodes 25,764 points, median | 11 to 14 ms   | 5.4 to 6.5 ms |
+  | The app with both                   | 54.6 MB       | 50.5 MB       |
+  - Rapier's wrapper decodes 4 MB of base64, only for a module that is linked anyway. `useStubs` in [wasm-find.ts](../../../host/runtime/hermes/wasm-find.ts) puts [a stub](../../../host/runtime/hermes/wasm-stub.ts) of 36 bytes in the place of each linked module: a valid module that names its hash. The wrapper decodes that. It works in workers too, and `validate`, `Module.exports` and `Module.customSections` answer as before. Modules under 4 KB stay. Code that checks the length or the hash of the bytes itself fails, because it sees the stub.
+  - Draco's wrapper copies the file item by item. [byte-copies.ts](../../src/byte-copies.ts) finds such loops and starts them after [one copy by the engine](../../../host/runtime/hermes/copy.ts). 1 MB takes 0.02 ms and not 27 ms. When the loop could do anything else, such as with overlapping arrays, the loop does it.
+
 - **A call into a module** takes 21 ns (1.5 in Bun). About 12 of them are Hermes' own cost to call any native function. A call out takes 15 ns (5).
 - **A memory is a real ArrayBuffer, without a copy.** It detaches when the memory grows. On macOS and Android its address space is reserved, so a load has no check, and a bad address is a signal that becomes a `RuntimeError`. On iOS every access is checked, because an app gets less address space. That makes a Rapier step 40% slower (1.5 to 1.9 ms on this Mac).
 - **Works, with the same results as Bun:** growth, tables, indirect calls, `addFunction` of Emscripten, several results, bulk memory, `BigInt`, globals, traps, a stack that is too deep, vector instructions, exceptions in both directions, and memories and tables that modules share ([wasm-api.ts](../../../host/runtime/hermes/test/wasm-api.ts), 97 lines).
