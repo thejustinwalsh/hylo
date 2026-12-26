@@ -1,5 +1,6 @@
 // Prints the percentage of pixels that differ between Blitz and Chrome for each
 // CSS feature, before and after the transform. Pass a directory to save the images.
+// With --scale=2 both have two pixels for each CSS pixel, as on a Retina display.
 // With --check it fails where the transformed page differs more than css-limits.json allows.
 import { mkdirSync } from "node:fs";
 import { cases, document, size } from "./css-cases.mjs";
@@ -17,9 +18,10 @@ const adapter = sharedGpu()
   : undefined;
 if (adapter === null) throw new Error(`There is no ${platform.backend} adapter`);
 const device = await adapter?.requestDevice();
+const scale = Number(process.argv.find((option) => option.startsWith("--scale="))?.slice(8) ?? 1);
+const [width, height] = [size.width * scale, size.height * scale];
 async function blitz(html: string): Promise<Uint8Array> {
-  const { width, height } = size;
-  const dom = new DomDocument(html, { pixelWidth: width, pixelHeight: height, scale: 1 });
+  const dom = new DomDocument(html, { pixelWidth: width, pixelHeight: height, scale });
   dom.querySelector("[autofocus]")?.focus();
   const chosen = dom.querySelector("[data-select]");
   if (chosen) dom.getSelection().selectAllChildren(chosen);
@@ -55,7 +57,7 @@ function difference(a: Uint8Array, b: Uint8Array): number {
   return (changed * 400) / a.length;
 }
 const documents = cases.map(([, css, body]) => document(css, body));
-const chrome = Bun.spawn(["node", import.meta.dir + "/css-browser.mjs"], {
+const chrome = Bun.spawn(["node", import.meta.dir + "/css-browser.mjs", String(scale)], {
   stdin: new Blob([JSON.stringify(documents)]),
   stderr: "inherit",
 });
@@ -70,7 +72,7 @@ for (const [index, [name, css, body]] of cases.entries()) {
   if (save) {
     const path = `${save}/${String(index).padStart(2, "0")}`;
     await Bun.write(path + "-chrome.png", Buffer.from(images[index]!, "base64"));
-    await Bun.write(path + "-blitz.png", encodePng(own, size.width, size.height));
+    await Bun.write(path + "-blitz.png", encodePng(own, width, height));
   }
   const transformed = +difference(own, reference).toFixed(1);
   if (checks) rows.push({ name, transformed });
@@ -85,7 +87,8 @@ if (checks) {
   // The fonts differ between the systems, and so does the smoothing of edges.
   const { darwin, linux, win32 } = limits as Record<string, Record<string, number>>;
   const own = { darwin, linux, win32 }[platform.os as string];
-  const extra = platform.os === "darwin" ? 0.5 : 1.5;
+  // The limits are those of one pixel for each CSS pixel. Chrome also puts some edges between two.
+  const extra = (platform.os === "darwin" ? 0.5 : 1.5) + (scale === 1 ? 0 : 0.7);
   const allowed = (name: string) => (own?.[name] ?? darwin?.[name] ?? 0) + extra;
   const worse = rows.filter(({ name, transformed }) => transformed > allowed(name));
   for (const { name, transformed } of worse)
