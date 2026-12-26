@@ -29,7 +29,7 @@ function backdropBlur(css: string): number {
   dom.close();
   return backdrop?.blur ?? 0;
 }
-async function blitz(html: string): Promise<Uint8Array> {
+function open(html: string): DomDocument {
   const dom = new DomDocument(html, { pixelWidth: width, pixelHeight: height, scale });
   dom.querySelector("[autofocus]")?.focus();
   const chosen = dom.querySelector("[data-select]");
@@ -37,27 +37,56 @@ async function blitz(html: string): Promise<Uint8Array> {
   for (const dialog of dom.querySelectorAll("dialog[data-modal]"))
     (dialog as unknown as HTMLDialogElement).showModal();
   dom.querySelector("[data-popover]")?.showPopover();
+  if (device) dom.share(device);
+  return dom;
+}
+async function blitz(html: string): Promise<Uint8Array> {
+  const dom = open(html);
+  dom.paint(0);
+  const pixels = await layer(dom, 0);
+  dom.close();
+  return pixels;
+}
+async function layer(dom: DomDocument, index: number): Promise<Uint8Array> {
   if (!device) {
     const pixels = new Uint8Array(width * height * 4);
-    dom.paint(0);
-    dom.layer(0, pixels);
-    dom.close();
+    dom.layer(index, pixels);
     return pixels;
   }
-  dom.share(device);
-  dom.paint(0);
   const { RENDER_ATTACHMENT, COPY_SRC, TEXTURE_BINDING } = globals.GPUTextureUsage;
   const texture = (device as unknown as GPUDevice).createTexture({
     size: [width, height],
     format: "rgba8unorm",
     usage: RENDER_ATTACHMENT | COPY_SRC | TEXTURE_BINDING,
   }) as unknown as NativeTexture;
-  dom.layer(0, texture);
+  dom.layer(index, texture);
   const { pixels } = await readTexture(device, texture);
-  dom.close();
   texture.destroy();
   return pixels;
 }
+/**
+ * The first painted pixel that no area of its layer covers, which the window would not
+ * show. The page is clear here, as over a game: a colored one is one area.
+ */
+async function uncovered(html: string): Promise<string | undefined> {
+  const dom = open(html.replace("</head>", "<style>html,body{background:none!important}</style></head>"));
+  const layers = dom.paint(0);
+  let missed: string | undefined;
+  for (let index = 0; index < layers && !missed; index++) {
+    const areas = dom.layerAreas(index);
+    const pixels = await layer(dom, index);
+    for (let i = 0; i < areas.length; i += 4)
+      for (let y = areas[i + 1]!; y < Math.min(areas[i + 3]!, height); y++)
+        pixels.fill(0, (y * width + areas[i]!) * 4, (y * width + Math.min(areas[i + 2]!, width)) * 4);
+    const at = pixels.findIndex((value) => value > 0) >> 2;
+    if (at >= 0) missed = `${at % width} ${Math.floor(at / width)} of layer ${index}`;
+    const [left, top, right, bottom] = areas;
+    if (areas.length > 4 || right! - left! < width || bottom! - top! < height) covered++;
+  }
+  dom.close();
+  return missed;
+}
+let covered = 0;
 /** Percentage of pixels that differ visibly. */
 function difference(a: Uint8Array, b: Uint8Array): number {
   let changed = 0;
@@ -102,6 +131,7 @@ const checks = process.argv.includes("--check");
 const save = process.argv.slice(2).find((option) => !option.startsWith("--"));
 if (save) mkdirSync(save, { recursive: true });
 const rows = [];
+const outside: string[] = [];
 for (const [index, [name, css, body]] of cases.entries()) {
   const reference = decodeImage(Buffer.from(images[index]!, "base64")).data;
   const own = await blitz(document(transformNativeCss(css).css, body));
@@ -111,6 +141,8 @@ for (const [index, [name, css, body]] of cases.entries()) {
     await Bun.write(path + "-blitz.png", encodePng(own, width, height));
   }
   const transformed = +difference(own, reference).toFixed(1);
+  const missed = checks && (await uncovered(document(transformNativeCss(css).css, body)));
+  if (missed) outside.push(`${name}: the areas of the page leave out the pixel ${missed}`);
   if (checks) rows.push({ name, transformed, where: () => where(own, reference) });
   else
     rows.push({
@@ -133,13 +165,16 @@ if (checks) {
     console.error(
       `${name}: ${transformed}% differs, and ${allowed(name).toFixed(1)}% may (${where?.()})`,
     );
+  if (covered < rows.length / 2)
+    outside.push(`Only ${covered} layers had areas smaller than the page, so this tested little`);
+  for (const line of outside) console.error(line);
   const behind = backdropBlur("backdrop-filter:blur(8px)");
   if (Math.abs(behind - 8 * scale) > 0.01) {
     console.error(`backdrop-filter: blur(8px) is ${behind} pixels of the screen, not ${8 * scale}`);
     process.exit(1);
   }
   console.log(`${rows.length - worse.length} of ${rows.length} CSS cases look as in Chrome`);
-  process.exit(worse.length ? 1 : 0);
+  process.exit(worse.length || outside.length ? 1 : 0);
 }
 console.table(rows);
 process.exit(0);
