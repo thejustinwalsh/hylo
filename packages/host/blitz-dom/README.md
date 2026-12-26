@@ -14,7 +14,7 @@ node bake.mjs path/to/dist/index.html
 
 `bake.mjs` runs the page in Chrome and saves each texture that the game paints with Canvas 2D as a PNG. The native canvas only identifies the drawing and loads its PNG. A drawing that was not baked fails with an error.
 
-Options: `--offscreen` composes frames without presenting them, `--play=script.ts` drives the input, `--record=out.mp4` needs ffmpeg, `--shot=out.png` writes the last frame, and `--seconds=N` ends the run. Anything that the page or a library logs as an error fails the run.
+Options: `--offscreen` composes frames without presenting them, `--play=script.ts` drives the input, `--record=out.mp4` needs ffmpeg, `--shot=out.png` writes the last frame, `--times` measures each frame and the GPU (see [Frame and GPU times](#frame-and-gpu-times)), and `--seconds=N` ends the run. Anything that the page or a library logs as an error fails the run.
 
 `patch-crates.sh` applies `blitz-paint.patch`, `blitz-dom.patch`, `parley_engine.patch`, `parley.patch`, `fontique.patch`, `glifo.patch` and `stylo.patch` to the pinned crates. The first makes effects look as they do in a browser. The second gives inline SVG the colors and strokes of the page's CSS, and text fields their placeholders. The third gives Helvetica, Times and Courier the line height that browsers use on macOS. With the fourth, an emoji comes from the system's emoji font and not from `sans-serif`, which on Linux has black ones; a font that the page names still comes first, as in Chrome. With the fifth, a character on phones that no font of the page or of its script has comes from any system font that has it. It also reads the font files of macOS and iOS in a fixed order, so that two files with the same face give the same picture in each run. With the sixth, a damaged glyph of a font is empty, as a space is, a color that the font lacks is black, and a font without a `head` table is drawn. Each of them ended the app, or cost the page its picture. With the seventh, a CSS animation starts after one that already runs in the same list. `src/filters.rs` draws the filters that the renderer lacks. `src/emoji.rs` turns each glyph that is a picture into an image, since the renderer cannot paint a PNG from a font and would end the app. `src/net.rs` catches a panic: the page keeps its last picture and the game goes on.
 
@@ -35,6 +35,27 @@ Blitz handles the input: it finds the target of a click or a key, types, selects
 Blitz has no top layer. An open modal `<dialog>` gets a `z-index` above the page, and `dialog.ts` puts an element after it as its backdrop.
 
 `element.animate()` writes `@keyframes` and an `animation` into a style element for Blitz to play. `animate.ts` keeps the time, the state and the events. `getAnimations()` lists only these, not the animations of the page's CSS.
+
+## Frame and GPU times
+
+`--times` adds `times` to the report: the time between frames, the time of the page's code, and the GPU time in milliseconds, as median, 95th and 99th percentile and maximum. `passes` splits the GPU time by the label of the pass, and `late` has the frames that came late, with what each spent. An app does the same with `--hylo-times`, when the player closes the window or `--hylo-seconds=N` is over.
+
+The GPU times come from WebGPU's own `timestamp-query` feature, which a page can also use directly, as three.js does with `trackTimestamp: true`. [frame-times.ts](../webgpu/frame-times.ts) uses only standard WebGPU, so the same file measures the same game in Chrome:
+
+```ts
+import { measurePage } from "./frame-times.ts"; // before the game's own code
+const times = measurePage();
+// Later:
+console.log(await times.report());
+```
+
+Start Chrome with `--enable-webgpu-developer-features`, or turn on `chrome://flags/#enable-webgpu-developer-features`. Without it Chrome rounds the times: version 159 to steps of 0.066 ms. The report then says `rounded`. A native app does not round.
+
+- Passes overlap on the GPU, so each gets only the time that it adds to the frame, and they add up to `gpuMs`.
+- A pass that only clears has no time on Metal.
+- The passes of the HTML painter are in it as `HTML paint` when the library has [one wgpu](../one-wgpu/README.md), as a packaged app does. `run.sh` uses another library by default, which paints on a device of its own, and does not count them.
+- Work that another frame or program does on the GPU at the same time makes a pass longer.
+- The runtime for phones has no such option yet.
 
 ## Limits
 

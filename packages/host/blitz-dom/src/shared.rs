@@ -11,7 +11,7 @@ use anyrender_vello_gpu::wgpu::{
     TextureViewDescriptor,
 };
 use wgpu_context::DeviceHandle;
-use wgpu_native::{WGPUDeviceImpl, WGPUTextureImpl};
+use wgpu_native::{WGPUDeviceImpl, WGPUQuerySetImpl, WGPUTextureImpl};
 
 use crate::{Dom, backdrop::Backdrop, renderer::Painter};
 
@@ -97,4 +97,24 @@ pub unsafe extern "C" fn dom_layer_texture(
         painter.resize(width, height);
         painter.paint(&view, &layer.scene)
     })
+}
+
+/// Have the render passes of the painters write their times to the timestamp
+/// queries `first..end` of `set`, two for each pass. Null stops that. Returns the
+/// first query that no pass has used since the last call.
+///
+/// # Safety
+/// `set` must be null or a live `WGPUQuerySet` of the painters' device with those
+/// queries, and must live until the next call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dom_time_passes(
+    set: *const WGPUQuerySetImpl,
+    first: u32,
+    end: u32,
+) -> u32 {
+    // SAFETY: the caller keeps the set alive.
+    unsafe {
+        let set = set.as_ref().map(|set| (set.core(), first..end));
+        Device::time_passes(set).unwrap_or(0)
+    }
 }

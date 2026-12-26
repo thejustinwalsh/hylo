@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Get the pinned sources of wgpu and wgpu-native into vendor/ and apply our patches.
-#   wgpu.patch         wgpu can wrap a device and a texture that wgpu-native made
+#   wgpu.patch         wgpu can wrap a device and a texture that wgpu-native made, and
+#                      write the times of its passes to a query set of the page
+#   wgpu-hal.patch     on Metal, timestamps are copied after the passes that write them
 #   wgpu-native.patch  builds with wgpu 30.0.2 from crates.io, keeps the C function
-#                      wgpuDevicePoll of version 29, and gives Rust code its ids
+#                      wgpuDevicePoll of version 29, gives Rust code its ids, and
+#                      gives timestamps in nanoseconds
 #
 # wgpu-native has no release for wgpu 30. The commit below is the head of
 # https://github.com/gfx-rs/wgpu-native/pull/630, which is not merged. That port is the
@@ -13,6 +16,7 @@ bash "$here/../blitz-dom/patch-crates.sh"
 
 wgpu_version=30.0.2
 wgpu_sha256=146fc3d654250e6207921a66c87534c621bc886c70df83dcf466c1d66813810e
+wgpu_hal_sha256=a57452fe453658e141aafdb09de1028afa498805fab518238ddf372a518813ff
 native_commit=8322fe1a94ad0193c3393d03fd2a2f3c565e320b
 headers_commit=673658bc2bd70ec39fc55ebe6bb0173cf6d0a603
 
@@ -32,22 +36,26 @@ checkout() {
 mkdir -p "$here/vendor"
 cd "$here/vendor"
 
-stamp="$wgpu_sha256 $(patch_id wgpu)"
-if [[ "$(cat wgpu.stamp 2>/dev/null)" != "$stamp" ]]; then
-  archive="wgpu-$wgpu_version.crate"
-  rm -rf wgpu "wgpu-$wgpu_version" wgpu.stamp
+# crate <name> <SHA-256>: a crate of wgpu's version, with our patch of that name.
+crate() {
+  local archive="$1-$wgpu_version.crate" stamp
+  stamp="$2 $(patch_id "$1")"
+  [[ "$(cat "$1.stamp" 2>/dev/null)" != "$stamp" ]] || return 0
+  rm -rf "${1:?}" "$1-$wgpu_version" "$1.stamp"
   curl --fail --silent --show-error --location --retry 3 --output "$archive" \
-    "https://static.crates.io/crates/wgpu/$archive"
-  if [[ "$(sha256 "$archive")" != "$wgpu_sha256" ]]; then
-    echo "$archive does not have the pinned SHA-256 $wgpu_sha256." >&2
+    "https://static.crates.io/crates/$1/$archive"
+  if [[ "$(sha256 "$archive")" != "$2" ]]; then
+    echo "$archive does not have the pinned SHA-256 $2." >&2
     exit 1
   fi
   tar -xzf "$archive"
-  mv "wgpu-$wgpu_version" wgpu
+  mv "$1-$wgpu_version" "$1"
   rm "$archive"
-  apply wgpu
-  echo "$stamp" > wgpu.stamp
-fi
+  apply "$1"
+  echo "$stamp" > "$1.stamp"
+}
+crate wgpu "$wgpu_sha256"
+crate wgpu-hal "$wgpu_hal_sha256"
 
 stamp="$native_commit $headers_commit $(patch_id wgpu-native)"
 if [[ "$(cat wgpu-native.stamp 2>/dev/null)" != "$stamp" ]]; then

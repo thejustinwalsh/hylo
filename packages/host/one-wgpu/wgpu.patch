@@ -41,16 +41,42 @@
          }
      }
  
-@@ -456,10 +459,98 @@
+@@ -454,12 +457,124 @@
+     /// The error sink with which to report errors.
+     /// `None` if the surface has not been configured.
      error_sink: Mutex<Option<ErrorSink>>,
- }
- 
++}
++
 +/// Set for an object whose id belongs to somebody else, who frees it. Holding
 +/// this keeps that owner alive.
 +type Owner = Option<Arc<dyn core::any::Any + Send + Sync>>;
 +
++/// Hylo: where the render passes of this crate write when they begin and end.
++struct PassTimes {
++    query_set: wgc::id::QuerySetId,
++    /// The free queries.
++    free: core::ops::Range<u32>,
++}
++static PASS_TIMES: Mutex<Option<PassTimes>> = Mutex::new(None);
++
 +/// Hylo: use the objects of another wgpu-core user in the same process.
 +impl crate::Device {
++    /// Have each render pass that this crate begins from now on write its times
++    /// to two queries of the set, from the first of the range, until there are no more.
++    /// Returns the first query that nothing was written to since the last call.
++    ///
++    /// # Safety
++    ///
++    /// The set must have those timestamp queries, and belong to the device of the
++    /// passes. It must stay alive until the next call.
++    pub unsafe fn time_passes(
++        set: Option<(wgc::id::QuerySetId, core::ops::Range<u32>)>,
++    ) -> Option<u32> {
++        let next = set.map(|(query_set, free)| PassTimes { query_set, free });
++        let last = core::mem::replace(&mut *PASS_TIMES.lock(), next);
++        last.map(|times| times.free.start)
++    }
++
 +    /// Wrap a device that `owner` made in `global`, with its adapter and queue.
 +    /// The wrappers have an error handler of their own.
 +    ///
@@ -130,8 +156,8 @@
 +            },
 +        }
 +    }
-+}
-+
+ }
+ 
  #[derive(Debug)]
  pub struct CoreAdapter {
      pub(crate) context: ContextWgpuCore,
@@ -140,7 +166,7 @@
  }
  
  #[derive(Debug)]
-@@ -468,6 +559,7 @@
+@@ -468,6 +583,7 @@
      id: wgc::id::DeviceId,
      error_sink: ErrorSink,
      features: Features,
@@ -148,7 +174,7 @@
  }
  
  #[derive(Debug)]
-@@ -501,6 +593,7 @@
+@@ -501,6 +617,7 @@
      pub(crate) context: ContextWgpuCore,
      id: wgc::id::TextureId,
      error_sink: ErrorSink,
@@ -156,7 +182,7 @@
  }
  
  #[derive(Debug)]
-@@ -563,6 +656,7 @@
+@@ -563,6 +680,7 @@
      pub(crate) context: ContextWgpuCore,
      id: wgc::id::QueueId,
      error_sink: ErrorSink,
@@ -164,7 +190,7 @@
  }
  
  #[derive(Debug)]
-@@ -875,6 +969,7 @@
+@@ -875,6 +993,7 @@
              let core = CoreAdapter {
                  context: self.clone(),
                  id,
@@ -172,7 +198,7 @@
              };
              let generic: dispatch::DispatchAdapter = core.into();
              generic
-@@ -921,6 +1016,7 @@
+@@ -921,6 +1040,7 @@
                  let core = crate::backend::wgpu_core::CoreAdapter {
                      context: self.clone(),
                      id: adapter,
@@ -180,7 +206,7 @@
                  };
                  core.into()
              })
-@@ -952,11 +1048,13 @@
+@@ -952,11 +1072,13 @@
              id: device_id,
              error_sink: error_sink.clone(),
              features: desc.required_features,
@@ -194,7 +220,7 @@
          };
          Box::pin(ready(Ok((device.into(), queue.into()))))
      }
-@@ -1007,6 +1105,9 @@
+@@ -1007,6 +1129,9 @@
  
  impl Drop for CoreAdapter {
      fn drop(&mut self) {
@@ -204,7 +230,7 @@
          self.context.0.adapter_drop(self.id)
      }
  }
-@@ -1646,6 +1747,7 @@
+@@ -1646,6 +1771,7 @@
              context: self.context.clone(),
              id,
              error_sink: Arc::clone(&self.error_sink),
@@ -212,7 +238,7 @@
          }
          .into()
      }
-@@ -1941,6 +2043,9 @@
+@@ -1941,6 +2067,9 @@
  
  impl Drop for CoreDevice {
      fn drop(&mut self) {
@@ -222,7 +248,7 @@
          self.context.0.device_drop(self.id)
      }
  }
-@@ -2165,6 +2270,9 @@
+@@ -2165,6 +2294,9 @@
  
  impl Drop for CoreQueue {
      fn drop(&mut self) {
@@ -232,7 +258,7 @@
          self.context.0.queue_drop(self.id)
      }
  }
-@@ -2336,6 +2444,9 @@
+@@ -2336,6 +2468,9 @@
  
  impl Drop for CoreTexture {
      fn drop(&mut self) {
@@ -242,7 +268,28 @@
          self.context.0.texture_drop(self.id)
      }
  }
-@@ -4015,6 +4126,7 @@
+@@ -2635,6 +2770,20 @@
+                     query_set: tw.query_set.inner.as_core().id,
+                     beginning_of_pass_write_index: tw.beginning_of_pass_write_index,
+                     end_of_pass_write_index: tw.end_of_pass_write_index,
++                })
++                .or_else(|| {
++                    let mut times = PASS_TIMES.lock();
++                    let PassTimes { query_set, free } = times.as_mut()?;
++                    let first = free.start;
++                    if first + 2 > free.end {
++                        return None;
++                    }
++                    free.start += 2;
++                    Some(wgc::command::PassTimestampWrites {
++                        query_set: *query_set,
++                        beginning_of_pass_write_index: Some(first),
++                        end_of_pass_write_index: Some(first + 1),
++                    })
+                 });
+ 
+         let (pass, err) = self.context.0.command_encoder_begin_render_pass(
+@@ -4015,6 +4164,7 @@
                          context: self.context.clone(),
                          id,
                          error_sink,

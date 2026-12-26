@@ -15,7 +15,7 @@ const option = (name: string) =>
 const page = args.find((arg) => !arg.startsWith("--"));
 if (!page)
   throw new Error(
-    "usage: run.ts <dist/index.html> [--play=script.ts] [--seconds=N] [--record=out.mp4] [--shot=last-frame.png] [--record-pipelines=out.json] [--offscreen]",
+    "usage: run.ts <dist/index.html> [--play=script.ts] [--seconds=N] [--record=out.mp4] [--shot=last-frame.png] [--record-pipelines=out.json] [--times] [--offscreen]",
   );
 const root = dirname(resolve(page));
 const recordPath = option("record");
@@ -47,6 +47,7 @@ const { run } = openPage({
   },
   offscreen: args.includes("--offscreen"),
   stopOnError: true,
+  times: args.includes("--times"),
   seconds: Number(option("seconds") ?? Infinity),
   play: playPath ? (await import(resolve(playPath))).default : undefined,
   recordPipelines: pipelinePath && resolve(pipelinePath),

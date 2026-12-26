@@ -140,6 +140,7 @@ const page = openPage({
       ? undefined
       : join(cacheFolder(${JSON.stringify(id)}), "files"),
   trace: process.argv.includes("--hylo-trace"),
+  times: process.argv.includes("--hylo-times"),
   shaders: record
     ? { directory: record.slice(22), record: true }
     : existsSync(join(shaders, "manifest.json")) && !process.argv.includes("--hylo-no-shaders")
@@ -158,7 +159,7 @@ await page.splash();
 const report = await page.run([
 ${scripts.map((script) => `  () => import(${specifier(script)}),`).join("\n")}
 ]);
-if (seconds || record || pipelines || ${!!play}) console.log(JSON.stringify(report));
+if (seconds || record || pipelines || process.argv.includes("--hylo-times") || ${!!play}) console.log(JSON.stringify(report));
 quit(stopOnError && report.errors.length ? 1 : 0);
 `;
 // Parts of Bun that a web page has no name for. Bun cannot prove that they are
