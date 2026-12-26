@@ -1432,6 +1432,7 @@ dependencies = [
  "parley_web",
  "peniko",
  "pollster 0.4.0",
+ "skrifa",
  "stylo",
  "stylo_dom",
  "stylo_static_prefs",

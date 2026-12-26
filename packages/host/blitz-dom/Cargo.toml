@@ -20,6 +20,8 @@ keyboard-types = { version = "=0.8.3", default-features = false }
 parley_web = { version = "=0.2.0", default-features = false }
 peniko = "=0.6.1"
 pollster = "0.4"
+# The version of vello_gpu's own copy.
+skrifa = "=0.50.0"
 style = { package = "stylo", version = "=0.26.0" }
 style_dom = { package = "stylo_dom", version = "=0.26.0" }
 style_config = { package = "stylo_static_prefs", version = "=0.26.0" }

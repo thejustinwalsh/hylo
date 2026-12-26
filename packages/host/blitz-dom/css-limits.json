@@ -1,6 +1,11 @@
 {
   "darwin": {
     "(plain text)": 1.0,
+    "emoji, small and see-through": 1.1,
+    "emoji, large": 1.6,
+    "emoji, skewed": 3.5,
+    "emoji in italics": 0.9,
+    "emoji, turned, with a shadow": 1.8,
     "button box-sizing": 2.3,
     "input box-sizing": 1.0,
     "button cursor and appearance": 0.7,
