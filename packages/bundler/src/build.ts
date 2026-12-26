@@ -428,6 +428,7 @@ export async function buildPage(
     dynamic,
     gaps: [
       ...gameGaps(root, sources),
+      ...fonts.gaps,
       ...(phone ? phoneGaps(root, sources) : []),
       ...soundGaps(dist, files(dist)),
     ],

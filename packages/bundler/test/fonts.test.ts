@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { inlinePage } from "../../host/blitz-dom/inline-page.ts";
+import { describeGaps } from "../src/gaps.ts";
 import { fontFile, saveFonts, saveWebFonts, webFonts } from "../src/fonts.ts";
 
 async function inFolder(run: (folder: string) => void | Promise<void>): Promise<void> {
@@ -92,14 +93,14 @@ it("leaves a link to a saved stylesheet in the page", async () => {
 it("saves each stylesheet and font once", async () => {
   await inFolder(async (dist) => {
     const nothing = await saveFonts(dist, () => Promise.reject(new Error("nothing to load")));
-    expect(nothing).toEqual({ count: 0, warnings: [] });
+    expect(nothing).toEqual({ count: 0, warnings: [], gaps: [] });
     const sheet = "https://fonts.googleapis.com/css2?family=A";
     const font = "https://fonts.gstatic.com/a.ttf";
     writeFileSync(join(dist, "a.js"), `"${sheet}"`);
     writeFileSync(join(dist, "b.js"), `"${sheet}"`);
     const css = `/* A */@font-face{src:url(${font})}@font-face{src:url("${font}")}`;
     const { load, loaded } = server({ [sheet]: css, [font]: "font" });
-    expect(await saveFonts(dist, load)).toEqual({ count: 1, warnings: [] });
+    expect(await saveFonts(dist, load)).toEqual({ count: 1, warnings: [], gaps: [] });
     expect(loaded).toEqual([sheet, font]);
     expect(readdirSync(join(dist, "hylo-fonts")).sort()).toEqual(
       [fontFile(sheet), fontFile(font)].sort(),
@@ -108,7 +109,7 @@ it("saves each stylesheet and font once", async () => {
     expect(saved(dist, sheet)).toBe(css);
     expect(saved(dist, font)).toBe("font");
     // What is there does not load again.
-    expect(await saveFonts(dist, load)).toEqual({ count: 1, warnings: [] });
+    expect(await saveFonts(dist, load)).toEqual({ count: 1, warnings: [], gaps: [] });
     expect(loaded).toHaveLength(2);
   });
 });
@@ -158,6 +159,7 @@ it("translates a stylesheet with rules for Blitz", async () => {
         warnings: [
           "the app does not have the images that stylesheets from the network name: https://cdn.test/d.png",
         ],
+        gaps: [],
       });
       expect(loaded).toHaveLength(count);
       expect(saved(folder, url)).toMatch(
@@ -169,5 +171,28 @@ it("translates a stylesheet with rules for Blitz", async () => {
     }
     expect(readFileSync(join(originals, fontFile(url)), "utf8")).toBe(css);
     expect(readdirSync(originals)).toHaveLength(1);
+  });
+});
+
+it("reports what a stylesheet from another server uses that Blitz cannot do", async () => {
+  await inFolder(async (folder) => {
+    const url = "https://cdn.test/a.css";
+    const files = { [url]: '@font-face{font-family:A;src:url(a.ttf)}\na{content:url("data:,")}' };
+    const { gaps } = await saveWebFonts(webFonts(`@import "${url}";`), folder, server(files));
+    expect(gaps).toMatchObject([{ file: url, line: 2, feature: "an image in content" }]);
+    expect(describeGaps(gaps)[0]).toContain(`(${url}:2:3)`);
+  });
+});
+
+it("keeps a stylesheet that is not CSS", async () => {
+  await inFolder(async (folder) => {
+    const url = "https://cdn.test/a.css";
+    const { warnings, gaps } = await saveWebFonts(
+      webFonts(`@import "${url}";`),
+      folder,
+      server({ [url]: "<html>{ not found" }),
+    );
+    expect([gaps, warnings.length]).toEqual([[], 1]);
+    expect(warnings[0]).toContain(url);
   });
 });

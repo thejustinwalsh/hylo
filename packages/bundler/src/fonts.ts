@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { transformNativeCss } from "../../host/dom-composition/native-css.mjs";
+import { cssGaps, type Gap } from "./css-gaps.ts";
 
 /** The file name for a URL: 64-bit FNV-1a. The host computes the same name. */
 export function fontFile(url: string): string {
@@ -100,6 +101,8 @@ export interface SavedFonts {
   readonly count: number;
   /** What the app lacks, and why. */
   readonly warnings: readonly string[];
+  /** What the stylesheets use that Blitz cannot do. */
+  readonly gaps: readonly Gap[];
 }
 
 /**
@@ -125,7 +128,9 @@ export async function saveWebFonts(
   };
   const noStyles: string[] = [];
   const noFonts: string[] = [];
+  const notTranslated: string[] = [];
   const noPictures = new Set<string>();
+  const gaps: Gap[] = [];
 
   async function stylesheet(url: string): Promise<string | undefined> {
     const saved = read(join(folder, fontFile(url)))?.toString();
@@ -141,8 +146,17 @@ export async function saveWebFonts(
       }
     const rules = rulesOf(css);
     if (rules && originals) write(originals, url, css);
-    write(folder, url, rules ? transformNativeCss(css).css : css);
+    let translated = css;
+    if (rules)
+      try {
+        translated = transformNativeCss(css).css;
+      } catch (error) {
+        // Like a browser, Blitz leaves out only what it cannot read.
+        notTranslated.push(why(url, error));
+      }
+    write(folder, url, translated);
     for (const each of pictures(rules, url)) noPictures.add(each);
+    if (rules) gaps.push(...cssGaps(css, url));
     return css;
   }
   async function font(url: string): Promise<void> {
@@ -171,12 +185,16 @@ export async function saveWebFonts(
     warnings.push(
       `styles of the page, and any web fonts in them, are missing in the app: ${noStyles.join(", ")}`,
     );
+  if (notTranslated.length)
+    warnings.push(
+      `stylesheets with a syntax error are not adapted to the app, and can look different: ${notTranslated.join(", ")}`,
+    );
   if (noFonts.length) warnings.push(`web fonts are missing in the app: ${noFonts.join(", ")}`);
   if (noPictures.size)
     warnings.push(
       `the app does not have the images that stylesheets from the network name: ${[...noPictures].join(", ")}`,
     );
-  return { count, warnings };
+  return { count, warnings, gaps };
 }
 
 /** Save the web fonts of the page in `dist` to `dist/hylo-fonts`. */
