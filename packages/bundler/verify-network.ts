@@ -49,7 +49,8 @@ const socket = (url) => new Promise((done) => {
   try {
     const s = new WebSocket(url.replace("http", "ws") + "/socket");
     s.onmessage = (e) => { done(e.data); s.close(); };
-    s.onerror = () => done("error");
+    // The build closes a socket without an error.
+    s.onerror = s.onclose = () => done("error");
   } catch (e) { done(e.name); }
 });
 export const all = async () => ({
@@ -90,7 +91,7 @@ const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "modu
 const inWorker = new Promise((done) => (worker.onmessage = (e) => done(e.data)));
 worker.onerror = (e) => console.log("worker: " + e.message);
 const page = await all();
-const images = [await image(good + "/i.png"), await image(bad + "/i.png")];
+const images = [await image(good + "/i.png"), await image(bad + "/i.png"), await image(bad + "/pre-" + "a.png")];
 console.log("result " + JSON.stringify({ page, worker: await inWorker, images }));
 `.replace(
   "const image",
@@ -115,10 +116,10 @@ write(
   `import { native } from ${JSON.stringify(here("src/vite.ts"))};\nexport default { plugins: [native({ network: [${JSON.stringify(hosts)}] })] };`,
 );
 
-function check(where: string, output: string): void {
+function check(where: string, output: string, preloaded: string): void {
   const line = /^.*result (\{.*\})$/m.exec(output)?.[1];
   if (!line) throw new Error(`${where}: the page gave no result:\n${output}`);
-  const wanted = { page: expected, worker: expected, images: ["load", "error"] };
+  const wanted = { page: expected, worker: expected, images: ["load", "error", preloaded] };
   if (!Bun.deepEquals(JSON.parse(line), wanted))
     throw new Error(`${where}: got ${line}\nwanted ${JSON.stringify(wanted)}`);
   if (seen.other!.length) throw new Error(`${where}: the app reached ${seen.other!.join(" ")}`);
@@ -150,13 +151,17 @@ try {
   const wrong = await build("--network", good);
   if (wrong.status === 0 || !wrong.stderr.includes("is not a host"))
     throw new Error(`A wrong host built: ${wrong.stderr}`);
-  const built = await build("--network", hosts);
+  const built = await build("--network", hosts, "--preload", bad + "/pre-*");
   if (built.status !== 0) throw new Error(`The page did not build:\n${built.stderr}`);
   // The build looks at the page in Chrome.
   console.log("the build reached:", seen.other!.splice(0).join(" ") || "nothing");
   const flags = ["--hylo-offscreen", `--hylo-data=${folder}`];
-  check("app", await output(join(game, "dist-native/game"), flags));
-  check("dev", await output(process.execPath, [cli, "dev", game], { HYLO_DEV_OFFSCREEN: "1" }));
+  check("app", await output(join(game, "dist-native/game"), flags), "load");
+  check(
+    "dev",
+    await output(process.execPath, [cli, "dev", game], { HYLO_DEV_OFFSCREEN: "1" }),
+    "error",
+  );
   console.log("network: the app and the dev server reach the allowed host only");
 } finally {
   await Promise.all([allowed.stop(true), other.stop(true)]);

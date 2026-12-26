@@ -36,6 +36,7 @@ import {
   type Recording,
 } from "./recordings.ts";
 import { saveFonts, type SavedFonts } from "./fonts.ts";
+import { checkPreload, preload, type Preloaded, requestsOf } from "./preload.ts";
 import { precacheScenes } from "./scene-precache.ts";
 import { editMap, type Edit } from "./source-maps.ts";
 import { readSplash } from "./splash.ts";
@@ -115,6 +116,13 @@ export interface BuildOptions {
    * none, and an Android app has no INTERNET permission.
    */
   readonly network?: boolean | readonly string[];
+  /**
+   * Images on other servers that the build puts into the app, such as
+   * `["https://cdn.example.com/art/*"]`. The game keeps its addresses. A `*` stands for any text,
+   * and means the addresses that the build finds in the page's files and in what the page
+   * requests in Chrome.
+   */
+  readonly preload?: readonly string[];
 }
 
 /** What Bun writes into a Windows executable. */
@@ -141,6 +149,8 @@ export interface BuildResult {
   /** The scripts that the page starts as workers. */
   readonly workers: Workers;
   readonly fonts: SavedFonts;
+  /** What the `preload` option put into the app. */
+  readonly preloaded?: Preloaded;
   /** The number of changes that each optimizer pass made. */
   readonly optimizations: Readonly<Record<string, number>>;
   /** The packed shaders, or why there are none. */
@@ -391,8 +401,10 @@ export async function buildPage(
   phone = false,
   /** Write the source maps, which name the packages in the scripts. */
   maps = phone,
+  /** The build's option. */
+  wanted: readonly string[] = [],
 ): Promise<
-  Pick<BuildResult, "dynamic" | "gaps" | "optimizations" | "fonts" | "workers"> & {
+  Pick<BuildResult, "dynamic" | "gaps" | "optimizations" | "fonts" | "workers" | "preloaded"> & {
     /** The page's own scripts, which go into the executable. */
     readonly scripts: ReadonlySet<string>;
   }
@@ -422,10 +434,15 @@ export async function buildPage(
   });
   if (!existsSync(join(dist, "index.html"))) throw new Error("The build has no index.html");
   // Draw the page's canvas textures in a browser and keep them as images.
-  execFileSync(process.execPath, [join(host, "bake.mjs"), join(dist, "index.html")], {
+  // Beside the page's folder, whose files go into the app.
+  const requests = dist + "-requests.json";
+  const list = wanted.length ? ["--requests=" + requests] : [];
+  execFileSync(process.execPath, [join(host, "bake.mjs"), join(dist, "index.html"), ...list], {
     stdio: ["ignore", "ignore", "inherit"],
   });
   const fonts = await saveFonts(dist);
+  const preloaded = wanted.length ? await preload(wanted, dist, requestsOf(requests)) : undefined;
+  rmSync(requests, { force: true });
   return {
     dynamic,
     gaps: [
@@ -436,6 +453,7 @@ export async function buildPage(
     ],
     optimizations,
     fonts,
+    ...(preloaded && { preloaded }),
     workers: prepareWorkers(dist),
     scripts,
   };
@@ -533,6 +551,7 @@ async function buildForPhone(
     app: options.app || {},
     ...(options.title !== undefined && { title: options.title }),
   };
+  checkPreload(options.preload ?? []);
   const tools = checkPhone(phone);
   checkOutput(out);
   const { recording } = readRecordings(join(root, RECORDINGS_FOLDER));
@@ -549,6 +568,8 @@ async function buildForPhone(
       bundle,
       !!options.debug,
       true,
+      true,
+      options.preload,
     );
     const made = join(stage, "app");
     const result = buildPhone({
@@ -591,6 +612,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
   // Fails here, with the reason, on a system that has no native files.
   const native = nativeFiles();
   const { platform } = native;
+  checkPreload(options.preload ?? []);
   const debug = !!options.debug;
   const { hosts } = networkOf(options.network);
   // A debugger needs Bun's usual runtime.
@@ -619,6 +641,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
       !!options.debug,
       false,
       true,
+      options.preload,
     );
 
     const app = join(stage, "app");
@@ -789,6 +812,10 @@ export function describe(result: BuildResult): string {
   );
   if (result.fonts.count) lines.push(`web fonts: ${result.fonts.count}`);
   lines.push(...result.fonts.warnings.map((text) => "warning: " + text));
+  const { preloaded } = result;
+  if (preloaded?.count)
+    lines.push(`preloaded images: ${preloaded.count}, ${(preloaded.bytes / 1e6).toFixed(1)} MB`);
+  lines.push(...(preloaded?.warnings ?? []).map((text) => "warning: " + text));
   for (const { file, line, text } of result.dynamic)
     lines.push(`warning: ${file}:${line} reads the window by a run-time name: ${text}`);
   lines.push(...describeGaps(result.gaps));

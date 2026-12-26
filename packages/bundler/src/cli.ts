@@ -20,7 +20,7 @@ const usage = `Usage: hylo dev [folder] [--target ios|android] [--device name]
        hylo build [folder] [--out folder] [--name name] [--title title] [--optimize none|game|all] [--explain trim|allocations] [--shader-seconds N] [--metallib] [--splash file|none] [--no-scene-precache] [--aot | --no-aot]
                   [--no-app] [--app-id id] [--app-version version] [--icon file]
                   [--category type] [--info-plist file] [--entitlements file] [--sign identity] [--profile file]
-                  [--target ios|android|linux-x64|linux-arm64] [--dev] [--safe-area] [--network <hosts>] [--no-network]
+                  [--target ios|android|linux-x64|linux-arm64] [--dev] [--safe-area] [--network <hosts>] [--no-network] [--preload <address>]...
        hylo record [folder] [--scripts] [--play script]... [--seconds N] [--check | --replace]
        hylo splash [folder] [--splash file] [--shot out.png]
        hylo check [folder]
@@ -75,6 +75,10 @@ An app can reach every server. --network lets it reach only the ones you name, f
 --network "cdn.example.com,*.example.org". A name with *. means the names below it, and one can have a port. The build
 itself still downloads web fonts from other servers and puts them into the app. --no-network lets it reach none, and
 an Android app then has no INTERNET permission.
+An app downloads the page's images from other servers as it runs, and keeps them on the disk. --preload puts one into
+the app instead, under the same address: --preload https://cdn.example.com/logo.png. Repeat it for more. A * stands
+for any text, as in "https://cdn.example.com/art/*", and means the addresses that the build finds in the page's files
+and in what the page requests in Chrome.
 --dev makes a debug variant: readable code with source maps, and an app id that ends with .dev, so that it can be
 installed beside the release. On Android it is signed with a key for tests. A Linux build with --target stops with an
 error, because its container makes releases only.
@@ -132,6 +136,7 @@ try {
       profile: { type: "string" },
       "safe-area": { type: "boolean" },
       network: { type: "string" },
+      preload: { type: "string", multiple: true },
       "no-network": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
@@ -278,6 +283,7 @@ try {
           ...(values["safe-area"] && { safeArea: true }),
           ...(values["no-network"] && { network: false }),
           ...(hosts && { network: hosts }),
+          ...(values.preload && { preload: values.preload }),
           ...((values.aot || values["no-aot"]) && { aot: !values["no-aot"] }),
         }),
       ),
