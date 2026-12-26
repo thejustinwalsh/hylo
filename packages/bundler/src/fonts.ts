@@ -67,7 +67,7 @@ export function webFonts(source: string, from?: string): WebFonts {
   return { stylesheets, fonts };
 }
 
-async function download(url: string): Promise<Uint8Array> {
+export async function download(url: string): Promise<Uint8Array> {
   // Google sends TrueType files to a client that it does not know.
   const response = await fetch(url, {
     headers: { "user-agent": "hylo" },

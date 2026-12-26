@@ -2547,14 +2547,20 @@ export class DomDocument {
   }
   /** The number of the last one that Blitz asked for. */
   readonly #download = new Uint32Array(1);
-  /** What the page got from the network before. */
-  files = new FileCache();
-  readonly #downloads = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
-  /** An image element and Blitz ask for the same file, a frame apart or later. */
-  download(url: string): Promise<Uint8Array<ArrayBuffer>> {
-    const known = this.#downloads.get(url);
-    if (known) return known;
-    const file = this.files.load(
+  /** The build's `preload` option put these into the app: the name of the file for an address. */
+  #preloaded?: Promise<Record<string, string>>;
+  #ownFile = (name: string) => fetch(new URL("hylo-fonts/" + name, this.baseURI));
+  async #listPreloaded(): Promise<Record<string, string>> {
+    // A dev server has none.
+    if (!this.baseUrl.startsWith("file:")) return {};
+    try {
+      return (await (await this.#ownFile("preload.json")).json()) as Record<string, string>;
+    } catch {
+      return {};
+    }
+  }
+  #fromNetwork(url: string): Promise<Uint8Array<ArrayBuffer>> {
+    return this.files.load(
       url,
       (headers) => fetch(url, { headers }),
       ({ headers }, bytes) => {
@@ -2563,6 +2569,20 @@ export class DomDocument {
           throw new Error(`${url} is a page`);
       },
     );
+  }
+  /** What the page got from the network before. */
+  files = new FileCache();
+  readonly #downloads = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
+  /** An image element and Blitz ask for the same file, a frame apart or later. */
+  download(url: string): Promise<Uint8Array<ArrayBuffer>> {
+    const known = this.#downloads.get(url);
+    if (known) return known;
+    const load = async () => {
+      const own = (await (this.#preloaded ??= this.#listPreloaded()))[url];
+      if (own) return (await this.#ownFile(own)).arrayBuffer();
+      return this.#fromNetwork(url);
+    };
+    const file = load().then((bytes) => new Uint8Array(bytes));
     this.#downloads.set(url, file);
     const forget = () => void this.#downloads.delete(url);
     file.then(() => {

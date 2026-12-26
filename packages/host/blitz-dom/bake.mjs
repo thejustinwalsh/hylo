@@ -37,6 +37,13 @@ try {
   // A build must not add scores, players or statistics to the game's real servers. The page can
   // read files from other hosts, which it may draw, but it sends nothing.
   const missing = new Set();
+  /** The files that it gets from other servers, for the `preload` option. */
+  const requested = new Set();
+  tab.on("request", (request) => {
+    const url = request.url();
+    if (request.method() === "GET" && /^https?:/.test(url) && new URL(url).origin !== own)
+      requested.add(url);
+  });
   const miss = (method, url) => {
     const { origin, host, pathname } = new URL(url);
     missing.add(`${method} ${origin === own ? "" : host}${pathname}`);
@@ -139,6 +146,8 @@ try {
         "Drawings that the page makes after such an answer can be missing.",
     );
   }
+  const list = flags.find((flag) => flag.startsWith("--requests="))?.slice(11);
+  if (list) writeFileSync(list, JSON.stringify([...requested]));
   const canvases = await tab.evaluate(() => globalThis.__hyloBaked());
   const out = join(root, "hylo-canvas");
   if (!served) rmSync(out, { recursive: true, force: true });
