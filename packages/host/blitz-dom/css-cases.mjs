@@ -147,6 +147,8 @@ export const cases = [
   ["meter", "", '<meter value=".6"></meter>'],
   ["meter, poor", "", '<meter value="3" max="10" low="4" high="8" optimum="9"></meter>'],
   ["meter, fair", "", '<meter value="6" max="10" low="4" high="8" optimum="9"></meter>'],
+  ["meter, poor, dark", ".t{color-scheme:dark}", '<meter class="t" value="3" max="10" low="4" high="8" optimum="9"></meter>'],
+  ["meter, fair, dark", ".t{color-scheme:dark}", '<meter class="t" value="6" max="10" low="4" high="8" optimum="9"></meter>'],
   ["meter, full", "", '<meter value="1"></meter>'],
   ["meter, own bar", ".t{width:120px;height:20px}.t::-webkit-meter-bar{background:#222;border:0;border-radius:4px}.t::-webkit-meter-optimum-value{background:orange}", '<meter class="t" value=".5"></meter>'],
   ["meter, own value", ".t{width:120px;height:20px}.t::-webkit-meter-optimum-value{background:orange}", '<meter class="t" value=".5"></meter>'],

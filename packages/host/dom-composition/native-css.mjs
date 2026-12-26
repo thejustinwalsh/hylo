@@ -64,7 +64,7 @@ input:is([type=checkbox i], [type=radio i]) { caret-color: var(--hylo-accent, au
 }
 :where(meter) {
   --hylo-gauge: light-dark(#efefef, #3b3b3b); --hylo-edge: 1px; --hylo-round: 99px;
-  --hylo-good: light-dark(#107c10, #74b374); --hylo-fair: #ffb900; --hylo-poor: #d83b01; --hylo-level: var(--hylo-good);
+  --hylo-good: light-dark(#107c10, #74b374); --hylo-fair: light-dark(#ffb900, #f2c812); --hylo-poor: light-dark(#d83b01, #e98f6d); --hylo-level: var(--hylo-good);
   --hylo-low: attr(min type(<number>), 0); --hylo-high: attr(max type(<number>), 1);
   --hylo-ratio: clamp(0, (attr(value type(<number>), 0) - var(--hylo-low)) / (var(--hylo-high) - var(--hylo-low)), 1);
   display: inline-block; position: relative; box-sizing: border-box; text-indent: -9999px;
