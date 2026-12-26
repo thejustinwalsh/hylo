@@ -38,6 +38,7 @@ export function createHost(
   let adapter: Adapter | undefined;
   let device: Device | undefined;
   let devicePending = false;
+  let warnedDeviceLimit = false;
   let splashDevice: Device | undefined;
   let context: SurfaceContext | undefined;
   let closed = false;
@@ -68,8 +69,13 @@ export function createHost(
       return made;
     };
     adapter.requestDevice = async (descriptor) => {
-      if (closed || device || devicePending)
+      if (closed || device || devicePending) {
+        if (!closed && !warnedDeviceLimit) {
+          warnedDeviceLimit = true;
+          console.warn("Hylo supports one WebGPU device per window. Reuse the existing device.");
+        }
         throw new Error("The prototype supports one device per window");
+      }
       devicePending = true;
       try {
         device = await originalRequestDevice(descriptor);

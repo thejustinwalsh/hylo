@@ -248,6 +248,7 @@ export function openPage(options: PageOptions) {
   }
 
   let presenting: CanvasElement | undefined;
+  let warnedCanvasLimit = false;
   type Surface = Parameters<typeof host.context.configure>[0];
   let surface: Surface | undefined;
   // The page draws to a texture until its first frames are done.
@@ -285,8 +286,13 @@ export function openPage(options: PageOptions) {
   };
   const background = () => pageColor(document);
   function windowContext(canvas: CanvasElement) {
-    if (presenting && presenting !== canvas)
+    if (presenting && presenting !== canvas) {
+      if (!warnedCanvasLimit) {
+        warnedCanvasLimit = true;
+        console.warn("Hylo presents one WebGPU canvas per window. Draw to the existing canvas.");
+      }
       throw new Error("The window presents one WebGPU canvas");
+    }
     presenting = canvas;
     document.cutout(canvas);
     return {
