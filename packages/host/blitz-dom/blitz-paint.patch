@@ -3132,3 +3132,471 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
      let border = insets_from_taffy_rect(layout.border.map(|p| p as f64 * scale));
      let padding = insets_from_taffy_rect(layout.padding.map(|p| p as f64 * scale));
  
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/background.rs b/src/render/background.rs
+--- a/src/render/background.rs
++++ b/src/render/background.rs
+@@ -10,7 +10,6 @@
+ use kurbo::{self, Affine, Point, Rect, Shape, Size, Vec2};
+ use peniko::{self, BlendMode, Compose, Fill, Mix};
+ use style::{
+-    computed_values::border_collapse::T as BorderCollapse,
+     properties::{
+         generated::longhands::{
+             background_attachment::single_value::computed_value::T as StyloBackgroundAttachment,
+@@ -420,25 +419,6 @@
+             ))
+         };
+ 
+-        // In the collapsed borders model the borders are laid out as gutters between the
+-        // cells, but a cell's border box (and so its background) extends to the middle of
+-        // the borders around it. The gutter is split on a whole pixel so that the
+-        // backgrounds of adjacent cells tile exactly.
+-        let collapsed = table.border_collapse == BorderCollapse::Collapse;
+-        let (gutter, bounds) = if collapsed {
+-            let gap = table.style.gap.map(|gap| gap.into_raw().value() as f64);
+-            let bounds = table
+-                .cells
+-                .iter()
+-                .filter_map(|cell| cell_rect(cell.node_id))
+-                .reduce(|a, b| a.union(b));
+-            (Size::new(gap.width, gap.height), bounds)
+-        } else {
+-            (Size::ZERO, None)
+-        };
+-        let before = Size::new((gutter.width / 2.0).ceil(), (gutter.height / 2.0).ceil());
+-        let after = gutter - before;
+-
+         for cell in &table.cells {
+             let no_colors = [None, None];
+             let column = column_colors
+@@ -449,19 +429,9 @@
+             if colors.peek().is_none() {
+                 continue;
+             }
+-            let Some(mut rect) = cell_rect(cell.node_id) else {
++            let Some(rect) = cell_rect(cell.node_id) else {
+                 continue;
+             };
+-            if let Some(bounds) = bounds {
+-                rect = Rect::new(
+-                    rect.x0 - before.width,
+-                    rect.y0 - before.height,
+-                    rect.x1 + after.width,
+-                    rect.y1 + after.height,
+-                )
+-                .intersect(bounds);
+-            }
+-
+             let shape = rect.scale_from_origin(self.scale);
+             for color in colors {
+                 scene.fill(
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/border.rs b/src/render/border.rs
+--- a/src/render/border.rs
++++ b/src/render/border.rs
+@@ -1,18 +1,18 @@
+ use anyrender::{AntiAliasing, PaintScene};
+ use blitz_dom::CopyStyleGetters;
++use blitz_dom::CollapsedBorder;
+ use blitz_dom::node::SpecialElementData;
+ use kurbo::{BezPath, Cap, Circle, Insets, Join, PathEl, Point, Rect, Shape as _, Stroke, Vec2};
+ use peniko::{Color, Fill};
+ use smallvec::SmallVec;
+ use style::{
+-    computed_values::border_collapse::T as BorderCollapse,
+     values::computed::{BorderStyle, Color as StyloColor, OutlineStyle},
+ };
+ 
+ use crate::{
+     color::{ToColorColor as _, contrast_ratio},
+     kurbo_css::{CssBox, Edge},
+-    render::{ElementCx, PhysicalTracks},
++    render::ElementCx,
+ };
+ 
+ /// A darker version of a colour (mirrors WebKit/Blink's `Color::Dark`): the
+@@ -90,6 +90,19 @@
+     }
+ }
+ 
++/// The gap between dashes of a line that starts and ends with one, as near to `gap` as a whole
++/// number of dashes allows. `None` if there is no room for a second one. As in Chrome.
++fn best_gap(length: f64, dash: f64, gap: f64) -> Option<f64> {
++    let gap_of = |count: f64| (length - count * dash) / (count - 1.0);
++    let count = ((length + gap) / (dash + gap)).floor().max(1.0);
++    let (wide, narrow) = (gap_of(count), gap_of(count + 1.0));
++    let is_wide = narrow <= 0.0 || (wide - gap).abs() < (narrow - gap).abs();
++    match is_wide {
++        true => (count > 1.0).then_some(wide),
++        false => Some(narrow),
++    }
++}
++
+ /// Return `count` points spaced `spacing` apart (by arc length) along `path`,
+ /// starting at its beginning. Used to place dots along a rounded border.
+ fn sample_points_along_path(path: &BezPath, spacing: f64, count: usize) -> Vec<Point> {
+@@ -144,7 +157,8 @@
+ impl ElementCx<'_, '_> {
+     /// Draw all borders for a node
+     pub(crate) fn draw_border(&self, scene: &mut impl PaintScene) {
+-        if self.draw_border_image(scene) {
++        // `draw_table_borders` draws those of a table where neighbors share their lines.
++        if self.node.collapsed_border().is_some() || self.draw_border_image(scene) {
+             return;
+         }
+         let border = self.style.get_border();
+@@ -270,8 +284,17 @@
+ 
+                 // Dashed and dotted edges are drawn immediately as their own
+                 // (clipped) shapes rather than being batched with the solid edges.
+-                BorderStyle::Dotted => self.draw_dotted_border_edge(scene, frame, edge, color),
+-                BorderStyle::Dashed => self.draw_dashed_border_edge(scene, frame, edge, color),
++                // Small dots are squares, as in Chrome.
++                BorderStyle::Dotted if frame.edge_width(edge) > 3.0 * self.scale => {
++                    self.draw_dotted_border_edge(scene, frame, edge, color)
++                }
++                BorderStyle::Dotted | BorderStyle::Dashed => {
++                    let ratios = match side.style {
++                        BorderStyle::Dotted => (1.0, 1.0),
++                        _ => dashed_ratios(frame.edge_width(edge), self.scale),
++                    };
++                    self.draw_dashed_border_edge(scene, frame, edge, color, ratios)
++                }
+ 
+                 // A double border is two solid lines separated by a gap, splitting
+                 // the border width into three equal parts (outer line / gap / inner
+@@ -362,14 +385,13 @@
+         frame: &CssBox,
+         edge: Edge,
+         color: Color,
++        (dash_ratio, gap_ratio): (f64, f64),
+     ) {
+         let thickness = frame.edge_width(edge);
+         if thickness <= 0.0 {
+             return;
+         }
+ 
+-        let (dash_ratio, gap_ratio) = dashed_ratios(thickness, self.scale);
+-
+         // Work out the centre line to stroke and the dash/gap lengths along it.
+         let (centerline, dash, gap) = if frame.has_border_radius() {
+             // Rounded corners: stroke the rounded centre line running through the
+@@ -390,8 +412,8 @@
+             (centerline, dash, period - dash)
+         } else {
+             // Square corners: stroke a straight line through the middle of the edge,
+-            // corner to corner. Dash and gap keep their ratio but are scaled so the
+-            // edge both starts and ends with a dash (covering the corners).
++            // corner to corner. The edge both starts and ends with a dash (covering the
++            // corners), so as in Chrome the gaps are a little wider or narrower.
+             let bb = frame.border_box;
+             let half = thickness / 2.0;
+             let (start, end, length) = match edge {
+@@ -421,15 +443,33 @@
+             }
+             let dash0 = dash_ratio * thickness;
+             let gap0 = gap_ratio * thickness;
+-            // `count` dashes with `count - 1` gaps between them.
+-            let count = ((length + gap0) / (dash0 + gap0)).round().max(1.0);
+-            let r = dash_ratio / gap_ratio;
+-            let gap = length / (count * r + count - 1.0);
++            let (dash0, gap) = match best_gap(length, dash0, gap0) {
++                Some(gap) => (dash0, gap),
++                None => (length, length),
++            };
++
++            if dash_ratio == gap_ratio {
++                // The small dots lie on whole pixels.
++                let edge_shape = frame.border_edge_shape(edge);
++                let mut dots = BezPath::new();
++                let count = ((length + gap) / (dash0 + gap)).round() as usize;
++                let along = (end - start) / length;
++                for index in 0..count {
++                    let at = start + along * (index as f64 * (dash0 + gap)).round();
++                    let across = Vec2::new(along.y, along.x) * half;
++                    dots.extend(Rect::from_points(at - across, at + across + along * dash0).path_elements(0.1));
++                }
++                scene.push_clip_layer(Fill::NonZero, self.transform, &edge_shape);
++                let rule = Fill::NonZero;
++                scene.fill(rule, self.transform, color, None, &dots, AntiAliasing::Enabled);
++                scene.pop_layer();
++                return;
++            }
+ 
+             let mut line = BezPath::new();
+             line.move_to(start);
+             line.line_to(end);
+-            (line, r * gap, gap)
++            (line, dash0, gap)
+         };
+ 
+         let stroke = Stroke::new(thickness)
+@@ -512,7 +552,8 @@
+             } else {
+                 // Aim for a centre-to-centre spacing of about two dot diameters,
+                 // then adjust it so the first and last dots land in the corners.
+-                let gaps = (span / (2.0 * thickness)).round().max(1.0) as usize;
++                let gap = best_gap(length, thickness, thickness).unwrap_or(span);
++                let gaps = (span / (thickness + gap)).round().max(1.0) as usize;
+                 let spacing = span / gaps as f64;
+                 for i in 0..=gaps {
+                     let center = dot_center(radius + i as f64 * spacing);
+@@ -534,89 +575,105 @@
+         scene.pop_layer();
+     }
+ 
++    /// Draw the lines of a table with `border-collapse: collapse`.
+     pub(crate) fn draw_table_borders(&self, scene: &mut impl PaintScene) {
+         let SpecialElementData::TableRoot(table) = &self.element.special_data else {
+             return;
+         };
+-        // Borders are only handled at the table level when BorderCollapse::Collapse
+-        if table.border_collapse != BorderCollapse::Collapse {
++        let Some(borders) = &table.collapsed_borders else { return };
++        let grid_info = table.computed_grid_info.borrow();
++        let Some(grid_info) = grid_info.as_ref() else { return };
++        // Where the lines are, from the table's border box
++        let lines = |tracks: &[taffy::Line<f32>]| -> Vec<f64> {
++            let is_reversed = matches!(tracks, [first, .., last] if first.start > last.start);
++            let ends = |track: &taffy::Line<f32>| match is_reversed {
++                true => (track.end, track.start),
++                false => (track.start, track.end),
++            };
++            let end = tracks.last().map(|track| ends(track).1);
++            tracks.iter().map(|track| ends(track).0).chain(end).map(f64::from).collect()
++        };
++        let above = f64::from(table.caption_space.borrow().0);
++        let columns = lines(&grid_info.columns.positions);
++        let rows: Vec<f64> =
++            lines(&grid_info.rows.positions).into_iter().map(|line| line + above).collect();
++        if columns.len() <= borders.columns || rows.len() <= borders.rows {
+             return;
+         }
+ 
+-        let Some(grid_info) = &mut *table.computed_grid_info.borrow_mut() else {
+-            return;
++        let nothing = (0.0, 0);
++        let strength = |line: Option<&CollapsedBorder>| line.map_or(nothing, |line| line.strength());
++        let vertical = |row: Option<usize>, column| row.and_then(|row| borders.vertical(row, column));
++        let horizontal = |row, column: Option<usize>| {
++            column
++                .filter(|column| *column < borders.columns)
++                .and_then(|column| borders.horizontal(row, column))
+         };
+-        let Some(border_style) = table.border_style.as_deref() else {
+-            return;
++        // Where lines meet, the strongest go on to the far side of the others. Of two that would
++        // be one longer line, the first does. This is the way from there to the near side.
++        let reach = |line: &CollapsedBorder, next: (f32, u8), is_first: bool, across: [_; 2]| {
++            let [a, b]: [(f32, u8); 2] = across;
++            let widest = f64::from(a.0.max(b.0)) / 2.0;
++            let own = line.strength();
++            let is_over = own >= a && own >= b && if is_first { own >= next } else { own > next };
++            if is_over { widest } else { -widest }
+         };
+-
+-        let outer_border_style = self.style.get_border();
+-
+-        let cols = PhysicalTracks::from_tracks(&grid_info.columns);
+-        let rows = PhysicalTracks::from_tracks(&grid_info.rows);
+-        let above = table.caption_space.borrow().0.round() as f64;
+-
+-        // TODO: support different colors for different borders
+-        let current_color = self.style.clone_color();
+-        let border_color = border_style
+-            .border_top_color
+-            .resolve_to_absolute(&current_color)
+-            .as_srgb_color();
+-
+-        // No need to draw transparent borders (as they won't be visible anyway)
+-        if border_color == Color::TRANSPARENT {
+-            return;
+-        }
+-
+-        // Border widths are not adjusted for border-style in computed styles,
+-        // so a border with `none`/`hidden` style must be treated as zero-width.
+-        if border_style.border_top_style.none_or_hidden() {
+-            return;
+-        }
+-
+-        // The borders are laid out as the gutters between the tracks, and as the border
+-        // of the table around them. Track positions are relative to the table's border box.
+-        let border_width = table.style.gap.map(|gap| gap.into_raw().value() as f64);
+-        let left = cols.origin() as f64 - border_width.width;
+-        let right = (cols.origin() + cols.span()) as f64 + border_width.width;
+-        let top = rows.origin() as f64 - border_width.height;
+-        let bottom = (rows.origin() + rows.span()) as f64 + border_width.height;
+-
+-        let mut fill = |x0: f64, y0: f64, x1: f64, y1: f64| {
+-            let shape = Rect::new(x0, y0 + above, x1, y1 + above).scale_from_origin(self.scale);
+-            scene.fill(
+-                Fill::NonZero,
+-                self.transform,
+-                border_color,
+-                None,
+-                &shape,
+-                AntiAliasing::Enabled,
++        let mut draw = |line: &CollapsedBorder, edge: Edge, rect: Rect| {
++            let rect = rect.scale_from_origin(self.scale);
++            let rect = Rect::new(rect.x0.round(), rect.y0.round(), rect.x1.round(), rect.y1.round());
++            let width = match edge {
++                Edge::Top => Insets::new(0.0, rect.height(), 0.0, 0.0),
++                _ => Insets::new(rect.width(), 0.0, 0.0, 0.0),
++            };
++            if rect.width() <= 0.0 || rect.height() <= 0.0 {
++                return;
++            }
++            let side = BorderSide {
++                style: match line.style {
++                    BorderStyle::Inset => BorderStyle::Ridge,
++                    BorderStyle::Outset => BorderStyle::Groove,
++                    style => style,
++                },
++                color: line.color.as_srgb_color(),
++            };
++            self.draw_border_frame(
++                scene,
++                &CssBox::new(rect, width, Insets::ZERO, Default::default()),
++                [side; 4],
+             );
+         };
+ 
+-        // Horizontal borders: the outer edges, then the gutters between adjacent row tracks.
+-        // The vertical borders are drawn between them so that no corner is painted twice.
+-        if outer_border_style.border_top_style != BorderStyle::Hidden {
+-            fill(left, top, right, top + border_width.height);
+-        }
+-        if outer_border_style.border_bottom_style != BorderStyle::Hidden {
+-            fill(left, bottom - border_width.height, right, bottom);
+-        }
+-        for (prev, next) in rows.iter().zip(rows.iter().skip(1)) {
+-            fill(left, prev.end as f64, right, next.start as f64);
+-        }
+-
+-        // Vertical borders, one segment per row
+-        for row in rows.iter() {
+-            let (y0, y1) = (row.start as f64, row.end as f64);
+-            if outer_border_style.border_left_style != BorderStyle::Hidden {
+-                fill(left, y0, left + border_width.width, y1);
+-            }
+-            if outer_border_style.border_right_style != BorderStyle::Hidden {
+-                fill(right - border_width.width, y0, right, y1);
+-            }
+-            for (prev, next) in cols.iter().zip(cols.iter().skip(1)) {
+-                fill(prev.end as f64, y0, next.start as f64, y1);
++        for row in 0..=borders.rows {
++            for column in 0..=borders.columns {
++                let before = column.checked_sub(1);
++                if row < borders.rows
++                    && let Some(line) = borders.vertical(row, column)
++                {
++                    let across =
++                        |row| [before, Some(column)].map(|column| strength(horizontal(row, column)));
++                    let next = strength(vertical(row.checked_sub(1), column));
++                    let start = rows[row] - reach(line, next, false, across(row));
++                    let next = strength(vertical(Some(row + 1), column));
++                    let end = rows[row + 1] + reach(line, next, true, across(row + 1));
++                    let (at, half) = (columns[column], f64::from(line.width) / 2.0);
++                    draw(line, Edge::Left, Rect::new(at - half, start, at + half, end));
++                }
++                if column < borders.columns
++                    && let Some(line) = borders.horizontal(row, column)
++                {
++                    let across = |column| {
++                        [row.checked_sub(1), Some(row)].map(|row| strength(vertical(row, column)))
++                    };
++                    let direction = if columns[column + 1] < columns[column] { -1.0 } else { 1.0 };
++                    let next = strength(horizontal(row, before));
++                    let start = columns[column] - direction * reach(line, next, false, across(column));
++                    let next = strength(horizontal(row, Some(column + 1)));
++                    let end =
++                        columns[column + 1] + direction * reach(line, next, true, across(column + 1));
++                    let (at, half) = (rows[row], f64::from(line.width) / 2.0);
++                    let (left, right) = (start.min(end), start.max(end));
++                    draw(line, Edge::Top, Rect::new(left, at - half, right, at + half));
++                }
+             }
+         }
+     }
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
+--- a/src/render.rs
++++ b/src/render.rs
+@@ -60,62 +60,6 @@
+ /// element's own content.
+ pub(super) const ALMOST_OPAQUE: f32 = 1.0 - f32::EPSILON;
+ 
+-/// A view of the track positions reported by taffy in physical (left-to-right /
+-/// top-to-bottom) order. Taffy reports tracks in logical order, which for RTL grid
+-/// containers is physically reversed.
+-#[derive(Clone, Copy)]
+-pub(crate) struct PhysicalTracks<'a> {
+-    positions: &'a [taffy::Line<f32>],
+-    reversed: bool,
+-}
+-
+-impl<'a> PhysicalTracks<'a> {
+-    pub(crate) fn from_tracks<S: taffy::CheapCloneStr>(
+-        tracks: &'a taffy::DetailedGridTracksInfo<S>,
+-    ) -> Self {
+-        let positions = tracks.positions.as_slice();
+-        let reversed = positions
+-            .first()
+-            .zip(positions.last())
+-            .is_some_and(|(first, last)| first.start > last.start);
+-        Self {
+-            positions,
+-            reversed,
+-        }
+-    }
+-
+-    fn get(self, index: usize) -> taffy::Line<f32> {
+-        if self.reversed {
+-            self.positions[self.positions.len() - 1 - index]
+-        } else {
+-            self.positions[index]
+-        }
+-    }
+-
+-    /// Iterate track positions in physical order
+-    pub(crate) fn iter(self) -> impl ExactSizeIterator<Item = taffy::Line<f32>> + 'a {
+-        (0..self.positions.len()).map(move |index| self.get(index))
+-    }
+-
+-    /// The physical start position of the first track
+-    pub(crate) fn origin(self) -> f32 {
+-        if self.positions.is_empty() {
+-            0.0
+-        } else {
+-            self.get(0).start
+-        }
+-    }
+-
+-    /// Total distance from the start of the first track to the end of the last track
+-    pub(crate) fn span(self) -> f32 {
+-        if self.positions.is_empty() {
+-            0.0
+-        } else {
+-            self.get(self.positions.len() - 1).end - self.get(0).start
+-        }
+-    }
+-}
+-
+ /// A short-lived struct which holds a bunch of parameters for rendering a scene so
+ /// that we don't have to pass them down as parameters
+ pub struct BlitzDomPainter<'dom, 'a> {
+@@ -727,7 +671,6 @@
+                             cx.draw_inset_box_shadow(scene);
+                         }
+                         cx.draw_table_row_backgrounds(scene);
+-                        cx.draw_table_borders(scene);
+                         if paints_page_look {
+                             cx.draw_border(scene);
+                         }
+@@ -771,6 +714,8 @@
+                                 cx.draw_inline_layout(scene, content_position);
+                                 cx.draw_marker(scene, content_position);
+                                 cx.draw_children(scene, cx.transform, child_clip_rect);
++                                // The cells have backgrounds up to the middle of these.
++                                cx.draw_table_borders(scene);
+                             },
+                         );
+ 
