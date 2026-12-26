@@ -38,7 +38,7 @@ if [ -n "${HYLO_KEEP:-}" ]; then
   "$adb" shell "run-as $app rm -f files/output.txt"
 else
   "$adb" uninstall $app >/dev/null 2>&1 || true
-  "$adb" install --no-streaming "$to/$1.apk" >/dev/null 2>&1
+  "$adb" install --no-streaming "$to/$1.apk" >/dev/null
 fi
 if [ -n "${3:-}" ]; then
   "$adb" shell input keyevent KEYCODE_WAKEUP

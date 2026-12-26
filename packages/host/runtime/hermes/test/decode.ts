@@ -42,7 +42,8 @@ const failedImage = await new Promise((resolve) => {
 });
 check("an Image of text fails", failedImage === true);
 const webp = await bitmap("photo.webp").catch((error: Error) => error.message);
-check("WebP fails without the document's library", String(webp).includes("could not be decoded"));
+const decoded = typeof webp === "object" && webp.width === jpeg.width;
+check("WebP, with the document's library", decoded, decoded ? "" : String(webp));
 
 // Bun's fetch of a file does not look at the signal again.
 const controller = new AbortController();
