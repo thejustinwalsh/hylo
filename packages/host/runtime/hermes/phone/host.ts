@@ -27,6 +27,8 @@ export const createHost: typeof create = (options) => {
   endHost = () => {
     phone.hylo_phone_end_jobs();
     phone.hylo_phone_keep_window();
+    // A page that draws nothing new still holds a frame, and its device must take that back.
+    host.context.discardFrame();
     for (const device of devices) device.destroy();
     host.close();
   };
