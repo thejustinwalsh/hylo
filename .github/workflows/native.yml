@@ -150,6 +150,40 @@ jobs:
           node packages/bundler/native/linkage.mjs check "packages/bundler/platforms/$KEY/lib" \
             --key "$KEY" ${{ runner.os == 'Linux' && '--max-glibc 2.31' || '' }}
 
+  rust:
+    # The tests of the Rust code around Blitz. Those of Core Text only build on macOS.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: Rust tests on ${{ matrix.key }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { key: darwin-arm64, runner: macos-15 }
+          - { key: linux-x64, runner: ubuntu-24.04 }
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust
+        run: |
+          source packages/bundler/native/versions.sh
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
+      - name: Install the headers of fontconfig and a software Vulkan driver
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfontconfig-dev libvulkan1 mesa-vulkan-drivers
+      - name: Test
+        run: |
+          bash packages/host/blitz-dom/patch-crates.sh
+          cargo test --locked --no-fail-fast --manifest-path packages/host/blitz-dom/Cargo.toml
+
   blitz:
     # Everything of Blitz that the host connects, compared with Chrome, on the
     # library that apps ship: styles, layout, input, scripts, sound and painting on
