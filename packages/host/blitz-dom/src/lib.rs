@@ -1249,7 +1249,9 @@ api! {
         let mut scene = Scene::new();
         paint_scene(&mut scene, &mut dom.doc, 1.0, width, height, 0, 0);
         let scene = dom.emoji.lower(scene);
-        let scene = dom.filters.lower(scene);
+        let mut scene = dom.filters.lower(scene);
+        // The limit of the GPU comes later, see `Painter::paint`.
+        filters::fit(&mut scene, dom.size, filters::LARGEST);
         let page = Rect::new(0., 0., f64::from(width), f64::from(height));
         let layers = backdrop::split(scene, page, dom.scale);
         dom.changed.resize(layers.len(), true);
@@ -1279,7 +1281,7 @@ api! {
         let pixels = unsafe { std::slice::from_raw_parts_mut(out, len) };
         let (width, height) = dom.size;
         let renderer = dom.renderer.get_or_insert_with(|| Renderer::new(width, height));
-        renderer.render(|scene| layer.scene.replay(scene, Affine::IDENTITY), pixels);
+        renderer.render(&layer.scene, pixels);
         true
     }
 }
