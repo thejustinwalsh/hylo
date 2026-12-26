@@ -537,6 +537,13 @@ export function openPage(options: PageOptions) {
     if (pipelines) made.makeAll();
     return made;
   };
+  /** Whether the document was painted out of sight, so that nobody took its picture. */
+  let unseen = false;
+  function paint(time: number): number {
+    if (unseen) document.resize(host.metrics.pixelWidth, host.metrics.pixelHeight, scale());
+    unseen = false;
+    return document.paint(time);
+  }
   canvas.present = () => {
     document.flush();
     checkSizes(document, scale());
@@ -552,7 +559,7 @@ export function openPage(options: PageOptions) {
     type Target = ReturnType<typeof host.context.getCurrentTexture>;
     let texture = drawable ? host.context.getCurrentTexture() : (spare as unknown as Target);
     const start = performance.now();
-    const layers = document.paint(start);
+    const layers = paint(start);
     if (layers) locate();
     if (!direct && spare) {
       const { pixelWidth, pixelHeight } = host.metrics;
@@ -582,10 +589,16 @@ export function openPage(options: PageOptions) {
   /** Draw a change of the document over the canvas's last picture. */
   function presentDocument() {
     const device = own ?? host.device;
-    if (!device || leaving || (!own && !spare && !kept)) return;
+    if (leaving) return;
+    if (!device || (!own && !spare && !kept)) {
+      // There is nothing to show it on yet, but its animations go on, as in a browser.
+      document.paint(performance.now());
+      unseen = true;
+      return;
+    }
     overlay ??= openOverlay();
     const start = performance.now();
-    const layers = document.paint(start);
+    const layers = paint(start);
     if (!layers) return;
     locate();
     const { pixelWidth, pixelHeight } = host.metrics;
