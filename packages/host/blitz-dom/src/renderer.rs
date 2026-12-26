@@ -13,7 +13,12 @@ use vello_gpu::{
     LayersConfig, MemorySettings, RenderError, RenderOptions, RenderSettings, RenderSize,
     RenderTarget, RenderTargetConfig, Resources, Scene, SizeU16,
 };
+use std::time::{Duration, Instant};
 use wgpu_context::{BufferRenderer, BufferRendererConfig, DeviceHandle, WGPUContext};
+
+/// Vello keeps the textures of its largest group. After this time without a large blur they go,
+/// so that a menu which opens and closes does not make them anew each time.
+const KEEP_TEXTURES: Duration = Duration::from_secs(5);
 
 pub struct Painter {
     gpu: DeviceHandle,
@@ -26,6 +31,8 @@ pub struct Painter {
     scene: Scene,
     images: ImageCache,
     textures: ExternalTextures,
+    /// When the last picture with a large blur was painted, if its textures are still there.
+    large_blur: Option<Instant>,
 }
 
 fn render_size(width: u32, height: u32) -> RenderSize {
@@ -70,6 +77,20 @@ impl Painter {
             scene,
             images,
             textures: Default::default(),
+            large_blur: None,
+        }
+    }
+
+    /// Give back the textures of a large blur that is gone.
+    fn free_textures(&mut self, scene: &anyrender::Scene) {
+        if crate::filters::has_large_blur(scene) {
+            self.large_blur = Some(Instant::now());
+        } else if self.large_blur.is_some_and(|at| at.elapsed() >= KEEP_TEXTURES) {
+            self.large_blur = None;
+            // This forgets the images and glyphs too. The next picture uploads those that it has.
+            self.vello.reset_and_shrink(&mut self.resources);
+            self.images = ImageCache::default();
+            self.images.set_max_image_size((self.limit, self.limit));
         }
     }
 
@@ -91,6 +112,7 @@ impl Painter {
     ) -> Result<(), RenderError> {
         #[cfg(test)]
         assert!(!crate::net::tests::FAULT.get());
+        self.free_textures(scene);
         let result = self.try_paint(view, scene);
         if !matches!(result, Err(RenderError::IntermediateTexture(_))) {
             return result;
@@ -270,6 +292,34 @@ mod tests {
             let scene = scene(&[effect], BlendMode::default(), 1.);
             assert!(pixels(&scene, Some(1600)) == pixels(&scene, None));
         }
+    }
+
+    #[test]
+    fn a_picture_stays_the_same_when_the_textures_of_a_blur_go() {
+        let mut plain = scene(&[], BlendMode::default(), 0.5);
+        let image = peniko::ImageData {
+            data: peniko::Blob::from([0, 200, 0, 255].repeat(64 * 64)),
+            format: peniko::ImageFormat::Rgba8,
+            alpha_type: peniko::ImageAlphaType::Alpha,
+            width: 64,
+            height: 64,
+        };
+        plain.draw_image(peniko::ImageBrush::new(image).as_ref(), Affine::translate((20., 20.)));
+        let mut renderer = Renderer::new(SIDE, SIDE);
+        let mut paint = |renderer: &mut Renderer, scene: &anyrender::Scene| {
+            let mut pixels = vec![7; (SIDE * SIDE * 4) as usize];
+            renderer.render(scene, &mut pixels).unwrap();
+            pixels
+        };
+        let first = paint(&mut renderer, &plain);
+        assert_eq!(at(&first, 40, 40), [0, 200, 0, 255]);
+        paint(&mut renderer, &scene(&[blur(300.)], BlendMode::default(), 1.));
+        assert!(paint(&mut renderer, &plain) == first);
+        // They stay for a while, in case that the blur comes back.
+        let painted = renderer.painter.large_blur.unwrap();
+        renderer.painter.large_blur = painted.checked_sub(KEEP_TEXTURES);
+        assert!(paint(&mut renderer, &plain) == first);
+        assert!(renderer.painter.large_blur.is_none());
     }
 
     #[test]

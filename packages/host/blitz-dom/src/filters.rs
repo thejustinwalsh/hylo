@@ -222,6 +222,19 @@ fn as_chrome(filter: &Filter, transform: Affine) -> Option<Filter> {
     Some(Filter::linear_list([effect], node.subregion))
 }
 
+/// Whether the scene has a blur that needs a texture much larger than what it blurs.
+pub fn has_large_blur(scene: &Scene) -> bool {
+    scene.commands.iter().any(|command| {
+        let PushLayer(LayerCommand { filter: Some(filter), transform, .. }) = command else {
+            return false;
+        };
+        filter.nodes().iter().any(|node| {
+            let (blur, _) = margins(&node.effect, *transform);
+            blur.x.max(blur.y) > 256.
+        })
+    })
+}
+
 /// The width and height that the renderer adds to a group for its effect: for the blur alone,
 /// and for the distance alone.
 pub fn margins(effect: &FilterEffect, transform: Affine) -> (Vec2, Vec2) {
