@@ -2,10 +2,13 @@ import type { NativeDevice, NativeTexture } from "../webgpu/types/wgpu-bun";
 import type { CanvasBox } from "./canvas-box.ts";
 import type { Backdrop, DomDocument } from "./dom.ts";
 
+// Draws the areas of the page that are not empty.
 const shader = `
 @group(0) @binding(0) var page: texture_2d<f32>;
-@vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-  return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);
+@vertex fn vertex(@builtin(vertex_index) i: u32, @location(0) area: vec4u) -> @builtin(position) vec4f {
+  let corner = vec2u(i & 1u, i >> 1u);
+  let at = vec2f(select(area.xy, area.zw, corner == vec2u(1u))) / vec2f(textureDimensions(page));
+  return vec4f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0);
 }
 @fragment fn fragment(@builtin(position) at: vec4f) -> @location(0) vec4f {
   return textureLoad(page, vec2u(at.xy), 0);
@@ -100,6 +103,12 @@ const occasional: [code: string, blend?: GPUBlendState][] = [
   [restore, over],
 ];
 
+interface Layer {
+  /** What the page painted, or undefined for a layer that is only its backdrop. */
+  page?: { texture: GPUTexture; group: GPUBindGroup; areas: GPUBuffer; count: number };
+  backdrop?: Backdrop;
+}
+
 interface Step {
   pipeline: GPURenderPipeline;
   group: GPUBindGroup;
@@ -131,7 +140,7 @@ export class Overlay {
   #document?: DomDocument;
   #direct = false;
   #size = "";
-  #layers: { texture: GPUTexture; group: GPUBindGroup; backdrop?: Backdrop }[] = [];
+  #layers: Layer[] = [];
   #count = 0;
   /** What one backdrop needs, for the filter and area that `key` names. */
   #scratch: {
@@ -146,7 +155,10 @@ export class Overlay {
     // The checked binding types cover only what the window host uses.
     this.#device = native as unknown as GPUDevice;
     this.#format = format as GPUTextureFormat;
-    this.#pipeline = this.#makePipeline(shader, this.#format, over);
+    const attributes = [{ shaderLocation: 0, offset: 0, format: "uint16x4" as const }];
+    this.#pipeline = this.#makePipeline(shader, this.#format, over, {
+      buffers: [{ arrayStride: 8, stepMode: "instance", attributes }],
+    });
   }
 
   /**
@@ -157,13 +169,19 @@ export class Overlay {
     for (const [code, blend] of occasional) this.#makePipeline(code, this.#format, blend);
   }
 
-  #makePipeline(code: string, format: GPUTextureFormat, blend?: GPUBlendState) {
+  /** With `buffers`, the shader draws strips of four corners. */
+  #makePipeline(
+    code: string,
+    format: GPUTextureFormat,
+    blend?: GPUBlendState,
+    input?: { buffers: GPUVertexBufferLayout[] },
+  ) {
     const module = this.#device.createShaderModule({ code });
     return this.#device.createRenderPipeline({
       layout: "auto",
-      vertex: { module, entryPoint: "vertex" },
+      vertex: { module, entryPoint: "vertex", ...input },
       fragment: { module, entryPoint: "fragment", targets: [{ format, ...(blend && { blend }) }] },
-      primitive: { topology: "triangle-list" },
+      primitive: { topology: input ? "triangle-strip" : "triangle-list" },
     });
   }
 
@@ -261,7 +279,7 @@ export class Overlay {
     }
     if (this.#size !== width + "x" + height) {
       this.#size = width + "x" + height;
-      for (const { texture } of this.#layers.splice(0)) texture.destroy();
+      for (const layer of this.#layers.splice(0)) this.#clear(layer);
       this.#count = 0;
       this.#pixels = new Uint8Array(this.#direct ? 0 : width * height * 4);
     }
@@ -269,28 +287,40 @@ export class Overlay {
     if (painted) this.#count = painted;
     let changed = false;
     for (let i = 0; i < painted; i++) {
-      const layer = (this.#layers[i] ??= this.#layer(width, height));
+      const layer = (this.#layers[i] ??= {});
+      const areas = document.layerAreas(i);
+      if (!areas.length) {
+        changed ||= !!layer.page;
+        this.#clear(layer);
+        layer.backdrop = document.layer(i).backdrop;
+        continue;
+      }
+      const page = (layer.page ??= this.#page(width, height));
       const result = document.layer(
         i,
-        this.#direct ? (layer.texture as unknown as NativeTexture) : this.#pixels,
+        this.#direct ? (page.texture as unknown as NativeTexture) : this.#pixels,
       );
       layer.backdrop = result.backdrop;
       if (!result.changed) continue;
       changed = true;
+      device.queue.writeBuffer(page.areas, 0, areas);
+      page.count = areas.length / 4;
       if (this.#direct) continue;
       device.queue.writeTexture(
-        { texture: layer.texture },
+        { texture: page.texture },
         this.#pixels,
         { bytesPerRow: width * 4, rowsPerImage: height },
         { width, height },
       );
     }
+    if (painted) for (const layer of this.#layers.splice(painted)) this.#clear(layer);
     const encoder = device.createCommandEncoder();
     const picture = target as unknown as GPUTexture;
     const view = picture.createView();
     for (let i = 0; i < this.#count; i++) {
-      const { group, backdrop } = this.#layers[i]!;
+      const { page, backdrop } = this.#layers[i]!;
       const filtered = backdrop && this.#filter(encoder, picture, backdrop, i);
+      if (!filtered && !page && !(clear && !i)) continue;
       const loadOp = clear && !i ? "clear" : "load";
       const pass = encoder.beginRenderPass({
         label: "HTML over the game",
@@ -306,19 +336,25 @@ export class Overlay {
         pass.draw(3);
         pass.setScissorRect(0, 0, target.width, target.height);
       }
-      pass.setPipeline(this.#pipeline);
-      pass.setBindGroup(0, group);
-      pass.draw(3);
+      if (page) {
+        pass.setPipeline(this.#pipeline);
+        pass.setBindGroup(0, page.group);
+        pass.setVertexBuffer(0, page.areas);
+        pass.draw(4, page.count);
+      }
       pass.end();
     }
     device.queue.submit([encoder.finish()]);
     return changed;
   }
 
-  #layer(
-    width: number,
-    height: number,
-  ): { texture: GPUTexture; group: GPUBindGroup; backdrop?: Backdrop } {
+  #clear(layer: Layer): void {
+    layer.page?.texture.destroy();
+    layer.page?.areas.destroy();
+    layer.page = undefined;
+  }
+
+  #page(width: number, height: number): NonNullable<Layer["page"]> {
     const texture = this.#device.createTexture({
       size: { width, height },
       format: "rgba8unorm",
@@ -330,7 +366,12 @@ export class Overlay {
       layout: this.#pipeline.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: texture.createView() }],
     });
-    return { texture, group };
+    // Space for as many areas as `layerAreas` gives, of 8 bytes each.
+    const areas = this.#device.createBuffer({
+      size: 1024 * 8,
+      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+    });
+    return { texture, group, areas, count: 0 };
   }
 
   #filter(encoder: GPUCommandEncoder, picture: GPUTexture, backdrop: Backdrop, index: number) {

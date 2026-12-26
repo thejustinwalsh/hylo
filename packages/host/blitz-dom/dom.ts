@@ -46,6 +46,9 @@ const places = (path: number[]): [Uint32Array, number] =>
   path.length ? [Uint32Array.from(path), path.length] : nowhere;
 const kebab = (name: string) => name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
 
+/** Too small for any page. */
+const noPixels = new Uint8Array(1);
+
 /** How to filter the picture behind a layer. The lengths are in device pixels. */
 export interface Backdrop {
   area: { left: number; top: number; right: number; bottom: number };
@@ -2572,7 +2575,8 @@ export class DomDocument {
   }
   /**
    * Paint the document. Returns its number of layers, or 0 when all of their
-   * pixels are current. A layer starts at each element with a `backdrop-filter`.
+   * pixels are current. A layer starts at an element with a `backdrop-filter`, when
+   * something of the page is behind it.
    */
   paint(time: number): number {
     markControls(this);
@@ -2651,12 +2655,23 @@ export class DomDocument {
     shared?.dom_share_device(this.pointer, device.handle);
     return !!shared;
   }
-  /** Write a layer's premultiplied RGBA to `target`, if it changed. */
+  /**
+   * The parts of the page that a layer can draw to, four numbers for each: left, top,
+   * right and bottom in device pixels. They do not overlap. A layer without any is
+   * only its backdrop.
+   */
+  layerAreas(index: number): Uint16Array<ArrayBuffer> {
+    const count = native.dom_layer_areas(this.pointer, index, this.#areas, this.#areas.length / 4);
+    return this.#areas.slice(0, count * 4);
+  }
+  readonly #areas = new Uint16Array(1024 * 4);
+  /** Write a layer's premultiplied RGBA to `target`, if there is one and the layer changed. */
   layer(
     index: number,
-    target: Uint8Array | { readonly handle: Pointer },
+    target?: Uint8Array | { readonly handle: Pointer },
   ): { changed: boolean; backdrop?: Backdrop } {
     const values = new Float32Array(40);
+    target ??= noPixels;
     const changed =
       target instanceof Uint8Array
         ? native.dom_layer(this.pointer, index, values, ptr(target), target.length)

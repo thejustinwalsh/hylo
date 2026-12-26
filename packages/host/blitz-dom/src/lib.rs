@@ -40,6 +40,7 @@ mod backdrop;
 #[macro_use]
 mod api;
 mod boxes;
+mod cover;
 mod cssom;
 #[cfg(any(target_os = "ios", all(test, target_os = "macos")))]
 mod core_text;
@@ -1276,6 +1277,17 @@ api! {
         }
         dom.layers = layers;
         dom.layers.len() as u32
+    }
+
+    /// Write the areas of the page that a layer can draw to: left, top, right and
+    /// bottom in device pixels. They do not overlap. Returns how many there are, at
+    /// most 1024. A layer without any has nothing to draw but its backdrop.
+    fn dom_layer_areas(dom, index: u32, out: *mut cover::Area, len: usize) -> u32 {
+        let Some(layer) = dom.layers.get(index as usize) else { return 0 };
+        let count = layer.areas.len().min(len);
+        // SAFETY: the caller supplies `len` writable areas.
+        unsafe { std::ptr::copy_nonoverlapping(layer.areas.as_ptr(), out, count) };
+        layer.areas.len() as u32
     }
 
     /// Copy one layer's `Backdrop` to `backdrop`, with a blur below 0 for none.

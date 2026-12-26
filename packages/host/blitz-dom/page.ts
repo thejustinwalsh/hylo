@@ -337,7 +337,7 @@ export function openPage(options: PageOptions) {
     // The painter's own passes. While the page has no canvas, another device draws it.
     const layer = document.layer.bind(document);
     document.layer = (index, target) =>
-      own
+      own || !target
         ? layer(index, target)
         : times.outside(
             "HTML paint",

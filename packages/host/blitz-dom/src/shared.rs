@@ -56,7 +56,7 @@ pub unsafe extern "C" fn dom_share_device(dom: *mut Dom, device: *const WGPUDevi
 
 /// Like `dom_layer`, but paint the layer into `texture` if it changed. The
 /// texture needs the format rgba8unorm, the size of the document and the usage
-/// RENDER_ATTACHMENT.
+/// RENDER_ATTACHMENT. Without a texture, only `backdrop` gets its value.
 ///
 /// # Safety
 /// See `dom_share_device`. `backdrop` must have space for one `Backdrop`.
@@ -67,10 +67,14 @@ pub unsafe extern "C" fn dom_layer_texture(
     backdrop: *mut Backdrop,
     texture: *const WGPUTextureImpl,
 ) -> bool {
-    let (dom, owner) = unsafe { (&mut *dom, retain(texture)) };
+    let dom = unsafe { &mut *dom };
     let index = index as usize;
     let Some(layer) = dom.layers.get(index) else { return false };
     unsafe { *backdrop = layer.backdrop.unwrap_or(Backdrop::NONE) };
+    if texture.is_null() {
+        return false;
+    }
+    let owner = unsafe { retain(texture) };
     let (id, size, format) = owner.core();
     let fits = (size.width, size.height) == dom.size && format == Some(TextureFormat::Rgba8Unorm);
     let Some((gpu, painter)) = &mut dom.shared else { return false };
