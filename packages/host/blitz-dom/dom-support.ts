@@ -43,6 +43,7 @@ for (const [index, [name, code]] of (cases as [string, string][]).entries()) {
       tag === "img" ? new ImageElement(owner, handle) : new DomElement(owner, handle),
   );
   Object.assign(globalThis, {
+    document,
     CSS: cssFunctions(document),
     getSelection: document.getSelection,
     matchMedia: document.mediaQueries.match,

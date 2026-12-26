@@ -11,6 +11,7 @@ import {
 import type { IntersectionObserver } from "./intersection-observer.ts";
 import { reflectAttributes } from "./reflect.ts";
 import { type StyleAction, cssName, styleActions, styleDeclaration, StyleMemory } from "./style-declaration.ts";
+import { AdoptedSheets } from "./adopted-sheets.ts";
 import { type CssSheet, type SheetAction, sheetActions, sheetOf } from "./style-sheets.ts";
 import { NodeIterator, TreeWalker } from "./tree-walker.ts";
 import { type Point, Range, Selection } from "./selection.ts";
@@ -2204,6 +2205,14 @@ export class DomDocument {
     const sheets = elements.flatMap((element) => element.sheet ?? []);
     return Object.assign(sheets, { item: (index: number) => sheets[index] ?? null });
   }
+  /** The sheets that a script made with `new CSSStyleSheet()`. */
+  readonly adopted = new AdoptedSheets(this);
+  get adoptedStyleSheets(): CssSheet[] {
+    return this.adopted.list;
+  }
+  set adoptedStyleSheets(sheets: Iterable<CssSheet>) {
+    this.adopted.list = sheets;
+  }
   readonly #properties = new Map<string, boolean>();
   knowsProperty(name: string): boolean {
     let known = this.#properties.get(name);
@@ -2229,10 +2238,10 @@ export class DomDocument {
     );
   }
   get children(): DomNode[] {
-    return this.root.children;
+    return this.adopted.visible(this.root.children);
   }
   get childNodes(): DomNode[] {
-    return this.root.childNodes;
+    return this.adopted.visible(this.root.childNodes);
   }
   get firstElementChild(): DomNode | null {
     return this.root.firstElementChild;
@@ -2452,14 +2461,17 @@ export class DomDocument {
     return this.read((len) => native.dom_computed(this.pointer, element.handle, ...text(name), len)) ?? "";
   }
   query(selector: string, scope = 0): DomElement[] {
-    return this.handles((out, capacity) =>
+    const found = this.handles((out, capacity) =>
       native.dom_query(this.pointer, scope, ...text(matchStates(selector)), out, capacity),
     ) as DomElement[];
+    return this.adopted.visible(found);
   }
   first(selector: string, scope = 0): DomElement | null {
     const handle = native.dom_query_first(this.pointer, scope, ...text(matchStates(selector)));
     if (handle === 2 ** 32 - 1) throw new SyntaxError("Invalid selector");
-    return this.wrap(handle) as DomElement | null;
+    const found = this.wrap(handle) as DomElement | null;
+    // The elements of adopted sheets are the last ones, so nothing is after them.
+    return found && (this.adopted.visible([found])[0] ?? null);
   }
   querySelector = (selector: string) => this.first(selector);
   querySelectorAll = (selector: string) => this.query(selector);

@@ -1,7 +1,7 @@
 // `document.styleSheets` and their rules, over the style engine. Libraries add rules one at
 // a time, so a change goes to the engine's own rules, and no sheet is read again.
 import { matchStates } from "../dom-composition/states.mjs";
-import type { DomDocument, DomElement } from "./dom.ts";
+import type { DomDocument, DomElement, DomNode } from "./dom.ts";
 import { styleDeclaration } from "./style-declaration.ts";
 
 export const sheetActions = [
@@ -22,6 +22,10 @@ class RuleList {
   #rules?: Rules;
   constructor(holder: Holder) {
     this.holder = holder;
+  }
+  /** The sheet has other rules now. */
+  reset(): void {
+    this.#rules = undefined;
   }
   get all(): Rules {
     if (this.#rules) return this.#rules;
@@ -122,7 +126,7 @@ class CssRule {
     return (this.#style ??= styleDeclaration(
       (action, name, value) =>
         this.#left === undefined
-          ? document.style(this.sheet.ownerNode, this.path, action, name, value)
+          ? document.style(this.sheet.element, this.path, action, name, value)
           : null,
       (name) => document.knowsProperty(name),
       this,
@@ -182,14 +186,55 @@ export class CssSheet {
   readonly ownerRule = null;
   readonly path: number[] = [];
   readonly #list = new RuleList(this);
-  constructor(readonly ownerNode: DomElement) {
-    if (!ownerNode) throw new TypeError("Use a style element. A sheet needs one here");
+  /** What the engine reads the sheet from. */
+  readonly element: DomElement;
+  readonly #constructed: boolean;
+  /** Of a constructed sheet, also while no document has adopted it. */
+  #off = false;
+  /** A page makes one with the options. The sheet of a style or link element comes from `sheetOf`. */
+  constructor(owner: DomElement | { media?: unknown; disabled?: boolean } = {}) {
+    this.#constructed = !("ownerDocument" in owner);
+    if ("ownerDocument" in owner) this.element = owner;
+    else {
+      const { adopted } = (globalThis as unknown as { document: DomDocument }).document;
+      this.element = adopted.hold(this, String(owner.media ?? ""));
+      this.#off = !!owner.disabled;
+      this.refresh();
+    }
+  }
+  static isConstructed(value: unknown): value is CssSheet {
+    return value instanceof CssSheet && value.#constructed;
+  }
+  get ownerNode(): DomElement | null {
+    return this.#constructed ? null : this.element;
+  }
+  /** Turns the engine's sheet on or off, as the page and the list of adopted sheets say. */
+  refresh(): void {
+    const { adopted } = this.document;
+    this.ask("turnOff", [], "", this.#off || !adopted.has(this) ? 1 : 0);
+  }
+  /** Puts the element at the end of the page. The engine reads it again there. */
+  moveTo(root: DomNode): void {
+    this.element.textContent = Array.from(this.cssRules, (rule) => rule.cssText).join("\n");
+    root.appendChild(this.element);
+  }
+  /** Replaces the rules. As in browsers, `@import` is left out. */
+  replaceSync(css: string): void {
+    if (!this.#constructed)
+      throw new DOMException("The sheet is not from new CSSStyleSheet()", "NotAllowedError");
+    this.element.textContent = matchRule(String(css).replace(/@import\b[^;]*;?/gi, ""));
+    this.#list.reset();
+    this.refresh();
+  }
+  async replace(css: string): Promise<this> {
+    this.replaceSync(css);
+    return this;
   }
   get sheet(): this {
     return this;
   }
   get document(): DomDocument {
-    return this.ownerNode.ownerDocument;
+    return this.element.ownerDocument;
   }
   ask(
     action: SheetAction,
@@ -197,7 +242,7 @@ export class CssSheet {
     css = "",
     index = 0,
   ): string | null {
-    return this.document.sheet(this.ownerNode, path, action, css, index);
+    return this.document.sheet(this.element, path, action, css, index);
   }
   rulesOf(): Rules {
     return this.#list.all;
@@ -209,20 +254,22 @@ export class CssSheet {
     return this.#list.all;
   }
   get href(): string | null {
-    return this.ownerNode.localName === "link" ? (this.ownerNode.getAttribute("href") ?? null) : null;
+    return this.element.localName === "link" ? (this.element.getAttribute("href") ?? null) : null;
   }
   get title(): string | null {
-    return this.ownerNode.getAttribute("title");
+    return this.element.getAttribute("title");
   }
   get media() {
-    const mediaText = this.ownerNode.getAttribute("media") ?? "";
+    const mediaText = this.element.getAttribute("media") ?? "";
     return { mediaText, toString: () => mediaText };
   }
   get disabled(): boolean {
-    return this.ask("isOff") === "1";
+    return this.#constructed ? this.#off : this.ask("isOff") === "1";
   }
   set disabled(off: boolean) {
-    this.ask("turnOff", [], "", off ? 1 : 0);
+    this.#off = !!off;
+    if (this.#constructed) this.refresh();
+    else this.ask("turnOff", [], "", off ? 1 : 0);
   }
   insertRule(css: string, index = 0): number {
     return this.#list.insert(String(css), index);
@@ -238,6 +285,8 @@ export class CssSheet {
     this.deleteRule(index);
   }
 }
+
+export const { isConstructed } = CssSheet;
 
 /** `CSSStyleRule` and the others. */
 export const sheetClasses: Record<string, unknown> = {
