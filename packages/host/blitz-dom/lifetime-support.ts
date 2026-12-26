@@ -33,17 +33,20 @@ export async function checkLifetimes(): Promise<void> {
       const outer = document.createElement("div") as Fields;
       const inner = document.createElement("span") as Fields;
       inner.onclick = () => outer.remove();
-      outer.append(inner);
+      const canvas = document.createElement("canvas");
+      document.cutout(canvas);
+      outer.append(inner, canvas);
       panel.append(outer);
       registry.register(outer, 0);
       registry.register(inner, 0);
+      registry.register(canvas, 0);
       if (i % 2) outer.remove();
       else outer.innerHTML = "";
       if (!(i % 2)) outer.replaceWith("");
     }
     return [getComputedStyle(find("styled")), box.firstChild!.firstChild!];
   })();
-  for (let i = 0; i < 100 && freed < 200; i++) {
+  for (let i = 0; i < 100 && freed < 300; i++) {
     Bun.gc(true);
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
@@ -57,7 +60,7 @@ export async function checkLifetimes(): Promise<void> {
   });
   registry.unregister(held);
   document.close();
-  const want = '{"opacity":"0.5","note":1,"clicks":3,"removed":2,"freed":200}';
+  const want = '{"opacity":"0.5","note":1,"clicks":3,"removed":2,"freed":300}';
   if (got !== want) throw new Error(`After garbage collection\n  expected: ${want}\n  got:      ${got}`);
 }
 
