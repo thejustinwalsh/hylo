@@ -1,16 +1,18 @@
 //! Glyphs that are pictures, such as emoji. The renderer cannot draw them: it skips those of
 //! iOS (core_text.rs), and a PNG, as in the fonts of macOS and Linux, would end the app. So an
-//! image takes the place of each. Glyphs of outlines and of layers of color stay as they are.
+//! image takes the place of each. Glyphs of outlines stay as they are. Those of layers of color,
+//! as in the font of Android, get a group for the transparency of the text's color.
 
 use anyrender::{
     AntiAliasing, Paint, Scene,
     recording::{
-        FillCommand, GlyphRunCommand,
-        RenderCommand::{self, GlyphRun},
+        FillCommand, GlyphRunCommand, LayerCommand,
+        RenderCommand::{self, GlyphRun, PopLayer, PushLayer},
     },
 };
 use peniko::{
-    Blob, Fill, FontData, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageSampler,
+    BlendMode, Blob, Fill, FontData, ImageAlphaType, ImageBrush, ImageData, ImageFormat,
+    ImageSampler,
     kurbo::{Affine, Rect, Shape},
 };
 use skrifa::{
@@ -38,6 +40,13 @@ pub struct Picture {
     pub used: bool,
 }
 
+#[derive(Clone, Copy)]
+enum Kind {
+    Outlines,
+    Layers,
+    Pictures(Font),
+}
+
 /// What is known of a font that has pictures.
 #[derive(Clone, Copy)]
 struct Font {
@@ -54,22 +63,28 @@ pub struct Emoji {
     /// By the font's data and index, the glyph and the pixels. `None` is a glyph without a
     /// picture, such as the space.
     pictures: HashMap<((u64, u32), u32, u32), Option<Picture>>,
-    fonts: HashMap<(u64, u32), Option<Font>>,
+    fonts: HashMap<(u64, u32), Kind>,
 }
 
-impl Font {
-    fn of(font: &FontData) -> Option<Self> {
+impl Kind {
+    fn of(font: &FontData) -> Self {
         let data = font.data.data();
-        let face = FontRef::from_index(data, font.index).ok()?;
+        let Ok(face) = FontRef::from_index(data, font.index) else {
+            return Self::Outlines;
+        };
         let has = |tag: &[u8; 4]| face.table_data(Tag::new(tag)).is_some();
         if !has(b"sbix") && !has(b"CBDT") {
-            return None;
+            return if has(b"COLR") {
+                Self::Layers
+            } else {
+                Self::Outlines
+            };
         }
         let named = |name: &str| {
             face.localized_strings(StringId::POSTSCRIPT_NAME)
                 .any(|it| it.chars().eq(name.chars()))
         };
-        Some(Self {
+        Self::Pictures(Font {
             #[cfg(target_os = "ios")]
             apples: core_text::Strike::of(data, font.index),
             is_apples: named("AppleColorEmoji"),
@@ -79,7 +94,9 @@ impl Font {
                 .into(),
         })
     }
+}
 
+impl Font {
     /// The picture that the font has for a size, if the glyph is one.
     fn picture(&self, font: &FontData, glyph: u32, pixels: f64) -> Option<Picture> {
         let data = font.data.data();
@@ -166,12 +183,14 @@ impl Emoji {
         let font = *self
             .fonts
             .entry(key)
-            .or_insert_with(|| Font::of(&run.font_data));
-        let Some(font) = font else {
-            return commands.push(GlyphRun(run));
+            .or_insert_with(|| Kind::of(&run.font_data));
+        let size = f64::from(run.font_size);
+        let font = match font {
+            Kind::Outlines => return commands.push(GlyphRun(run)),
+            Kind::Layers => return fade(run, size, commands),
+            Kind::Pictures(font) => font,
         };
 
-        let size = f64::from(run.font_size);
         let own = run.glyph_transform.unwrap_or_default();
         let [a, b, c, d, ..] = (run.transform * own).as_coeffs();
         let scale = (a * d - b * c).abs().sqrt();
@@ -218,6 +237,32 @@ impl Emoji {
             commands.push(GlyphRun(run));
         }
     }
+}
+
+/// The layers of a glyph cover each other, so only the whole can be see-through.
+fn fade(mut run: GlyphRunCommand, size: f64, commands: &mut Vec<RenderCommand>) {
+    let mut alpha = std::mem::replace(&mut run.brush_alpha, 1.);
+    if let Paint::Solid(color) = &mut run.brush {
+        alpha *= std::mem::replace(&mut color.components[3], 1.);
+    }
+    let points = run
+        .glyphs
+        .iter()
+        .map(|it| Rect::from_center_size((f64::from(it.x), f64::from(it.y)), (0., 0.)));
+    let area = points.reduce(|all, point| all.union(point));
+    let Some(area) = area.filter(|_| alpha < 1.) else {
+        return commands.push(GlyphRun(run));
+    };
+    commands.push(PushLayer(LayerCommand {
+        fill: Fill::NonZero,
+        blend: BlendMode::default(),
+        alpha,
+        transform: run.transform,
+        clip: area.inflate(2. * size, 2. * size).to_path(0.1),
+        filter: None,
+        backdrop_filter: None,
+    }));
+    commands.extend([GlyphRun(run), PopLayer]);
 }
 
 #[cfg(test)]
@@ -358,6 +403,24 @@ mod tests {
                 picture_of(Emoji::default().lower(drawn(&font, 1, transform, None)));
             }
         }
+    }
+
+    #[test]
+    fn a_glyph_of_layers_fades_as_a_whole() {
+        let font = font_of(&[(b"COLR", &[0; 14]), (b"CPAL", &[0; 12])]);
+        let lowered = |alpha: f32| {
+            let mut scene = drawn(&font, 1, Affine::IDENTITY, None);
+            if let GlyphRun(run) = &mut scene.commands[0] {
+                run.brush = Paint::Solid(Color::new([1., 0., 0., alpha]));
+            }
+            Emoji::default().lower(scene).commands
+        };
+        assert_eq!(lowered(1.).len(), 1);
+        let [PushLayer(group), GlyphRun(run), PopLayer] = &lowered(0.4)[..] else {
+            panic!("no group")
+        };
+        assert_eq!(group.alpha, 0.4);
+        assert!(matches!(&run.brush, Paint::Solid(color) if color.components[3] == 1.));
     }
 
     #[test]
