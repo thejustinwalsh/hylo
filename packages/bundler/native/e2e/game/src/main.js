@@ -3,6 +3,17 @@
 import * as THREE from "three/webgpu";
 import { online } from "./online.js";
 
+// Some libraries discover Web Crypto by holding a reference to the browser window.
+const windows = [window, self, document.defaultView];
+for (const browserWindow of windows) {
+  const bytes = new Uint8Array(16);
+  if (
+    browserWindow.crypto !== globalThis.crypto ||
+    browserWindow.crypto.getRandomValues(bytes) !== bytes
+  )
+    throw new Error("The browser window did not expose the engine's Web Crypto object");
+}
+
 const colors = [0x33aa66, 0xaa3366];
 const renderer = new THREE.WebGPURenderer({ antialias: false });
 renderer.setPixelRatio(devicePixelRatio);

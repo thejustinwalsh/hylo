@@ -836,6 +836,11 @@ export function openPage(options: PageOptions) {
   Object.assign(globalThis, { location, history, open });
   // Code can also hold the window in a variable.
   Object.assign(host.platform.window, pageApis, { history, open });
+  Object.defineProperty(host.platform.window, "crypto", {
+    value: globalThis.crypto,
+    enumerable: true,
+    configurable: true,
+  });
   Object.defineProperty(host.platform.window, "location", {
     get: () => location,
     set: (to: unknown) => navigation.go(to),
