@@ -13,7 +13,7 @@ import { installWorkers } from "../../../workers/worker.ts";
 import "../../../workers/embind.ts";
 import { native } from "../native.ts";
 // bundle.ts swaps the shared modules for the phone's only outside of this folder.
-import { dataFolder } from "./browser-state.ts";
+import { cacheFolder, dataFolder } from "./browser-state.ts";
 import { unpackDocumentFiles } from "./document-files.ts";
 import type { Display } from "./manifest.ts";
 import { openPage } from "./page.ts";
@@ -48,6 +48,7 @@ export async function runApp({ scripts, worker, id, ...page }: AppPage): Promise
     ...page,
     baseUrl,
     storage: dataFolder(id) + "/local-storage.json",
+    cache: cacheFolder(id) + "/files",
     precache: recorded && (JSON.parse(new TextDecoder().decode(recorded)) as Recording),
     restart: [],
     ...(native.resume && { resume: JSON.parse(native.resume) as Resume }),

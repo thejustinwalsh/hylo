@@ -30,6 +30,7 @@ import { existsSync } from "node:fs";
 import { sharedGpu } from "./shared-gpu.ts";
 import type { MutationObserver, ResizeObserver } from "./observers.ts";
 import { eventClasses } from "./browser-state.ts";
+import { FileCache } from "./file-cache.ts";
 import type { UbEvent } from "ubrowser/core";
 
 const native = openLibrary(domLibrary, domSymbols);
@@ -2546,21 +2547,22 @@ export class DomDocument {
   }
   /** The number of the last one that Blitz asked for. */
   readonly #download = new Uint32Array(1);
+  /** What the page got from the network before. */
+  files = new FileCache();
   readonly #downloads = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
   /** An image element and Blitz ask for the same file, a frame apart or later. */
   download(url: string): Promise<Uint8Array<ArrayBuffer>> {
     const known = this.#downloads.get(url);
     if (known) return known;
-    const load = async () => {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`${response.status} ${url}`);
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      // Some servers call every file a page, so the first byte has to agree: `<`.
-      if (bytes[0] === 60 && /^text\/html\b/i.test(response.headers.get("content-type") ?? ""))
-        throw new Error(`${url} is a page`);
-      return bytes;
-    };
-    const file = load();
+    const file = this.files.load(
+      url,
+      (headers) => fetch(url, { headers }),
+      ({ headers }, bytes) => {
+        // Some servers call every file a page, so the first byte has to agree: `<`.
+        if (bytes[0] === 60 && /^text\/html\b/i.test(headers.get("content-type") ?? ""))
+          throw new Error(`${url} is a page`);
+      },
+    );
     this.#downloads.set(url, file);
     const forget = () => void this.#downloads.delete(url);
     file.then(() => {

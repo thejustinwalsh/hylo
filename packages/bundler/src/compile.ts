@@ -75,7 +75,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { openPage } from ${specifier(hostFile("blitz-dom/page.ts"))};
-import { dataFolder } from ${specifier(hostFile("blitz-dom/browser-state.ts"))};
+import { cacheFolder, dataFolder } from ${specifier(hostFile("blitz-dom/browser-state.ts"))};
 import { quit } from ${specifier(hostFile("blitz-dom/quit.ts"))};
 import { builtins } from ${hostWorkers("builtins.ts")};
 import ${hostWorkers("embind.ts")};
@@ -134,6 +134,11 @@ const page = openPage({
     : recording || process.argv.includes("--hylo-offscreen")
       ? undefined
       : join(dataFolder(${JSON.stringify(id)}), "local-storage.json"),
+  cache: data
+    ? join(data.slice(12), "cache")
+    : recording || process.argv.includes("--hylo-offscreen")
+      ? undefined
+      : join(cacheFolder(${JSON.stringify(id)}), "files"),
   trace: process.argv.includes("--hylo-trace"),
   shaders: record
     ? { directory: record.slice(22), record: true }
