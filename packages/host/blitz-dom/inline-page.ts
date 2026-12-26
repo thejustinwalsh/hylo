@@ -21,7 +21,10 @@ export function inlinePage(path: string) {
     return resolve(dirname(path), url.replace(/[?#].*/, "").replace(/^\//, "./"));
   };
   const attribute = (tag: string, name: string) =>
-    new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`, "i").exec(tag)?.[1];
+    new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i")
+      .exec(tag)
+      ?.slice(1)
+      .find((value) => value !== undefined);
   // A stylesheet names its files from its own folder, and the page from another.
   const stylesheet = (file: string) =>
     readFileSync(file, "utf8").replace(
@@ -44,6 +47,8 @@ export function inlinePage(path: string) {
     .replace(/<link\b[^>]*>/gi, (tag) => {
       const href = attribute(tag, "href");
       if (attribute(tag, "rel")?.toLowerCase() !== "stylesheet" || !href) return "";
+      // The build saved it, and the document reads it from there.
+      if (/^https:/i.test(href)) return tag;
       return `<style>${stylesheet(local(href))}</style>`;
     })
     .replace(
