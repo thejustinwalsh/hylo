@@ -17,7 +17,7 @@ use wgpu_context::{BufferRenderer, BufferRendererConfig, DeviceHandle, WGPUConte
 
 pub struct Painter {
     gpu: DeviceHandle,
-    /// The largest width and height of a texture.
+    /// The largest width and height of a group's texture.
     limit: u16,
     size: (u32, u32),
     depth: TextureView,
@@ -34,11 +34,16 @@ fn render_size(width: u32, height: u32) -> RenderSize {
 
 impl Painter {
     pub fn new(gpu: DeviceHandle, width: u32, height: u32) -> Self {
-        let limit = gpu.device.limits().max_texture_dimension_2d.min(u16::MAX.into()) as u16;
+        // A group with a blur needs two textures, and phones allow 8192 pixels and more, which is
+        // half a gigabyte. No phone has a screen as large as this.
+        let phone = cfg!(any(target_os = "ios", target_os = "android"));
+        let limit = if phone { 6144 } else { u16::MAX };
         Self::with_limit(gpu, width, height, limit)
     }
 
     fn with_limit(gpu: DeviceHandle, width: u32, height: u32, limit: u16) -> Self {
+        let largest = gpu.device.limits().max_texture_dimension_2d.min(u16::MAX.into()) as u16;
+        let limit = limit.min(largest);
         // A group has a texture, which is as large as the largest group needs. Vello's own limit
         // is 4096, and many screens are wider.
         let layers_config =
@@ -58,7 +63,7 @@ impl Painter {
         );
         let depth = vello.create_depth_texture_view(&render_size(width, height));
         let mut images = ImageCache::default();
-        images.set_max_image_size((limit, limit));
+        images.set_max_image_size((largest, largest));
         let size = (width, height);
         Self {
             gpu,
