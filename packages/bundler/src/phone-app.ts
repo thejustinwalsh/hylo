@@ -44,7 +44,7 @@ export interface PhoneScriptsOptions {
   readonly code: readonly string[];
   /** The app of `hylo dev`, which gets its page from there. */
   readonly live: boolean;
-  /** worker-stage.ts wrote network.ts, for the hosts that the app may reach. */
+  /** worker-stage.ts wrote network.ts, for the hosts that the app may reach or its web address. */
   readonly limited: boolean;
 }
 /** What it says about the page. */
@@ -67,6 +67,8 @@ export interface PhoneOptions {
   readonly network: boolean;
   /** The only ones that it may reach. */
   readonly hosts?: readonly string[];
+  /** The page's address on the web. */
+  readonly webAddress?: string;
   readonly name: string;
   readonly title?: string;
   readonly root: string;
@@ -244,6 +246,8 @@ export interface PhoneBuild extends PhoneOptions {
   readonly recorded: Recording;
   /** The app of `hylo dev`, which gets its page from there. */
   readonly live?: boolean;
+  /** The files that stay files in the app, as addresses from the page. */
+  appFiles(compiled: ReadonlySet<string>): string[];
   /** Copies what the page reads as files. */
   copyFiles(into: string, compiled: ReadonlySet<string>): void;
 }
@@ -306,15 +310,16 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
           stage: scripts,
           target: "hermes",
           interpret: false,
-          limited: !!build.hosts,
+          limited: !!build.hosts || !!build.webAddress,
         })
       : [];
-  if (build.hosts) writeNetwork(scripts, build.hosts, "hermes");
-  if (!build.live) writeAddresses(dist);
   const compiled = new Set([
     ...build.scripts,
     ...workers.entries.flatMap(({ file }) => [file, file + ".cjs"]),
   ]);
+  const web = build.webAddress && { address: build.webAddress, files: build.appFiles(compiled) };
+  const limited = writeNetwork(scripts, { hosts: build.hosts, web: web || undefined }, "hermes");
+  if (!build.live) writeAddresses(dist);
   for (const file of workers.dynamic)
     notes.push(
       `warning: ${file} can start a worker from text or a run-time address. A phone app has only ` +
@@ -335,7 +340,7 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
         workers: names,
         code,
         live: !!build.live,
-        limited: !!build.hosts,
+        limited,
       } satisfies PhoneScriptsOptions),
     ])
       .trim()
@@ -497,6 +502,7 @@ export function buildDevApp(options: {
     workers: { entries: [], dynamic: [] },
     splash: null,
     recorded: { version: 1, modules: {}, pipelines: {} },
+    appFiles: () => [],
     copyFiles() {},
   });
   rmSync(stage, { recursive: true, force: true });

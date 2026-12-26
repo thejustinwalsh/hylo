@@ -16,6 +16,29 @@ export function hostList(hosts: readonly string[]): string[] {
   });
 }
 
+/** Checks the build's `webAddress` option, the page's address on the web, and completes it. */
+export function webAddressOf(address: string, phone = false): string {
+  const url = URL.parse(address);
+  if (
+    !url ||
+    !/^https?:$/.test(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    throw new Error(
+      `"${address}" is not the web address of a game. Write it like https://play.example.com/ or https://example.com/game/.`,
+    );
+  if (phone && url.protocol === "http:")
+    throw new Error(
+      `"${address}" has to start with https:, as a phone app reaches no other server.`,
+    );
+  // Any other last part is a folder.
+  if (!/(?:\/|\.html?)$/.test(url.pathname)) url.pathname += "/";
+  return url.href;
+}
+
 /** What the `network` option says: whether the app has a network, and for which hosts. */
 export function networkOf(option: boolean | readonly string[] = true): {
   readonly network: boolean;

@@ -57,7 +57,7 @@ const {
   id: string;
   /** Keep names, source maps and Bun's inspector. */
   debug: boolean;
-  /** worker-stage.ts wrote network.ts, for the hosts that the app may reach. */
+  /** worker-stage.ts wrote network.ts, for the hosts that the app may reach or its web address. */
   limited: boolean;
 };
 const { html, scripts, title } = inlinePage(page);

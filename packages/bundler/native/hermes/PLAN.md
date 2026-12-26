@@ -1120,7 +1120,7 @@ There are no cookies, no cache and no CORS: the page is the app's own, as on the
 - **In the background** a connection stays open on both systems: what a server sent in 45 to 68 s arrived after the return, whole and in order (**measured** in the simulator and the emulator). A real phone or its network can end it, so a game should connect again after a `close`.
 - **`location.reload()`** and the end of a worker close it with the code 1001.
 - **Speed**, with a server on the same Mac: 100 bytes go there and back in 0.13 ms in the simulator, without TLS, and 0.94 ms in the emulator with it, and 1 MB in 1.8 and 8.9 ms (**measured** once).
-- **What it has not:** compression, an `Origin` header (Bun sends none either), and an HTTP proxy on Android. `hylo dev` gives a page's connection to the dev server itself only text messages.
+- **What it has not:** compression, an `Origin` header unless the build has the game's web address (`--web-address`), and an HTTP proxy on Android. `hylo dev` gives a page's connection to the dev server itself only text messages.
 
 ### What is left
 
