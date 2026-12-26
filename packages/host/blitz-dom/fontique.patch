@@ -1,10 +1,143 @@
 diff -ruN -x .cargo-ok -x *.orig -x target a/src/backend/android.rs b/src/backend/android.rs
 --- a/src/backend/android.rs
 +++ b/src/backend/android.rs
-@@ -187,6 +187,22 @@
-         }
-     }
+@@ -14,26 +14,21 @@
+ use hashbrown::HashMap;
+ use roxmltree::{Document, Node};
  
++use crate::SourceKind;
++
+ use super::{
+     FallbackKey, FamilyId, FamilyInfo, FamilyNameMap, GenericFamily, GenericFamilyMap, Language,
+     Script, scan,
+ };
+ 
+-// TODO: Use actual generic families here, where available, when fonts.xml is properly parsed.
+-//       system-ui should map to `variant="compact"` in some scripts during fallback resolution.
++/// The first names are those of the system's own list, `fonts.xml`.
+ const DEFAULT_GENERIC_FAMILIES: &[(GenericFamily, &[&str])] = &[
+-    (
+-        GenericFamily::SansSerif,
+-        &["Roboto Flex", "Roboto", "Noto Sans"],
+-    ),
+-    (GenericFamily::Serif, &["Noto Serif"]),
+-    (GenericFamily::Monospace, &["monospace"]),
+-    (GenericFamily::Cursive, &["Dancing Script"]),
+-    (GenericFamily::Fantasy, &["Noto Serif"]),
+-    (
+-        GenericFamily::SystemUi,
+-        &["Roboto Flex", "Roboto", "Noto Sans"],
+-    ),
++    (GenericFamily::SansSerif, &["sans-serif", "Roboto", "Noto Sans"]),
++    (GenericFamily::Serif, &["serif", "Noto Serif"]),
++    (GenericFamily::Monospace, &["monospace", "Droid Sans Mono"]),
++    (GenericFamily::Cursive, &["cursive", "Dancing Script"]),
++    (GenericFamily::Fantasy, &["fantasy", "Noto Serif"]),
++    (GenericFamily::SystemUi, &["sans-serif", "Roboto", "Noto Sans"]),
+     (GenericFamily::Emoji, &["Noto Color Emoji"]),
+     (GenericFamily::Math, &["Noto Sans Math", "Noto Sans"]),
+ ];
+@@ -56,16 +51,20 @@
+             postscript_names,
+             ..
+         } = scan::ScannedCollection::from_paths(Path::new(&android_root).join("fonts").to_str(), 8);
+-        let mut generic_families = GenericFamilyMap::default();
+-        for (family, names) in DEFAULT_GENERIC_FAMILIES {
+-            generic_families.set(
+-                *family,
+-                names
+-                    .iter()
+-                    .filter_map(|name| name_map.get(name))
+-                    .map(|name| name.id()),
+-            );
+-        }
++        // The list of the system names its families by their files.
++        let files: HashMap<String, FamilyId> = family_map
++            .values()
++            .flat_map(|family| family.fonts().iter().map(|font| (font, family.id())))
++            .filter_map(|(font, id)| match font.source().kind() {
++                SourceKind::Path(path) => Some((path.file_name()?.to_str()?.to_string(), id)),
++                _ => None,
++            })
++            .collect();
++        let of_files = |family: Node<'_, '_>| {
++            let mut fonts = family.children().filter(|font| font.has_tag_name("font"));
++            fonts.find_map(|font| files.get(font.text()?.trim()).copied())
++        };
++        let mut emoji = vec![];
+ 
+         let mut locale_fallback = vec![];
+         let mut script_fallback = vec![];
+@@ -91,25 +90,32 @@
+                                     // teresting for use cases other than Android legacy.
+                                     continue;
+                                 }
+-                                let to_n = name_map.get_or_insert(to);
+-                                name_map.add_alias(to_n.id(), name);
++                                if let Some(id) = name_map.get(to).map(|to| to.id()) {
++                                    name_map.add_alias(id, name);
++                                }
+                             }
+                         }
+                         "family" => {
+                             if let Some(name) = child.attribute("name") {
+-                                let f = name_map.get_or_insert(name);
+-                                let _id = f.id();
+-                                for _child in child.children() {
+-                                    // TODO: map using postScriptName when available other­
+-                                    //       wise use the file name, and perhaps if necess­
+-                                    //       ary (e.g. if it's a collection), do something
+-                                    //       smarter, or something dumb that meets expecta­
+-                                    //       tions on Android.
++                                if let Some(id) = of_files(child) {
++                                    name_map.add_alias(id, name);
+                                 }
+                             } else if let Some(langs) = child
+                                 .attribute("lang")
+                                 .map(|s| s.split(',').collect::<Vec<&str>>())
+                             {
++                                // One font has the flags, and another one the rest. That one
++                                // also has the letters that flags are made of, as boxes, so
++                                // the flags come first.
++                                if langs.contains(&"und-Zsye")
++                                    && child.attribute("ignore") != Some("true")
++                                {
++                                    let flags = child.children().any(|font| {
++                                        font.text().is_some_and(|file| file.contains("Flags"))
++                                    });
++                                    let at = if flags { 0 } else { emoji.len() };
++                                    emoji.splice(at..at, of_files(child));
++                                }
+                                 let (_has_for, hasnt_for): (Vec<Node<'_, '_>>, Vec<Node<'_, '_>>) =
+                                     child
+                                         .children()
+@@ -178,6 +184,20 @@
+             }
+         }
+ 
++        let mut generic_families = GenericFamilyMap::default();
++        for (family, names) in DEFAULT_GENERIC_FAMILIES {
++            generic_families.set(
++                *family,
++                names
++                    .iter()
++                    .filter_map(|name| name_map.get(name))
++                    .map(|name| name.id()),
++            );
++        }
++        if !emoji.is_empty() {
++            generic_families.set(GenericFamily::Emoji, emoji.into_iter());
++        }
++
+         Self {
+             name_map: Arc::new(name_map),
+             generic_families: Arc::new(generic_families),
+@@ -185,6 +205,22 @@
+             locale_fallback: locale_fallback.into(),
+             script_fallback: script_fallback.into(),
+         }
++    }
++
 +    /// All families, to look for a character that no other font has: those with many symbols
 +    /// first, and the others by name, so that each phone of one kind chooses the same.
 +    #[cfg(target_os = "android")]
@@ -19,11 +152,9 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/backend/android.rs b/src/backen
 +            .collect();
 +        families.sort_by_key(|family| (rank(family.name()), family.name()));
 +        families.iter().map(|family| family.id()).collect()
-+    }
-+
-     pub(crate) fn family(&self, id: FamilyId) -> Option<FamilyInfo> {
-         self.family_map.get(&id).cloned()
      }
+ 
+     pub(crate) fn family(&self, id: FamilyId) -> Option<FamilyInfo> {
 diff -ruN -x .cargo-ok -x *.orig -x target a/src/backend/coretext.rs b/src/backend/coretext.rs
 --- a/src/backend/coretext.rs
 +++ b/src/backend/coretext.rs

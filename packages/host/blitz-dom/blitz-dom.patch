@@ -1586,6 +1586,24 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/writing_mode.rs b/src/la
              );
              (physical.location, physical.size)
          } else {
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -28,6 +28,14 @@
+ //  - `default`: Enables the features listed below.
+ //  - `tracing`: Enables tracing support.
+ 
++/// On Android a page without a font has the system's sans-serif, as in its browsers.
++/// `font-family: initial` still gives `serif`, which is Stylo's initial value.
++#[cfg(target_os = "android")]
++pub const DEFAULT_CSS: &str = concat!(
++    include_str!("../assets/default.css"),
++    ":root { font-family: sans-serif }"
++);
++#[cfg(not(target_os = "android"))]
+ pub const DEFAULT_CSS: &str = include_str!("../assets/default.css");
+ pub const BULLET_FONT: &[u8] = include_bytes!("../assets/moz-bullet-font.otf");
+ 
 diff -ruN -x .cargo-ok -x *.orig -x target a/src/mutator.rs b/src/mutator.rs
 --- a/src/mutator.rs
 +++ b/src/mutator.rs
@@ -2814,6 +2832,62 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/stylo/traversal.rs b/src/stylo/
              }
  
              if !data.damage.is_empty() {
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/parley/stylo_to_parley.rs b/src/text/parley/stylo_to_parley.rs
+--- a/src/text/parley/stylo_to_parley.rs
++++ b/src/text/parley/stylo_to_parley.rs
+@@ -62,10 +62,18 @@
+     }
+ }
+ 
++/// The font of a page whose own fonts are all missing. Android's browsers take the
++/// system's sans-serif, and others a serif.
++pub(crate) const DEFAULT_FONT: parley::GenericFamily = if cfg!(target_os = "android") {
++    parley::GenericFamily::SansSerif
++} else {
++    parley::GenericFamily::Serif
++};
++
+ /// The family to end a `font-family` list with, if any. When none of the listed
+ /// families is available, browsers use their default font rather than the
+-/// system fallback for the script (CSS 2.1 § 15.5, step 4). Blitz's default font
+-/// is the initial value, `serif`. A list that names a generic family always
++/// system fallback for the script (CSS 2.1 § 15.5, step 4). That is
++/// [`DEFAULT_FONT`]. A list that names a generic family always
+ /// finds a font, so it needs none.
+ pub(crate) fn fallback_font_family(
+     families: &stylo::FontFamilyList,
+@@ -73,7 +81,7 @@
+     let names_generic = families
+         .iter()
+         .any(|family| matches!(family, stylo::SingleFontFamily::Generic(_)));
+-    (!names_generic).then_some(parley::GenericFamily::Serif)
++    (!names_generic).then_some(DEFAULT_FONT)
+ }
+ 
+ pub(crate) fn query_font_family(input: &stylo::SingleFontFamily) -> parley::QueryFamily<'_> {
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/svg_fonts.rs b/src/text/svg_fonts.rs
+--- a/src/text/svg_fonts.rs
++++ b/src/text/svg_fonts.rs
+@@ -12,6 +12,8 @@
+ use svgtypes::FontFamily;
+ use usvg::{Font, FontData, FontKey, FontResolver};
+ 
++use super::parley::stylo_to_parley::DEFAULT_FONT;
++
+ /// A [`FontResolver`] that selects the fonts of SVG `<text>` from a document's
+ /// [`FontContext`], so SVGs use the same system, bundled and `@font-face`
+ /// fonts as the document's HTML text.
+@@ -80,8 +82,8 @@
+                     FontFamily::Monospace => QueryFamily::Generic(GenericFamily::Monospace),
+                     FontFamily::Named(name) => QueryFamily::Named(name),
+                 })
+-                // Like browsers, SVG text defaults to the default (serif) font.
+-                .chain([QueryFamily::Generic(GenericFamily::Serif)]),
++                // Like browsers, SVG text defaults to the default font.
++                .chain([QueryFamily::Generic(DEFAULT_FONT)]),
+         );
+         query.set_attributes(attributes(font));
+         if let Some(c) = fallback_char {
 diff -ruN -x .cargo-ok -x *.orig -x target a/src/traversal.rs b/src/traversal.rs
 --- a/src/traversal.rs
 +++ b/src/traversal.rs
