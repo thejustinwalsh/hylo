@@ -2547,14 +2547,18 @@ export class DomDocument {
   }
   /** Present this canvas's pixels underneath the document. */
   cutout(element: DomElement) {
-    this.#cutouts.add(element);
+    this.#cutouts.add(new WeakRef(element));
     native.dom_cutout(this.pointer, element.handle);
   }
-  readonly #cutouts = new Set<DomElement>();
+  /** Weak, as a page can drop a canvas. One that it can still insert keeps its wrapper, see `Kin`. */
+  readonly #cutouts = new Set<WeakRef<DomElement>>();
   /** Blitz forgets what a canvas shows when a script moves it. */
   keepCutouts(inserted: DomNode): void {
-    for (const canvas of this.#cutouts)
-      if (canvas === inserted || inserted.contains(canvas)) native.dom_cutout(this.pointer, canvas.handle);
+    for (const cutout of this.#cutouts) {
+      const canvas = cutout.deref();
+      if (!canvas) this.#cutouts.delete(cutout);
+      else if (canvas === inserted || inserted.contains(canvas)) native.dom_cutout(this.pointer, canvas.handle);
+    }
   }
   readonly mediaQueries = new MediaQueries(this);
   /** Whether the system prefers dark colors. */
