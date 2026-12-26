@@ -201,7 +201,17 @@ The ten most expensive functions of a typical frame are all in three.js or in ho
 
 **Use Meta's branch `static_h` of December 24, 2026.** [toolchain.sh](toolchain.sh) builds the pinned commit with [build-engine.sh](build-engine.sh). The tables above and in question 2 are from the older pin, a commit of September.
 
-The 900 frames of match-3d on macOS, in ms, five runs of each in turn (**measured**; every row has the same game state, texts and pixels):
+<a id="old-test"></a>**Numbers from the old test.** Until December 26 the test of the 900 frames ([game.ts](../../../host/runtime/hermes/test/game.ts)) made a checksum of three pictures during the play, with a `for...of` over all their bytes. Hermes makes an object for each step of that, so the checksum made about 50 million objects, 29% of the program's instructions in static code, and work for the collector in the frames after it. Now the checksum runs after the last frame, by index. The comparisons that a choice rests on were measured again: machine code, the JIT and bytecode here, the optimizer, link-time optimization and `gpu-queue.c`. None of the choices changed. A table marked "old test" is good for its order of the rows, not for a difference of a few percent.
+
+The new test on macOS, nine runs of each in turn, load average 7 to 8 (**measured**). "Again" is the same program a second time:
+
+|                                 | All frames, ms | Again | Median | 95th | 99th | Instructions of the run |
+| ------------------------------- | -------------- | ----- | ------ | ---- | ---- | ----------------------- |
+| December, static                | 3,646          | 3,573 | 3.59   | 6.04 | 10.3 | 87 G                    |
+| December, bytecode with the JIT | 3,550          | 3,541 | 3.50   | 5.75 | 9.8  | 78 G                    |
+| December, bytecode              | 5,064          | 5,029 | 4.87   | 8.68 | 15.1 | 95 G                    |
+
+The versions of Hermes, with the old test: the 900 frames of match-3d on macOS, in ms, five runs of each in turn (**measured**; every row has the same game state, texts and pixels):
 
 |                                       | All frames | Median | 95th | 99th | Worst |
 | ------------------------------------- | ---------- | ------ | ---- | ---- | ----- |
@@ -218,7 +228,7 @@ The 900 frames of match-3d on macOS, in ms, five runs of each in turn (**measure
 
 - **The new version removes most hitches, not the typical cost.** Static code has the same median, and its slowest 1% is almost halved. Hermes now puts compiled regular expressions into the generated C, so our own shortcut for them is gone.
 - **The first use of a material** takes 10.2 ms in static code instead of 15.7. Bytecode takes 13.9, the JIT 9.7 and Bun 5.0 (`test/materials.ts`, median of 300).
-- **The JIT is as fast as static code with the fast paths.** Its threshold here is 32 calls. An app for iOS cannot use it.
+- **The JIT is as fast as static code,** also in the new test. Its threshold here is 32 calls. An app for iOS cannot use it.
 - **The fast paths gain 3.5% now, and make a new material 9% slower** (11.1 ms). On the September version they gained 11%. Their cache now survives a garbage collection, and that did not bring the gain back.
 - These December rows are from a build that also had the WebAssembly branch below. Without it, static code took 3,631 ms, which is the same.
 - **Same behavior:** the web APIs (34 lines equal to Bun), 3,487 Web Platform Tests (3,244 pass, as before), and 20 of 20 DOM cases.
@@ -326,7 +336,18 @@ Rapier's wrong result can come from this. I did not prove that it is the only ca
 
 **Use it for Hermes alone, and do it ourselves.** `HERMES_LTO=1` of [build-engine.sh](build-engine.sh) optimizes Hermes as a whole with LLVM 22 and writes one object of machine code. An app links that with the NDK or Xcode as before, so nobody else needs our compiler.
 
-The 900 frames of match-3d, with WebGPU calls that do nothing, three runs of each in turn, in ms (**measured**; every run has the same game state and texts). CPU is the main thread's processor time. The load average was 2 to 4.
+**Measured again, with the [new test](#old-test)** and today's release engine, which has no compiler for JavaScript. The only difference is `HERMES_LTO`, which also changes the compiler from the NDK's or Xcode's clang to LLVM 22. The 900 frames with WebGPU calls that do nothing, seven runs of each in turn, load average 6 to 8. Two numbers are the same program twice:
+
+|                          | Median frame, ms, without | With LTO   | START, without | With LTO | All CPU, without | With LTO     |
+| ------------------------ | ------------------------- | ---------- | -------------- | -------- | ---------------- | ------------ |
+| Android emulator, JIT    | 2.21, 2.19                | 2.11, 2.14 | 98, 107        | 93, 92   | 4,336, 4,414     | 4,257, 4,439 |
+| Android emulator, static | 2.45                      | 2.45, 2.49 | 97             | 91, 98   | 4,684            | 4,631, 4,817 |
+| iOS Simulator, static    | 2.24, 2.32                | 2.23, 2.12 | 85, 85         | 82, 81   | 4,168, 4,209     | 4,147, 3,921 |
+| iOS Simulator, bytecode  | 3.80                      | 3.65, 3.70 | 110            | 106, 105 | 5,830            | 5,673, 5,787 |
+
+So LTO gains about 3% of a median frame with Android's JIT and nothing that shows in Android's static code. On iOS it saves 5% of the instructions in static code and 7% in bytecode, and 3 to 5% of a median frame. That is less than the old test said, and it costs 0.3 MB in an APK, so it stays on.
+
+The first round, with the old test: the 900 frames of match-3d, with WebGPU calls that do nothing, three runs of each in turn, in ms (**measured**; every run has the same game state and texts). CPU is the main thread's processor time. The load average was 2 to 4.
 
 | Android emulator                         | JIT, all CPU | Median | START | Static, all CPU | Median | START | APK, JIT and static |
 | ---------------------------------------- | ------------ | ------ | ----- | --------------- | ------ | ----- | ------------------- |
@@ -347,7 +368,7 @@ The 900 frames of match-3d, with WebGPU calls that do nothing, three runs of eac
 - **Page faults, memory and the time to the first frame** do not change with any of them.
 - LTO of Hermes takes 5 s for each target, and 325 MB. The library is 10.7 MB for iOS. Apple's linker takes it for the simulator, where the game ran, and for a device, where only a small program was linked.
 
-**With equal hardening, (d) is 4 to 8% faster** than the NDK's clang for a median frame. The table above gives LLVM 22 a head start, because it had lost the NDK's hardening (see below). A later run gave both `-fstack-protector-strong -D_FORTIFY_SOURCE=2` (**measured** on the emulator, six rounds in turn, load average 6 to 7):
+**With equal hardening, (d) is 4 to 8% faster** than the NDK's clang for a median frame, with the old test. The table above gives LLVM 22 a head start, because it had lost the NDK's hardening (see below). A later run gave both `-fstack-protector-strong -D_FORTIFY_SOURCE=2` (**measured** on the emulator, six rounds in turn, load average 6 to 7):
 
 | Android emulator       | JIT, all CPU | Median | Static, all CPU | Median | APK, JIT and static |
 | ---------------------- | ------------ | ------ | --------------- | ------ | ------------------- |
@@ -358,11 +379,11 @@ The 7,261 is probably an outlier, so do not read a gain of 23% from it.
 
 **In the kits:** (d) becomes the default of the release engine that we package, when the CI job that builds it installs a pinned LLVM 22. Local and dev builds may stay without LTO, and the build must say which kind it made. On a real iPhone, (d) is among the first things to run.
 
-**Android uses the JIT, and iOS static code.** With (d) on Android the JIT takes 6% less CPU time than static code, its START is 6 ms shorter, its APK 9.5 MB smaller, and it links in 7 s instead of 67. Static code needs 21 MB less memory (111 and 132; both rise by 25 when a collection has just run). On iOS, without a JIT, static code is 1.7 times as fast as bytecode. A real phone still has to confirm this: `test/phone.ts` compares the APKs over USB.
+**Android uses the JIT, and iOS static code.** With the new test the JIT's median frame on Android is 14% shorter than static code's (2.1 and 2.5 ms), it takes 8% less CPU time, its APK is 10.7 MB smaller, and it links in 7 s instead of 67. Static code needs 23 MB less memory (156 and 179). On iOS, without a JIT, static code is 1.7 times as fast as bytecode. A real phone still has to confirm this: `test/phone.ts` compares the APKs over USB.
 
 ### Other compiler flags
 
-Each row changes one thing in (d) above, for Hermes and for our own C. The numbers are the change of all CPU time and of the main thread's median frame (**measured**, the same 900 frames without a GPU, five runs of each in turn on Android and six on iOS, eight for the hardening; load average 4 to 7; every run has the same game state and texts). Medians of one build differ by 1 to 2% from round to round, so smaller changes say nothing.
+(Old test.) Each row changes one thing in (d) above, for Hermes and for our own C. The numbers are the change of all CPU time and of the main thread's median frame (**measured**, the same 900 frames without a GPU, five runs of each in turn on Android and six on iOS, eight for the hardening; load average 4 to 7; every run has the same game state and texts). Medians of one build differ by 1 to 2% from round to round, so smaller changes say nothing.
 
 | Change                                                        | Android, JIT | Android, static | iOS, static | Decision |
 | ------------------------------------------------------------- | ------------ | --------------- | ----------- | -------- |
@@ -560,6 +581,16 @@ Not proven: more than one runtime or thread, compressed pointers, and a debug bu
 ### Hylo's optimizer on Hermes builds
 
 Can the passes of `packages/core` make a Hermes build faster? (**measured** on macOS with [experiments/optimizer](experiments/optimizer/variant.sh)) match-3d draws the same 900 frames in every program, and the programs run in turn, seven rounds for each engine. "None, again" is the same program a second time, so it shows the noise.
+
+**Measured again with the [new test](#old-test),** without passes and with all of them on the game and three.js, nine runs of each in turn on today's engine:
+
+|                          | All frames, ms: none | None, again | All passes | Instructions: none, all |
+| ------------------------ | -------------------- | ----------- | ---------- | ----------------------- |
+| Static Hermes            | 3,646                | 3,573       | 3,634      | 87.1, 87.0 G            |
+| Bytecode with the JIT    | 3,550                | 3,541       | 3,494      | 78.3, 78.4 G            |
+| Bytecode without the JIT | 5,064                | 5,029       | 4,931      | 94.6, 94.8 G            |
+
+The instructions, which hardly depend on the machine's load, are equal within 0.2%. So the answer is still none. The tables below are from the old test, which had no run with the JIT.
 
 Three.js comes from its source files here, so that the rule for the node graph's folders works. Three of the eight passes change nothing in this game, with or without three.js: `command-buffer-sroa`, `loop-bound-cache` and `hoist-reuse`. `shape-stabilization` changes nothing in the game alone. `inline` and `scratch-elision` change the same places with three.js as without.
 
@@ -940,6 +971,8 @@ Before this, Android had 52 frames in a second. `gpu-queue.c` followed only the 
 | The page's own function, median | 2.12 ms    | 1.72 ms  |
 | The same, 95th                  | 3.73 ms    | 2.83 ms  |
 | The whole program               | 5.52 s     | 5.26 s   |
+
+The trial again with the [new test's](#old-test) indexed checksum, seven runs in turn: the page's function takes 2.04 ms at the median and not 2.40 (2.38 with the same library a second time), and 3.29 at the 95th percentile and not 3.94. The processor time of all threads did not fall (7.6 s, against 6.9 and 7.1).
 
 The combined commands go to the driver after the page's function, so the program as a whole gains 0.3 ms in a frame, not 0.4. The desktop does not use this. It is a proposal.
 
