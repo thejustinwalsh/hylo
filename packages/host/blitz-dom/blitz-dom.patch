@@ -5676,7 +5676,7 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/table.rs b/src/layout/ta
      }
  
      fn resolve_calc_value(&self, calc: CalcHandle, parent_size: f32) -> f32 {
-@@ -864,3 +949,223 @@
+@@ -864,3 +949,224 @@
          *self.ctx.computed_grid_info.borrow_mut() = Some(detailed_grid_info);
      }
  }
@@ -5751,7 +5751,8 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/table.rs b/src/layout/ta
 +                None => (content_min, content_max),
 +            };
 +            let min = min.max(cell.width.min);
-+            let max = if cell.width.is_fixed { cell.width.max } else { max }.max(min);
++            let preferred = cell.width.max.min(cell.max_width.unwrap_or(f32::INFINITY));
++            let max = if cell.width.is_fixed { preferred } else { max }.max(min);
 +            cells.push(CellWidth {
 +                column: cell.column.into(),
 +                span: cell.colspan.max(1).into(),
