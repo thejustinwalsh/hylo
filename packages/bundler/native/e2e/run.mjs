@@ -7,13 +7,23 @@
 //     that nothing resolves from its node_modules.
 //     --manager none installs nothing, and --inside copies the packages into
 //     <work>, for a build in a container.
+//   node run.mjs lint --work <folder>
+//     Runs Oxlint there with the plugin of the installed package.
 //   (build <work> with the installed command: npx hylo build, or bunx)
 //   node run.mjs check --app <folder> --name <name>
 //     Runs the app off screen with its play script and checks the report. The
 //     build needs --web-address http://127.0.0.1:47150/, where this has a server.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -135,6 +145,29 @@ export function checkOnline({ page, worker, image }, seen) {
   if (own) throw new Error(`The app asked the server for its own file ${own}`);
 }
 
+/** Checks that the packed Oxlint plugin loads and finds what an app cannot do, and nothing in the game. */
+export function checkLint(work, run = spawnSync) {
+  // Not in the game's folder here, where Oxlint would use it for this repository too.
+  const config = {
+    jsPlugins: [{ name: "hylo", specifier: "@hylo/bundler/oxlint" }],
+    rules: { "hylo/native-app": "error" },
+  };
+  writeFileSync(join(work, ".oxlintrc.json"), JSON.stringify(config));
+  const lint = (file) =>
+    run(process.execPath, ["node_modules/oxlint/bin/oxlint", file], {
+      cwd: work,
+      encoding: "utf8",
+    });
+  const clean = lint("src");
+  if (clean.status !== 0)
+    throw new Error("Oxlint failed for the game:\n" + clean.stdout + clean.stderr);
+  writeFileSync(join(work, "gap.js"), "navigator.share({});\n");
+  const { stdout, stderr } = lint("gap.js");
+  rmSync(join(work, "gap.js"));
+  if (!/hylo\(native-app\).*navigator\.share/.test(stdout))
+    throw new Error("The plugin did not report navigator.share:\n" + stdout + stderr);
+}
+
 /** Checks that the system shows the magenta icon of the test game for the app. */
 function checkIcon(executable, name) {
   if (process.platform === "darwin" && executable.includes(".app/")) {
@@ -229,6 +262,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         shell: process.platform === "win32",
       });
     console.log(`Installed the test game in ${work} with ${manager}`);
+  } else if (positionals[0] === "lint") {
+    checkLint(resolve(values.work));
+    console.log("Oxlint ran the plugin of the installed package");
   } else if (positionals[0] === "check") {
     const suffix = process.platform === "win32" ? ".exe" : "";
     const name = values.name ?? "game";
@@ -256,5 +292,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const result = checkReport(stdout);
     checkOnline(result.online, seen);
     console.log("The app ran its script:", JSON.stringify(result));
-  } else throw new Error("usage: run.mjs prepare|check, see the top of the file");
+  } else throw new Error("usage: run.mjs prepare|lint|check, see the top of the file");
 }

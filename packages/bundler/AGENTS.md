@@ -58,6 +58,8 @@ A warning never stops a build. A name that a script tests for, as in `navigator.
 }
 ```
 
+With an installed package the specifier is `<package>/oxlint`.
+
 After a change to the host, compare it with Chrome (`run.sh --compare-css` and `--compare-dom` in host/blitz-dom) and remove what now works from `gaps.ts` or [src/missing-apis.ts](src/missing-apis.ts). `verify-vite.ts` fails if the app has an API that the build warns about.
 
 ## Vite plugin
