@@ -85,17 +85,6 @@ const rulesOf = (css: string): string =>
     .replace(/@(?:import|charset)\s*(?:"[^"]*"|'[^']*'|url\([^)]*\))[^;]*(?:;|$)/gi, "")
     .trim();
 
-/** The addresses of the pictures in the rules of a stylesheet that was at `from`. */
-function pictures(rules: string, from: string): string[] {
-  const found: string[] = [];
-  for (const [, a, b, c] of rules.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]*))\s*\)/gi)) {
-    const address = a ?? b ?? c ?? "";
-    if (address && !/^(?:data:|#)/i.test(address) && URL.canParse(address, from))
-      found.push(new URL(address, from).href);
-  }
-  return found;
-}
-
 export interface SavedFonts {
   /** The number of web font files in the app. */
   readonly count: number;
@@ -129,7 +118,6 @@ export async function saveWebFonts(
   const noStyles: string[] = [];
   const noFonts: string[] = [];
   const notTranslated: string[] = [];
-  const noPictures = new Set<string>();
   const gaps: Gap[] = [];
 
   async function stylesheet(url: string): Promise<string | undefined> {
@@ -155,7 +143,6 @@ export async function saveWebFonts(
         notTranslated.push(why(url, error));
       }
     write(folder, url, translated);
-    for (const each of pictures(rules, url)) noPictures.add(each);
     if (rules) gaps.push(...cssGaps(css, url));
     return css;
   }
@@ -190,10 +177,6 @@ export async function saveWebFonts(
       `stylesheets with a syntax error are not adapted to the app, and can look different: ${notTranslated.join(", ")}`,
     );
   if (noFonts.length) warnings.push(`web fonts are missing in the app: ${noFonts.join(", ")}`);
-  if (noPictures.size)
-    warnings.push(
-      `the app does not have the images that stylesheets from the network name: ${[...noPictures].join(", ")}`,
-    );
   return { count, warnings, gaps };
 }
 

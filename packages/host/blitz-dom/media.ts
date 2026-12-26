@@ -174,12 +174,17 @@ export class ImageElement extends DomElement {
     this.complete = false;
     void this.#load(url);
   }
+  async #read(url: string) {
+    const address = URL.parse(url, this.ownerDocument.baseURI);
+    if (/^https?:$/.test(address?.protocol ?? "")) return this.ownerDocument.download(address!.href);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${response.status} ${url}`);
+    return new Uint8Array(await response.arrayBuffer());
+  }
   async #load(url: string) {
     let type = "load";
     try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`${response.status} ${url}`);
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      const bytes = await this.#read(url);
       const svg = svgSize(bytes.subarray(0, 4096));
       const { width, height, data } = svg ? { ...svg, data: undefined } : decodeImage(bytes);
       if (this.#src === url) {

@@ -8,7 +8,7 @@
 //! the document's scratch buffer until the next call.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     path::PathBuf,
     sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
     time::Duration,
@@ -103,15 +103,74 @@ fn hash(url: &str) -> u64 {
     })
 }
 
-/// Loads the images and fonts of a document from `data:` URLs and from the
-/// files beside the page. Blitz decodes them. Nothing is read from the network.
+/// What the document waits for from the network. JavaScript downloads it.
+#[derive(Default)]
+struct Downloads {
+    last: u32,
+    asked: VecDeque<(u32, String)>,
+    handlers: HashMap<u32, (String, Box<dyn NetHandler>)>,
+}
+
+/// Decodes downloads on a few threads, because a large picture takes longer than a frame.
+#[derive(Default)]
+struct Decoder {
+    jobs: Mutex<(VecDeque<(String, Bytes, Box<dyn NetHandler>)>, usize)>,
+    /// Set when a file is decoded, which the document has yet to use.
+    arrived: AtomicBool,
+}
+
+impl Decoder {
+    /// Each picture needs memory while it is decoded, so a page with many gets them in turn.
+    const THREADS: usize = 3;
+
+    fn add(self: &Arc<Self>, address: String, bytes: Bytes, handler: Box<dyn NetHandler>) {
+        let mut jobs = self.jobs.lock().unwrap();
+        jobs.0.push_back((address, bytes, handler));
+        if jobs.1 < Self::THREADS {
+            let decoder = self.clone();
+            if std::thread::Builder::new().spawn(move || decoder.run()).is_ok() {
+                jobs.1 += 1;
+            }
+        }
+    }
+
+    fn run(&self) {
+        loop {
+            let (address, bytes, handler) = {
+                let mut jobs = self.jobs.lock().unwrap();
+                match jobs.0.pop_front() {
+                    Some(job) => job,
+                    None => {
+                        jobs.1 -= 1;
+                        return;
+                    }
+                }
+            };
+            let shown: String = address.chars().take(200).collect();
+            let decode = std::panic::AssertUnwindSafe(|| handler.bytes(address, bytes));
+            if std::panic::catch_unwind(decode).is_err() {
+                eprintln!("{shown} failed to load: its decoder stopped");
+            }
+            self.arrived.store(true, Ordering::Release);
+        }
+    }
+}
+
+/// Loads the images and fonts of a document from `data:` URLs, and from the files beside the
+/// page. What the build did not save goes to `downloads`. Blitz decodes them.
 struct PageFiles {
     root: Option<PathBuf>,
     /// Set when a file was read, which the document has yet to use.
     loaded: Arc<AtomicBool>,
+    downloads: Arc<Mutex<Downloads>>,
 }
 
 impl PageFiles {
+    fn saved(&self, url: &Url) -> Option<PathBuf> {
+        let name = format!("hylo-fonts/{:016x}", hash(url.as_str()));
+        Some(self.root.as_ref()?.join(name)).filter(|path| path.is_file())
+    }
+
     fn read(&self, request: &Request) -> Result<Vec<u8>, String> {
         let url = &request.url;
         match url.scheme() {
@@ -120,10 +179,9 @@ impl PageFiles {
                 .decode_to_vec()
                 .map(|(bytes, _)| bytes)
                 .map_err(|error| format!("{error:?}")),
-            "https" => {
-                let name = format!("hylo-fonts/{:016x}", hash(url.as_str()));
-                let path = self.root.as_ref().ok_or("the document has no files")?.join(name);
-                std::fs::read(path).map_err(|_| "the build did not add it to the app".into())
+            "http" | "https" => {
+                let path = self.saved(url).ok_or("the build did not add it to the app")?;
+                std::fs::read(path).map_err(|error| error.to_string())
             }
             "file" => {
                 let path = url.to_file_path().map_err(|()| "not a local file")?;
@@ -143,6 +201,16 @@ impl PageFiles {
 impl NetProvider for PageFiles {
     fn fetch(&self, _: usize, request: Request, handler: Box<dyn NetHandler>) {
         let url = request.url.to_string();
+        // The page would wait for a stylesheet, and only the build translates one.
+        let sheet = request.headers.get("accept").is_some_and(|kinds| kinds.as_bytes().starts_with(b"text/css"));
+        if matches!(request.url.scheme(), "http" | "https") && !sheet && self.saved(&request.url).is_none() {
+            let mut downloads = self.downloads.lock().unwrap();
+            downloads.last += 1;
+            let id = downloads.last;
+            downloads.asked.push_back((id, url.clone()));
+            downloads.handlers.insert(id, (url, handler));
+            return;
+        }
         self.loaded.store(true, Ordering::Relaxed);
         match self.read(&request) {
             Ok(bytes) => handler.bytes(url, Bytes::from(bytes)),
@@ -171,6 +239,8 @@ pub struct Dom {
     laid_out: bool,
     /// See `PageFiles`.
     loaded: Arc<AtomicBool>,
+    downloads: Arc<Mutex<Downloads>>,
+    decoder: Arc<Decoder>,
     now: Duration,
     nodes: HashMap<u32, NodeId>,
     handles: HashMap<NodeId, u32>,
@@ -318,6 +388,9 @@ impl Dom {
     }
 
     fn layout(&mut self) {
+        if self.decoder.arrived.swap(false, Ordering::Acquire) {
+            self.touch();
+        }
         if !self.laid_out {
             // The styles can ask for an image, which is there at once. A second pass uses it.
             for _ in 0..2 {
@@ -392,12 +465,17 @@ pub unsafe extern "C" fn dom_new(
     let shell = Arc::new(Shell::default());
     let links = Arc::new(Links::default());
     let loaded = Arc::new(AtomicBool::new(false));
+    let downloads = Arc::new(Mutex::new(Downloads::default()));
     let config = DocumentConfig {
         shell_provider: Some(shell.clone()),
         navigation_provider: Some(links.clone()),
         viewport: Some(Viewport::new(width, height, scale, ColorScheme::Light)),
         html_parser_provider: Some(Arc::new(HtmlProvider)),
-        net_provider: Some(Arc::new(PageFiles { root, loaded: loaded.clone() })),
+        net_provider: Some(Arc::new(PageFiles {
+            root,
+            loaded: loaded.clone(),
+            downloads: downloads.clone(),
+        })),
         base_url: (!base.is_empty()).then(|| base.to_owned()),
         ..Default::default()
     };
@@ -415,6 +493,8 @@ pub unsafe extern "C" fn dom_new(
         dirty: true,
         laid_out: false,
         loaded,
+        downloads,
+        decoder: Default::default(),
         now: Duration::ZERO,
         nodes: HashMap::new(),
         handles: HashMap::new(),
@@ -435,7 +515,8 @@ pub unsafe extern "C" fn dom_new(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dom_free(dom: *mut Dom) {
     if !dom.is_null() {
-        drop(unsafe { Box::from_raw(dom) });
+        let dom = unsafe { Box::from_raw(dom) };
+        dom.decoder.jobs.lock().unwrap().0.clear();
     }
 }
 
@@ -1077,6 +1158,30 @@ api! {
         title.map_or(std::ptr::null(), |title| dom.return_text(title, len))
     }
 
+    /// The address of the next image or font to download, and its number for `dom_downloaded`,
+    /// or null.
+    fn dom_download(dom, id: *mut u32, len: *mut usize) -> *const u8 {
+        let next = dom.downloads.lock().unwrap().asked.pop_front();
+        let Some((number, address)) = next else { return std::ptr::null() };
+        // SAFETY: the caller supplies one word.
+        unsafe { *id = number };
+        dom.return_text(address, len)
+    }
+
+    /// Give the document a file that it asked for. An empty one is a failure.
+    fn dom_downloaded(dom, id: u32, bytes: *const u8, len: usize) {
+        let found = dom.downloads.lock().unwrap().handlers.remove(&id);
+        let Some((address, handler)) = found else { return };
+        if len == 0 {
+            handler.error(address, "it did not load".into());
+            dom.touch();
+            return;
+        }
+        // SAFETY: the caller passes a live buffer of `len` bytes for this call.
+        let bytes = Bytes::copy_from_slice(unsafe { std::slice::from_raw_parts(bytes, len) });
+        dom.decoder.add(address, bytes, handler);
+    }
+
     /// The address that a page in an `<iframe>` has asked for since the last call, or null.
     fn dom_navigation(dom, len: *mut usize) -> *const u8 {
         let address = dom.links.0.lock().unwrap().take();
@@ -1126,6 +1231,9 @@ api! {
     /// pixels are still current. Read the layers with `dom_layer`.
     fn dom_paint(dom, millis: f64) -> u32 {
         dom.now = Duration::from_secs_f64((millis / 1000.).max(0.));
+        if dom.decoder.arrived.swap(false, Ordering::Acquire) {
+            dom.touch();
+        }
         if !dom.dirty && !dom.doc.is_animating() {
             return 0;
         }
