@@ -102,6 +102,19 @@ test("the dev server opens one app, tells it about changes and closes it", async
   expect(app.close).toHaveBeenCalledOnce();
 });
 
+test("the dev server warns about what the app cannot do", async () => {
+  openDevApp.mockReturnValue({ changed() {}, close() {} });
+  writeFileSync(join(root, "main.js"), "navigator.share({});");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const server = await serve();
+  await server.transformRequest("/main.js");
+  await vi.waitFor(() =>
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/navigator\.share.*\(main\.js:1:1\)/)),
+  );
+  await server.close();
+  warn.mockRestore();
+});
+
 test("a dev server opens no app without its own address or on another system", async () => {
   await (await serve([native()], { middlewareMode: true })).close();
   unsupported.mockReturnValue("Not here.");
