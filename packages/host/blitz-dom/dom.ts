@@ -1173,8 +1173,10 @@ export class DomElement extends DomNode {
     const parent = this.offsetParent;
     const axis = side === "left" ? "x" : "y";
     // An inline element in several lines is where the first of them is.
-    const line = this.#isInline ? this.#lines()[0] : undefined;
-    const at = this.place().box[axis] + (line ? line[axis] - this.getBoundingClientRect()[axis] : 0);
+    const line = new Float64Array(4);
+    const { pointer } = this.ownerDocument;
+    const isInLine = this.#isInline && Number(native.dom_line_rects(pointer, this.handle, line, 1)) > 0;
+    const at = isInLine ? line[side === "left" ? 0 : 1]! : this.place().box[axis];
     if (!parent || parent.localName === "body") {
       const root = this.ownerDocument.documentElement;
       return Math.round(at + (side === "left" ? root.scrollLeft : root.scrollTop));
