@@ -17,6 +17,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { DecisionRecord } from "@hylo/core";
 import { hylo } from "@hylo/plugin-vite";
 import { networkOf, webAddressOf } from "./hosts.ts";
+import { addressGaps } from "./address-gaps.ts";
 import { checkOutput } from "./output.ts";
 import { describeGaps, gameGaps, type Gap } from "./gaps.ts";
 import { soundGaps } from "./sounds.ts";
@@ -409,6 +410,8 @@ export async function buildPage(
   maps = phone,
   /** The build's option. */
   wanted: readonly string[] = [],
+  /** Whether the build has the game's address on the web. */
+  hasAddress = false,
 ): Promise<
   Pick<BuildResult, "dynamic" | "gaps" | "optimizations" | "fonts" | "workers" | "preloaded"> & {
     /** The page's own scripts, which go into the executable. */
@@ -455,6 +458,7 @@ export async function buildPage(
       ...gameGaps(root, sources),
       ...fonts.gaps,
       ...(phone ? phoneGaps(root, sources) : []),
+      ...(hasAddress ? [] : addressGaps(root, sources)),
       ...soundGaps(dist, files(dist)),
     ],
     optimizations,
@@ -585,6 +589,7 @@ async function buildForPhone(
       true,
       true,
       options.preload,
+      options.webAddress !== undefined,
     );
     const made = join(stage, "app");
     const result = buildPhone({
@@ -659,6 +664,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
       false,
       true,
       options.preload,
+      options.webAddress !== undefined,
     );
 
     const app = join(stage, "app");
