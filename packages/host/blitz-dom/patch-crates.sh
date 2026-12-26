@@ -8,6 +8,7 @@
 #                      and the layers of a background can blend with each other
 #                      and letters can have an outline
 #                      and image-set backgrounds and masks use the selected image
+#                      and buttons and text fields without styles look as in Chrome
 #   blitz-dom.patch    inline SVG gets the colors and strokes of the page's CSS,
 #                      text fields show a placeholder and their text as Chrome does
 #                      a box that is gone since the last layout does not end the app
@@ -15,6 +16,7 @@
 #                      and text-wrap: balance
 #                      style elements count in their order in the page
 #                      and a page without a font has sans-serif on Android
+#                      and buttons and text fields have the font and the size of Chrome
 #   parley_engine.patch  Helvetica, Times and Courier have the line height of
 #                      browsers on macOS, and Thai and its neighbors wrap by their words
 #   parley.patch       an emoji comes from the emoji font before that of `sans-serif`

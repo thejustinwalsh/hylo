@@ -2687,3 +2687,94 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/border_image.rs b/src/re
          else {
              return false;
          };
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/form_controls.rs b/src/render/form_controls.rs
+--- a/src/render/form_controls.rs
++++ b/src/render/form_controls.rs
+@@ -22,6 +22,63 @@
+             && self.style.get_box().appearance != Appearance::None
+     }
+ 
++    /// The colors of the background and the line of a button or a text field with the look of
++    /// the platform, which it has until the page's CSS sets one of them.
++    pub(super) fn native_box(&self) -> Option<(Color, Color)> {
++        let tag = &self.element.name.local;
++        let is_button = *tag == local_name!("button") || self.element.is_button_input();
++        let is_field = self.text_input.is_some();
++        if !(is_button || is_field)
++            || self.style.get_box().appearance == Appearance::None
++            || self.node.has_own_box_style()
++        {
++            return None;
++        }
++        let gray = |light: u8, dark: u8| {
++            let shade = if self.is_dark() { dark } else { light };
++            Color::from_rgb8(shade, shade, shade)
++        };
++        let is_disabled = self.node.attr(local_name!("disabled")).is_some();
++        Some(match (self.node.is_hovered(), self.node.is_active()) {
++            _ if is_disabled => (
++                match (is_button, self.is_dark()) {
++                    (true, true) => Color::from_rgba8(19, 1, 1, 77),
++                    (false, true) => Color::from_rgba8(59, 59, 59, 77),
++                    _ => Color::from_rgba8(239, 239, 239, 77),
++                },
++                match (is_button, self.is_dark()) {
++                    (true, true) => Color::from_rgba8(195, 195, 195, 77),
++                    _ => DISABLED,
++                },
++            ),
++            (true, true) if is_button => (gray(0xf5, 0x61), gray(0x8d, 0x61)),
++            (true, _) if is_button => (gray(0xe5, 0x7b), gray(0x4f, 0x7b)),
++            _ if is_button => (gray(0xef, 0x6b), gray(0x76, 0x6b)),
++            (true, _) => (gray(0xff, 0x3b), gray(0x4f, 0xac)),
++            _ => (gray(0xff, 0x3b), gray(0x76, 0x85)),
++        })
++    }
++
++    pub(super) fn draw_native_box(
++        &self,
++        scene: &mut impl PaintScene,
++        (background, line): (Color, Color),
++    ) {
++        let part = |inset: f64| {
++            let radius = (2.5 * self.scale - inset).max(0.0);
++            RoundedRect::from_rect(self.frame.border_box.inset(-inset), radius).to_path(0.05)
++        };
++        let mut fill = |color: Color, shape: BezPath| {
++            let rule = Fill::EvenOdd;
++            scene.fill(rule, self.transform, color, None, &shape, AntiAliasing::Enabled);
++        };
++        let is_disabled = background.components[3] < 1.0;
++        fill(background, part(if is_disabled { 0.0 } else { self.scale / 2.0 }));
++        let mut ring = part(0.0);
++        ring.extend(part(self.scale));
++        fill(line, ring);
++    }
++
+     pub(super) fn draw_input(&self, scene: &mut impl PaintScene) {
+         if !self.is_native_check() {
+             return;
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
+--- a/src/render.rs
++++ b/src/render.rs
+@@ -653,7 +653,8 @@
+         );
+ 
+         let paints_own_box = !node.is_inline_with_only_block_children();
+-        let paints_page_look = paints_own_box && !cx.is_native_check();
++        let native_box = cx.native_box();
++        let paints_page_look = paints_own_box && !cx.is_native_check() && native_box.is_none();
+ 
+         // clip-path clip ayer
+         self.layer_manager.maybe_with_layer(
+@@ -717,6 +718,10 @@
+                         if paints_own_box {
+                             cx.draw_outset_box_shadow(scene);
+                         }
++                        if let Some(native_box) = native_box {
++                            cx.draw_native_box(scene, native_box);
++                            cx.draw_inset_box_shadow(scene);
++                        }
+                         if paints_page_look {
+                             cx.draw_background(scene);
+                             cx.draw_inset_box_shadow(scene);
