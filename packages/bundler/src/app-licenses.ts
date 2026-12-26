@@ -2,6 +2,8 @@
 // them in a file.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
+import { fontNames } from "./font-names.ts";
+import { OPEN_FONT_LICENSE } from "./open-font-license.ts";
 
 interface Package {
   readonly name: string;
@@ -76,7 +78,42 @@ function sectionOf(title: string, packages: readonly Package[]): string {
   if (parts.length) parts.unshift(`\n${line}\n${title}\n${line}`);
   return parts.map((part) => part + "\n").join("\n");
 }
-const pageSection = (dist: string) => sectionOf("Packages in the page's scripts", packagesIn(dist));
+
+/** What the page's fonts say about themselves: its own files, and those that fonts.ts saved. */
+function fontSection(dist: string): string {
+  const fonts = new Map<string, Set<string>>();
+  const add = (bytes: Uint8Array, file: string) => {
+    const names = fontNames(bytes);
+    // In hylo-fonts there are stylesheets too.
+    if (!names && file.startsWith("hylo-fonts")) return;
+    const { family, copyright, license, licenseUrl } = names ?? {};
+    const text =
+      [copyright, license, licenseUrl].filter(Boolean).join("\n") ||
+      "The font names no copyright and no license.";
+    fonts.set(text, (fonts.get(text) ?? new Set()).add(family || file));
+  };
+  for (const name of readdirSync(dist, { recursive: true, encoding: "utf8" }).sort()) {
+    const file = join(dist, name);
+    if (/^hylo-fonts[\\/]|\.(?:ttf|otf|ttc|woff2?)$/i.test(name)) add(readFileSync(file), name);
+    // Vite puts a small font into the CSS.
+    else if (name.endsWith(".css"))
+      for (const [, data] of readFileSync(file, "utf8").matchAll(
+        /data:(?:application|font)\/[\w.+-]+;base64,([\w+/=]+)/g,
+      ))
+        add(Buffer.from(data!, "base64"), name);
+  }
+  if (!fonts.size) return "";
+  const parts = [...fonts].map(
+    ([text, families]) =>
+      `${"=".repeat(78)}\n${[...families].join(", ")}\n${"=".repeat(78)}\n\n${text}\n`,
+  );
+  // Most fonts have only a link to it.
+  if (parts.some((part) => /\bOFL\b|Open Font License/i.test(part)))
+    parts.push(OPEN_FONT_LICENSE + "\n");
+  return `\n${line}\nFonts in the page\n${line}\n\n` + parts.join("\n");
+}
+const pageSection = (dist: string) =>
+  sectionOf("Packages in the page's scripts", packagesIn(dist)) + fontSection(dist);
 
 /** One text: the licenses of the kit, and of the packages in the page's scripts. */
 export function licensesOf(kit: string, dist: string): string {
