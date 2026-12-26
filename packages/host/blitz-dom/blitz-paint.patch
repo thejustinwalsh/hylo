@@ -3071,3 +3071,64 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/parley.rs b/src/text/parle
  
              for entry in stack.iter() {
                  if entry.decoration.is_none() || run_x0 >= limit as f64 {
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/border.rs b/src/render/border.rs
+--- a/src/render/border.rs
++++ b/src/render/border.rs
+@@ -554,6 +554,7 @@
+ 
+         let cols = PhysicalTracks::from_tracks(&grid_info.columns);
+         let rows = PhysicalTracks::from_tracks(&grid_info.rows);
++        let above = table.caption_space.borrow().0.round() as f64;
+ 
+         // TODO: support different colors for different borders
+         let current_color = self.style.clone_color();
+@@ -582,7 +583,7 @@
+         let bottom = (rows.origin() + rows.span()) as f64 + border_width.height;
+ 
+         let mut fill = |x0: f64, y0: f64, x1: f64, y1: f64| {
+-            let shape = Rect::new(x0, y0, x1, y1).scale_from_origin(self.scale);
++            let shape = Rect::new(x0, y0 + above, x1, y1 + above).scale_from_origin(self.scale);
+             scene.fill(
+                 Fill::NonZero,
+                 self.transform,
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
+--- a/src/render.rs
++++ b/src/render.rs
+@@ -841,9 +841,13 @@
+         // todo: maybe cache this so we don't need to constantly be figuring it out
+         // It is quite a bit of math to calculate during render/traverse
+         // Also! we can cache the bezpaths themselves, saving us a bunch of work
+-        let frame = create_css_rect(&style, &layout, scale);
+-
+         let element = node.element_data().unwrap();
++        // The captions of a table are outside of its borders.
++        let captions = match &element.special_data {
++            blitz_dom::node::SpecialElementData::TableRoot(table) => *table.caption_space.borrow(),
++            _ => (0.0, 0.0),
++        };
++        let frame = create_css_rect(&style, &layout, captions, scale);
+ 
+         ElementCx {
+             context: self,
+@@ -1647,12 +1651,18 @@
+ }
+ 
+ /// Convert Stylo and Taffy types into Kurbo types
+-fn create_css_rect(style: &ComputedValues, layout: &Layout, scale: f64) -> CssBox {
++fn create_css_rect(
++    style: &ComputedValues,
++    layout: &Layout,
++    (above, below): (f32, f32),
++    scale: f64,
++) -> CssBox {
+     // Resolve and rescale
+     // We have to scale since document pixels are not same same as rendered pixels
+     let width: f64 = layout.size.width as f64;
+-    let height: f64 = layout.size.height as f64;
+-    let border_box = Rect::new(0.0, 0.0, width * scale, height * scale);
++    let top = above.round() as f64;
++    let height: f64 = (layout.size.height as f64 - top - below.round() as f64).max(0.0);
++    let border_box = Rect::new(0.0, top * scale, width * scale, (top + height) * scale);
+     let border = insets_from_taffy_rect(layout.border.map(|p| p as f64 * scale));
+     let padding = insets_from_taffy_rect(layout.padding.map(|p| p as f64 * scale));
+ 
