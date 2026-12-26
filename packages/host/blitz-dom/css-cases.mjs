@@ -195,6 +195,7 @@ export const cases = [
   ["dotted outline", ".t{width:80px;height:40px;margin:8px;outline:6px dotted red}", box],
   ["double border", ".t{width:80px;height:40px;border:9px double red}", box],
   ["blur in pixels", ".t{width:70px;height:50px;margin:12px;background:red;filter:blur(8px)}", box],
+  ["filter blur larger than Chrome's largest", ".t{width:300px;height:300px;margin:-60px;background:red;filter:blur(700px)}", box],
   ["drop-shadow in pixels", ".t{width:60px;height:40px;background:red;filter:drop-shadow(20px 12px 4px cyan)}", box],
   ["radial-gradient with a radius", ".t{width:120px;height:70px;background:radial-gradient(circle 30px at 40px 20px,red 10px,lime 20px,blue)}", box],
   ["radial-gradient with two radii", ".t{width:120px;height:70px;background:radial-gradient(40px 20px at 50px 30px,red,blue)}", box],

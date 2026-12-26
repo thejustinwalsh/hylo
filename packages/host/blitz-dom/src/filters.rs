@@ -201,6 +201,27 @@ pub const LARGEST: f64 = 65_000.;
 /// More than the renderer rounds up, and leaves free around a filter's pixels.
 const SLACK: f64 = 32.;
 
+/// Chrome blurs by no more pixels of the screen than this, and more would take much memory.
+const LARGEST_BLUR: f64 = 532.;
+
+/// The filter with a blur that is not larger than `LARGEST_BLUR`, if it has a larger one.
+fn as_chrome(filter: &Filter, transform: Affine) -> Option<Filter> {
+    let node = filter.nodes().first()?;
+    let mut effect = node.effect.clone();
+    let (x, y) = match &mut effect {
+        FilterEffect::GaussianBlur(it) => (&mut it.std_deviation_x, &mut it.std_deviation_y),
+        FilterEffect::DropShadow(it) => (&mut it.std_deviation_x, &mut it.std_deviation_y),
+        _ => return None,
+    };
+    let [a, b, c, d, ..] = transform.as_coeffs();
+    let largest = [a.hypot(b), c.hypot(d)].map(|scale| (LARGEST_BLUR / scale) as f32);
+    if *x <= largest[0] && *y <= largest[1] {
+        return None;
+    }
+    (*x, *y) = (x.min(largest[0]), y.min(largest[1]));
+    Some(Filter::linear_list([effect], node.subregion))
+}
+
 /// The width and height that the renderer adds to a group for its effect: for the blur alone,
 /// and for the distance alone.
 fn margins(effect: &FilterEffect, transform: Affine) -> (Vec2, Vec2) {
@@ -240,6 +261,9 @@ pub fn fit(scene: &mut Scene, page: (u32, u32), limit: f64) {
             _ => continue,
         };
         open.push(size);
+        if let Some(filter) = layer.filter.as_ref().and_then(|it| as_chrome(it, layer.transform)) {
+            layer.filter = Some(Arc::new(filter));
+        }
         let Some(node) = layer.filter.as_ref().and_then(|filter| filter.nodes().first()) else {
             continue;
         };
