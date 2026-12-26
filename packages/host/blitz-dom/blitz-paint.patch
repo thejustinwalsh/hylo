@@ -1771,3 +1771,56 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
  mod box_shadow;
  mod clip_path;
  mod form_controls;
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/background.rs b/src/render/background.rs
+--- a/src/render/background.rs
++++ b/src/render/background.rs
+@@ -1,5 +1,6 @@
+ use super::{ALMOST_OPAQUE, ElementCx, to_image_quality, to_peniko_image};
+ use crate::color::{Color, ToColorColor};
++use crate::blend::convert_blend_mode;
+ use crate::gradient::to_peniko_gradient;
+ use anyrender::{AntiAliasing, NonUniformRoundedRect, PaintScene};
+ use blitz_dom::CopyStyleGetters;
+@@ -139,6 +140,14 @@
+         let background_clip: BoxModelBox = last_clip.into();
+         let background_clip_path = self.box_path(background_clip);
+ 
++        // The layers blend with each other and the color, and not with what is behind the element.
++        let blends = &bg_styles.background_blend_mode.0;
++        let blended = (0..layer_count)
++            .any(|idx| convert_blend_mode(*get_cyclic(blends, idx)) != BlendMode::default());
++        if blended {
++            self.begin_isolated_group(scene);
++        }
++
+         // Draw background color (if any)
+         let mut text_run = last_clip == StyloBackgroundClip::Text;
+         if text_run {
+@@ -167,7 +176,7 @@
+             self.context.layer_manager.maybe_with_layer(
+                 scene,
+                 true,
+-                peniko::BlendMode::default(),
++                convert_blend_mode(*get_cyclic(blends, idx)),
+                 1.0,
+                 self.transform,
+                 &background_clip_path,
+@@ -181,11 +190,18 @@
+         if text_run {
+             self.end_text_clip_group(scene);
+         }
++        if blended {
++            scene.pop_layer();
++        }
+     }
+ 
+     /// Starts an isolated group for `background-clip: text` layers; layers drawn
+     /// until [`end_text_clip_group`](Self::end_text_clip_group) are clipped to text.
+     fn begin_text_clip_group(&self, scene: &mut impl PaintScene) {
++        self.begin_isolated_group(scene);
++    }
++
++    fn begin_isolated_group(&self, scene: &mut impl PaintScene) {
+         scene.push_layer(
+             Fill::NonZero,
+             Mix::Normal,
