@@ -214,7 +214,7 @@ match-3d in play with its HTML, one wgpu, `gpu-queue.c` and today's release engi
 
 What is left, by what it can give:
 
-1. **The HTML layer.** In play about half of the frames on iOS paint it again (208 of 447), because something in the score display changes, and then Blitz draws the whole screen: about 1.9 ms for each of those frames. To draw only the part that changed is the largest single step for a game with a small display over it. It is work in Blitz's painter, and nobody has tried it here.
+1. **The HTML layer.** In play about half of the frames on iOS paint it again (208 of 447), and then Blitz draws the whole screen: about 1.9 ms for each of those frames. What changes in them was not traced. To draw only the part that changed is the largest single step for a game with a small display over it. It is work in Blitz's painter, and nobody has tried it here.
 2. **Work that three.js repeats.** It makes the same matrices, keys, sort orders and uniform checks in each frame. A trial copy of three.js that skips what did not change draws the same frames ([no GPU](../../../host/runtime/hermes/test/profile/no-gpu.c), seven runs in turn; the same program twice differs by up to 1.5%):
 
    |                             | Median frame, ms | Skipping | Change | Instructions |
@@ -227,7 +227,7 @@ What is left, by what it can give:
 
 3. **The end of an encoder and the submit,** 1.4 ms on iOS and 2.9 on Android. The emulator's driver makes the second number, so only a phone can say what a change gives.
 4. **Rare long turns.** wgpu frees what nobody uses for 3 to 7 ms about once in 1,000 frames. Hermes looks through all entries of every `FinalizationRegistry` in each turn, 0.05 to 0.16 ms.
-5. **START** is 85 ms of three.js building its shaders on iOS and 105 on Android. A cold shader cache adds the compiler's time (481 ms here), which the recorded pipelines move behind the splash page. This test had no recording.
+5. **START** is 81 ms of three.js building its shaders on iOS and 105 on Android. A cold shader cache adds the compiler's time (481 ms here), which the recorded pipelines move behind the splash page. This test had no recording.
 
 The garbage collector, the glue and Hermes itself are no longer worth a project of their own.
 
