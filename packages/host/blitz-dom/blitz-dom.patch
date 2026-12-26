@@ -135,6 +135,15 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/cssom.rs b/src/cssom.rs
 diff -ruN -x .cargo-ok -x *.orig -x target a/src/document.rs b/src/document.rs
 --- a/src/document.rs
 +++ b/src/document.rs
+@@ -43,7 +43,7 @@
+ use smallvec::SmallVec;
+ use std::any::Any;
+ use std::cell::RefCell;
+-use std::collections::{BTreeMap, Bound, HashMap, HashSet};
++use std::collections::{BTreeMap, HashMap, HashSet};
+ use std::ops::{Deref, DerefMut};
+ use std::rc::Rc;
+ use std::str::FromStr;
 @@ -64,6 +64,7 @@
  use style::selector_parser::{ServoElementSnapshot, SnapshotFlags};
  use style::servo_arc::Arc as ServoArc;
@@ -194,12 +203,32 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/document.rs b/src/document.rs
          self.queue_event(DomEvent::new(
              target,
              data,
-@@ -1895,7 +1912,17 @@
+@@ -1710,11 +1727,16 @@
+         let element = &mut self.nodes[node_id].element_data_mut().unwrap();
+         element.special_data = SpecialElementData::Stylesheet(stylesheet.clone());
+ 
+-        // TODO: Nodes could potentially get reused so ordering by node_id might be wrong.
++        // The next sheet in the page. The order of the node ids is that of their creation,
++        // and a script can put a new element before an older one, or move one.
+         let insertion_point = self
+             .nodes_to_stylesheet
+-            .range((Bound::Excluded(node_id), Bound::Unbounded))
+-            .next()
++            .iter()
++            .filter(|(other, _)| {
++                [**other, node_id].iter().all(|id| self.nodes[*id].flags.is_in_document())
++                    && self.compare_document_order(**other, node_id) == std::cmp::Ordering::Greater
++            })
++            .min_by(|(a, _), (b, _)| self.compare_document_order(**a, **b))
+             .map(|(_, sheet)| sheet);
+ 
+         if let Some(insertion_point) = insertion_point {
+@@ -1895,6 +1917,16 @@
                      // Clear layout cache
                      node.clear_layout_cache();
                      node.insert_damage(ALL_DAMAGE);
 +                    let parent = node.parent;
- 
++
 +                    // An image in the `content` of a pseudo-element, which only its element
 +                    // can lay out again.
 +                    if let Some(pseudo) = parent.and_then(|id| self.nodes.get(id))
@@ -208,11 +237,10 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/document.rs b/src/document.rs
 +                    {
 +                        self.nodes[owner].insert_damage(ALL_DAMAGE);
 +                    }
-+
+ 
                      if is_html_img {
                          self.queue_ua_event(node_id, DomEventData::Load, timestamp);
-                     }
-@@ -2136,24 +2163,29 @@
+@@ -2136,24 +2168,29 @@
      /// All elements at viewport coordinates (x, y), from topmost to bottommost,
      /// as for `document.elementsFromPoint()`.
      ///
@@ -232,6 +260,8 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/document.rs b/src/document.rs
 -                    self.get_node(*parent_id)
 -                        .is_some_and(|node| node.is_element())
 -                });
+-        }
+-        element_ids
 +        let Some(root) = self.element_from_point(x, y).and(self.try_root_element()) else {
 +            return Vec::new();
 +        };
@@ -248,15 +278,14 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/document.rs b/src/document.rs
 +            if let Some(id) = at.filter(|id| *id != root.id && !elements.contains(id)) {
 +                elements.push(id);
 +            }
-         }
--        element_ids
++        }
 +        // The root is under everything.
 +        elements.push(root.id);
 +        elements
      }
  
      /// Walk up the tree to the nearest DOM node whose id is stable across
-@@ -2509,14 +2541,14 @@
+@@ -2509,14 +2546,14 @@
              return (None, None);
          }
          let scroll = self.viewport_scroll();
@@ -274,12 +303,10 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/document.rs b/src/document.rs
      }
  
      /// Update hover at viewport-relative coordinates in CSS pixels.
-@@ -3529,6 +3561,67 @@
-             .filter(|&&child_id| self.get_node(child_id).is_some_and(|n| n.is_anonymous()))
-             .nth(target_index)
+@@ -3531,6 +3568,67 @@
              .copied()
-+    }
-+
+     }
+ 
 +    /// The inline root and layout offset of the selection's anchor and focus.
 +    pub fn text_selection_endpoints(&self) -> Option<[(NodeId, usize); 2]> {
 +        let lookup = |parent_id, idx| self.find_anonymous_block_by_index(parent_id, idx);
@@ -339,9 +366,11 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/document.rs b/src/document.rs
 +                .geometry_with(layout, |rect, line| add(rect.x0, rect.x1, line));
 +        }
 +        rects
-     }
- 
++    }
++
      /// Check if there is an active (non-empty) text selection
+     pub fn has_text_selection(&self) -> bool {
+         self.text_selection.is_active()
 diff -ruN -x .cargo-ok -x *.orig -x target a/src/events/mod.rs b/src/events/mod.rs
 --- a/src/events/mod.rs
 +++ b/src/events/mod.rs
