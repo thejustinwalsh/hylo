@@ -17,6 +17,7 @@ blitz-dom = { path = "../../../blitz-dom/vendor/blitz-dom" }
 blitz-paint = { path = "../../../blitz-dom/vendor/blitz-paint" }
 parley = { path = "../../../blitz-dom/vendor/parley" }
 parley_engine = { path = "../../../blitz-dom/vendor/parley_engine" }
+glifo = { path = "../../../blitz-dom/vendor/glifo" }
 stylo = { path = "../../../blitz-dom/vendor/stylo" }
 fontique = { path = "../../../blitz-dom/vendor/fontique" }
 wgpu = { path = "../../../one-wgpu/vendor/wgpu" }
