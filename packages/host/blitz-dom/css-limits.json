@@ -163,6 +163,7 @@
     "counter styles": 2.7
   },
   "win32": {
+    "text-stroke over the letters": 0.6,
     "button box-sizing": 4.2,
     "Thai text that wraps": 6.5,
     "select, chosen option": 1.9,

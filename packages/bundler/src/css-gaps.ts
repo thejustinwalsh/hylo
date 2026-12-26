@@ -198,8 +198,8 @@ const declarations: readonly CssGap[] = [
   [
     /^text-wrap(-style)?$/,
     /\bbalance\b/,
-    "balanced text with forced breaks or a line clamp",
-    "Forced line breaks and a line clamp leave lines unbalanced. To balance these sections, split them into separate blocks without a clamp.",
+    "balanced text beside a float or in a line clamp",
+    "The lines there fill from the first. Balance a block of its own, without a float or a clamp.",
   ],
   [/^word-break$/, /^auto-phrase$/, "word-break: auto-phrase", "Lines break between any letters."],
   [
