@@ -21,6 +21,7 @@
 #                      and a page without a font has sans-serif on Android
 #                      and buttons and text fields have the font and the size of Chrome
 #                      and inline elements have margins, borders and paddings
+#                      and tables have captions and the column widths of browsers
 #   parley_engine.patch  Helvetica, Times and Courier have the line height of
 #                      browsers on macOS, and Thai and its neighbors wrap by their words
 #                      and there can be space beside a character
