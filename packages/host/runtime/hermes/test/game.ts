@@ -75,6 +75,9 @@ const slowest: { frame: number; from: number; ms: number }[] = [];
 /** What the HUD says. The document closes at the end of the run. */
 let hud: string | undefined;
 let reading: Promise<void> | undefined;
+/** Prints the checksums and the pictures. It runs after the last frame, so that this
+ *  work and its garbage are in no frame's time. */
+const checks: (() => void)[] = [];
 
 if (page.gameSetup.cold) makeShadersCold();
 const { run, splash } = openPage({
@@ -103,23 +106,29 @@ const { run, splash } = openPage({
         if ((!live || fixed) && kept.has(frame)) {
           const at = frame;
           reading = readTexture(device, texture).then(({ pixels, width, height }) => {
-            let hash = 0x811c9dc5;
-            for (const byte of pixels) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
-            console.log(`frame ${at}: ${width}x${height} ${hash.toString(16)}`);
-            if (fixed) return;
-            const less = page.gameSetup.full ? 0 : 2;
-            // Without `full`, a quarter of the pixels in each direction, for a comparison. Android's
-            // surfaces are RGBA and Apple's are BGRA.
-            const order = String(texture.format).startsWith("bgra") ? [2, 1, 0, 3] : [0, 1, 2, 3];
-            const small = new Uint8Array((width >> less) * (height >> less) * 4);
-            for (let y = 0, to = 0; y < height >> less; y++)
-              for (let x = 0; x < width >> less; x++, to += 4)
-                for (let i = 0; i < 4; i++)
-                  small[to + i] = pixels[((y << less) * width + (x << less)) * 4 + order[i]!]!;
-            for (let from = 0; from < small.length; from += 3072)
-              console.log(
-                `PIXELS${at} ` + btoa(String.fromCharCode(...small.subarray(from, from + 3072))),
-              );
+            const format = String(texture.format);
+            checks.push(() => {
+              const words = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.byteLength >> 2);
+              let hash = 0x811c9dc5;
+              // An index, because Hermes makes an object for each step of for...of here.
+              for (let i = 0; i < words.length; i++) hash = Math.imul(hash ^ words[i]!, 0x01000193);
+              hash >>>= 0;
+              console.log(`frame ${at}: ${width}x${height} ${hash.toString(16)}`);
+              if (fixed) return;
+              const less = page.gameSetup.full ? 0 : 2;
+              // Without `full`, a quarter of the pixels in each direction, for a comparison. Android's
+              // surfaces are RGBA and Apple's are BGRA.
+              const order = format.startsWith("bgra") ? [2, 1, 0, 3] : [0, 1, 2, 3];
+              const small = new Uint8Array((width >> less) * (height >> less) * 4);
+              for (let y = 0, to = 0; y < height >> less; y++)
+                for (let x = 0; x < width >> less; x++, to += 4)
+                  for (let i = 0; i < 4; i++)
+                    small[to + i] = pixels[((y << less) * width + (x << less)) * 4 + order[i]!]!;
+              for (let from = 0; from < small.length; from += 3072)
+                console.log(
+                  `PIXELS${at} ` + btoa(String.fromCharCode(...small.subarray(from, from + 3072))),
+                );
+            });
           });
         }
       },
@@ -164,4 +173,5 @@ if (live) console.log("TIMES " + JSON.stringify(times));
 slowest.sort((a, b) => b.ms - a.ms);
 for (const { frame, from, ms } of slowest.slice(0, 12))
   console.log(`slow: frame ${frame} at ${from} ms took ${ms.toFixed(1)} ms`);
+for (const check of checks) check();
 console.log(errors.length ? "FAILED " + errors.join("\n") : "game done");
