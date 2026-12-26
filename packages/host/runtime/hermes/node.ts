@@ -30,6 +30,7 @@ Object.assign(globalThis, {
       // wgpu-bun 29.1 refuses wgpu-native 30 unless told, see one-wgpu/README.md.
       WGPU_BUN_ALLOW_UNTESTED_GENERATION: native.calls?.dom_share_device ? "1" : undefined,
       XDG_DATA_HOME: native.dataFolder() || undefined,
+      XDG_CACHE_HOME: native.cacheFolder?.() || undefined,
     } as Record<string, string | undefined>,
     memoryUsage: () => ({ rss: 0 }),
   },
