@@ -1,0 +1,18 @@
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/glyph.rs b/src/glyph.rs
+--- a/src/glyph.rs
++++ b/src/glyph.rs
+@@ -2094,7 +2094,13 @@
+                 };
+ 
+                 drawing_buf.reuse();
+-                outline_glyph.draw(draw_settings, &mut drawing_buf).unwrap();
++                // A damaged glyph is empty, as a space is.
++                if outline_glyph
++                    .draw(draw_settings, &mut drawing_buf)
++                    .is_err()
++                {
++                    drawing_buf.reuse();
++                }
+                 if embolden.amount != Diagonal2::new(0.0, 0.0) {
+                     drawing_buf.path = kurbo::expand_path(
+                         &drawing_buf.path,
