@@ -1,0 +1,154 @@
+// Paints emoji from the system's font. The fonts keep them in different formats, bitmaps on
+// macOS and Linux and outlines on Windows, and they look different, so nothing is compared with
+// Chrome. An emoji must have color inside its box, and the text beside it must stay in place.
+// A picture that the renderer cannot paint ends the process, so each case has its own.
+// Usage: bun suite.ts <libraries> emoji
+import { mkdirSync } from "node:fs";
+import { create, encodePng, globals, readTexture } from "../webgpu/binding.ts";
+import { platform } from "../webgpu/host-paths.ts";
+import type { NativeTexture } from "../webgpu/types/wgpu-bun";
+import { DomDocument, getComputedStyle } from "./dom.ts";
+import { sharedGpu } from "./shared-gpu.ts";
+
+const width = 420;
+const height = 260;
+const emoji = (text: string) => `<span class=emoji>${text}</span>`;
+const line = `<b>Hg</b>${emoji("😀")}<b>gH</b>`;
+const cases: Record<string, { html: string; css?: string; later?: string; joined?: boolean; turn?: number }> = {
+  "text without emoji": { html: "<b>Hg</b><b>gH</b>" },
+  "beside text": { html: line },
+  rotated: { html: line, css: "main{transform:rotate(20deg)}", turn: 20 },
+  "above 128 px": { html: emoji("😀"), css: "main{font-size:150px;left:20px;top:10px}" },
+  // Not the flag of a country: Windows shows those as letters.
+  flag: { html: `<b>Hg</b>${emoji("🏴‍☠️")}<b>gH</b>`, joined: true },
+  family: { html: `<b>Hg</b>${emoji("👨‍👩‍👧‍👦")}<b>gH</b>`, joined: true },
+  "opacity on the parent": { html: line, css: "main{opacity:.5}" },
+  // Whether the filter takes the color away is not checked here.
+  "in a filter": { html: line, css: "main{filter:blur(1px)}" },
+  "added by a script": { html: "<b>Hg</b>", later: `${emoji("😀")}${emoji("🍎")}<b>gH</b>` },
+};
+const style = `body{margin:0;background:#fff;color:#000} b,.emoji{display:inline-block;font-weight:400}
+main{position:absolute;left:100px;top:80px;font:40px/1.5 Arial,sans-serif;white-space:nowrap}`;
+
+type Box = { left: number; top: number; right: number; bottom: number };
+
+async function paint(name: string, save?: string): Promise<string[]> {
+  const { html, css = "", later, joined, turn = 0 } = cases[name]!;
+  // The library that apps ship paints only on a device of its wgpu-native.
+  const adapter = sharedGpu()
+    ? await create(["backend=" + platform.backend]).requestAdapter()
+    : undefined;
+  if (adapter === null) throw new Error(`There is no ${platform.backend} adapter`);
+  const device = await adapter?.requestDevice();
+  const dom = new DomDocument(
+    `<!doctype html><style>${style}${css}</style><body><main>${html}</main>`,
+    { pixelWidth: width, pixelHeight: height, scale: 1 },
+  );
+  const { RENDER_ATTACHMENT, COPY_SRC, TEXTURE_BINDING } = globals.GPUTextureUsage;
+  const texture = (device as unknown as GPUDevice | undefined)?.createTexture({
+    size: [width, height],
+    format: "rgba8unorm",
+    usage: RENDER_ATTACHMENT | COPY_SRC | TEXTURE_BINDING,
+  }) as unknown as NativeTexture | undefined;
+  let pixels: Uint8Array = new Uint8Array(width * height * 4);
+  if (device) dom.share(device);
+  dom.paint(0);
+  dom.layer(0, texture ?? pixels);
+  if (later) {
+    dom.querySelector("main")!.insertAdjacentHTML("beforeend", later);
+    dom.flush();
+    dom.paint(16);
+    dom.layer(0, texture ?? pixels);
+  }
+  if (device && texture) ({ pixels } = await readTexture(device, texture));
+  if (save) {
+    mkdirSync(save, { recursive: true });
+    await Bun.write(`${save}/emoji-${name.replaceAll(" ", "-")}.png`, encodePng(pixels, width, height));
+  }
+
+  /** How many pixels in the box, or outside all of the boxes, are of the kind. */
+  const count = (kind: (r: number, g: number, b: number) => boolean, boxes: Box[], inside = true) => {
+    let found = 0;
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const within = boxes.some((b) => x >= b.left && x < b.right && y >= b.top && y < b.bottom);
+        const at = (y * width + x) * 4;
+        if (within === inside && kind(pixels[at]!, pixels[at + 1]!, pixels[at + 2]!)) found++;
+      }
+    return found;
+  };
+  const colored = (r: number, g: number, b: number) => Math.max(r, g, b) - Math.min(r, g, b) > 40;
+  const drawn = (r: number, g: number, b: number) => Math.min(r, g, b) < 215;
+  // Glyphs may reach a little over their boxes.
+  const grow = ({ left, top, right, bottom }: Box, by: number) => ({
+    left: left - by,
+    top: top - by,
+    right: right + by,
+    bottom: bottom + by,
+  });
+  // getBoundingClientRect leaves out transforms, unlike in a browser, so the turn is made here.
+  const main = dom.querySelector("main")!.getBoundingClientRect();
+  const [x, y] = [(main.left + main.right) / 2, (main.top + main.bottom) / 2];
+  const [cos, sin] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
+  const turned = ({ left, top, right, bottom }: Box): Box => {
+    const [w, h] = [(right - left) / 2, (bottom - top) / 2];
+    const [dx, dy] = [left + w - x, top + h - y];
+    const [cx, cy] = [x + dx * cos - dy * sin, y + dx * sin + dy * cos];
+    const [halfWidth, halfHeight] = [w * cos + h * sin, w * sin + h * cos];
+    return { left: cx - halfWidth, top: cy - halfHeight, right: cx + halfWidth, bottom: cy + halfHeight };
+  };
+  const boxes = (selector: string) =>
+    [...dom.querySelectorAll(selector)].map((element) => turned(element.getBoundingClientRect()));
+  const wrong: string[] = [];
+  const pictures = boxes(".emoji");
+  for (const [index, box] of pictures.entries()) {
+    const area = (box.right - box.left) * (box.bottom - box.top);
+    const found = count(colored, [box]);
+    if (found < area * 0.1)
+      wrong.push(`emoji ${index + 1} has ${found} pixels with color in a box of ${Math.round(area)}`);
+    // One glyph, not one for each of its parts. No font has an emoji of two em.
+    const size = Number.parseFloat(String(getComputedStyle(dom.querySelector(".emoji")!).fontSize));
+    if (joined && box.right - box.left > size * 2)
+      wrong.push(`its parts are not joined: it is ${Math.round(box.right - box.left)} px wide`);
+  }
+  const strays = count(colored, pictures.map((box) => grow(box, 6)), false);
+  if (strays) wrong.push(`${strays} pixels with color are outside of the emoji's box`);
+  const texts = boxes("b");
+  for (const [index, box] of texts.entries())
+    if (count(drawn, [box]) < 60) wrong.push(`text ${index + 1} is not in its box`);
+  const all = [...texts, ...pictures].map((box) => grow(box, 6));
+  const lost = count(drawn, all, false);
+  if (lost) wrong.push(`${lost} pixels are drawn outside of every box`);
+  dom.close();
+  return wrong;
+}
+
+const [option, name, folder] = Bun.argv.slice(2);
+if (option === "--case") {
+  const wrong = await paint(name!, folder);
+  for (const problem of wrong) console.error(problem);
+  process.exit(wrong.length ? 1 : 0);
+}
+const names = Object.keys(cases);
+const failures: string[] = [];
+const queue = [...names];
+const work = async () => {
+  for (let next = queue.shift(); next; next = queue.shift()) {
+    const child = Bun.spawn(
+      [process.execPath, import.meta.path, "--case", next, ...(option ? [option] : [])],
+      { stdout: "ignore", stderr: "pipe", timeout: 60_000 },
+    );
+    const [errors, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
+    if (!code) continue;
+    const ended = child.signalCode ? `ended by ${child.signalCode}` : `ended with ${code}`;
+    // The reason for a crash is above the report of Bun, which has only its address.
+    const lines = errors.split("\n");
+    const at = lines.findIndex((line) => /panicked at/.test(line));
+    const reason = at < 0 ? lines.filter(Boolean).slice(-8) : lines.slice(at, at + 2);
+    failures.push(`${next}: ${ended}\n  ${reason.join("\n  ")}`);
+  }
+};
+await Promise.all([work(), work(), work()]);
+for (const failure of failures) console.error(failure);
+console.log(`${names.length - failures.length} of ${names.length} emoji cases are painted in place`);
+process.exit(failures.length ? 1 : 0);
