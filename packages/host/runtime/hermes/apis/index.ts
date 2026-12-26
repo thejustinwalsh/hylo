@@ -22,6 +22,7 @@ import { URL, URLSearchParams } from "./url.ts";
 import { copy } from "../copy.ts";
 import { makeWasm } from "./wasm.ts";
 import { WebSocket } from "./web-socket.ts";
+import { userTiming } from "./user-timing.ts";
 
 const started = Date.now();
 const { globalTarget } = events;
@@ -61,6 +62,7 @@ const apis: Record<string, unknown> = {
     now: native.now,
     timeOrigin: started - native.now(),
     toJSON: () => ({ timeOrigin: started }),
+    ...userTiming(native.now),
   }),
   atob: base64(decodeBase64),
   btoa: base64(encodeBase64),

@@ -72,6 +72,67 @@ await test("performance.now goes forward by the time that passed", async () => {
 await test("performance.timeOrigin", () =>
   Math.abs(performance.timeOrigin + performance.now() - Date.now()) < 50);
 
+await test("a mark uses the performance clock", () => {
+  const before = performance.now();
+  const mark = performance.mark("clock");
+  const after = performance.now();
+  performance.clearMarks("clock");
+  return [
+    mark.name,
+    mark.entryType,
+    mark.duration,
+    mark.detail,
+    before <= mark.startTime && mark.startTime <= after,
+  ];
+});
+await test("measure options resolve marks and clone detail", () => {
+  const detail = { frame: 1 };
+  const mark = performance.mark("frame", { startTime: 30, detail });
+  performance.mark("frame", { startTime: 10 });
+  performance.mark("painted", { startTime: 50 });
+  const measure = performance.measure("frame", { start: "frame", end: "painted", detail });
+  detail.frame = 2;
+  return [
+    mark.detail.frame,
+    measure.detail.frame,
+    measure.startTime,
+    measure.duration,
+    Object.hasOwn(measure.toJSON(), "detail"),
+    performance.getEntriesByName("frame").map(({ startTime }) => startTime),
+    performance.getEntriesByName("frame", "mark").map(({ startTime }) => startTime),
+  ];
+});
+await test("measure accepts a start and detail without an end", () => {
+  const before = performance.now();
+  const measure = performance.measure("cpu", { start: 0, detail: { frame: 2 } });
+  const after = performance.now();
+  return [
+    measure.startTime,
+    measure.detail.frame,
+    before <= measure.duration && measure.duration <= after,
+  ];
+});
+await test("measure takes two timestamps or one timestamp and a duration", () => [
+  performance.measure("reverse", { start: 20, end: 10 }).duration,
+  performance.measure("from", { start: 10, duration: 4 }).duration,
+  performance.measure("to", { end: 20, duration: 4 }).startTime,
+]);
+await test("a measure cannot use a missing mark", () =>
+  performance.measure("missing", { start: "not marked", end: 20 }));
+await test("a measure cannot take three timing options", () =>
+  performance.measure("invalid", { start: 10, end: 20, duration: 10 }));
+await test("a mark cannot have a negative time", () =>
+  performance.mark("negative", { startTime: -1 }));
+await test("clearing entries affects only their requested type and name", () => {
+  performance.clearMeasures("frame");
+  const matching = performance.getEntriesByName("frame").map(({ entryType }) => entryType);
+  performance.clearMarks("frame");
+  const remaining = performance.getEntriesByType("mark").map(({ name }) => name);
+  performance.clearMeasures();
+  performance.clearMarks();
+  return [matching, remaining, performance.getEntries().length];
+});
+
 await test("a listener in a loop keeps its own variable", () => {
   const calls = [];
   for (const value of [1, 2, 3]) calls.push(() => value);
