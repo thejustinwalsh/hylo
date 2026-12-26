@@ -244,6 +244,42 @@ I did not build `hermes-node` itself: its speed work is already in `static_h`. I
 - It works on one function at a time, and an async function or a generator goes through the normal compiler with all that is inside. A bundle inside one `async` function gains nothing (348 ms), so a development build must not wrap the program in one.
 - Its block scoping is right with `-Xes6-block-scoping`, and wrong without, as at the other levels. No level reports a use of a `let` before its declaration, unless the runtime's `EnableTDZ` is on.
 
+#### Two changes to Hermes that we do not use
+
+**A cache for inherited names.** The caches in Hermes' code answer a read by name
+when the object or its direct prototype has the property. A read that ends further
+up, or finds nothing, searches every object of the chain again. We tried one table
+for each runtime: 1,024 entries, found by the class of the object and the name,
+which costs 72 KB for each runtime and worker (44 KB with compressed pointers). We
+found no wrong answer by reading the code and with one random test of an early
+version. The later versions did not get the full tests, as the table does not pay:
+
+| Whole run of match-3d on a Mac, lowest of 7 | Instructions | Cycles | Frames |
+| ------------------------------------------- | -----------: | -----: | -----: |
+| Machine code, as on iOS                     |       -1.4 % | -1.5 % | -2.4 % |
+| JIT, as on Android                          |       -0.9 % | -0.3 % | -0.2 % |
+
+The same program compared with itself differs by up to 0.6 % in cycles and 1.3 % in
+frames. Small programs that only read inherited or missing names need 4 to 14 %
+fewer cycles. Our limit was that no program may get more than 2 % slower. A loop
+over 6,000 classes, where the table never hits, still takes 3 % more instructions
+(2 % more cycles), even though the table switches itself off there.
+
+The gain and the cost depend on the same choice. Most reads that reach this code
+are for a property of the object itself. If the table comes before that search, all
+of them pay for it. If it comes after, little is left to save. The first version
+also emptied the table when an object in dictionary mode got a new name, which made
+such programs 4 to 5 times slower. An early gain of 3 to 4 % was partly our test:
+its checksum of the pixels, a `for...of` over a typed array, made two thirds of
+these reads.
+
+**`-fstatic-builtins`.** It saves 2.5 % in machine code, but a program that replaces
+a function such as `Math.max` or `Object.keys` is then silently ignored. So we leave
+it off.
+
+`for...of` over a typed array, a `Map` or a `Set` makes an object for every step.
+Only plain arrays have a fast path. Use an index for large typed arrays.
+
 ### WebAssembly
 
 **The build compiles a page's modules to machine code, through C.** [wasm-find.ts](../../../host/runtime/hermes/wasm-find.ts) finds them: `.wasm` files, and base64 in scripts and pages. `wasm2c` of [wabt](https://github.com/WebAssembly/wabt) makes C of each, and [wasm-build.ts](../../../host/runtime/hermes/wasm-build.ts) adds a table of its imports and exports. At run time `new WebAssembly.Module(bytes)` finds the linked module by the hash of the bytes. The game does not change.
