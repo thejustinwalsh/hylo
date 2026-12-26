@@ -9,7 +9,7 @@ import { provideWgpuInternals } from "../../../webgpu/wgpu-internals.ts";
 import { builtins } from "../../../workers/builtins.ts";
 import "../../../workers/embind.ts";
 import { installWorkers } from "../../../workers/worker.ts";
-import { native } from "../native.ts";
+import { endApp, native } from "../native.ts";
 import {
   connect,
   devFolder,
@@ -126,6 +126,7 @@ async function open(page: DevPage): Promise<void> {
     if (loaded) send({ type: "loaded" });
   };
   await run([loadAll]);
+  endApp();
 }
 
 const port = Number(native.env("HYLO_DEV"));

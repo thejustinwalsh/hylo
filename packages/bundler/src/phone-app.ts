@@ -782,6 +782,8 @@ export function androidManifest(
   const orientation = turn[app.orientation];
   // allowNativeHeapPointerTagging: JavaScript holds a native address as a number, and one
   // with a tag in its top byte does not fit.
+  // configChanges: the page goes on through these. For others, as a new theme of the system,
+  // Android ends it, and stateNotNeeded starts it again.
   return `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${app.id}"
     android:versionCode="${versionCode(app.version)}" android:versionName="${app.version}">
@@ -793,7 +795,8 @@ ${app.network ? '  <uses-permission android:name="android.permission.INTERNET" /
       android:allowNativeHeapPointerTagging="false"${app.debug ? ' android:debuggable="true"' : ""}>
     <activity android:name="dev.hylo.app.HyloActivity" android:exported="true" android:launchMode="singleTask"
         android:theme="@style/App"${orientation && ` android:screenOrientation="${orientation}"`}
-        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|fontWeightAdjustment|locale|layoutDirection|colorMode|touchscreen|mcc|mnc"
+        android:stateNotNeeded="true">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />

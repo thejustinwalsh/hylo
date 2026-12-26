@@ -4,6 +4,7 @@
 import { openPage } from "../../../blitz-dom/page.ts";
 import type { Recording } from "../../../../bundler/src/recordings.ts";
 import type { Display } from "../phone/manifest.ts";
+import { endApp } from "../native.ts";
 import type { PhonePageOptions } from "../phone/page.ts";
 import { provideWgpuInternals } from "../../../webgpu/wgpu-internals.ts";
 import { Arena } from "wgpu-bun/src/desc/build.ts";
@@ -156,3 +157,4 @@ const report = await run([]);
 const { target, presented, fps, frameMs, gameMs, errors } = report;
 console.log(JSON.stringify({ target, presented, fps, frameMs, gameMs }));
 console.log(errors.length ? "FAILED " + errors.join("\n") : "play done");
+endApp();

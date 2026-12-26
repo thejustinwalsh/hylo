@@ -1,7 +1,8 @@
 #!/bin/sh
 # reload.sh ios-sim|android: a page that calls location.reload() 25 times, at once or up to
 # 1.5 s later, while its images download. The app must stay open, and no page may get an image
-# of an earlier one. It builds the page with `hylo build`, so HYLO_KITS can name other kits.
+# of an earlier one. Each page also has timers, observers, an animation, a canvas and open
+# promises that ask its document until it ends: none may reach the document after that. It builds the page with `hylo build`, so HYLO_KITS can name other kits.
 # HYLO_SIMULATOR or ANDROID_SERIAL names the running phone, which needs the network.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -22,6 +23,21 @@ const folder = "https://cdn.jsdelivr.net/gh/mrdoob/three.js@r170/examples/textur
 const files = ["planets/earth_atmos_2048.jpg", "planets/moon_1024.jpg", "uv_grid_opengl.jpg", "crate.gif"];
 console.log(`page ${n}`);
 let loaded = 0;
+const ask = () => document.querySelector("canvas").getBoundingClientRect().width;
+const canvas = document.body.appendChild(document.createElement("canvas"));
+canvas.getContext("2d").fillRect(0, 0, 10, 10);
+canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, iterations: Infinity });
+new ResizeObserver(ask).observe(canvas);
+new IntersectionObserver(ask).observe(canvas);
+new MutationObserver(ask).observe(document.body, { childList: true, subtree: true, attributes: true });
+setInterval(() => canvas.setAttribute("width", 50 + (ask() % 9)), 3);
+const frame = () => requestAnimationFrame(frame, ask());
+frame();
+const turn = () => new Promise((done) => setTimeout(done, 1)).then(ask).then(turn);
+turn();
+fetch(`${folder}${files[0]}?fetch=${n}`).then((answer) => answer.arrayBuffer()).then(ask);
+for (const type of ["pagehide", "beforeunload", "unload"]) addEventListener(type, () => (ask(), Promise.resolve().then(ask)));
+document.addEventListener("visibilitychange", ask);
 for (let i = 0; i < 20; i++) {
   // Another address on each page, so that none comes from a cache.
   const url = `${folder}${files[i % files.length]}?page=${n}-${i}`;
@@ -73,5 +89,7 @@ android)
   ;;
 esac
 pages=$(grep -c "page [0-9]*.\{0,1\}$" "$log" || true)
+asked=$(grep -c "has ended" "$log" || true)
+echo "$1: $asked questions to a closed document"
 echo "$1: $pages of 25 pages, $(grep -o "end, .*images" "$log" || echo "no end")"
-[ "$pages" = 25 ] && grep -q "end, 10 of 10" "$log" && ! grep -q "an image of another page" "$log"
+[ "$pages" = 25 ] && [ "$asked" = 0 ] && grep -q "end, 10 of 10" "$log" && ! grep -q "an image of another page" "$log"
