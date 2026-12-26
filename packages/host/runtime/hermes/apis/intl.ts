@@ -2,6 +2,7 @@
 // system: Foundation on Apple's, and Android's ICU. Here they follow the user's own language, also
 // when the app is translated to none, and they are kept, because the system is slow to make one.
 import { native } from "../native.ts";
+import { pluralRules } from "./intl-plural.ts";
 import { inOrder, numberMethods, register, type Options, type System } from "./intl-numbers.ts";
 
 type Name = "Collator" | "DateTimeFormat" | "NumberFormat";
@@ -173,13 +174,14 @@ function wrap(name: Name): unknown {
   return wrapped;
 }
 
-// The other classes, such as PluralRules, are not here. Libraries test for them and do without,
+// The other classes, such as ListFormat, are not here. Libraries test for them and do without,
 // and the build names the scripts that use them.
 const names: readonly Name[] = ["Collator", "DateTimeFormat", "NumberFormat"];
 export const intl = {} as Record<string, new (locales?: Locales, options?: Options) => Made>;
 const define = (name: string, value: unknown) =>
   Object.defineProperty(intl, name, { value, configurable: true, writable: true });
 for (const name of names) define(name, wrap(name));
+if (native.plural) define("PluralRules", pluralRules(intl.NumberFormat as never, withUser));
 define("getCanonicalLocales", (own as unknown as Options).getCanonicalLocales);
 Object.defineProperty(intl, Symbol.toStringTag, { value: "Intl", configurable: true });
 

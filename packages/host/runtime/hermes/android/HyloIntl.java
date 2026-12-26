@@ -1,5 +1,7 @@
 package dev.hylo.app;
 
+import android.icu.text.PluralRules;
+import android.icu.util.ULocale;
 import com.facebook.hermes.intl.Collator;
 import com.facebook.hermes.intl.DateTimeFormat;
 import com.facebook.hermes.intl.Intl;
@@ -98,5 +100,10 @@ final class HyloIntl {
   static String change(boolean upper, String[] locales, String text) throws JSRangeErrorException {
     List<String> names = Arrays.asList(locales);
     return upper ? Intl.toLocaleUpperCase(names, text) : Intl.toLocaleLowerCase(names, text);
+  }
+
+  /** Android has this class since version 7. */
+  static String plural(double value, String locale) {
+    return PluralRules.forLocale(ULocale.forLanguageTag(locale)).select(value);
   }
 }

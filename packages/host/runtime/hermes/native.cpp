@@ -288,6 +288,10 @@ void install(Runtime &rt) {
     return Value(rt, text(rt, hyloCompactNumber(args[0].asNumber(), args[1].asString(rt).utf8(rt), whole(2), whole(3), whole(4))));
   });
 
+  add(rt, native, "plural", 2, [](Runtime &rt, const Value *args, size_t) {
+    return Value(rt, text(rt, hyloPlural(args[0].asNumber(), args[1].asString(rt).utf8(rt))));
+  });
+
   add(rt, native, "read", 2, [](Runtime &rt, const Value *args, size_t) {
     const auto *from = static_cast<const uint8_t *>(hylo_word(args[1].asNumber()));
     if (reinterpret_cast<uintptr_t>(from) < 4096) throw jsi::JSError(rt, "read: a null address");

@@ -11,7 +11,6 @@ const intlGaps = new Set([
   "DurationFormat",
   "ListFormat",
   "Locale",
-  "PluralRules",
   "RelativeTimeFormat",
   "Segmenter",
   "supportedValuesOf",
