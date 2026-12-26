@@ -32,6 +32,12 @@ it("leaves CSS that the app draws like a browser", () => {
   expect(cssGaps(css, "a.css")).toEqual([]);
 });
 
+it("warns that a generated ellipsis does not get a text stroke", () => {
+  const css = `.a { text-overflow: ellipsis; -webkit-text-stroke: 2px red }
+.b { -webkit-text-stroke-width: 0; -webkit-text-stroke-color: red }`;
+  expect(found(cssGaps(css, "a.css"))).toEqual(["1:31 -webkit-text-stroke on generated ellipses"]);
+});
+
 it("finds elements, and the styles and scripts of a page", () => {
   const html = `<!-- <select> -->
 <select></select><select id="a" multiple></select><select size="1"></select><details><summary></summary></details><audio src="a.mp3"></audio><input type="range"><input placeholder="Name"><input type="checkbox"><textarea></textarea>

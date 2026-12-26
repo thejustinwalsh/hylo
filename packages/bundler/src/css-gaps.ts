@@ -87,8 +87,8 @@ const declarations: readonly CssGap[] = [
   [
     /^-webkit-text-stroke(-width)?$/,
     /^(?!0(px)?$)/,
-    "-webkit-text-stroke",
-    "The outline is not drawn. Use text-shadow.",
+    "-webkit-text-stroke on generated ellipses",
+    "A generated ellipsis has no outline. Use an ellipsis character if it needs an outline.",
   ],
   [
     /^(-webkit-)?writing-mode$/,
