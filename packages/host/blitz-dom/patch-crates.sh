@@ -26,6 +26,7 @@
 #                      browsers on macOS, and Thai and its neighbors wrap by their words
 #                      and there can be space beside a character
 #   parley.patch       an emoji comes from the emoji font before that of `sans-serif`
+#                      and `sub` and `sup` move as far as in browsers
 #                      and on Linux and Android a line has the baseline of Chrome
 #                      and the space beside a character is not selected
 #   fontique.patch     on phones, a character that no font of the page or the script has
