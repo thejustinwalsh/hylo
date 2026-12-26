@@ -2,6 +2,7 @@
 // differs from a browser's in what it finds, and in what it does after an error.
 // scope.ts is the other side. A build and the dev host say where the code is.
 import { NativeWorker, prepare, sharesMemory } from "./platform.ts";
+import { inApp } from "./web-address.ts";
 
 /** What a worker is told as it starts. scope.ts reads it. */
 export interface WorkerStart {
@@ -53,6 +54,8 @@ export function installWorkers(files: WorkerFiles): void {
       let href: string;
       try {
         ({ href } = resolve(String(script), files.href, files.base));
+        // The code of a worker is always in the app.
+        href = inApp(href, files.base);
       } catch {
         throw new DOMException(`"${script}" is not an address`, "SyntaxError");
       }

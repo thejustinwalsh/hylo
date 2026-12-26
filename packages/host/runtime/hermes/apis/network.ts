@@ -1,6 +1,7 @@
 // fetch from an https address, on the system's HTTP client. The rules for redirects are here,
 // so that they are the same on each system.
 import { refusal } from "../../../workers/allowed-hosts.ts";
+import { originFor } from "../../../workers/web-address.ts";
 import { native, setTurn } from "../native.ts";
 import { onAbort, type AbortSignal } from "./events.ts";
 import { answered, Headers, type Request, Response, setRemote } from "./fetch.ts";
@@ -97,6 +98,8 @@ async function get(request: Request): Promise<Response> {
   const headers = new Headers(request.headers);
   if (!headers.has("accept")) headers.set("accept", "*/*");
   if (!headers.has("user-agent")) headers.set("user-agent", navigator.userAgent);
+  const origin = originFor(url.href, method);
+  if (origin) headers.set("origin", origin);
   let body = request.body ? await request.arrayBuffer() : undefined;
   signal.throwIfAborted();
   for (let count = 0; ; count++) {

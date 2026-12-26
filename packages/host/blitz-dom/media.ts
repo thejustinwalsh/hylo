@@ -1,5 +1,6 @@
 import { createCanvasTracer, type Measurement } from "./canvas-trace.mjs";
 import { decodeImage, DomElement, type DomDocument } from "./dom.ts";
+import { sourceOf, webPage } from "../workers/web-address.ts";
 
 let measurements: Record<string, Measurement> = {};
 let readMeasurements: (() => Uint8Array | undefined) | undefined;
@@ -134,7 +135,8 @@ export class ImageElement extends DomElement {
   override setAttribute(name: string, value: unknown) {
     if (name !== "src") return super.setAttribute(name, value);
     const url = String(value);
-    if (this.parentNode && !this.ownerDocument.inlineImages) super.setAttribute("src", url);
+    if (this.parentNode && !this.ownerDocument.inlineImages)
+      super.setAttribute("src", this.#own(url));
     this.#start(url);
   }
   override getAttribute(name: string): string | null {
@@ -148,8 +150,9 @@ export class ImageElement extends DomElement {
     this.complete = true;
   }
   override inserted() {
-    if (this.#src && !this.ownerDocument.inlineImages && super.getAttribute("src") !== this.#src)
-      super.setAttribute("src", this.#src);
+    if (!this.#src || this.ownerDocument.inlineImages) return;
+    const own = this.#own(this.#src);
+    if (super.getAttribute("src") !== own) super.setAttribute("src", own);
   }
   override cloneNode(deep = false) {
     const copy = super.cloneNode(deep) as ImageElement;
@@ -168,6 +171,16 @@ export class ImageElement extends DomElement {
       this.addEventListener("error", done, { once: true });
     });
   }
+  /** Blitz knows only the page's file, and not which files the app has. */
+  #own(url: string): string {
+    const { baseUrl } = this.ownerDocument;
+    if (!webPage() || !url) return url;
+    try {
+      return sourceOf(url, baseUrl, baseUrl);
+    } catch {
+      return url;
+    }
+  }
   #start(url: string) {
     this.#src = url;
     this.#size = this.#data = this.#file = undefined;
@@ -175,7 +188,7 @@ export class ImageElement extends DomElement {
     void this.#load(url);
   }
   async #read(url: string) {
-    const address = URL.parse(url, this.ownerDocument.baseURI);
+    const address = URL.parse(this.#own(url), this.ownerDocument.baseURI);
     if (/^https?:$/.test(address?.protocol ?? "")) return this.ownerDocument.download(address!.href);
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${response.status} ${url}`);
