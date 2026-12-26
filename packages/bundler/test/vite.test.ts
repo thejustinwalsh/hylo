@@ -88,11 +88,12 @@ async function serve(plugins = [native()], options: ServerOptions = {}) {
 test("the dev server opens one app, tells it about changes and closes it", async () => {
   const app = { changed: vi.fn(), close: vi.fn() };
   openDevApp.mockReturnValue(app);
-  const server = await serve([native(), native()]);
+  const server = await serve([native({ network: ["cdn.test"] }), native()]);
   expect(openDevApp).toHaveBeenCalledOnce();
-  const [address, cache] = openDevApp.mock.calls[0]!;
+  const [address, cache, network] = openDevApp.mock.calls[0]!;
   expect(address).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/game\/$/);
   expect(cache).toMatch(/\.vite\/hylo$/);
+  expect(network).toEqual(["cdn.test"]);
   // The system can also report the files that the test has just written.
   app.changed.mockClear();
   server.watcher.emit("change", join(root, "main.js"));

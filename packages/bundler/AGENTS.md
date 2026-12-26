@@ -129,6 +129,8 @@ The host rewrites each stylesheet for Blitz and puts the files that it names ins
 
 `node packages/bundler/verify-errors.ts` checks that a game goes on after an error, as in a browser. A run with `--hylo-seconds`, a recording or a play script stops at the first error and exits with 1.
 
+`bun packages/bundler/verify-network.ts` checks that an app with a list of hosts reaches no other, in the page, in a worker and beside a dev server.
+
 `node packages/bundler/verify-dev.ts` edits a small game while it runs. Set `HYLO_DEV_OFFSCREEN=1` to open no window.
 
 ## Runtime size
@@ -192,7 +194,7 @@ The page is HTML and CSS without scripts. Its images (PNG, JPEG, WebP), fonts (T
 
 `localStorage` is saved in the player's data folder, under the app's id: `~/Library/Application Support/<id>` on macOS, `%APPDATA%\<id>` on Windows and `~/.local/share/<id>` on Linux. Set `app.id` before you share the app, because a new id starts with empty storage. An off-screen run saves nothing, unless `--hylo-data=<folder>` names a folder for it.
 
-[src/fonts.ts](src/fonts.ts) downloads the stylesheets and web fonts at `https:` addresses that the page or its code names into the app, with what those stylesheets import. The app itself loads no style from the network, but it gets the page's images from there as it runs, and a font that the build could not save. A stylesheet with rules is translated for Blitz like the game's own CSS, and the build warns about what Blitz cannot do in it, with the address and line. If a download fails, the build goes on and warns about what is missing. It also warns about a stylesheet with a syntax error, which is kept untranslated. A stylesheet URL that the code puts together at run time is not found. Check that each font's license allows a copy in an app.
+[src/fonts.ts](src/fonts.ts) downloads the stylesheets and web fonts at `https:` addresses that the page or its code names into the app, with what those stylesheets import. The app itself loads no style from the network, but it gets the page's images from there as it runs, and a font that the build could not save. It can reach every server. With `--network "cdn.example.com,*.example.org"`, or `network: ["cdn.example.com"]` in the plugin, only these answer images, `fetch` and `WebSocket`, also after a redirect. `network: false` allows none. The build itself, and the page that it opens in Chrome, still reach every server. A stylesheet with rules is translated for Blitz like the game's own CSS, and the build warns about what Blitz cannot do in it, with the address and line. If a download fails, the build goes on and warns about what is missing. It also warns about a stylesheet with a syntax error, which is kept untranslated. A stylesheet URL that the code puts together at run time is not found. Check that each font's license allows a copy in an app.
 
 `backdrop-filter` works over the game's canvas. Blitz's renderer ignores it, so [backdrop.rs](../../packages/host/blitz-dom/src/backdrop.rs) splits the painted page there and [overlay.ts](../../packages/host/blitz-dom/overlay.ts) filters the picture between the layers. The filtered area is the element's box without its rounded corners. An element inside a group with opacity, a filter or a blend mode has no backdrop.
 

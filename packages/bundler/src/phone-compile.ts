@@ -60,11 +60,12 @@ const threadModules = {
 };
 mkdirSync(stage, { recursive: true });
 const display = displayOf(page);
+const limited = options.limited ? 'import "./network.ts";\n' : "";
 if (options.live) {
   // The modules of the app read this when they start.
   writeFileSync(
     join(stage, "live.ts"),
-    `Object.assign(globalThis, { hyloDevApp: ${JSON.stringify({ id, display })} });\n`,
+    `${limited}Object.assign(globalThis, { hyloDevApp: ${JSON.stringify({ id, display })} });\n`,
   );
   writeFileSync(
     join(stage, "app-entry.ts"),
@@ -73,7 +74,7 @@ if (options.live) {
 } else
   writeFileSync(
     join(stage, "app-entry.ts"),
-    `import { runApp } from ${specifier(host("runtime/hermes/phone/run-app.ts"))};
+    `${limited}import { runApp } from ${specifier(host("runtime/hermes/phone/run-app.ts"))};
 ${workers.length ? 'import { moduleOf } from "./worker-table.ts";' : ""}
 await runApp({
   title: ${JSON.stringify(title)},

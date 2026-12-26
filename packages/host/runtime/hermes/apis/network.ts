@@ -1,5 +1,6 @@
 // fetch from an https address, on the system's HTTP client. The rules for redirects are here,
 // so that they are the same on each system.
+import { refusal } from "../../../workers/allowed-hosts.ts";
 import { native, setTurn } from "../native.ts";
 import { onAbort, type AbortSignal } from "./events.ts";
 import { answered, Headers, type Request, Response, setRemote } from "./fetch.ts";
@@ -73,11 +74,13 @@ const ownHeaders =
 const redirects = new Set([301, 302, 303, 307, 308]);
 
 function check(url: URL): void {
-  const refusal = net.refusal();
-  if (refusal)
+  const none = net.refusal();
+  if (none)
     throw new TypeError(
-      `fetch: ${url.href} needs the network, and ${refusal}. Build it without --no-network (network: false).`,
+      `fetch: ${url.href} needs the network, and ${none}. Build it without --no-network (network: false).`,
     );
+  const reason = refusal(url);
+  if (reason) throw new TypeError(`fetch: ${url.href} failed: ${reason}`);
   if (url.protocol === "https:" || (net.plain && url.protocol === "http:")) return;
   throw new TypeError(
     url.protocol === "http:"

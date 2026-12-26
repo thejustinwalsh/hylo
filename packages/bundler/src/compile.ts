@@ -29,6 +29,7 @@ const {
   title: named,
   id,
   debug,
+  limited,
 } = JSON.parse(process.argv[2]!) as {
   page: string;
   entry: string;
@@ -56,6 +57,8 @@ const {
   id: string;
   /** Keep names, source maps and Bun's inspector. */
   debug: boolean;
+  /** worker-stage.ts wrote network.ts, for the hosts that the app may reach. */
+  limited: boolean;
 };
 const { html, scripts, title } = inlinePage(page);
 const specifier = (path: string) => {
@@ -67,7 +70,7 @@ const specifier = (path: string) => {
 const stage = dirname(entry);
 const hostWorkers = (name: string) => specifier(hostFile("workers/" + name));
 const usesWorkers = workers.length > 0;
-const source = `
+const source = `${limited ? '\nimport "./network.ts";' : ""}
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";

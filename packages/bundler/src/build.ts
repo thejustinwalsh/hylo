@@ -16,6 +16,7 @@ import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { DecisionRecord } from "@hylo/core";
 import { hylo } from "@hylo/plugin-vite";
+import { networkOf } from "./hosts.ts";
 import { checkOutput } from "./output.ts";
 import { describeGaps, gameGaps, type Gap } from "./gaps.ts";
 import { soundGaps } from "./sounds.ts";
@@ -46,7 +47,7 @@ import { buildPhone, checkPhone } from "./phone-app.ts";
 import { isPhone, type PhoneTarget } from "./phone-tools.ts";
 import { PAGE_BUILD, type ModuleTransform } from "./vite.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
-import { stageWorkers, writeAddresses } from "./worker-stage.ts";
+import { stageWorkers, writeAddresses, writeNetwork } from "./worker-stage.ts";
 import { phoneGaps } from "./phone-gaps.ts";
 import { prepareWorkers, type Workers } from "./workers.ts";
 
@@ -109,10 +110,11 @@ export interface BuildOptions {
   /** Keep the page clear of a phone's camera cutout, also when it has viewport-fit=cover. */
   readonly safeArea?: boolean;
   /**
-   * Whether a phone app may use the network. The default is true, which gives an Android app the
-   * INTERNET permission. With false, a fetch of another address and a WebSocket fail.
+   * The servers that the app may reach, such as `["cdn.example.com", "*.example.org"]`, for
+   * images, fetch and WebSocket. The default is true, for every server. With false it reaches
+   * none, and an Android app has no INTERNET permission.
    */
-  readonly network?: boolean;
+  readonly network?: boolean | readonly string[];
 }
 
 /** What Bun writes into a Windows executable. */
@@ -525,7 +527,7 @@ async function buildForPhone(
     target: options.target,
     debug: !!options.debug,
     safeArea: !!options.safeArea,
-    network: options.network !== false,
+    ...networkOf(options.network),
     name,
     root,
     app: options.app || {},
@@ -590,6 +592,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
   const native = nativeFiles();
   const { platform } = native;
   const debug = !!options.debug;
+  const { hosts } = networkOf(options.network);
   // A debugger needs Bun's usual runtime.
   const aot = options.aot ?? !debug;
   if (options.explain && !aot)
@@ -648,8 +651,16 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
     const interpret = dynamic.length > 0;
     const workers =
       entries.length || interpret
-        ? stageWorkers({ workers: entries, page: dist, stage, target: "bun", interpret })
+        ? stageWorkers({
+            workers: entries,
+            page: dist,
+            stage,
+            target: "bun",
+            interpret,
+            limited: !!hosts,
+          })
         : [];
+    if (hosts) writeNetwork(stage, hosts, "bun");
     writeAddresses(dist);
     execFileSync(
       native.bun,
@@ -669,6 +680,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
           title: options.title ?? null,
           id: appId(name, options.app ? options.app.id : undefined) + (debug ? ".dev" : ""),
           debug,
+          limited: !!hosts,
           ...(options.play && { play: resolve(options.play) }),
           aot,
           ...(windows && { windows }),

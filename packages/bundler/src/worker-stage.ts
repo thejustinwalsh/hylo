@@ -20,10 +20,38 @@ export interface StageOptions {
   readonly target: "bun" | "hermes";
   /** The app can run a worker whose text only exists at run time. */
   readonly interpret: boolean;
+  /** writeNetwork made its module. */
+  readonly limited: boolean;
+}
+
+/** Writes the module that keeps the page, or a worker, to these hosts. It must come first. */
+export function writeNetwork(
+  stage: string,
+  hosts: readonly string[],
+  target: "bun" | "hermes",
+): void {
+  const [file, name] =
+    target === "bun" ? ["limit-network.ts", "limitNetwork"] : ["allowed-hosts.ts", "allowHosts"];
+  const from = relative(
+    stage,
+    fileURLToPath(new URL("../../host/workers/" + file, import.meta.url)),
+  );
+  const specifier = JSON.stringify(from.replaceAll("\\", "/"));
+  writeFileSync(
+    join(stage, "network.ts"),
+    `import { ${name} } from ${specifier};\n${name}(${JSON.stringify(hosts)});\n`,
+  );
 }
 
 /** Writes them. The result has the names of the workers' modules, without `.ts`. */
-export function stageWorkers({ workers, page, stage, target, interpret }: StageOptions): string[] {
+export function stageWorkers({
+  workers,
+  page,
+  stage,
+  target,
+  interpret,
+  limited,
+}: StageOptions): string[] {
   const specifier = (path: string) => {
     // On Windows a file on another drive has no relative path.
     const from = relative(stage, path).replaceAll("\\", "/");
@@ -73,7 +101,7 @@ export function moduleOf(href: string, base: string): string | undefined {
   );
   write(
     "worker-scope",
-    `import { start } from ${host("scope.ts")};
+    `${limited ? 'import "./network.ts";\n' : ""}import { start } from ${host("scope.ts")};
 import { installWorkers } from ${host("worker.ts")};
 import { moduleOf } from "./worker-table.ts";
 installWorkers({ href: start.href, base: start.base, module: (href) => moduleOf(href, start.base) });`,
