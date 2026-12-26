@@ -15,19 +15,22 @@ function expected(size, line, scale, linux) {
   return (up + Math.floor((line * scale - up - down) / 2)) / scale;
 }
 const modes = {
-  "one pixel": [[], { deviceScaleFactor: 1 }],
-  imitated: [[], { deviceScaleFactor: 2 }],
-  "real, by a flag": [["--force-device-scale-factor=2"], { viewport: null }],
-  "imitated in a window": [["--window-size=1200,1200"], { deviceScaleFactor: 2 }, false],
-  "real, in a window": [["--force-device-scale-factor=2", "--window-size=1200,1200"], { viewport: null }, false],
+  "real, with a size of the page": [["--force-device-scale-factor=2"], { viewport: null }, true, true],
+  "real at 1, with a size of the page": [["--force-device-scale-factor=1"], { viewport: null }, true, true],
 };
 const rows = [];
-for (const [name, [args, options, headless = true]] of Object.entries(modes)) {
+for (const [name, [args, options, headless = true, sized]] of Object.entries(modes)) {
   let browser;
   try {
     browser = await chromium.launch({ channel: "chrome", args, headless });
     const page = await browser.newPage(options);
+    if (sized) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 240, height: 140, deviceScaleFactor: 0, mobile: false });
+    }
     await page.setContent(html);
+    const picture = await page.screenshot();
+    console.log("SIZE", name, picture.readUInt32BE(16), picture.readUInt32BE(20), await page.evaluate(() => [innerWidth, innerHeight, document.documentElement.clientWidth, matchMedia("(max-width:240px)").matches].join()));
     const got = await page.evaluate(() => [
       devicePixelRatio,
       ...[...document.querySelectorAll("div")].map((div) => {
