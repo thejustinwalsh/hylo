@@ -2957,3 +2957,41 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/util.rs b/src/util.rs
  pub(crate) const ACTION_MOD: Modifiers = Modifiers::CONTROL;
  
  pub type Color = AlphaColor<Srgb>;
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/node.rs b/src/node/node.rs
+--- a/src/node/node.rs
++++ b/src/node/node.rs
+@@ -2024,6 +2024,9 @@
+         let content_box_inset = root_layout.padding + root_layout.border;
+         let origin_x = content_box_inset.left;
+         let origin_y = content_box_inset.top + inline_layout.block_offset;
++        let collapses = inline_root.primary_styles().is_none_or(|style| {
++            style.clone_white_space_collapse() == WhiteSpaceCollapse::Collapse
++        });
+ 
+         fn union(acc: &mut Option<taffy::Rect<f32>>, left: f32, top: f32, right: f32, bottom: f32) {
+             *acc = Some(match *acc {
+@@ -2077,6 +2080,24 @@
+                 }
+             }
+ 
++            // The space at which the line wrapped takes no room.
++            let hanging = if collapses { line.metrics().hanging_advance } else { 0. };
++            if hanging > 0.
++                && let Some(rect) = &mut line_rect
++            {
++                let ends = line.items().map(|item| match item {
++                    PositionedLayoutItem::GlyphRun(run) => (run.offset(), run.offset() + run.advance()),
++                    PositionedLayoutItem::InlineBox(it) => (it.x, it.x + it.width),
++                });
++                if layout.is_rtl() {
++                    let start = ends.fold(f32::INFINITY, |start, (left, _)| start.min(left));
++                    rect.left = rect.left.max(start + hanging).min(rect.right);
++                } else {
++                    let end = ends.fold(f32::NEG_INFINITY, |end, (_, right)| end.max(right));
++                    rect.right = rect.right.min(end - hanging).max(rect.left);
++                }
++            }
++
+             line_rect.map(|rect| taffy::Rect {
+                 left: origin_x + rect.left / scale,
+                 top: origin_y + rect.top / scale,
