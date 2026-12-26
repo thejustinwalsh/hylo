@@ -99,7 +99,7 @@ function fire(
 }
 
 const place = ({ x, y }: { x: number; y: number }, target: DomElement): Fields => {
-  const box = target.getBoundingClientRect();
+  const local = target.toLocal(x, y);
   return {
     clientX: x,
     clientY: y,
@@ -109,8 +109,8 @@ const place = ({ x, y }: { x: number; y: number }, target: DomElement): Fields =
     pageY: y,
     screenX: x,
     screenY: y,
-    offsetX: x - box.left,
-    offsetY: y - box.top,
+    offsetX: local.x - target.clientLeft,
+    offsetY: local.y - target.clientTop,
     ctrlKey: false,
     shiftKey: false,
     altKey: false,
@@ -266,17 +266,19 @@ function down(finger: number, x: number, y: number, pressure: number): void {
 
 // A finger moves a slider by its touch events, so there are no mouse events, no click and
 // no focus as with a mouse.
-/** Where the middle of a slider's thumb is at its lowest value, and how far it can go. */
+/** Where the middle of a slider's thumb is at its lowest value, and how far it can go, in the
+ *  slider's own pixels. */
 function track(slider: DomElement) {
   const size = (name: string, part?: string) =>
     Number.parseFloat(String(getComputedStyle(slider, part)[name])) || 0;
   const [left, right] = [size("borderLeftWidth"), size("borderRightWidth")];
   const thumb = size("width", "::after");
-  const box = slider.getBoundingClientRect();
-  return { start: box.left + left + thumb / 2, room: box.width - left - right - thumb, thumb };
+  const { width } = slider.place().box;
+  return { start: left + thumb / 2, room: width - left - right - thumb, thumb };
 }
 function hold(contact: Contact): void {
-  const { target, x } = contact;
+  const { target } = contact;
+  const { x } = target.toLocal(contact.x, contact.y);
   const { start, room, thumb } = track(target);
   const { min, max } = target.slider;
   const ratio = max > min ? (target.valueAsNumber - min) / (max - min) : 0;
@@ -285,7 +287,8 @@ function hold(contact: Contact): void {
   contact.slide = { from: target.value, offset: inside ? offset : 0 };
   if (!inside) slideTo(contact);
 }
-function slideTo({ target, slide, x }: Contact): void {
+function slideTo({ target, slide, ...at }: Contact): void {
+  const { x } = target.toLocal(at.x, at.y);
   const { start, room } = track(target);
   const { min, max } = target.slider;
   if (room > 0) target.slide(min + ((x - slide!.offset - start) / room) * (max - min));

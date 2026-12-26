@@ -220,6 +220,21 @@ export const cases = Object.entries({
   "press on the thumb of a slider": [drag("volume", 108)],
   "drag a slider": [drag("volume", 30, 60, 90), run("return $('volume').value")],
   "drag a slider past its end": [drag("volume", 30, -40, 400), run("return $('volume').value")],
+  "drag a slider with a transform": [
+    run("$('volume').style.transform = 'scale(1.5)'"),
+    drag("volume", 30, 60, 90),
+    run("return $('volume').value"),
+  ],
+  "drag a slider that is turned around": [
+    run("$('volume').style.transform = 'rotate(180deg)'"),
+    drag("volume", 30, 60, 90),
+    run("return $('volume').value"),
+  ],
+  "a click in elements with a transform": [
+    run("for (const id of ['card', 'slot']) $(id).addEventListener('click', (e) => log.push([id, Math.round(e.offsetX), Math.round(e.offsetY)].join(' '))); $('card').style.cssText += 'border:3px solid;transform:scale(2) translateX(-20px)'; $('slot').style.transform = 'rotate(90deg)'"),
+    click("card"),
+    click("slot"),
+  ],
   "a slider that keeps the pointer": [
     run("$('volume').addEventListener('mousedown', (e) => e.preventDefault())"),
     drag("volume", 30, 60),

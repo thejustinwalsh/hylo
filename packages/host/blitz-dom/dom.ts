@@ -1049,11 +1049,27 @@ export class DomElement extends DomNode {
     return this.ownerDocument.query(selector, this.handle);
   }
 
-  getBoundingClientRect() {
-    const out = new Float64Array(4);
+  /** The box as if nothing had a transform, and the matrix of the transforms. */
+  place() {
+    const out = new Float64Array([0, 0, 0, 0, 1, 0, 0, 1, 0, 0]);
     native.dom_rect(this.ownerDocument.pointer, this.handle, out);
     const [x, y, width, height] = out as unknown as [number, number, number, number];
+    return { box: { x, y, width, height }, matrix: out.subarray(4) as unknown as Matrix };
+  }
+  getBoundingClientRect() {
+    const { box, matrix } = this.place();
+    const { x, y, width, height } = around(box, matrix);
     return { x, y, width, height, left: x, top: y, right: x + width, bottom: y + height };
+  }
+  /** A point of the window, from the corner of this element's box and without its transforms. */
+  toLocal(x: number, y: number): { x: number; y: number } {
+    const { box, matrix } = this.place();
+    const [a, b, c, d, e, f] = matrix;
+    const size = a * d - b * c;
+    // An element without a size cannot be under the pointer, but a script can send it an event.
+    if (!size) return { x: x - box.x, y: y - box.y };
+    const [dx, dy] = [x - e, y - f];
+    return { x: (d * dx - c * dy) / size - box.x, y: (a * dy - b * dx) / size - box.y };
   }
   /** Whether the element has a box, and optionally whether CSS lets it show. */
   checkVisibility(
@@ -1116,10 +1132,10 @@ export class DomElement extends DomNode {
     return this.#isInline ? 0 : Math.round(parseFloat(this.#computed("border-top-width")) || 0);
   }
   get offsetWidth() {
-    return Math.round(this.getBoundingClientRect().width);
+    return Math.round(this.place().box.width);
   }
   get offsetHeight() {
-    return Math.round(this.getBoundingClientRect().height);
+    return Math.round(this.place().box.height);
   }
   /** The element that `offsetLeft` and `offsetTop` count from. */
   get offsetParent(): DomElement | null {
@@ -1134,16 +1150,18 @@ export class DomElement extends DomNode {
     }
     return null;
   }
+  // Transforms do not count here.
   #offset(side: "left" | "top"): number {
     const parent = this.offsetParent;
-    const at = this.getBoundingClientRect()[side];
+    const axis = side === "left" ? "x" : "y";
+    const at = this.place().box[axis];
     if (!parent || parent.localName === "body") {
       const root = this.ownerDocument.documentElement;
       return Math.round(at + (side === "left" ? root.scrollLeft : root.scrollTop));
     }
     const [border, scroll] =
       side === "left" ? [parent.clientLeft, parent.scrollLeft] : [parent.clientTop, parent.scrollTop];
-    return Math.round(at - parent.getBoundingClientRect()[side] - border + scroll);
+    return Math.round(at - parent.place().box[axis] - border + scroll);
   }
   get offsetLeft() {
     return this.#offset("left");
@@ -1214,11 +1232,14 @@ export class DomElement extends DomNode {
     };
     for (let node = this.parentNode; node instanceof DomElement; node = node.parentNode) {
       if (!node.scrolls()) continue;
-      const outer = node.getBoundingClientRect();
+      const { clientLeft, clientTop, clientWidth, clientHeight } = node;
       const { left, right, top, bottom } = this.getBoundingClientRect();
+      // Both in the pixels of the element that scrolls, which can be larger or smaller.
+      const corners = [node.toLocal(left, top), node.toLocal(right, bottom)] as const;
+      const [xs, ys] = [corners.map(({ x }) => x - clientLeft), corners.map(({ y }) => y - clientTop)];
       node.scrollBy({
-        left: distance(inline, left - outer.left, right - outer.left, outer.width),
-        top: distance(block, top - outer.top, bottom - outer.top, outer.height),
+        left: distance(inline, Math.min(...xs), Math.max(...xs), clientWidth),
+        top: distance(block, Math.min(...ys), Math.max(...ys), clientHeight),
         behavior,
       });
     }
@@ -1275,14 +1296,27 @@ export class DomElement extends DomNode {
 
 reflectAttributes(DomElement.prototype);
 
-/** Where the middle of a slider's thumb can be: `room` pixels from half a thumb after `left`. */
+export type Rect = { x: number; y: number; width: number; height: number };
+/** As in CSS's `matrix()`. */
+type Matrix = [a: number, b: number, c: number, d: number, e: number, f: number];
+/** The box around a box that a matrix moved. */
+export function around({ x, y, width, height }: Rect, [a, b, c, d, e, f]: Matrix): Rect {
+  const across = [x, x + width].map((v) => [a * v, b * v] as const);
+  const down = [y, y + height].map((v) => [c * v + e, d * v + f] as const);
+  const [xs, ys] = ([0, 1] as const).map((i) => across.flatMap((p) => down.map((q) => p[i] + q[i])));
+  const [left, top] = [Math.min(...xs!), Math.min(...ys!)];
+  return { x: left, y: top, width: Math.max(...xs!) - left, height: Math.max(...ys!) - top };
+}
+
+/** Where the middle of a slider's thumb can be: `room` pixels from half a thumb after `left`.
+ *  Both are in the slider's own pixels, see `toLocal`. */
 function track(slider: DomElement) {
   const style = getComputedStyle(slider);
   const side = (name: string) => Number.parseFloat(String(style[name])) || 0;
-  const box = slider.getBoundingClientRect();
+  const { width } = slider.place().box;
   const edges = side("borderLeftWidth") + side("borderRightWidth");
   const thumb = Number.parseFloat(String(getComputedStyle(slider, "::after").width)) || 0;
-  return { left: box.left + side("borderLeftWidth"), room: box.width - edges - thumb, thumb };
+  return { left: side("borderLeftWidth"), room: width - edges - thumb, thumb };
 }
 
 /** The styles that apply to an element. They stay current, as in a browser. */
@@ -1570,7 +1604,7 @@ export class DomDocument {
       this.#pressed = { x: clientX, y: clientY };
     }
     if (type === "mousedown" && target.isSlider && (this.#input as PointerFields).button === 0)
-      this.#grab(target, (this.#input as PointerFields).clientX);
+      this.#grab(target, this.#pressed!);
     if (/^(pointerdown|mouseup)$/.test(type)) this.dialogs.pointer(type, found);
     if (type === "mouseup") this.#letGo();
     if (target.localName === "select" && !target.multiple) {
@@ -1670,8 +1704,8 @@ export class DomDocument {
       return {};
     const input = this.#input as PointerFields;
     const { clientX = 0, clientY = 0, button } = input;
-    let area: DOMRect | undefined;
-    const box = () => (area ??= target.getBoundingClientRect() as DOMRect);
+    let place: { x: number; y: number } | undefined;
+    const local = () => (place ??= target.toLocal(clientX, clientY));
     const fields: Record<string, unknown> = {
       ...input,
       pageX: clientX,
@@ -1684,8 +1718,8 @@ export class DomDocument {
       ...(/^(drag|drop)/.test(type) && { dataTransfer: this.transfer }),
     };
     Object.defineProperties(fields, {
-      offsetX: { enumerable: true, get: () => clientX - box().left },
-      offsetY: { enumerable: true, get: () => clientY - box().top },
+      offsetX: { enumerable: true, get: () => local().x - target.clientLeft },
+      offsetY: { enumerable: true, get: () => local().y - target.clientTop },
     });
     return fields;
   }
@@ -1773,8 +1807,9 @@ export class DomDocument {
   #sliding?: { slider: DomElement; from: string; offset: number };
   /** Where the player pressed a slider or a select. */
   #pressed?: { x: number; y: number };
-  #slideTo(x: number): void {
+  #slideTo(at: { x: number; y: number }): void {
     const { slider, offset } = this.#sliding!;
+    const { x } = slider.toLocal(at.x, at.y);
     const { left, room, thumb } = track(slider);
     const { min, max } = slider.slider;
     if (room > 0) slider.slide(min + ((x - offset - left - thumb / 2) / room) * (max - min));
@@ -1784,7 +1819,8 @@ export class DomDocument {
     this.#sliding = undefined;
     if (slider && slider.value !== from) slider.send(makeEvent("change"));
   }
-  #grab(slider: DomElement, x: number): void {
+  #grab(slider: DomElement, at: { x: number; y: number }): void {
+    const { x } = slider.toLocal(at.x, at.y);
     const { left, room, thumb } = track(slider);
     const { min, max } = slider.slider;
     const ratio = max > min ? (slider.valueAsNumber - min) / (max - min) : 0;
@@ -1792,7 +1828,7 @@ export class DomDocument {
     // A press beside the thumb moves its middle to the pointer.
     const held = Math.abs(offset) <= thumb / 2;
     this.#sliding = { slider, from: slider.value, offset: held ? offset : 0 };
-    if (!held) this.#slideTo(x);
+    if (!held) this.#slideTo(at);
   }
 
   #activated = -Infinity;
@@ -1833,7 +1869,7 @@ export class DomDocument {
       if (!this.#pressed && !(inside && kind === "move")) return;
     }
     // As in browsers, a slider moves before the page hears of the pointer.
-    if (kind === "move" && this.#sliding) this.#slideTo(x);
+    if (kind === "move" && this.#sliding) this.#slideTo({ x, y });
     if (kind === "cancel") this.#sliding = undefined;
     // A slider keeps the pointer until it lifts, so Blitz sees it stay on the slider.
     const at = this.#pressed ?? { x, y };
@@ -2477,9 +2513,11 @@ export class DomDocument {
       out = new Float64Array(count * 4);
       count = read();
     }
+    const { matrix } = (text.parentNode as DomElement).place();
     return Array.from({ length: count }, (_, i) => {
-      const [x, y, width, height] = out.subarray(i * 4, i * 4 + 4);
-      return new DOMRect(x, y, width, height);
+      const [x = 0, y = 0, width = 0, height = 0] = out.subarray(i * 4, i * 4 + 4);
+      const rect = around({ x, y, width, height }, matrix);
+      return new DOMRect(rect.x, rect.y, rect.width, rect.height);
     });
   }
   caretPositionFromPoint = (x: number, y: number) => {
