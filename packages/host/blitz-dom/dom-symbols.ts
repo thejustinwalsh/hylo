@@ -93,6 +93,7 @@ export const domSymbols = {
   dom_select_text: { args: ["ptr", "u32", "u32", "u32", "u32"], returns: "void" },
   dom_selected_text: { args: ["ptr", "ptr"], returns: "bool" },
   dom_text_at: { args: ["ptr", "f32", "f32", "ptr"], returns: "bool" },
+  dom_line_rects: { args: ["ptr", "u32", "ptr", "u32"], returns: "u32" },
   dom_text_rects: { args: ["ptr", "u32", "u32", "u32", "ptr", "u32"], returns: "u32" },
   dom_hits: { args: ["ptr", "f32", "f32", "ptr", "usize"], returns: "usize" },
   dom_cutout: { args: ["ptr", "u32"], returns: "void" },

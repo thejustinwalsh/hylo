@@ -1056,6 +1056,20 @@ api! {
         rects.len() as u32
     }
 
+    /// Write up to `capacity` boxes of an inline element, one for each line that it is in, and
+    /// return their number. They are as if nothing had a transform.
+    fn dom_line_rects(dom, handle: u32, out: *mut f64, capacity: u32) -> u32 {
+        dom.layout();
+        let Some(node) = dom.node(handle) else { return 0 };
+        let rects = dom.doc.node_client_rects(node);
+        for (i, rect) in rects.iter().take(capacity as usize).enumerate() {
+            let values = [rect.x, rect.y, rect.width, rect.height];
+            // SAFETY: the caller supplies room for `capacity` boxes.
+            unsafe { std::ptr::copy_nonoverlapping(values.as_ptr(), out.add(i * 4), 4) };
+        }
+        rects.len() as u32
+    }
+
     /// The start and end of the selection in UTF-16 units, as JavaScript counts.
     fn dom_selection(dom, handle: u32, out: *mut u32) {
         dom.layout();

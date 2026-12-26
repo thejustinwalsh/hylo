@@ -1111,9 +1111,17 @@ export class DomElement extends DomNode {
     if (!this.isConnected) return Promise.reject(new TypeError("Element is not connected"));
     return this.ownerDocument.lockPointer(this);
   }
-  getClientRects() {
-    const box = this.getBoundingClientRect();
-    return this.checkVisibility() ? [box] : [];
+  /** An inline element has a box in each line that it is in. */
+  getClientRects(): DOMRect[] {
+    if (!this.checkVisibility()) return [];
+    const { x, y, width, height } = this.getBoundingClientRect();
+    const lines = this.#isInline ? this.#lines() : [];
+    return lines.length > 1 ? lines : [new DOMRect(x, y, width, height)];
+  }
+  #lines(): DOMRect[] {
+    return this.ownerDocument.rects(this, (out, capacity) =>
+      native.dom_line_rects(this.ownerDocument.pointer, this.handle, out, capacity),
+    );
   }
   #computed(name: string): string {
     return this.ownerDocument.computed(this, name);
@@ -2509,17 +2517,22 @@ export class DomDocument {
   }
   /** The boxes of a part of a text, one for each line. */
   textRects(text: DomText, start: number, end: number): DOMRect[] {
+    return this.rects(text.parentNode as DomElement, (out, capacity) =>
+      native.dom_text_rects(this.pointer, text.handle, start, end, out, capacity),
+    );
+  }
+  /** The boxes that `read` writes, with the transforms of the element that they are in. */
+  rects(
+    element: DomElement,
+    read: (out: Float64Array, capacity: number) => number | bigint,
+  ): DOMRect[] {
     let out = new Float64Array(4 * 16);
-    const read = () =>
-      Number(
-        native.dom_text_rects(this.pointer, text.handle, start, end, out, out.length / 4),
-      );
-    let count = read();
+    let count = Number(read(out, out.length / 4));
     if (count * 4 > out.length) {
       out = new Float64Array(count * 4);
-      count = read();
+      count = Number(read(out, count));
     }
-    const { matrix } = (text.parentNode as DomElement).place();
+    const { matrix } = element.place();
     return Array.from({ length: count }, (_, i) => {
       const [x = 0, y = 0, width = 0, height = 0] = out.subarray(i * 4, i * 4 + 4);
       const rect = around({ x, y, width, height }, matrix);
