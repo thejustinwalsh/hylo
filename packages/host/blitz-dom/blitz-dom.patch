@@ -4669,3 +4669,496 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/parley/document.rs b/src/t
  #[derive(Clone)]
  pub(crate) struct BlitzFontMetricsProvider {
      pub(crate) font_ctx: Arc<Mutex<FontContext>>,
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/document.rs b/src/document.rs
+--- a/src/document.rs
++++ b/src/document.rs
+@@ -3283,7 +3283,9 @@
+             });
+         };
+ 
+-        // Union the per-line-box fragments into a single bounding box
++        // The position is that of the first fragment, and the size that of all.
++        let mut rects = rects.peekable();
++        let (first_x, first_y) = rects.peek().map(|first| (first.x, first.y))?;
+         let bounds = rects.reduce(BoundingRect::union)?;
+ 
+         // Resolve the offsetParent from the inline root (the root itself if it is positioned)
+@@ -3291,8 +3293,8 @@
+ 
+         // Fragment rects are viewport-relative; convert to document-relative
+         let scroll = self.client_scroll_offset(inline_root);
+-        let mut x = bounds.x + scroll.x;
+-        let mut y = bounds.y + scroll.y;
++        let mut x = first_x + scroll.x;
++        let mut y = first_y + scroll.y;
+         let offset_parent = if inline_root.is_offset_parent() {
+             Some(inline_root)
+         } else {
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/damage.rs b/src/layout/damage.rs
+--- a/src/layout/damage.rs
++++ b/src/layout/damage.rs
+@@ -379,6 +379,15 @@
+             return true;
+         }
+ 
++        // The edges of an inline box are a part of the text around it.
++        if new_box.display.is_inline_flow()
++            && (old.get_padding() != new.get_padding()
++                || old.get_margin() != new.get_margin()
++                || old.get_border() != new.get_border())
++        {
++            return true;
++        }
++
+         if new_box.display.outside() == DisplayOutside::Block
+             && new_box.display.inside() == DisplayInside::Flow
+         {
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/build.rs b/src/layout/inline/build.rs
+--- a/src/layout/inline/build.rs
++++ b/src/layout/inline/build.rs
+@@ -14,10 +14,11 @@
+     NodeData,
+     layout::list::BULLET_FONT_FAMILY,
+     node::{
+-        InlineLayoutBox, InlineLayoutBoxKind, ListItemLayout, ListItemLayoutPosition, Marker,
++        InlineLayoutBox, InlineLayoutBoxKind, InlineSpan, ListItemLayout, ListItemLayoutPosition, Marker,
+         TextBrush, TextLayout,
+     },
+-    text::parley::stylo_to_parley,
++    layout::resolve_calc_value,
++    text::parley::{document::font_extent, stylo_to_parley},
+ };
+ use parley_web::{CaseTransform, InlineBuilder, InlineBuilderScratch};
+ 
+@@ -110,34 +111,39 @@
+     builder.push_word_boundary();
+     let boxes = &mut text_layout.boxes;
+     boxes.clear();
++    let spans = &mut text_layout.spans;
++    spans.clear();
+ 
+-    build_inline_children(&mut builder, boxes, nodes, root_node);
++    build_inline_children(&mut builder, boxes, spans, nodes, root_node);
+ 
+     let (text, offset_map) = builder.build_into(&mut text_layout.layout);
+     text_layout.text = text;
+     text_layout.offset_map = offset_map;
++    place_inline_spans(nodes, font_ctx, text_layout, scale);
+     return;
+ 
+     fn build_inline_children(
+         builder: &mut Builder,
+         boxes: &mut Vec<InlineLayoutBox>,
++        spans: &mut Vec<InlineSpan>,
+         nodes: &crate::NodeTree,
+         node: &crate::Node,
+     ) {
+         if let Some(before_id) = node.before() {
+-            build_inline_layout_recursive(builder, boxes, nodes, before_id);
++            build_inline_layout_recursive(builder, boxes, spans, nodes, before_id);
+         }
+         for &child_id in node.children.iter() {
+-            build_inline_layout_recursive(builder, boxes, nodes, child_id);
++            build_inline_layout_recursive(builder, boxes, spans, nodes, child_id);
+         }
+         if let Some(after_id) = node.after() {
+-            build_inline_layout_recursive(builder, boxes, nodes, after_id);
++            build_inline_layout_recursive(builder, boxes, spans, nodes, after_id);
+         }
+     }
+ 
+     fn build_inline_layout_recursive(
+         builder: &mut Builder,
+         boxes: &mut Vec<InlineLayoutBox>,
++        spans: &mut Vec<InlineSpan>,
+         nodes: &crate::NodeTree,
+         node_id: NodeId,
+     ) {
+@@ -181,7 +187,7 @@
+                         });
+                         builder
+                             .push_modified_span(properties.into_iter().flatten(), text_transform);
+-                        build_inline_children(builder, boxes, nodes, node);
++                        build_inline_children(builder, boxes, spans, nodes, node);
+                         builder.pop_span();
+                     }
+                     (DisplayOutside::Inline, DisplayInside::Flow)
+@@ -190,10 +196,13 @@
+                         if *tag_name == local_name!("br") {
+                             // TODO: update span id for br spans
+                             builder.push_line_break(node_id.as_u64());
+-                        } else if node.before().is_some()
+-                            || !node.children.is_empty()
+-                            || node.after().is_some()
+-                        {
++                        } else {
++                            let span = inline_span(node);
++                            let is_empty = is_empty_inline(nodes, node);
++                            if is_empty && !has_edges(&span) {
++                                return;
++                            }
++                            spans.push(span);
+                             let style = style
+                                 .map(|s| stylo_to_parley::style(node.id, s))
+                                 .unwrap_or_else(|| parley::TextStyle {
+@@ -201,7 +210,12 @@
+                                     ..Default::default()
+                                 });
+                             builder.push_span(style, text_transform);
+-                            build_inline_children(builder, boxes, nodes, node);
++                            if is_empty {
++                                // Its edges need a character to stand beside.
++                                builder.push_generated_text(node_id.as_u64(), "\u{2060}");
++                            } else {
++                                build_inline_children(builder, boxes, spans, nodes, node);
++                            }
+                             builder.pop_span();
+                         }
+                     }
+@@ -254,3 +268,129 @@
+         }
+     }
+ }
++
++/// The box of an inline element, which is not placed yet. Percentages count as zero.
++fn inline_span(node: &crate::Node) -> InlineSpan {
++    use taffy::{CoreStyle as _, ResolveOrZero as _};
++    let span = InlineSpan {
++        node_id: node.id,
++        left: usize::MAX,
++        right: usize::MAX,
++        is_rtl: None,
++        left_inset: 0.0,
++        right_inset: 0.0,
++        extent: None,
++        margin: taffy::Rect::zero(),
++        border: taffy::Rect::zero(),
++        padding: taffy::Rect::zero(),
++    };
++    // The element of a script's sheets has no style.
++    if node.primary_styles().is_none() {
++        return span;
++    }
++    let style = node.layout_style();
++    InlineSpan {
++        margin: style.margin().resolve_or_zero(None, resolve_calc_value),
++        border: style.border().resolve_or_zero(None, resolve_calc_value),
++        padding: style.padding().resolve_or_zero(None, resolve_calc_value),
++        ..span
++    }
++}
++
++fn has_edges(span: &InlineSpan) -> bool {
++    let InlineSpan { margin, border, padding, .. } = span;
++    [margin, border, padding].iter().any(|rect| rect.left != 0.0 || rect.right != 0.0)
++}
++
++/// Whether an inline element has nothing in it that takes room.
++fn is_empty_inline(nodes: &crate::NodeTree, node: &crate::Node) -> bool {
++    let is_empty = |id: NodeId| match &nodes[id].data {
++        NodeData::Text(data) => data.content.is_empty(),
++        NodeData::Comment { .. } => true,
++        _ => false,
++    };
++    let holds_nothing = |id: Option<NodeId>| {
++        id.is_none_or(|id| {
++            let node = &nodes[id];
++            node.children.iter().copied().all(is_empty) && !has_edges(&inline_span(node))
++        })
++    };
++    node.children.iter().copied().all(is_empty)
++        && holds_nothing(node.before())
++        && holds_nothing(node.after())
++}
++
++/// Find the characters beside which the inline elements begin and end, and make room there for
++/// their margins, borders and paddings.
++fn place_inline_spans(
++    nodes: &crate::NodeTree,
++    font_ctx: &mut FontContext,
++    text_layout: &mut TextLayout,
++    scale: f32,
++) {
++    let TextLayout { layout, spans, edges, .. } = text_layout;
++    edges.clear();
++    if spans.is_empty() {
++        return;
++    }
++    for span in spans.iter_mut() {
++        let node = &nodes[span.node_id];
++        let has_text = |id: &NodeId| matches!(nodes[*id].data, NodeData::Text(_));
++        if !node.children.iter().any(has_text)
++            && let Some(style) = node.primary_styles()
++        {
++            let extent = font_extent(font_ctx, style.get_font());
++            span.extent = extent.map(|(ascent, descent)| ((ascent * scale).round(), (descent * scale).round()));
++        }
++    }
++    let span_of: std::collections::HashMap<_, _> =
++        spans.iter().enumerate().map(|(index, span)| (span.node_id, index)).collect();
++    let mut owner = None;
++    let mut around: Vec<usize> = Vec::new();
++    for (index, brush, is_rtl) in layout.character_brushes() {
++        if owner != Some(brush.id) {
++            owner = Some(brush.id);
++            around.clear();
++            let mut id = Some(brush.id);
++            // The characters of elements without a style belong to no node.
++            while let Some(node) = id.and_then(|id| nodes.get(id)) {
++                around.extend(span_of.get(&node.id));
++                id = node.parent.filter(|_| !node.flags.is_inline_root());
++            }
++        }
++        for &span in &around {
++            let span = &mut spans[span];
++            if span.left == usize::MAX {
++                span.left = index;
++                span.is_rtl = Some(is_rtl);
++            }
++            if span.is_rtl != Some(is_rtl) {
++                span.is_rtl = None;
++            }
++            span.right = index;
++        }
++    }
++    spans.retain(|span| span.left != usize::MAX);
++    // An element comes before those inside it, so what is there already lies around it.
++    for span in spans.iter_mut() {
++        // Where the text runs both ways, the direction of the element says where it begins.
++        let is_rtl = || {
++            nodes[span.node_id].primary_styles().is_some_and(|style| {
++                style.clone_direction() == style::computed_values::direction::T::Rtl
++            })
++        };
++        if span.is_rtl.unwrap_or_else(is_rtl) {
++            std::mem::swap(&mut span.left, &mut span.right);
++        }
++        let left = &mut edges.entry(span.left).or_default().0;
++        span.left_inset = *left + span.margin.left * scale;
++        *left = span.left_inset + (span.border.left + span.padding.left) * scale;
++        let right = &mut edges.entry(span.right).or_default().1;
++        span.right_inset = *right + span.margin.right * scale;
++        *right = span.right_inset + (span.border.right + span.padding.right) * scale;
++    }
++    edges.retain(|_, (before, after)| *before != 0.0 || *after != 0.0);
++    if !edges.is_empty() {
++        layout.set_text_edges(edges.iter().map(|(index, edge)| (*index, edge.0, edge.1)));
++    }
++}
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/layout.rs b/src/layout/inline/layout.rs
+--- a/src/layout/inline/layout.rs
++++ b/src/layout/inline/layout.rs
+@@ -270,6 +270,7 @@
+         only_percentages: bool,
+     ) {
+         let scale = inline_layout.layout.scale();
++        let edges = &inline_layout.edges;
+         let count = inline_layout.layout.inline_boxes().len();
+         for index in 0..count {
+             inline_layout.layout.edit_inline_box(index, |ibox| {
+@@ -314,7 +315,9 @@
+                 drop(style);
+ 
+                 let output = self.compute_child_layout(taffy::NodeId::from(ibox.id), box_inputs);
+-                ibox.width = (margin.left + margin.right + output.size.width) * scale;
++                let (before, after) = edges.get(&ibox.index).copied().unwrap_or_default();
++                ibox.width =
++                    before + (margin.left + margin.right + output.size.width) * scale + after;
+                 let is_native_check = has_native_look
+                     && self.nodes[NodeId::from_u64(ibox.id)]
+                         .element_data()
+@@ -1249,6 +1252,10 @@
+                 for item in line.items() {
+                     if let parley::layout::PositionedLayoutItem::InlineBox(ibox) = item {
+                         let node = &self.nodes[NodeId::from_u64(ibox.id)];
++                        let before = inline_layout
++                            .inline_box_char_index(node.id)
++                            .and_then(|index| inline_layout.edges.get(&index))
++                            .map_or(0.0, |(before, _)| *before);
+                         let style = self.child_layout_style(node);
+                         let padding = style
+                             .padding()
+@@ -1310,7 +1317,7 @@
+                         layout.size = size;
+                         layout.scrollable_overflow_rect = output.scrollable_overflow_rect;
+                         layout.location.x =
+-                            (ibox.x / scale) + margin.left + container_pb.left + inset_offset.x;
++                            (ibox.x + before) / scale + margin.left + container_pb.left + inset_offset.x;
+                         // Parley positions the margin box; offset to the border box even
+                         // when a negative top margin makes it extend above the margin box.
+                         layout.location.y =
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/mod.rs b/src/node/mod.rs
+--- a/src/node/mod.rs
++++ b/src/node/mod.rs
+@@ -12,7 +12,9 @@
+ mod svg;
+ mod text;
+ 
+-pub use crate::text::parley::{INLINE_BOX_CHAR, TextBrush, TextLayout, TextOffsetMap};
++pub use crate::text::parley::{
++    INLINE_BOX_CHAR, InlineFragment, InlineSpan, TextBrush, TextLayout, TextOffsetMap,
++};
+ pub(crate) use crate::text::parley::{InlineLayoutBox, InlineLayoutBoxKind};
+ pub use attributes::{Attribute, Attributes};
+ #[cfg(feature = "custom-widget")]
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/node.rs b/src/node/node.rs
+--- a/src/node/node.rs
++++ b/src/node/node.rs
+@@ -2020,6 +2020,11 @@
+     ///
+     /// Returns `None` for nodes that have their own layout box.
+     pub fn inline_fragment_boxes(&self) -> Option<impl Iterator<Item = taffy::Rect<f32>> + '_> {
++        Some(self.inline_fragments()?.map(|fragment| fragment.border_box))
++    }
++
++    /// The parts of a non-atomic inline element, one for each line that it is on.
++    pub fn inline_fragments(&self) -> Option<impl Iterator<Item = super::InlineFragment> + '_> {
+         use parley::PositionedLayoutItem;
+ 
+         if !self.is_non_atomic_inline() {
+@@ -2074,9 +2079,13 @@
+             });
+         }
+ 
++        let span = inline_layout.spans.iter().find(|span| span.node_id == self.id);
++
+         // One rect per line box: the union of all of the target's fragments on that line
+         Some(layout.lines().filter_map(move |line| {
+             let mut line_rect: Option<taffy::Rect<f32>> = None;
++            // An inline box is as tall as its own font, whatever is in it.
++            let mut own_height: Option<(f32, f32)> = None;
+ 
+             for item in line.items() {
+                 match item {
+@@ -2091,6 +2100,9 @@
+                         let y0 = glyph_run.baseline() - metrics.ascent.round();
+                         let y1 = glyph_run.baseline() + metrics.descent.round();
+                         union(&mut line_rect, x0, y0, x1, y1);
++                        if glyph_run.style().brush.id == self.id {
++                            own_height.get_or_insert((y0, y1));
++                        }
+                     }
+                     PositionedLayoutItem::InlineBox(inline_box) => {
+                         if !is_in_target(NodeId::from_u64(inline_box.id)) {
+@@ -2127,12 +2139,30 @@
+                 }
+             }
+ 
+-            line_rect.map(|rect| taffy::Rect {
++            let mut rect = line_rect?;
++            let baseline = line.metrics().baseline;
++            let extent = span.and_then(|span| span.extent);
++            let extent = extent.map(|(ascent, descent)| (baseline - ascent, baseline + descent));
++            if let Some((top, bottom)) = own_height.or(extent) {
++                (rect.top, rect.bottom) = (top, bottom);
++            }
++            let on_line = line.text_range();
++            let has_left = span.is_none_or(|span| on_line.contains(&span.left));
++            let has_right = span.is_none_or(|span| on_line.contains(&span.right));
++            if let Some(span) = span {
++                let (border, padding) = (&span.border, &span.padding);
++                rect.left += if has_left { span.left_inset } else { 0.0 };
++                rect.right -= if has_right { span.right_inset } else { 0.0 };
++                rect.top -= (border.top + padding.top) * scale;
++                rect.bottom += (border.bottom + padding.bottom) * scale;
++            }
++            let border_box = taffy::Rect {
+                 left: origin_x + rect.left / scale,
+                 top: origin_y + rect.top / scale,
+                 right: origin_x + rect.right / scale,
+                 bottom: origin_y + rect.bottom / scale,
+-            })
++            };
++            Some(super::InlineFragment { border_box, has_left, has_right })
+         }))
+     }
+ 
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/parley/document.rs b/src/text/parley/document.rs
+--- a/src/text/parley/document.rs
++++ b/src/text/parley/document.rs
+@@ -36,6 +36,21 @@
+     query
+ }
+ 
++/// The CSS pixels above and below the baseline of the first font of a style.
++pub(crate) fn font_extent(font_ctx: &mut FontContext, font_styles: &FontStyles) -> Option<(f32, f32)> {
++    use skrifa::instance::{LocationRef, Size};
++    let mut font = None;
++    query_for_font_styles(font_ctx, font_styles).matches_with(|found| {
++        font = Some(found.clone());
++        parley::fontique::QueryStatus::Stop
++    });
++    let font = font?;
++    let font = skrifa::FontRef::from_index(font.blob.as_ref(), font.index).ok()?;
++    let size = Size::new(font_styles.font_size.used_size().px());
++    let metrics = font.metrics(size, LocationRef::default());
++    Some((metrics.ascent, -metrics.descent))
++}
++
+ /// The widths of the average and of the widest character of the first font of a style, in em.
+ /// Chrome takes the average from the font on Linux and Android, and the width of an x elsewhere.
+ /// On a Mac it takes the font's ascent for the widest character.
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/parley/inline.rs b/src/text/parley/inline.rs
+--- a/src/text/parley/inline.rs
++++ b/src/text/parley/inline.rs
+@@ -17,12 +17,48 @@
+     pub kind: InlineLayoutBoxKind,
+ }
+ 
++/// An inline element of a text, whose box begins and ends beside characters of it.
++#[derive(Clone, Copy)]
++pub struct InlineSpan {
++    pub node_id: NodeId,
++    /// The byte index in the text of the character beside its left and its right edge
++    pub left: usize,
++    pub right: usize,
++    /// Whether its characters run from right to left, if they all run the same way
++    pub(crate) is_rtl: Option<bool>,
++    /// The device pixels from the outer edge of these characters to its border box: its own
++    /// margin, and the edges of the elements around it that begin or end there too
++    pub left_inset: f32,
++    pub right_inset: f32,
++    /// The device pixels above and below the baseline of its font, if it has no text of its own
++    pub(crate) extent: Option<(f32, f32)>,
++    /// In CSS pixels
++    pub margin: taffy::Rect<f32>,
++    pub border: taffy::Rect<f32>,
++    pub padding: taffy::Rect<f32>,
++}
++
++/// A part of an inline element on one line, in CSS pixels relative to the border box of its
++/// inline root.
++#[derive(Clone, Copy)]
++pub struct InlineFragment {
++    pub border_box: taffy::Rect<f32>,
++    /// Whether the left and the right edge of the element are on this line
++    pub has_left: bool,
++    pub has_right: bool,
++}
++
+ #[derive(Clone, Default)]
+ pub struct TextLayout {
+     pub text: String,
+     pub content_widths: Option<ContentWidths>,
+     pub layout: parley::layout::Layout<TextBrush>,
+     pub(crate) boxes: Vec<InlineLayoutBox>,
++    /// The inline elements in document order.
++    pub spans: Vec<InlineSpan>,
++    /// The device pixels to the left and to the right of the character at a byte index that the
++    /// edges of inline elements take.
++    pub(crate) edges: std::collections::BTreeMap<usize, (f32, f32)>,
+     /// Block-axis offset (in CSS px) of the line boxes from the top of the container's content
+     /// box, as applied by `align-content`.
+     pub block_offset: f32,
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/parley/mod.rs b/src/text/parley/mod.rs
+--- a/src/text/parley/mod.rs
++++ b/src/text/parley/mod.rs
+@@ -6,7 +6,7 @@
+ 
+ use blitz_traits::node_id::NodeId;
+ 
+-pub use inline::{INLINE_BOX_CHAR, TextLayout, TextOffsetMap};
++pub use inline::{INLINE_BOX_CHAR, InlineFragment, InlineSpan, TextLayout, TextOffsetMap};
+ pub(crate) use inline::{InlineLayoutBox, InlineLayoutBoxKind};
+ 
+ #[derive(Debug, Clone, Copy, Default, PartialEq)]

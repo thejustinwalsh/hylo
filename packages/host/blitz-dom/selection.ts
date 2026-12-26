@@ -264,7 +264,7 @@ export class Range {
   getClientRects(): DOMRect[] {
     const rects: DOMRect[] = [];
     const [start, end] = [this.#start, this.#end];
-    const visit = (node: DomNode) => {
+    const visit = (node: DomNode, isInWhole = false) => {
       if (!this.intersectsNode(node) && node !== start.node && node !== end.node) return;
       if (node instanceof DomText) {
         const from = node === start.node ? start.offset : 0;
@@ -276,8 +276,9 @@ export class Range {
         parent &&
         compare({ node: parent, offset: indexOf(node) }, start) >= 0 &&
         compare({ node: parent, offset: indexOf(node) + 1 }, end) <= 0;
-      if (whole) rects.push(...((node as DomElement).getClientRects() as DOMRect[]));
-      for (const child of node.childNodes) visit(child);
+      // The boxes of an element stand for those of the elements in it.
+      if (whole && !isInWhole) rects.push(...((node as DomElement).getClientRects() as DOMRect[]));
+      for (const child of node.childNodes) visit(child, !!whole);
     };
     visit(this.commonAncestorContainer);
     return rects;

@@ -1172,7 +1172,9 @@ export class DomElement extends DomNode {
   #offset(side: "left" | "top"): number {
     const parent = this.offsetParent;
     const axis = side === "left" ? "x" : "y";
-    const at = this.place().box[axis];
+    // An inline element in several lines is where the first of them is.
+    const line = this.#isInline ? this.#lines()[0] : undefined;
+    const at = this.place().box[axis] + (line ? line[axis] - this.getBoundingClientRect()[axis] : 0);
     if (!parent || parent.localName === "body") {
       const root = this.ownerDocument.documentElement;
       return Math.round(at + (side === "left" ? root.scrollLeft : root.scrollTop));
