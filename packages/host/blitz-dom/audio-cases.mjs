@@ -65,9 +65,9 @@ export const cases = Object.entries({
   "volume, mute and rate":
     "const a = await loaded(); a.volume = 0.5; a.volume = 0.5; await wait(20); const one = events(); a.muted = true; await wait(20); const two = events(); a.playbackRate = 2; await wait(20); return [one, two, events(), a.volume, a.muted, a.playbackRate]",
   "a wrong volume": "const a = new Audio(); try { a.volume = 2 } catch (error) { return [error.name, a.volume] }",
-  // The time that a slow computer needs to start the sound does not count.
+  // Beside a sound at the normal rate, as the clock of a busy computer can stand still and jump.
   "at twice the rate":
-    "const a = await loaded(long); a.playbackRate = 2; await a.play(); await until(() => a.currentTime > 0.2); const [at, start] = [a.currentTime, performance.now()]; await wait(500); const rate = (a.currentTime - at) / (performance.now() - start) * 1000; a.pause(); return rate > 1.6 && rate < 2.4 || rate",
+    "const [a, b] = [await loaded(long), await loaded(long)]; b.playbackRate = 2; await Promise.all([a.play(), b.play()]); await until(() => a.currentTime > 0.1 && b.currentTime > 0.1); const [one, two] = [a.currentTime, b.currentTime]; await until(() => a.currentTime > one + 0.4); const rate = (b.currentTime - two) / (a.currentTime - one); a.pause(); b.pause(); return rate > 1.8 && rate < 2.2 || rate",
   loop: "const a = await loaded(); a.loop = true; await a.play(); let last = 0, again = false; for (let i = 0; i < 1000 && !again; i++) { await wait(5); again = a.currentTime < last; last = a.currentTime; } const on = [a.paused, a.ended, again, a.outerHTML.includes('loop')]; a.loop = false; await until(() => a.ended); return [on, a.ended]",
   "a bad file":
     "const a = watch(new Audio('data:audio/wav;base64,AAAA')); const result = await name(a.play()); await wait(50); return [result, state(a), a.error.code, log.at(-1)]",
