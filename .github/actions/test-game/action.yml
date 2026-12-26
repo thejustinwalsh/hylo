@@ -24,6 +24,9 @@ runs:
   - name: Install the test game with npm
     shell: bash
     run: node packages/bundler/native/e2e/run.mjs prepare --tarballs "$RUNNER_TEMP/tarballs" --work "$RUNNER_TEMP/game-npm" --manager npm
+  - name: Run Oxlint with the packed plugin
+    shell: bash
+    run: node packages/bundler/native/e2e/run.mjs lint --work "$RUNNER_TEMP/game-npm"
   - name: Build it with npx
     uses: ./.github/actions/build-game
     with:
