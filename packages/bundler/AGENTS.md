@@ -199,7 +199,8 @@ The page is HTML and CSS without scripts. Its images (PNG, JPEG, WebP), fonts (T
 In the app the page is a file, so `location` is a `file:` address and a request to the game's own server has nowhere to go. `--web-address https://play.example.com/`, or `webAddress` in the plugin, names the game's address on the web:
 
 - `location`, `origin`, `document.baseURI` and a worker's `location` have that address.
-- `fetch`, `WebSocket`, `<img>` and `<audio>` find an address of the page in the app's own files first, and otherwise on that server. An address in a stylesheet is always a file of the app.
+- `fetch`, `<img>` and `<audio>` use the app's own files where it has them and the server for everything else. Relative CSS URLs still resolve against their bundled stylesheet.
+- A relative `WebSocket` URL resolves against the page or worker and connects to the server.
 - `WebSocket` sends the address's origin as `Origin`. So does `fetch` to another origin, or with a method other than GET and HEAD.
 - `import.meta.url` and the assets that the build names stay addresses of the app's files.
 
