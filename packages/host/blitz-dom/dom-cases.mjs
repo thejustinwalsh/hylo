@@ -86,14 +86,20 @@ export const cases = Object.entries({
     f.className = "i"; await settle(); f.textContent = "new"; await settle(); steps.push(size(f)); f.className = ""; await settle(); steps.push(size(f));
     main.innerHTML = '<img id="g" style="display:block" src="' + svg(33, 11).slice(5, -2) + '">'; const g = main.firstChild; await settle(); const swap = [size(g)]; g.className = "i"; await settle(); swap.push(size(g)); g.className = ""; await settle(); swap.push(size(g), g.naturalWidth);
     s.remove(); return [out, steps, swap]`,
-  "an image replacement suppresses descendant boxes without disconnecting them": `main.innerHTML = '<div id="owner"><button id="child" style="display:block;box-sizing:border-box;padding:0;border:0;width:71px;height:36px">Child</button></div>';
+  "an image replacement suppresses descendant boxes without disconnecting them": `main.innerHTML = '<div id="owner"><button id="child" style="display:block;box-sizing:border-box;padding:0;border:0;border-left:3px solid;border-top:4px solid;width:71px;height:36px">Child</button></div>';
     const owner = document.getElementById("owner"), child = document.getElementById("child");
     const snapshot = () => {
       const { width, height } = child.getBoundingClientRect();
       return [child.isConnected, child.parentNode === owner, width, height, child.offsetWidth, child.offsetHeight,
-        child.getClientRects().length, child.checkVisibility()];
+        child.getClientRects().length, child.checkVisibility(), child.clientLeft, child.clientTop];
     };
     const result = [snapshot()];
+    child.checkVisibility = () => false;
+    const overridden = [child.clientLeft, child.clientTop];
+    delete child.checkVisibility;
+    child.style.visibility = "hidden";
+    const hidden = [child.clientLeft, child.clientTop, child.checkVisibility({ visibilityProperty: true })];
+    child.style.visibility = "";
     const svg = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="50" height="30"/>');
     owner.style.content = 'url("data:image/svg+xml,' + svg + '") / "Replacement"';
     await until(() => owner.getBoundingClientRect().height === 30);
@@ -102,6 +108,23 @@ export const cases = Object.entries({
     result.push(snapshot());
     owner.style.content = "";
     await until(() => child.offsetWidth === 42);
+    result.push(snapshot());
+    return [result, hidden, overridden]`,
+  "a range retains its text but loses its boxes while an ancestor is replaced": `main.innerHTML = '<div id="owner"><p id="child" style="margin:0">A laid out line of text</p></div>';
+    const owner = $("owner"), text = $("child").firstChild;
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 10);
+    const snapshot = () => {
+      const { width, height } = range.getBoundingClientRect();
+      return [range.toString(), width > 0, height > 0, range.getClientRects().length];
+    };
+    const result = [snapshot()];
+    const svg = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="50" height="30"/>');
+    owner.style.content = 'url("data:image/svg+xml,' + svg + '")';
+    await until(() => owner.getBoundingClientRect().height === 30);
+    result.push(snapshot());
+    owner.style.content = "";
     result.push(snapshot());
     return result`,
   "balanced lines keep the paragraph width for alignment": `const measure = (style, widths, float = false) => {

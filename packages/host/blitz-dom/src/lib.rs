@@ -1113,6 +1113,9 @@ api! {
     /// number, which can be larger than `capacity`.
     fn dom_text_rects(dom, handle: u32, start: u32, end: u32, out: *mut f64, capacity: u32) -> u32 {
         dom.layout();
+        if !dom.has_box(handle) {
+            return 0;
+        }
         let (Some(a), Some(b)) = (dom.text_place(handle, start), dom.text_place(handle, end)) else {
             return 0;
         };

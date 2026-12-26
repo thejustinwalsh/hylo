@@ -1139,11 +1139,15 @@ export class DomElement extends DomNode {
     if (this.localName === "html") return this.ownerDocument.height;
     return this.#isInline ? 0 : Math.round(this.#scroll()[5]!);
   }
+  #clientBorder(side: "left" | "top") {
+    if (this.#isInline || !native.dom_visible(this.ownerDocument.pointer, this.handle, 0)) return 0;
+    return Math.round(parseFloat(this.#computed(`border-${side}-width`)) || 0);
+  }
   get clientLeft() {
-    return this.#isInline ? 0 : Math.round(parseFloat(this.#computed("border-left-width")) || 0);
+    return this.#clientBorder("left");
   }
   get clientTop() {
-    return this.#isInline ? 0 : Math.round(parseFloat(this.#computed("border-top-width")) || 0);
+    return this.#clientBorder("top");
   }
   get offsetWidth() {
     return Math.round(this.place().box.width);
