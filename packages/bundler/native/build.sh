@@ -70,6 +70,14 @@ else
   done
 fi
 rust_flags+=("--remap-path-prefix=$cargo_home=cargo")
+# With rust-src installed, inlined standard library code can name the local sysroot.
+rust_sysroot="$(rustc --print sysroot)"
+if [[ $system == win32 ]]; then
+  rust_sysroot_real="$(cd "$(cygpath -u "$rust_sysroot")" && cygpath -w "$(pwd -P)")"
+else
+  rust_sysroot_real="$(cd "$rust_sysroot" && pwd -P)"
+fi
+rust_flags+=("--remap-path-prefix=$rust_sysroot=rust" "--remap-path-prefix=$rust_sysroot_real=rust")
 CARGO_ENCODED_RUSTFLAGS="$(printf '%s\x1f' "${rust_flags[@]}")"
 export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS%$'\x1f'}"
 
