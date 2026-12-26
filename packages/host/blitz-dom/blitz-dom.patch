@@ -4346,3 +4346,326 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/layout.rs b/src/l
                              )
                          };
  
+diff -ruN -x .cargo-ok -x *.orig -x target a/assets/default.css b/assets/default.css
+--- a/assets/default.css
++++ b/assets/default.css
+@@ -87,7 +87,7 @@
+ 
+ input,
+ textarea {
+-    border: 1px solid light-dark(#767676, #858585);
++    border: 2px inset light-dark(#767676, #858585);
+     padding: 1px 2px;
+     background-color: light-dark(white, #3b3b3b);
+     color: light-dark(black, white);
+@@ -107,14 +107,29 @@
+ input,
+ select,
+ button {
+-    font-family: system-ui, sans-serif;
++    font: 13.3333px Arial, sans-serif;
+ }
+ 
+ textarea {
+-    font-family: monospace;
++    font: 13.3333px monospace;
++    border: 1px solid light-dark(#767676, #858585);
+     padding: 2px;
+ }
+ 
++input,
++textarea,
++button {
++    appearance: auto;
++}
++
++input[type="search" i],
++button,
++input[type="submit" i],
++input[type="reset" i],
++input[type="button" i] {
++    box-sizing: border-box;
++}
++
+ /* https://html.spec.whatwg.org/multipage/rendering.html#form-controls */
+ input,
+ button,
+@@ -145,8 +160,7 @@
+ input[type="submit"],
+ input[type="reset"],
+ input[type="button"] {
+-    border: 1px solid light-dark(#767676, #858585);
+-    border-radius: 1px;
++    border: 2px outset light-dark(black, white);
+     padding: 1px 6px;
+     color: light-dark(black, white);
+     background-color: light-dark(#EFEFEF, #6b6b6b);
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/construct.rs b/src/layout/construct.rs
+--- a/src/layout/construct.rs
++++ b/src/layout/construct.rs
+@@ -1012,6 +1012,9 @@
+         node.attr(local_name!("value")).unwrap_or("").to_string()
+     };
+     let is_focussed = node.is_focussed();
++    let char_widths = node.primary_styles().and_then(|style| {
++        crate::text::parley::document::char_widths(&mut doc.font_ctx.lock().unwrap(), style.get_font())
++    });
+     let placeholder = placeholder_style(doc, input_element_id);
+     let node = &mut doc.nodes[input_element_id];
+     let element = &mut node.data.downcast_element_mut().unwrap();
+@@ -1053,11 +1056,10 @@
+         .driver(&mut doc.font_ctx.lock().unwrap(), &mut doc.layout_ctx)
+         .set_masked(is_password);
+ 
+-    // A single-line input never wraps, so its text is laid out now. A textarea's is laid out once
+-    // layout knows its width.
+-    if !is_multiline {
+-        text_input_data.refresh_layout(&mut doc.font_ctx.lock().unwrap(), &mut doc.layout_ctx);
+-    }
++    // A single-line input never wraps. A textarea's text is laid out again once layout knows its
++    // width, but the height of its lines is needed before.
++    text_input_data.char_widths = char_widths;
++    text_input_data.refresh_layout(&mut doc.font_ctx.lock().unwrap(), &mut doc.layout_ctx);
+ }
+ 
+ /// The text of a text control's `placeholder` attribute, with its `::placeholder` style.
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/mod.rs b/src/layout/mod.rs
+--- a/src/layout/mod.rs
++++ b/src/layout/mod.rs
+@@ -12,13 +12,13 @@
+ use std::ops::{Deref, DerefMut};
+ use std::sync::Arc;
+ use style::Atom;
++use style::values::computed::Overflow as StyloOverflow;
+ use style::values::computed::length_percentage::CalcLengthPercentage;
+ use style::values::computed::{CSSPixelLength, ColumnSpan};
+ use style::values::generics::column::ColumnCount;
+ use style::values::generics::length::{
+     LengthPercentageOrAuto as StyloLengthPercentageOrAuto, LengthPercentageOrNormal,
+ };
+-use stylo_taffy::CopyStyleGetters;
+ use stylo_taffy::TaffyStyloStyle;
+ use taffy::{
+     AxisStaticEdge, AxisStaticPosition, BlockContext, CalcHandle, CoreStyle as _,
+@@ -283,20 +283,14 @@
+             return taffy::LayoutOutput::HIDDEN;
+         }
+ 
+-        let font_styles = node.primary_styles().map(|style| {
+-            use style::values::computed::font::LineHeight;
+-
+-            let font_size = style.slow_clone_font_size().used_size().px();
+-            let line_height = match style.clone_line_height() {
+-                LineHeight::Normal => font_size * 1.2,
+-                LineHeight::Number(num) => font_size * num.0,
+-                LineHeight::Length(value) => value.0.px(),
+-            };
+-
+-            (font_size, line_height)
++        let font_size = node
++            .primary_styles()
++            .map_or(16.0, |style| style.slow_clone_font_size().used_size().px());
++        // Chrome leaves room for a scroll bar in a text area that can scroll.
++        let hides_overflow = node.primary_styles().is_some_and(|style| {
++            matches!(style.get_box().overflow_y, StyloOverflow::Hidden | StyloOverflow::Clip)
+         });
+-        let font_size = font_styles.map(|s| s.0);
+-        let resolved_line_height = font_styles.map(|s| s.1);
++        let scroll_bar = if hides_overflow { 0.0 } else { 15.0 };
+ 
+         match &mut node.data {
+             NodeData::Text(data) => {
+@@ -342,18 +336,18 @@
+ 
+                     let cols = element_data
+                         .attr(local_name!("cols"))
+-                        .and_then(|val| val.parse::<f32>().ok());
++                        .and_then(|val| val.parse::<f32>().ok())
++                        .unwrap_or(20.0);
++                    let natural_size = element_data
++                        .text_input_data()
++                        .map(|input| input.natural_size(cols, rows, font_size, scroll_bar))
++                        .unwrap_or_default();
+ 
+                     let output = compute_leaf_layout(
+                         inputs,
+                         &node.layout_style(),
+                         resolve_calc_value,
+-                        |_known_size, _available_space| taffy::Size {
+-                            width: cols
+-                                .map(|cols| cols * font_size.unwrap_or(16.0) * 0.6)
+-                                .unwrap_or(300.0),
+-                            height: resolved_line_height.unwrap_or(16.0) * rows,
+-                        },
++                        |_known_size, _available_space| natural_size,
+                     );
+                     if inputs.run_mode == RunMode::PerformLayout {
+                         let pb = {
+@@ -416,18 +410,20 @@
+                         | Some(
+                             "text" | "password" | "email" | "number" | "tel" | "url" | "search",
+                         ) => {
++                            let columns = element_data
++                                .attr(local_name!("size"))
++                                .and_then(|size| size.trim().parse::<f32>().ok())
++                                .filter(|size| *size >= 1.0)
++                                .unwrap_or(20.0);
++                            let natural_size = element_data
++                                .text_input_data()
++                                .map(|input| input.natural_size(columns, 1.0, font_size, 0.0))
++                                .unwrap_or_default();
+                             let mut output = compute_leaf_layout(
+                                 inputs,
+                                 &node.layout_style(),
+                                 resolve_calc_value,
+-                                |_known_size, _available_space| taffy::Size {
+-                                    width: match inputs.available_space.width {
+-                                        AvailableSpace::Definite(limit) => limit.min(300.0),
+-                                        AvailableSpace::MinContent => 0.0,
+-                                        AvailableSpace::MaxContent => 300.0,
+-                                    },
+-                                    height: resolved_line_height.unwrap_or(16.0),
+-                                },
++                                |_known_size, _available_space| natural_size,
+                             );
+                             // The text beside the field lines up with the text in it.
+                             let insets = {
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/element.rs b/src/node/element.rs
+--- a/src/node/element.rs
++++ b/src/node/element.rs
+@@ -942,7 +942,7 @@
+         self.name.local == local_name!("button") || self.is_button_input()
+     }
+ 
+-    pub(crate) fn is_button_input(&self) -> bool {
++    pub fn is_button_input(&self) -> bool {
+         self.name.local == local_name!("input")
+             && (matches!(self.attr(local_name!("type")), Some("button" | "submit"))
+                 || self.is_reset_button())
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/node.rs b/src/node/node.rs
+--- a/src/node/node.rs
++++ b/src/node/node.rs
+@@ -901,6 +901,30 @@
+         self.mark_ancestors_dirty();
+     }
+ 
++    /// Whether the page's CSS gives this element a border or a background, which takes the
++    /// look of the platform from a button or a text field.
++    pub fn has_own_box_style(&self) -> bool {
++        use style::properties::PropertyDeclarationId;
++        use style::stylesheets::Origin;
++        let Some(style) = self.primary_styles() else {
++            return false;
++        };
++        let guard = self.guard().read();
++        style.rules.iter().flat_map(|rules| rules.self_and_ancestors()).any(|rule| {
++            rule.cascade_level().origin().origin() == Origin::Author
++                && rule.style_source().is_some_and(|source| {
++                    source.read(&guard).declarations().iter().any(|declaration| {
++                        let PropertyDeclarationId::Longhand(id) = declaration.id() else {
++                            return false;
++                        };
++                        id.name().starts_with("background-")
++                            || (id.name().starts_with("border-")
++                                && !matches!(id.name(), "border-collapse" | "border-spacing"))
++                    })
++                })
++        })
++    }
++
+     pub fn is_active(&self) -> bool {
+         self.element_data()
+             .is_some_and(|data| data.element_state.contains(ElementState::ACTIVE))
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/text.rs b/src/node/text.rs
+--- a/src/node/text.rs
++++ b/src/node/text.rs
+@@ -49,6 +49,8 @@
+     /// `final_layout`. Paint draws text from the unrounded origin so that it keeps its sub-pixel
+     /// position while box edges stay snapped. Set by the layout rounding pass.
+     pub content_box_subpixel_offset: taffy::Point<f32>,
++    /// The widths of the font's average and widest character in em, which size the control
++    pub(crate) char_widths: Option<(f32, f32)>,
+ }
+ 
+ // FIXME: Implement Clone for PlainEditor
+@@ -68,6 +70,35 @@
+             is_multiline,
+             scroll_offset: 0.0,
+             content_box_subpixel_offset: taffy::Point::ZERO,
++            char_widths: None,
++        }
++    }
++
++    /// The size in CSS pixels that a control has without a width or height, as in Chrome,
++    /// which counts in pixels of the screen. `columns` are the characters in a line, and
++    /// `scroll_bar` is the room for one.
++    pub(crate) fn natural_size(
++        &self,
++        columns: f32,
++        rows: f32,
++        font_size: f32,
++        scroll_bar: f32,
++    ) -> taffy::Size<f32> {
++        let scale = self.editor.scale();
++        let line = self.editor.try_layout().and_then(|layout| layout.lines().next());
++        let line_height = line.map_or(font_size * scale * 1.2, |line| line.metrics().line_height);
++        let em = font_size * scale;
++        let (average, widest) = self.char_widths.unwrap_or((0.5, 1.0));
++        let average = (average * em).max((average * em).round());
++        let widest = (widest * em).max(average);
++        let width = if self.is_multiline {
++            (average * columns).ceil() + scroll_bar * scale
++        } else {
++            (average * columns + widest.round() - average).ceil()
++        };
++        taffy::Size {
++            width: width / scale,
++            height: line_height * rows / scale,
+         }
+     }
+ 
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/parley/document.rs b/src/text/parley/document.rs
+--- a/src/text/parley/document.rs
++++ b/src/text/parley/document.rs
+@@ -36,6 +36,41 @@
+     query
+ }
+ 
++/// The widths of the average and of the widest character of the first font of a style, in em.
++/// Chrome takes the average from the font on Linux and Android, and the width of an x elsewhere.
++/// On a Mac it takes the font's ascent for the widest character.
++pub(crate) fn char_widths(
++    font_ctx: &mut FontContext,
++    font_styles: &FontStyles,
++) -> Option<(f32, f32)> {
++    use skrifa::instance::{LocationRef, Size};
++    let mut font = None;
++    query_for_font_styles(font_ctx, font_styles).matches_with(|found| {
++        font = Some(found.clone());
++        parley::fontique::QueryStatus::Stop
++    });
++    let font = font?;
++    let font = skrifa::FontRef::from_index(font.blob.as_ref(), font.index).ok()?;
++    let metrics = font.metrics(Size::unscaled(), LocationRef::default());
++    let em = f32::from(metrics.units_per_em).max(1.0);
++    let of_font = metrics.average_width.filter(|width| *width > 0.0);
++    let of_x = || {
++        let x = font.charmap().map('x')?;
++        font.glyph_metrics(Size::unscaled(), LocationRef::default())
++            .advance_width(x)
++    };
++    let average = if cfg!(any(target_vendor = "apple", windows)) {
++        of_x().or(of_font)
++    } else {
++        of_font.or_else(of_x)
++    };
++    let widest = match metrics.bounds {
++        _ if cfg!(target_vendor = "apple") => Some(metrics.ascent),
++        bounds => bounds.map(|bounds| bounds.x_max - bounds.x_min),
++    };
++    Some((average? / em, widest? / em))
++}
++
+ #[derive(Clone)]
+ pub(crate) struct BlitzFontMetricsProvider {
+     pub(crate) font_ctx: Arc<Mutex<FontContext>>,
