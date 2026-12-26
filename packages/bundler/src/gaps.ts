@@ -287,10 +287,14 @@ export function describeGaps(gaps: readonly Gap[]): string[] {
   });
 }
 
-/** Gaps in the game's own files. Packages are left out, since they test for what they use. */
-export function gameGaps(root: string, files: Iterable<string>): Gap[] {
+/** Gaps in the game's own files and its page. */
+export const gameGaps = (root: string, files: Iterable<string>): Gap[] =>
+  fileGaps(root, new Set([join(root, "index.html"), ...files]));
+
+/** Gaps in these files. Packages are left out, since they test for what they use. */
+export function fileGaps(root: string, files: Iterable<string>): Gap[] {
   const gaps: Gap[] = [];
-  for (const path of new Set([join(root, "index.html"), ...files])) {
+  for (const path of files) {
     if (/[\\/]node_modules[\\/]/.test(path) || !existsSync(path) || !statSync(path).isFile())
       continue;
     gaps.push(

@@ -47,7 +47,7 @@ An app draws the page with Blitz, not with a browser. Three steps close the diff
 warning: border-image: The image is not drawn. Use a background on a wrapper. (src/hud.css:155:3)
 ```
 
-A warning never stops a build. A name that a script tests for, as in `navigator.vibrate?.(10)`, gets none. `hylo check <folder>` gives the same warnings without a build, for every source file in the folder, and fails if there are any.
+A warning never stops a build. A name that a script tests for, as in `navigator.vibrate?.(10)`, gets none. `hylo check <folder>` gives the same warnings without a build, for every source file in the folder, and fails if there are any. `hylo dev`, and `vite` with the plugin, print them for each file that the page loads, once for each feature of a file.
 
 [src/oxlint.ts](src/oxlint.ts) shows them for scripts in the editor, with Oxlint or ESLint:
 
