@@ -260,6 +260,17 @@ export const cases = [
   ["an image in a flex pseudo", ".t{display:flex;gap:10px;font:20px sans-serif}.t::before{content:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='30'%3E%3Crect width='50' height='30' fill='teal'/%3E%3C/svg%3E\");display:block;padding:4px;background:#ddd}", '<div class="t">one</div>'],
   ["an image instead of an element", ".t{content:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='30'%3E%3Crect width='50' height='30' fill='red'/%3E%3C/svg%3E\")}", '<div class="t">one</div>'],
   ["focus-visible", ".t:focus-visible{outline:4px solid cyan}.t{width:80px;height:40px;border:0;background:#333}", '<button class="t" autofocus></button>'],
+  ["emoji", ".t{font:40px/60px sans-serif}", '<div class="t">😀🎮</div>'],
+  ["emoji, small and see-through", ".t{font:16px sans-serif;color:rgb(255 255 255/.4)}", '<div class="t">one 😀🎮</div>'],
+  ["emoji, large", ".t{font:100px/110px sans-serif}", '<div class="t">😀</div>'],
+  ["emoji, larger than its picture", ".t{font:200px/110px sans-serif;margin-left:-40px}", '<div class="t">😀</div>'],
+  ["emoji, turned", ".t{font:40px/60px sans-serif;width:90px;transform:rotate(25deg)}", '<div class="t">😀🎮</div>'],
+  ["emoji, skewed", ".t{font:40px/60px sans-serif;width:90px;transform:skewX(25deg)}", '<div class="t">😀🎮</div>'],
+  ["emoji, mirrored", ".t{font:40px/60px sans-serif;width:90px;transform:scaleX(-1)}", '<div class="t">😀🎮</div>'],
+  ["emoji in italics", ".t{font:40px/60px sans-serif}", '<div class="t"><i>😀🎮</i></div>'],
+  ["emoji with a scale of 0", ".t{font:40px/60px sans-serif;width:90px;transform:scale(0)}", '<div class="t">😀🎮</div>'],
+  ["emoji, turned, with a shadow", ".t{font:40px/60px sans-serif;width:90px;transform:rotate(25deg);text-shadow:4px 4px 3px red}", '<div class="t">😀🎮</div>'],
+  ["emoji, turned, with a filter", ".t{font:40px/60px sans-serif;width:90px;transform:rotate(25deg);filter:opacity(.5)}", '<div class="t">😀🎮</div>'],
 ];
 export const document = (css, body) =>
   `<!doctype html><html><head><style>html,body{margin:0;height:100%}body{padding:16px;box-sizing:border-box;color:#fff;` +

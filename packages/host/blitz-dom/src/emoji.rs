@@ -1,6 +1,6 @@
-//! Emoji on iOS. The system's font keeps their pictures in a format of Apple's own, `emjc`,
-//! that the renderer cannot read. Core Text draws them here, and an image takes the place of
-//! each such glyph. A font with PNG pictures, as on the Mac, stays as it is.
+//! Glyphs that are pictures, such as emoji. The renderer cannot draw them: it skips those of
+//! iOS (core_text.rs), and a PNG, as in the fonts of macOS and Linux, would end the app. So an
+//! image takes the place of each. Glyphs of outlines and of layers of color stay as they are.
 
 use anyrender::{
     AntiAliasing, Paint, Scene,
@@ -10,80 +10,124 @@ use anyrender::{
     },
 };
 use peniko::{
-    Blob, Fill, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageSampler, Style,
+    Blob, Fill, FontData, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageSampler,
     kurbo::{Affine, Rect, Shape},
 };
+use skrifa::{
+    FontRef, GlyphId, MetadataProvider, Tag,
+    bitmap::{BitmapData, BitmapFormat, Origin},
+    prelude::{LocationRef, Size},
+    string::StringId,
+};
 use std::collections::HashMap;
-use std::ffi::{c_char, c_void};
 
-/// The largest pictures that the font has.
+#[cfg(target_os = "ios")]
+use crate::core_text;
+
+/// The largest pictures of Apple's font, and about those of Noto.
 const LARGEST: f64 = 160.;
 /// The bytes of the kept pictures, above which only those of the current frame stay.
 const LIMIT: usize = 8 * 1024 * 1024;
+/// A glyph's picture for one size.
+pub struct Picture {
+    pub image: ImageData,
+    /// From the image's pixels to a font size of 1, from the glyph's origin and with y down.
+    pub place: Affine,
+    pub used: bool,
+}
 
-/// A glyph's picture for one size, and where it is from the glyph's origin, with y down.
-struct Picture {
-    image: ImageData,
-    left: f64,
-    top: f64,
-    used: bool,
+/// What is known of a font that has pictures.
+#[derive(Clone, Copy)]
+struct Font {
+    #[cfg(target_os = "ios")]
+    apples: Option<core_text::Strike>,
+    /// Apple's own font. Its pictures are lower than the font says.
+    is_apples: bool,
+    units: f64,
 }
 
 /// The same glyph must keep its image, or the document would count as changed in every frame.
 #[derive(Default)]
 pub struct Emoji {
-    /// By glyph and pixels. `None` is a glyph without a picture, such as the space.
-    pictures: HashMap<(u16, u32), Option<Picture>>,
-    /// Where the glyphs of a font's largest pictures are, by the font's data and index.
-    fonts: HashMap<(u64, u32), Option<Strike>>,
+    /// By the font's data and index, the glyph and the pixels. `None` is a glyph without a
+    /// picture, such as the space.
+    pictures: HashMap<((u64, u32), u32, u32), Option<Picture>>,
+    fonts: HashMap<(u64, u32), Option<Font>>,
 }
 
-/// The part of the font's `sbix` table with the largest pictures.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Strike {
-    at: usize,
-    glyphs: u32,
-}
-
-fn number<const N: usize>(data: &[u8], at: usize) -> Option<u32> {
-    let bytes = data.get(at..at.checked_add(N)?)?;
-    Some(
-        bytes
-            .iter()
-            .fold(0, |all, byte| all << 8 | u32::from(*byte)),
-    )
-}
-
-impl Strike {
-    fn of(data: &[u8], index: u32) -> Option<Self> {
-        let face = match data.get(..4)? {
-            b"ttcf" => number::<4>(data, 12 + 4 * index as usize)? as usize,
-            _ => 0,
+impl Font {
+    fn of(font: &FontData) -> Option<Self> {
+        let data = font.data.data();
+        let face = FontRef::from_index(data, font.index).ok()?;
+        let has = |tag: &[u8; 4]| face.table_data(Tag::new(tag)).is_some();
+        if !has(b"sbix") && !has(b"CBDT") {
+            return None;
+        }
+        let named = |name: &str| {
+            face.localized_strings(StringId::POSTSCRIPT_NAME)
+                .any(|it| it.chars().eq(name.chars()))
         };
-        let table = |tag: &[u8]| {
-            (0..number::<2>(data, face + 4)? as usize)
-                .map(|i| face + 12 + 16 * i)
-                .find(|at| data.get(*at..at + 4) == Some(tag))
-                .and_then(|at| number::<4>(data, at + 8))
-                .map(|at| at as usize)
-        };
-        let sbix = table(b"sbix")?;
-        let glyphs = number::<2>(data, table(b"maxp")? + 4)?;
-        (0..number::<4>(data, sbix + 4)?.min(64) as usize)
-            .filter_map(|i| Some(sbix + number::<4>(data, sbix + 8 + 4 * i)? as usize))
-            .max_by_key(|at| number::<2>(data, *at))
-            .map(|at| Self { at, glyphs })
+        Some(Self {
+            #[cfg(target_os = "ios")]
+            apples: core_text::Strike::of(data, font.index),
+            is_apples: named("AppleColorEmoji"),
+            units: face
+                .metrics(Size::unscaled(), LocationRef::default())
+                .units_per_em
+                .into(),
+        })
     }
-    /// Whether only Apple's code can draw this glyph. `dupe` and `flip` name another glyph.
-    fn is_apples(&self, data: &[u8], glyph: u32) -> bool {
-        let at = |glyph: u32| number::<4>(data, self.at + 4 + 4 * glyph as usize);
-        let tag = || {
-            (glyph < self.glyphs).then_some(())?;
-            let (from, to) = (at(glyph)? as usize, at(glyph + 1)? as usize);
-            (from < to).then_some(())?;
-            data.get(self.at + from + 4..self.at + from + 8)
+
+    /// The picture that the font has for a size, if the glyph is one.
+    fn picture(&self, font: &FontData, glyph: u32, pixels: f64) -> Option<Picture> {
+        let data = font.data.data();
+        #[cfg(target_os = "ios")]
+        if let Some(strike) = self.apples.filter(|it| it.is_apples(data, glyph)) {
+            return core_text::draw(glyph as u16, pixels, strike.glyphs);
+        }
+        let face = FontRef::from_index(data, font.index).ok()?;
+        let strikes = face.bitmap_strikes();
+        let found = strikes.glyph_for_size(Size::new(pixels as f32), GlyphId::new(glyph))?;
+        let BitmapData::Png(png) = found.data else {
+            return None;
         };
-        matches!(tag(), Some(b"emjc" | b"dupe" | b"flip"))
+        // A damaged one must not reach the renderer either.
+        let image = image::load_from_memory_with_format(png, image::ImageFormat::Png).map_or_else(
+            |_| image::RgbaImage::new(1, 1),
+            image::DynamicImage::into_rgba8,
+        );
+        let (width, height) = image.dimensions();
+        let outer = if self.is_apples && strikes.format() == Some(BitmapFormat::Sbix) {
+            (0., 1. / 8.)
+        } else {
+            (
+                f64::from(found.bearing_x) / self.units,
+                -f64::from(found.bearing_y) / self.units,
+            )
+        };
+        let up = match found.placement_origin {
+            Origin::TopLeft => 0.,
+            Origin::BottomLeft => f64::from(height),
+        };
+        let inner = (
+            f64::from(found.inner_bearing_x),
+            -f64::from(found.inner_bearing_y) - up,
+        );
+        let place = Affine::translate(outer)
+            * Affine::scale_non_uniform(1. / f64::from(found.ppem_x), 1. / f64::from(found.ppem_y))
+            * Affine::translate(inner);
+        let image = ImageData {
+            data: Blob::from(image.into_raw()),
+            format: ImageFormat::Rgba8,
+            alpha_type: ImageAlphaType::Alpha,
+            width,
+            height,
+        };
+        Some(Picture {
+            image,
+            place,
+            used: true,
+        })
     }
 }
 
@@ -116,21 +160,22 @@ impl Emoji {
     }
 
     fn replace(&mut self, mut run: GlyphRunCommand, commands: &mut Vec<RenderCommand>) {
-        let font = &run.font_data;
-        let data = font.data.data();
-        let strike = self
+        let key = (run.font_data.data.id(), run.font_data.index);
+        let font = *self
             .fonts
-            .entry((font.data.id(), font.index))
-            .or_insert_with(|| Strike::of(data, font.index));
-        let Some(strike) = *strike else {
+            .entry(key)
+            .or_insert_with(|| Font::of(&run.font_data));
+        let Some(font) = font else {
             return commands.push(GlyphRun(run));
         };
-        let (apples, rest) = std::mem::take(&mut run.glyphs)
-            .into_iter()
-            .partition::<Vec<_>, _>(|glyph| strike.is_apples(data, glyph.id));
-        run.glyphs = rest;
 
-        // Emoji have the transparency of the text's color, and no outline.
+        let size = f64::from(run.font_size);
+        let own = run.glyph_transform.unwrap_or_default();
+        let [a, b, c, d, ..] = (run.transform * own).as_coeffs();
+        let scale = (a * d - b * c).abs().sqrt();
+        let pixels = (size * scale).ceil().clamp(1., LARGEST);
+
+        // Pictures have the transparency of the text's color.
         let mut sampler = ImageSampler {
             alpha: run.brush_alpha,
             ..Default::default()
@@ -138,20 +183,16 @@ impl Emoji {
         if let Paint::Solid(color) = &run.brush {
             sampler.alpha *= color.components[3];
         }
-        let size = f64::from(run.font_size);
-        let own = run.glyph_transform.unwrap_or_default();
-        let scale = (run.transform * own).determinant().abs().sqrt();
-        let pixels = (size * scale).ceil().clamp(1., LARGEST);
-        for glyph in apples {
-            if !matches!(run.style, Style::Fill(_)) || !pixels.is_finite() {
-                break;
-            }
-            let id = glyph.id as u16;
+        let mut rest = Vec::new();
+        for glyph in &run.glyphs {
             let picture = self
                 .pictures
-                .entry((id, pixels as u32))
-                .or_insert_with(|| draw(id, pixels, strike.glyphs));
-            let Some(picture) = picture else { continue };
+                .entry((key, glyph.id, pixels as u32))
+                .or_insert_with(|| font.picture(&run.font_data, glyph.id, pixels));
+            let Some(picture) = picture else {
+                rest.push(*glyph);
+                continue;
+            };
             picture.used = true;
             let image = picture.image.clone();
             let area = Rect::new(0., 0., image.width.into(), image.height.into());
@@ -160,193 +201,161 @@ impl Emoji {
                 transform: run.transform
                     * Affine::translate((f64::from(glyph.x), f64::from(glyph.y)))
                     * own
-                    * Affine::scale(size / pixels)
-                    * Affine::translate((picture.left, picture.top)),
+                    * Affine::scale(size)
+                    * picture.place,
                 brush: Paint::Image(ImageBrush { image, sampler }),
                 brush_transform: None,
                 shape: area.to_path(0.1),
                 anti_aliasing: AntiAliasing::Enabled,
             }));
         }
-        if !run.glyphs.is_empty() {
+        if !rest.is_empty() {
+            run.glyphs = rest;
             commands.push(GlyphRun(run));
         }
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-struct Point {
-    x: f64,
-    y: f64,
-}
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-struct Area {
-    origin: Point,
-    size: Point,
-}
-type Ref = *const c_void;
-
-#[link(name = "CoreFoundation", kind = "framework")]
-unsafe extern "C" {
-    fn CFStringCreateWithCString(allocator: Ref, text: *const c_char, encoding: u32) -> Ref;
-    fn CFRelease(object: Ref);
-}
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    static kCGColorSpaceSRGB: Ref;
-    fn CGColorSpaceCreateWithName(name: Ref) -> Ref;
-    fn CGBitmapContextCreate(
-        data: *mut c_void,
-        width: usize,
-        height: usize,
-        bits: usize,
-        stride: usize,
-        space: Ref,
-        info: u32,
-    ) -> Ref;
-}
-#[link(name = "CoreText", kind = "framework")]
-unsafe extern "C" {
-    fn CTFontCreateWithName(name: Ref, size: f64, matrix: Ref) -> Ref;
-    fn CTFontGetGlyphCount(font: Ref) -> isize;
-    fn CTFontGetBoundingRectsForGlyphs(
-        font: Ref,
-        orientation: u32,
-        glyphs: *const u16,
-        areas: *mut Area,
-        count: isize,
-    ) -> Area;
-    fn CTFontDrawGlyphs(
-        font: Ref,
-        glyphs: *const u16,
-        at: *const Point,
-        count: usize,
-        context: Ref,
-    );
-}
-
-/// An object that this file made, or null.
-struct Own(Ref);
-impl Drop for Own {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: it came from a function that gives its caller the object.
-            unsafe { CFRelease(self.0) };
-        }
-    }
-}
-
-/// The picture of a glyph of the system's emoji font, which must have as many glyphs as the
-/// page's: another version of the font would have other numbers for them.
-fn draw(glyph: u16, pixels: f64, glyphs: u32) -> Option<Picture> {
-    const UTF8: u32 = 0x0800_0100;
-    const PREMULTIPLIED_LAST: u32 = 1;
-    // SAFETY: each pointer is to a value of this function, each object is checked for null, and
-    // the context ends before its pixels.
-    unsafe {
-        let name = Own(CFStringCreateWithCString(
-            std::ptr::null(),
-            c"AppleColorEmoji".as_ptr(),
-            UTF8,
-        ));
-        if name.0.is_null() {
-            return None;
-        }
-        let font = Own(CTFontCreateWithName(name.0, pixels, std::ptr::null()));
-        if font.0.is_null() || CTFontGetGlyphCount(font.0) != glyphs as isize {
-            return None;
-        }
-        let area = CTFontGetBoundingRectsForGlyphs(font.0, 0, &glyph, std::ptr::null_mut(), 1);
-        if !(area.size.x > 0. && area.size.y > 0.) {
-            return None;
-        }
-        // One more pixel around it, for the renderer's smoothing.
-        let (left, bottom) = (area.origin.x.floor() - 1., area.origin.y.floor() - 1.);
-        let width = (area.origin.x + area.size.x).ceil() + 1. - left;
-        let height = (area.origin.y + area.size.y).ceil() + 1. - bottom;
-        if width > 1000. || height > 1000. {
-            return None;
-        }
-        let mut data = vec![0u8; width as usize * height as usize * 4];
-        let space = Own(CGColorSpaceCreateWithName(kCGColorSpaceSRGB));
-        let context = Own(CGBitmapContextCreate(
-            data.as_mut_ptr().cast(),
-            width as usize,
-            height as usize,
-            8,
-            width as usize * 4,
-            space.0,
-            PREMULTIPLIED_LAST,
-        ));
-        if context.0.is_null() {
-            return None;
-        }
-        CTFontDrawGlyphs(
-            font.0,
-            &glyph,
-            &Point {
-                x: -left,
-                y: -bottom,
-            },
-            1,
-            context.0,
-        );
-        drop(context);
-        let image = ImageData {
-            data: Blob::from(data),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-            width: width as u32,
-            height: height as u32,
-        };
-        Some(Picture {
-            image,
-            left,
-            top: -(bottom + height),
-            used: true,
-        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyrender::{Glyph, GlyphPixelSnap, PaintScene};
+    use peniko::Color;
 
-    /// A font with two sizes of three glyphs: Apple's format, PNG, and nothing.
-    fn font() -> Vec<u8> {
-        let long = |value: u32| value.to_be_bytes();
-        let strike = |size: u16| {
-            let mut strike = [size.to_be_bytes(), [0, 72]].concat();
-            strike.extend([20, 32, 44, 44].map(long).concat());
-            strike.extend(b"\0\0\0\0emjcdata\0\0\0\0png data");
-            strike
-        };
-        let mut font = [&long(0x0001_0000)[..], &[0, 2, 0, 0, 0, 0, 0, 0]].concat();
-        for (tag, at, len) in [(b"maxp", 44, 6), (b"sbix", 50, 104)] {
-            font.extend([&tag[..], &long(0), &long(at), &long(len)].concat());
+    /// A font whose glyph 1 is a PNG of 40 by 40 pixels: red on the left, blue on the right,
+    /// and the upper quarter of the left empty.
+    fn font() -> FontData {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_fn(40, 40, |x, y| match (x < 20, y < 10) {
+            (true, true) => image::Rgba([0; 4]),
+            (true, false) => image::Rgba([255, 0, 0, 255]),
+            (false, _) => image::Rgba([0, 0, 255, 255]),
+        })
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+        let png = png.into_inner();
+        let long = |value: usize| (value as u32).to_be_bytes();
+        let mut head = [0; 54];
+        head[..4].copy_from_slice(&[0, 1, 0, 0]);
+        head[12..16].copy_from_slice(&long(0x5F0F_3CF5));
+        head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+        let mut hhea = [0; 36];
+        hhea[..4].copy_from_slice(&[0, 1, 0, 0]);
+        hhea[34..].copy_from_slice(&[0, 2]);
+        let hmtx = [3, 232, 0, 0, 3, 232, 0, 0];
+        let maxp = [0, 0, 0x50, 0, 0, 2];
+        // One size of 40 pixels, with nothing for glyph 0.
+        let mut sbix = [&[0, 1, 0, 1][..], &long(1), &long(12), &[0, 40, 0, 72]].concat();
+        sbix.extend([16, 16, 24 + png.len()].map(long).concat());
+        sbix.extend([&[0; 4][..], b"png ", &png].concat());
+        let tables: [(&[u8; 4], &[u8]); 5] = [
+            (b"head", &head),
+            (b"hhea", &hhea),
+            (b"hmtx", &hmtx),
+            (b"maxp", &maxp),
+            (b"sbix", &sbix),
+        ];
+        let mut font = [&[0, 1, 0, 0][..], &[0, 5, 0, 0, 0, 0, 0, 0]].concat();
+        let mut at = font.len() + 16 * tables.len();
+        for (tag, table) in tables {
+            font.extend([&tag[..], &long(0), &long(at), &long(table.len())].concat());
+            at += table.len();
         }
-        font.extend([0, 1, 0, 0, 0, 3]);
-        font.extend([&[0, 1, 0, 1][..], &long(2), &long(16), &long(60)].concat());
-        font.extend(strike(40));
-        font.extend(strike(160));
-        font
+        font.extend(tables.map(|(_, table)| table.to_vec()).concat());
+        FontData::new(Blob::from(font), 0)
+    }
+
+    const SIDE: usize = 400;
+    fn picture_of(scene: Scene) -> Vec<u8> {
+        let mut pixels = vec![0; SIDE * SIDE * 4];
+        let mut renderer = crate::renderer::Renderer::new(SIDE as u32, SIDE as u32);
+        renderer.render(|to| scene.replay(to, Affine::IDENTITY), &mut pixels);
+        pixels
+    }
+    /// The glyph's picture, with its origin in the middle of the page.
+    fn drawn(font: &FontData, glyph: u32, transform: Affine, own: Option<Affine>) -> Scene {
+        let mut scene = Scene::new();
+        scene.draw_glyphs(
+            font,
+            40.,
+            GlyphPixelSnap::None,
+            &[],
+            Default::default(),
+            Fill::NonZero,
+            Color::BLACK,
+            1.,
+            Affine::translate((200., 200.)) * transform,
+            own,
+            [Glyph {
+                id: glyph,
+                x: 0.,
+                y: 0.,
+            }]
+            .into_iter(),
+            AntiAliasing::Enabled,
+        );
+        scene
     }
 
     #[test]
-    fn finds_the_glyphs_that_only_apple_can_draw() {
+    fn draws_pictures_in_every_direction_and_size() {
         let font = font();
-        let strike = Strike::of(&font, 0).unwrap();
-        assert_eq!(strike, Strike { at: 110, glyphs: 3 });
-        let found = [0, 1, 2, 3, u32::MAX].map(|glyph| strike.is_apples(&font, glyph));
-        assert_eq!(found, [true, false, false, false, false]);
-        for end in 0..font.len() {
-            // A damaged font must not end the app.
-            if let Some(strike) = Strike::of(&font[..end], 0) {
-                strike.is_apples(&font[..end], 0);
+        let slant = Affine::skew(-0.25, 0.);
+        let cases = [
+            ("upright", Affine::IDENTITY, None),
+            ("turned", Affine::rotate(0.4), None),
+            (
+                "turned by a right angle",
+                Affine::rotate(std::f64::consts::FRAC_PI_2),
+                None,
+            ),
+            ("skewed", slant, None),
+            ("slanted by <i>", Affine::IDENTITY, Some(slant)),
+            ("mirrored", Affine::scale_non_uniform(-1., 1.), None),
+            ("upside down", Affine::scale_non_uniform(1., -1.), None),
+            ("large", Affine::scale(4.), None),
+            ("wide", Affine::scale_non_uniform(4., 1.), None),
+        ];
+        for (name, transform, own) in cases {
+            let pixels = picture_of(Emoji::default().lower(drawn(&font, 1, transform, own)));
+            let whole = Affine::translate((200., 200.)) * transform * own.unwrap_or_default();
+            // Points of the glyph, with y down from its origin, and their color.
+            let red = [255, 0, 0, 255];
+            let blue = [0, 0, 255, 255];
+            for (x, y, color) in [
+                (10., -10., red),
+                (30., -10., blue),
+                (30., -35., blue),
+                (10., -35., [0; 4]),
+                (-5., -10., [0; 4]),
+                (10., 5., [0; 4]),
+            ] {
+                let at = whole * peniko::kurbo::Point::new(x, y);
+                let at = (at.y as usize * SIDE + at.x as usize) * 4;
+                assert_eq!(pixels[at..at + 4], color, "{name}: {x} {y}");
             }
         }
-        assert_eq!(Strike::of(b"wOF2", 0), None);
+    }
+
+    #[test]
+    fn a_size_of_nothing_or_too_much_does_not_end_the_app() {
+        let font = font();
+        for scale in [0., 1e-9, 1e6, 1e30, f64::INFINITY, f64::NAN] {
+            for turn in [0., 0.4] {
+                let transform = Affine::rotate(turn) * Affine::scale(scale);
+                picture_of(Emoji::default().lower(drawn(&font, 1, transform, None)));
+            }
+        }
+    }
+
+    #[test]
+    fn keeps_its_images_and_the_other_glyphs() {
+        let font = font();
+        let mut emoji = Emoji::default();
+        let turned = || drawn(&font, 1, Affine::rotate(0.4), None);
+        assert!(emoji.lower(turned()) == emoji.lower(turned()));
+        // Glyph 0 has no picture.
+        let other = drawn(&font, 0, Affine::IDENTITY, None);
+        assert!(emoji.lower(other.clone()) == other);
     }
 }
