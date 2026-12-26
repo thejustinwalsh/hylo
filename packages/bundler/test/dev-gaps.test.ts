@@ -45,19 +45,19 @@ test("describes the page and each file that Vite serves, together", () => {
 
 test("a change prints only what is new in the file", () => {
   write("index.html", "");
-  const file = write("a.css", "a { border-image: none 1; }");
+  const file = write("a.css", "a { scroll-snap-type: y mandatory; }");
   const all = open();
   all.served(file);
   const [warning] = news();
   expect(warning).toContain("a.css:1:5");
-  write("a.css", "\n\na { border-image: url(a.png) 1; }");
+  write("a.css", "\n\na { scroll-snap-type: x mandatory; }");
   all.served(file);
   expect(news()).toEqual([]);
   // It was gone, so it is news when it comes back.
   write("a.css", "a {}");
   all.served(file);
   expect(news()).toEqual([]);
-  write("a.css", "a { border-image: url(a.png) 1; }");
+  write("a.css", "a { scroll-snap-type: x mandatory; }");
   all.served(file);
   expect(news()).toHaveLength(1);
 });

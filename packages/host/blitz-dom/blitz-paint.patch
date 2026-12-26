@@ -1329,3 +1329,445 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
                          if paints_page_look {
                              cx.draw_background(scene);
                              cx.draw_inset_box_shadow(scene);
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/border.rs b/src/render/border.rs
+--- a/src/render/border.rs
++++ b/src/render/border.rs
+@@ -155,6 +155,9 @@
+ impl ElementCx<'_, '_> {
+     /// Draw all borders for a node
+     pub(crate) fn draw_border(&self, scene: &mut impl PaintScene) {
++        if self.draw_border_image(scene) {
++            return;
++        }
+         let border = self.style.get_border();
+         let current_color = self.style.clone_color();
+         let side = |style: BorderStyle, color: &StyloColor| BorderSide {
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/border_image.rs b/src/render/border_image.rs
+--- a/src/render/border_image.rs
++++ b/src/render/border_image.rs
+@@ -0,0 +1,415 @@
++//! `border-image`: a frame cut out of one image, drawn in place of the border styles.
++//!
++//! <https://drafts.csswg.org/css-backgrounds-3/#border-images>
++
++use super::{ElementCx, to_image_quality, to_peniko_image};
++use crate::gradient::to_peniko_gradient;
++use anyrender::{AntiAliasing, PaintScene};
++use blitz_dom::CopyStyleGetters;
++use blitz_dom::node::{ImageData, RasterImageData};
++use kurbo::{Rect, Size, Vec2};
++use peniko::{Extend, Fill, ImageQuality};
++use style::values::{
++    computed::{
++        BorderImageRepeat, BorderImageSideWidth, CSSPixelLength, Gradient, Image as ComputedImage,
++        NonNegativeLengthOrNumber, NonNegativeNumberOrPercentage, NumberOrPercentage,
++    },
++    generics::length::LengthOrNumber,
++    specified::border::BorderImageRepeatKeyword,
++};
++
++/// More tiles than this along one edge are not drawn one by one.
++const MAX_TILES: f64 = 2000.0;
++
++/// The image of a frame, which the source rects of its pieces refer to.
++enum Source<'a> {
++    Gradient(&'a Gradient),
++    Raster(&'a RasterImageData),
++    #[cfg(feature = "svg")]
++    Svg(&'a blitz_dom::node::SvgImageData),
++}
++
++/// One side of the frame: how much of the image it cuts off, and how wide it is drawn.
++#[derive(Clone, Copy, Default)]
++struct Side {
++    slice: f64,
++    width: f64,
++}
++
++impl Side {
++    fn is_drawn(self) -> bool {
++        self.slice > 0.0 && self.width > 0.0
++    }
++
++    /// The scale of the tiles along this side, if it is drawn.
++    fn scale(self) -> Option<f64> {
++        self.is_drawn().then(|| self.width / self.slice)
++    }
++}
++
++/// Where a tile goes along one axis, and the part of the image that it shows.
++#[derive(Clone, Copy, Debug, PartialEq)]
++struct Tile {
++    to: (f64, f64),
++    from: (f64, f64),
++}
++
++impl Tile {
++    fn scale(&self) -> f64 {
++        (self.to.1 - self.to.0) / (self.from.1 - self.from.0)
++    }
++}
++
++/// The tiles of the part `from` of the image along the length `to`, `scale` times their size.
++fn tiles(
++    rule: BorderImageRepeatKeyword,
++    from: (f64, f64),
++    to: (f64, f64),
++    scale: f64,
++) -> Vec<Tile> {
++    let (length, room) = (from.1 - from.0, to.1 - to.0);
++    let size = length * scale;
++    if length <= 0.0 || room <= 0.0 {
++        return Vec::new();
++    }
++    let stretched = vec![Tile { to, from }];
++    // The first tile, the distance between two of them, and their size.
++    let (start, stride, size) = match rule {
++        BorderImageRepeatKeyword::Stretch => return stretched,
++        BorderImageRepeatKeyword::Round => {
++            let size = room / (room / size).round().max(1.0);
++            (to.0, size, size)
++        }
++        BorderImageRepeatKeyword::Repeat => {
++            // One tile is in the middle, and the ones at the ends are cut.
++            let middle = to.0 + (room - size) / 2.0;
++            (middle - ((middle - to.0) / size).ceil() * size, size, size)
++        }
++        BorderImageRepeatKeyword::Space => {
++            let count = (room / size).floor();
++            if count == 0.0 {
++                return Vec::new();
++            }
++            let space = (room - count * size) / (count + 1.0);
++            (to.0 + space, size + space, size)
++        }
++    };
++    if room / stride > MAX_TILES {
++        return stretched;
++    }
++    let mut tiles = Vec::new();
++    for index in 0.. {
++        let at = start + index as f64 * stride;
++        // Whole pixels, so that no seam shows between two tiles.
++        let (x0, x1) = (at.round(), (at + size).round());
++        if x0 >= to.1 - 0.5 {
++            break;
++        }
++        let (cut0, cut1) = (x0.max(to.0), x1.min(to.1));
++        if cut1 <= cut0 {
++            continue;
++        }
++        let source = |x: f64| from.0 + (x - x0) / (x1 - x0) * length;
++        tiles.push(Tile {
++            to: (cut0, cut1),
++            from: (source(cut0), source(cut1)),
++        });
++    }
++    tiles
++}
++
++impl ElementCx<'_, '_> {
++    /// Draws the `border-image`. Returns whether there is one: the border styles are drawn
++    /// while the image is loading, and when there is none.
++    pub(super) fn draw_border_image(&self, scene: &mut impl PaintScene) -> bool {
++        let border = self.style.get_border();
++        let source = match &border.border_image_source {
++            ComputedImage::Gradient(gradient) => Source::Gradient(gradient),
++            ComputedImage::Url(_) => {
++                let image = self.element.border_images.first().and_then(Option::as_ref);
++                match image.map(|image| &image.image) {
++                    Some(ImageData::Raster(image)) => Source::Raster(image),
++                    #[cfg(feature = "svg")]
++                    Some(ImageData::Svg(svg)) if !svg.intrinsic_dimensions.degenerate_view_box => {
++                        Source::Svg(svg)
++                    }
++                    _ => return false,
++                }
++            }
++            _ => return false,
++        };
++
++        let widths = self.frame.border_width;
++        let outset = |outset: &NonNegativeLengthOrNumber, width: f64| match outset {
++            LengthOrNumber::Number(number) => number.0 as f64 * width,
++            LengthOrNumber::Length(length) => length.0.px() as f64 * self.scale,
++        };
++        let outsets = &border.border_image_outset;
++        let area = Rect::new(
++            self.frame.border_box.x0 - outset(&outsets.3, widths.x0),
++            self.frame.border_box.y0 - outset(&outsets.0, widths.y0),
++            self.frame.border_box.x1 + outset(&outsets.1, widths.x1),
++            self.frame.border_box.y1 + outset(&outsets.2, widths.y1),
++        )
++        .round();
++        if area.width() <= 0.0 || area.height() <= 0.0 {
++            return true;
++        }
++
++        // The image, in the unit of its source rects, and how many of them a CSS pixel is.
++        let (size, unit) = match source {
++            Source::Gradient(_) => (area.size(), self.scale),
++            Source::Raster(image) => (Size::new(image.width.into(), image.height.into()), 1.0),
++            #[cfg(feature = "svg")]
++            Source::Svg(svg) => (svg_size(svg, area.size() / self.scale), 1.0),
++        };
++        if size.width <= 0.0 || size.height <= 0.0 {
++            return true;
++        }
++
++        let slices = &border.border_image_slice.offsets;
++        let slice = |slice: &NonNegativeNumberOrPercentage, length: f64| {
++            match slice.0 {
++                NumberOrPercentage::Number(number) => number as f64 * unit,
++                NumberOrPercentage::Percentage(part) => part.0 as f64 * length,
++            }
++            .min(length)
++        };
++        let width = |width: &BorderImageSideWidth, border: f64, slice: f64, length: f64| {
++            let width = match width {
++                BorderImageSideWidth::Number(number) => number.0 as f64 * border,
++                BorderImageSideWidth::LengthPercentage(width) => {
++                    let length = CSSPixelLength::new((length / self.scale) as f32);
++                    width.0.resolve(length).px() as f64 * self.scale
++                }
++                BorderImageSideWidth::Auto => slice / unit * self.scale,
++            };
++            width.round()
++        };
++        let wanted = &border.border_image_width;
++        let side = |offset, wanted, border, length, room| {
++            let slice = slice(offset, length);
++            Side {
++                slice,
++                width: width(wanted, border, slice, room),
++            }
++        };
++        let mut top = side(&slices.0, &wanted.0, widths.y0, size.height, area.height());
++        let mut right = side(&slices.1, &wanted.1, widths.x1, size.width, area.width());
++        let mut bottom = side(&slices.2, &wanted.2, widths.y1, size.height, area.height());
++        let mut left = side(&slices.3, &wanted.3, widths.x0, size.width, area.width());
++        // Sides that overlap shrink together.
++        let fit = (area.width() / (left.width + right.width))
++            .min(area.height() / (top.width + bottom.width));
++        if fit < 1.0 {
++            for side in [&mut top, &mut right, &mut bottom, &mut left] {
++                side.width = (side.width * fit).floor();
++            }
++        }
++
++        let BorderImageRepeat(rule_x, rule_y) = border.border_image_repeat;
++        let to_x = [
++            area.x0,
++            area.x0 + left.width,
++            area.x1 - right.width,
++            area.x1,
++        ];
++        let to_y = [
++            area.y0,
++            area.y0 + top.width,
++            area.y1 - bottom.width,
++            area.y1,
++        ];
++        let from_x = [0.0, left.slice, size.width - right.slice, size.width];
++        let from_y = [0.0, top.slice, size.height - bottom.slice, size.height];
++        let part = |edges: &[f64; 4], index: usize| (edges[index], edges[index + 1]);
++        let stretch = BorderImageRepeatKeyword::Stretch;
++
++        for row in 0..3 {
++            for column in 0..3 {
++                let (rules, scales) = match (row, column) {
++                    (1, 1) if !border.border_image_slice.fill => continue,
++                    (1, 1) => (
++                        (rule_x, rule_y),
++                        (
++                            top.scale().or(bottom.scale()).unwrap_or(self.scale / unit),
++                            left.scale().or(right.scale()).unwrap_or(self.scale / unit),
++                        ),
++                    ),
++                    (_, 1) => {
++                        let Some(scale) = [top, bottom][row / 2].scale() else {
++                            continue;
++                        };
++                        ((rule_x, stretch), (scale, scale))
++                    }
++                    (1, _) => {
++                        let Some(scale) = [left, right][column / 2].scale() else {
++                            continue;
++                        };
++                        ((stretch, rule_y), (scale, scale))
++                    }
++                    _ => ((stretch, stretch), (1.0, 1.0)),
++                };
++                let (from, to) = (part(&from_x, column), part(&to_x, column));
++                let across = tiles(rules.0, from, to, scales.0);
++                let (from, to) = (part(&from_y, row), part(&to_y, row));
++                let down = tiles(rules.1, from, to, scales.1);
++                let piece = Rect::new(
++                    from_x[column],
++                    from_y[row],
++                    from_x[column + 1],
++                    from_y[row + 1],
++                );
++                for y in &down {
++                    for x in &across {
++                        self.draw_border_image_tile(scene, &source, size, piece, x, y);
++                    }
++                }
++            }
++        }
++        true
++    }
++
++    fn draw_border_image_tile(
++        &self,
++        scene: &mut impl PaintScene,
++        source: &Source,
++        size: Size,
++        piece: Rect,
++        x: &Tile,
++        y: &Tile,
++    ) {
++        let from = Rect::new(x.from.0, y.from.0, x.from.1, y.from.1);
++        let transform = self
++            .transform
++            .pre_translate(Vec2::new(x.to.0, y.to.0))
++            .pre_scale_non_uniform(x.scale(), y.scale())
++            .pre_translate(Vec2::new(-from.x0, -from.y0));
++        match source {
++            Source::Gradient(gradient) => {
++                let current_color = self.style.clone_color();
++                let (gradient, gradient_transform) =
++                    to_peniko_gradient(gradient, size.to_rect(), self.scale, &current_color);
++                scene.fill(
++                    Fill::NonZero,
++                    transform,
++                    anyrender::Paint::Gradient(&gradient),
++                    gradient_transform,
++                    &from,
++                    AntiAliasing::Enabled,
++                );
++            }
++            Source::Raster(image) => {
++                let quality = to_image_quality(self.style.clone_image_rendering());
++                // Smooth pixels are mixed with the ones next to them, which are of another piece.
++                let mixed = quality != ImageQuality::Low && (x.scale() != 1.0 || y.scale() != 1.0);
++                let cut = mixed.then(|| {
++                    let cut = piece.expand();
++                    let edges = [cut.x0, cut.y0, cut.x1, cut.y1].map(|edge| edge as u32);
++                    let parts = self
++                        .element
++                        .border_image_parts
++                        .get_or_init(Default::default);
++                    (parts.get(image, edges), cut.origin().to_vec2())
++                });
++                let (image, origin) = match &cut {
++                    Some((image, origin)) => (image, *origin),
++                    None => (*image, Vec2::ZERO),
++                };
++                let mut image = to_peniko_image(image, quality);
++                image.sampler.x_extend = Extend::Pad;
++                image.sampler.y_extend = Extend::Pad;
++                scene.fill(
++                    Fill::NonZero,
++                    transform.pre_translate(origin),
++                    image.as_ref(),
++                    None,
++                    &(from - origin),
++                    AntiAliasing::Enabled,
++                );
++            }
++            #[cfg(feature = "svg")]
++            Source::Svg(svg) => {
++                let viewport =
++                    super::svg_viewport_affine(svg, size.width as f32, size.height as f32);
++                self.context.layer_manager.maybe_with_layer(
++                    scene,
++                    true,
++                    peniko::BlendMode::default(),
++                    1.0,
++                    transform,
++                    &from,
++                    None,
++                    None,
++                    |scene| {
++                        self.context
++                            .draw_svg_image(scene, &svg.tree, transform * viewport)
++                    },
++                );
++            }
++        }
++    }
++}
++
++/// The size of an SVG image in CSS pixels, when `area` is there for one without a size.
++///
++/// <https://drafts.csswg.org/css-images/#default-sizing>
++#[cfg(feature = "svg")]
++fn svg_size(svg: &blitz_dom::node::SvgImageData, area: Size) -> Size {
++    let positive = |value: Option<f32>| value.filter(|v| v.is_finite() && *v > 0.0).map(f64::from);
++    let width = positive(svg.intrinsic_width());
++    let height = positive(svg.intrinsic_height());
++    let ratio = positive(svg.viewbox_aspect_ratio());
++    match (width, height, ratio) {
++        (Some(width), Some(height), _) => Size::new(width, height),
++        (Some(width), None, Some(ratio)) => Size::new(width, width / ratio),
++        (None, Some(height), Some(ratio)) => Size::new(height * ratio, height),
++        (None, None, Some(ratio)) => {
++            let width = area.width.min(area.height * ratio);
++            Size::new(width, width / ratio)
++        }
++        (width, height, None) => {
++            Size::new(width.unwrap_or(area.width), height.unwrap_or(area.height))
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::{Tile, tiles};
++    use style::values::specified::border::BorderImageRepeatKeyword::{
++        Repeat, Round, Space, Stretch,
++    };
++
++    fn places(tiles: &[Tile]) -> Vec<(f64, f64)> {
++        tiles.iter().map(|tile| tile.to).collect()
++    }
++
++    #[test]
++    fn tiles_fill_an_edge() {
++        let (from, to) = ((10.0, 20.0), (5.0, 40.0));
++        assert_eq!(tiles(Stretch, from, to, 1.0), [Tile { to, from }]);
++        // 3.5 tiles become 4.
++        let round = tiles(Round, from, to, 1.0);
++        assert_eq!(
++            places(&round),
++            [(5.0, 14.0), (14.0, 23.0), (23.0, 31.0), (31.0, 40.0)]
++        );
++        assert!(round.iter().all(|tile| tile.from == from));
++        // The middle one is in the middle, and the ends are cut.
++        let repeat = tiles(Repeat, from, (0.0, 24.0), 1.0);
++        assert_eq!(places(&repeat), [(0.0, 7.0), (7.0, 17.0), (17.0, 24.0)]);
++        assert_eq!(repeat[0].from, (13.0, 20.0));
++        assert_eq!(repeat[2].from, (10.0, 17.0));
++        // What is left is shared out between the tiles.
++        let space = tiles(Space, from, (0.0, 26.0), 1.0);
++        assert_eq!(places(&space), [(2.0, 12.0), (14.0, 24.0)]);
++        assert!(tiles(Space, from, (0.0, 9.0), 1.0).is_empty());
++        assert!(tiles(Round, (3.0, 3.0), to, 1.0).is_empty());
++    }
++
++    #[test]
++    fn a_huge_number_of_tiles_is_one() {
++        assert_eq!(tiles(Repeat, (0.0, 1.0), (0.0, 9000.0), 0.01).len(), 1);
++    }
++}
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
+--- a/src/render.rs
++++ b/src/render.rs
+@@ -1,5 +1,6 @@
+ mod background;
+ mod border;
++mod border_image;
+ mod box_shadow;
+ mod clip_path;
+ mod form_controls;

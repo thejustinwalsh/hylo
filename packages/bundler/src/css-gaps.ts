@@ -8,7 +8,7 @@ export interface Gap {
   readonly file: string;
   readonly line: number;
   readonly column: number;
-  /** What the game uses, such as `border-image`. */
+  /** What the game uses, such as `scroll-snap-type`. */
   readonly feature: string;
   /** What happens in the app, and what to use instead. */
   readonly advice: string;
@@ -55,10 +55,10 @@ const declarations: readonly CssGap[] = [
     "The element is drawn flat. Use a 2D transform such as scaleX().",
   ],
   [
-    /^(-webkit-)?border-image(-source)?$|^-webkit-mask-box-image/,
+    /^-webkit-mask-box-image(-source)?$/,
     /^(?!none$|initial$|unset$)/,
-    "border-image",
-    "The image is not drawn. Use a background on a wrapper.",
+    "-webkit-mask-box-image",
+    "The element is not masked. Use a mask.",
   ],
   [
     /^background-blend-mode$/,
