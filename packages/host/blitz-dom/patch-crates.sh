@@ -7,6 +7,7 @@
 #                      text fields show a placeholder and their text as Chrome does
 #                      a box that is gone since the last layout does not end the app
 #                      container queries, and a file input with parts to style
+#                      style elements count in their order in the page
 #                      and a page without a font has sans-serif on Android
 #   parley_engine.patch  Helvetica, Times and Courier have the line height of
 #                      browsers on macOS, and Thai and its neighbors wrap by their words
