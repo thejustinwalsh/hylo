@@ -38,6 +38,8 @@ for (const [, steps] of cases) {
       await page.keyboard.up(step.key);
     } else if (step.key) await page.keyboard.press(step.key);
     else if (step.frame) await frame();
+    else if (step.waitForBlur)
+      await page.waitForFunction((id) => document.activeElement?.id !== id, step.waitForBlur);
     else if (step.click) {
       const { x, y } = await page.locator("#" + step.click).boundingBox();
       await page.mouse.move(x + 6, y + 8);

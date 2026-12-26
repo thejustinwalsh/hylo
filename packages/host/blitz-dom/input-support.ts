@@ -11,7 +11,7 @@ import { transformNativeCss } from "../dom-composition/native-css.mjs";
 // @ts-expect-error the cases are plain JavaScript, which Node also runs
 import { cases, code, files, page, setup } from "./input-cases.mjs";
 
-type Step = { choose?: string[]; compose?: string; commit?: string; carry?: string[]; dropFiles?: string; files?: string[]; key?: string; hold?: boolean; click?: string; button?: number; drag?: string; at?: number[]; run?: string; frame?: boolean };
+type Step = { choose?: string[]; compose?: string; commit?: string; carry?: string[]; dropFiles?: string; files?: string[]; key?: string; hold?: boolean; click?: string; button?: number; drag?: string; at?: number[]; run?: string; frame?: boolean; waitForBlur?: string };
 const chrome = Bun.spawnSync(["node", import.meta.dir + "/input-browser.mjs"], {
   stderr: "inherit",
 });
@@ -85,7 +85,11 @@ async function play(document: DomDocument, steps: Step[]): Promise<string[]> {
   for (const step of steps) {
     if (step.key) await press(document, step.key, step.hold ? frame : undefined);
     else if (step.frame) await frame();
-    else if (step.click) {
+    else if (step.waitForBlur) {
+      document.flush();
+      if (document.activeElement.id === step.waitForBlur)
+        throw new Error(`${step.waitForBlur} still has focus after the document flush`);
+    } else if (step.click) {
       const { left, top } = document.getElementById(step.click)!.getBoundingClientRect();
       const at = { clientX: left + 6, clientY: top + 8, ...buttons };
       document.pointerInput("move", { ...at, button: -1, buttons: 0 });

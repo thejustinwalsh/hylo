@@ -287,7 +287,7 @@ export const cases = Object.entries({
   "make the focused button invisible": [
     click("plain"),
     run("$('plain').style.visibility = 'hidden'"),
-    { frame: true },
+    { waitForBlur: "plain" },
     ...keys("Space"),
   ],
   "disable the focused button": [
