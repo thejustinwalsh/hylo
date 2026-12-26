@@ -162,9 +162,13 @@ function firePointer(
     options,
   );
 }
-/** One event for the fingers in `changed`, which are all on the same target. */
-function fireTouch(type: string, changed: Contact[], down: boolean): boolean {
-  const { target } = changed[0]!;
+/** One event for the fingers in `changed`. */
+function fireTouch(
+  type: string,
+  changed: Contact[],
+  down: boolean,
+  target = changed[0]!.target,
+): boolean {
   const touch = (contact: Contact) => ({
     ...place(contact, contact.target),
     identifier: contact.identifier,
@@ -290,15 +294,18 @@ function letGo({ target, slide }: Contact): void {
   if (target.value !== slide!.from) fire("change", target, "Event", {}, { cancelable: false });
 }
 
-/** Whether touch-action lets the browser take a drag, and the element that it then scrolls. */
+/** Whether touch-action lets the browser take a drag, and the element that it then scrolls.
+ *  In Chrome, a drag of two fingers needs what a pinch needs. */
 function pan(from: DomElement, sideways: boolean): { scrolls: DomElement | null } | undefined {
+  const needs = contacts.size > 1 ? "pinch-zoom" : sideways ? "pan-x" : "pan-y";
+  let scrolls: DomElement | null = null;
   for (const node of parents(from)) {
     const action = String(getComputedStyle(node).touchAction || node.style.touchAction || "auto");
-    if (!/auto|manipulation/.test(action) && !action.includes(sideways ? "pan-x" : "pan-y"))
-      return undefined;
-    if (node.scrolls()) return { scrolls: node };
+    if (!/auto|manipulation/.test(action) && !action.includes(needs)) return undefined;
+    if (!scrolls && node.scrolls()) scrolls = node;
+    if (scrolls && needs !== "pinch-zoom") break;
   }
-  return { scrolls: null };
+  return { scrolls };
 }
 type Points = { x: number; y: number; pressure: number }[];
 /** Each finger's moves since the last frame, as one event for each. */
@@ -317,10 +324,14 @@ function move(moves: Map<Contact, Points>): void {
     const coalesced = points.map((at) => ({ clientX: at.x, clientY: at.y, pressure: at.pressure }));
     firePointer("pointermove", contact, over, { button: -1, buttons: 1, coalesced });
   }
-  for (const changed of targets.values()) {
-    const free = fireTouch("touchmove", changed, true);
-    for (const contact of changed) drag(contact, before.get(contact)!, free);
-  }
+  // As in Chrome, each target hears of all fingers that moved, and only then the browser
+  // takes a drag.
+  const all = [...moves.keys()];
+  const free = new Map(
+    [...targets.keys()].map((target) => [target, fireTouch("touchmove", all, true, target)]),
+  );
+  for (const [target, fingers] of targets)
+    for (const contact of fingers) drag(contact, before.get(contact)!, free.get(target)!);
 }
 /** Like Chrome, take a drag that touch-action allows, also when nothing scrolls. The page gets
  *  `pointercancel` for each finger, and its touch events go on. */
