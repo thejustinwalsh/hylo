@@ -46,6 +46,7 @@ mod emoji;
 mod events;
 mod filters;
 mod history;
+mod net;
 mod renderer;
 mod style_settings;
 #[cfg(feature = "shared-gpu")]
@@ -203,6 +204,8 @@ impl PageFiles {
 
 impl NetProvider for PageFiles {
     fn fetch(&self, _: usize, request: Request, handler: Box<dyn NetHandler>) {
+        #[cfg(test)]
+        assert!(!request.url.path().ends_with("/panic-on-purpose"));
         let url = request.url.to_string();
         // The page would wait for a stylesheet, and only the build translates one.
         let sheet = request.headers.get("accept").is_some_and(|kinds| kinds.as_bytes().starts_with(b"text/css"));
@@ -231,7 +234,8 @@ pub struct Dom {
     /// With a device of its own, for `dom_layer`.
     renderer: Option<Renderer>,
     #[cfg(feature = "shared-gpu")]
-    shared: Option<(wgpu::Device, renderer::Painter)>,
+    shared: Option<(wgpu_context::DeviceHandle, Option<renderer::Painter>)>,
+    net: net::Net,
     emoji: emoji::Emoji,
     filters: Filters,
     size: (u32, u32),
@@ -241,6 +245,8 @@ pub struct Dom {
     changed: Vec<bool>,
     dirty: bool,
     laid_out: bool,
+    /// Whether the last layout or its scene ended in a panic.
+    broken: bool,
     /// See `PageFiles`.
     loaded: Arc<AtomicBool>,
     downloads: Arc<Mutex<Downloads>>,
@@ -397,13 +403,16 @@ impl Dom {
         }
         if !self.laid_out {
             // The styles can ask for an image, which is there at once. A second pass uses it.
-            for _ in 0..2 {
-                self.loaded.store(false, Ordering::Relaxed);
-                self.doc.resolve_frame(Timestamp::from_duration(self.now));
-                if !self.loaded.load(Ordering::Relaxed) {
-                    break;
+            let done = self.net.catch(|| {
+                for _ in 0..2 {
+                    self.loaded.store(false, Ordering::Relaxed);
+                    self.doc.resolve_frame(Timestamp::from_duration(self.now));
+                    if !self.loaded.load(Ordering::Relaxed) {
+                        break;
+                    }
                 }
-            }
+            });
+            self.broken = done.is_none();
             self.laid_out = true;
         }
     }
@@ -489,6 +498,7 @@ pub unsafe extern "C" fn dom_new(
         renderer: (!cfg!(feature = "shared-gpu")).then(|| Renderer::new(width, height)),
         #[cfg(feature = "shared-gpu")]
         shared: None,
+        net: Default::default(),
         emoji: Default::default(),
         filters: Filters::default(),
         size: (width, height),
@@ -497,6 +507,7 @@ pub unsafe extern "C" fn dom_new(
         changed: Vec::new(),
         dirty: true,
         laid_out: false,
+        broken: false,
         loaded,
         downloads,
         decoder: Default::default(),
@@ -1239,21 +1250,31 @@ api! {
         if dom.decoder.arrived.swap(false, Ordering::Acquire) {
             dom.touch();
         }
-        if !dom.dirty && !dom.doc.is_animating() {
-            return 0;
+        // After a panic, only a changed page is worth another try.
+        if !dom.dirty && (dom.broken || !dom.doc.is_animating()) {
+            return if dom.net.is_due(&dom.changed) { dom.layers.len() as u32 } else { 0 };
         }
         let (width, height) = dom.size;
         dom.laid_out = false;
         dom.layout();
         dom.dirty = false;
-        let mut scene = Scene::new();
-        paint_scene(&mut scene, &mut dom.doc, 1.0, width, height, 0, 0);
-        let scene = dom.emoji.lower(scene);
-        let mut scene = dom.filters.lower(scene);
-        // The limit of the GPU comes later, see `Painter::paint`.
-        filters::fit(&mut scene, dom.size, filters::LARGEST);
-        let page = Rect::new(0., 0., f64::from(width), f64::from(height));
-        let layers = backdrop::split(scene, page, dom.scale);
+        if dom.broken {
+            return 0;
+        }
+        let layers = dom.net.catch(|| {
+            let mut scene = Scene::new();
+            paint_scene(&mut scene, &mut dom.doc, 1.0, width, height, 0, 0);
+            let scene = dom.emoji.lower(scene);
+            let mut scene = dom.filters.lower(scene);
+            // The limit of the GPU comes later, see `Painter::paint`.
+            filters::fit(&mut scene, dom.size, filters::LARGEST);
+            let page = Rect::new(0., 0., f64::from(width), f64::from(height));
+            backdrop::split(scene, page, dom.scale)
+        });
+        let Some(layers) = layers else {
+            dom.broken = true;
+            return 0;
+        };
         dom.changed.resize(layers.len(), true);
         for (i, layer) in layers.iter().enumerate() {
             // An animation can run without a visible change, such as in a hidden
@@ -1276,12 +1297,14 @@ api! {
         if !dom.changed[index] || len != dom.size.0 as usize * dom.size.1 as usize * 4 {
             return false;
         }
+        if dom.net.rests(index) {
+            return false;
+        }
         dom.changed[index] = false;
         // SAFETY: the caller supplies `len` writable bytes.
         let pixels = unsafe { std::slice::from_raw_parts_mut(out, len) };
         let (width, height) = dom.size;
-        let renderer = dom.renderer.get_or_insert_with(|| Renderer::new(width, height));
-        renderer.render(&layer.scene, pixels);
-        true
+        let renew = || Renderer::new(width, height);
+        dom.net.paint(index, &mut dom.renderer, renew, |it| it.render(&layer.scene, pixels))
     }
 }
