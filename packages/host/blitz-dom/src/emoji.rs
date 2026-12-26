@@ -24,8 +24,10 @@ use std::collections::HashMap;
 #[cfg(target_os = "ios")]
 use crate::core_text;
 
-/// The largest pictures of Apple's font, and about those of Noto.
-const LARGEST: f64 = 160.;
+/// The sizes of the pictures in pixels, which are those of Apple's font and about those of Noto.
+/// The renderer scales them down, so that an emoji that grows does not need a new picture in
+/// each frame.
+const SIZES: [f64; 6] = [20., 40., 48., 64., 96., 160.];
 /// The bytes of the kept pictures, above which only those of the current frame stay.
 const LIMIT: usize = 8 * 1024 * 1024;
 /// A glyph's picture for one size.
@@ -173,7 +175,9 @@ impl Emoji {
         let own = run.glyph_transform.unwrap_or_default();
         let [a, b, c, d, ..] = (run.transform * own).as_coeffs();
         let scale = (a * d - b * c).abs().sqrt();
-        let pixels = (size * scale).ceil().clamp(1., LARGEST);
+        // 0.01, as a scale of 3 can come out as a little more.
+        let fits = |pixels: &f64| *pixels + 0.01 >= size * scale;
+        let pixels = SIZES.into_iter().find(fits).unwrap_or(SIZES[5]);
 
         // Pictures have the transparency of the text's color.
         let mut sampler = ImageSampler {
