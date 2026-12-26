@@ -55,7 +55,7 @@ const declarations: readonly CssGap[] = [
     "The element is drawn flat. Use a 2D transform such as scaleX().",
   ],
   [
-    /^-webkit-mask-box-image(-source)?$/,
+    /^-webkit-mask-box-image/,
     /^(?!none$|initial$|unset$)/,
     "-webkit-mask-box-image",
     "The element is not masked. Use a mask.",
