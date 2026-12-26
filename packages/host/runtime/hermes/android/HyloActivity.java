@@ -7,6 +7,7 @@ import android.graphics.Insets;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Process;
 import android.os.SystemClock;
 import android.system.ErrnoException;
 import android.system.Os;
@@ -80,6 +81,32 @@ public class HyloActivity extends SDLActivity {
     } catch (java.io.IOException none) {
       return new String[] {};
     }
+  }
+
+  /**
+   * Runs the app in a thread of its own, as SDL's has the 1 MB of a Java thread, which 300
+   * nested boxes fill. The memory is only taken when it is used.
+   */
+  @Override
+  protected void main() {
+    Thread app = new Thread(null, this::runApp, "Hylo", 8 << 20);
+    app.start();
+    boolean ended = false;
+    while (!ended) {
+      try {
+        app.join();
+        ended = true;
+      } catch (InterruptedException error) {
+        // SDL waits for this thread, so it may not end before the app.
+      }
+    }
+  }
+
+  private void runApp() {
+    Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY);
+    nativeInitMainThread();
+    super.main();
+    nativeCleanupMainThread();
   }
 
   @Override

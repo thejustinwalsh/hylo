@@ -565,6 +565,10 @@ extern "C" int hylo_start(const HyloUnit *units, int count, const char *script, 
     auto *hermes = jsi::castInterface<facebook::hermes::IHermes>(&rt);
     preset.setUp(install_more);
 #ifdef HYLO_DEV
+#if TARGET_OS_IPHONE
+    // Only a real iPhone can tell whether it gives the main thread what target.sh asks for.
+    if (!page) print(false, "main thread: " + std::to_string(pthread_get_stacksize_np(pthread_self()) >> 10) + " KB of stack");
+#endif
     std::unique_ptr<Inspector> inspector;
     if (auto port = getenv("HYLO_DEV")) inspector = std::make_unique<Inspector>(*preset.runtime, atoi(port));
 #endif

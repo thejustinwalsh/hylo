@@ -22,7 +22,8 @@ target() {
       cc="xcrun --sdk $name clang -target $triple -isysroot $sdk"
       cxx="xcrun --sdk $name clang++ -target $triple -isysroot $sdk"
       swift="xcrun --sdk $name swiftc -target $triple"
-      link="-Wl,-dead_strip -framework Foundation -framework Network -L/usr/lib/swift"
+      # An iPhone gives the main thread 1 MB, which 300 nested boxes fill. The simulator gives 8.
+      link="-Wl,-dead_strip -Wl,-stack_size,0x800000 -framework Foundation -framework Network -L/usr/lib/swift"
       strip="strip -x" ;;
     android)
       ndk="${ANDROID_NDK_HOME:-$HOME/Library/Android/sdk/ndk/28.2.13676358}/toolchains/llvm/prebuilt/darwin-x86_64/bin"
