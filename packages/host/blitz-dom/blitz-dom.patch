@@ -5162,3 +5162,191 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/parley/mod.rs b/src/text/p
  pub(crate) use inline::{InlineLayoutBox, InlineLayoutBoxKind};
  
  #[derive(Debug, Clone, Copy, Default, PartialEq)]
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/construct.rs b/src/layout/construct.rs
+--- a/src/layout/construct.rs
++++ b/src/layout/construct.rs
+@@ -1013,7 +1013,11 @@
+     };
+     let is_focussed = node.is_focussed();
+     let char_widths = node.primary_styles().and_then(|style| {
+-        crate::text::parley::document::char_widths(&mut doc.font_ctx.lock().unwrap(), style.get_font())
++        crate::text::parley::document::char_widths(
++            &mut doc.font_ctx.lock().unwrap(),
++            style.get_font(),
++            doc.viewport.scale(),
++        )
+     });
+     let placeholder = placeholder_style(doc, input_element_id);
+     let node = &mut doc.nodes[input_element_id];
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/inline/build.rs b/src/layout/inline/build.rs
+--- a/src/layout/inline/build.rs
++++ b/src/layout/inline/build.rs
+@@ -339,8 +339,8 @@
+         if !node.children.iter().any(has_text)
+             && let Some(style) = node.primary_styles()
+         {
+-            let extent = font_extent(font_ctx, style.get_font());
+-            span.extent = extent.map(|(ascent, descent)| ((ascent * scale).round(), (descent * scale).round()));
++            let extent = font_extent(font_ctx, style.get_font(), scale);
++            span.extent = extent.map(|(ascent, descent)| (ascent.round(), descent.round()));
+         }
+     }
+     let span_of: std::collections::HashMap<_, _> =
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/node/text.rs b/src/node/text.rs
+--- a/src/node/text.rs
++++ b/src/node/text.rs
+@@ -49,8 +49,8 @@
+     /// `final_layout`. Paint draws text from the unrounded origin so that it keeps its sub-pixel
+     /// position while box edges stay snapped. Set by the layout rounding pass.
+     pub content_box_subpixel_offset: taffy::Point<f32>,
+-    /// The widths of the font's average and widest character in em, which size the control
+-    pub(crate) char_widths: Option<(f32, f32)>,
++    /// The widths of the font's average and widest character in device pixels, which size the control
++    pub(crate) char_widths: Option<(f32, Option<f32>)>,
+ }
+ 
+ // FIXME: Implement Clone for PlainEditor
+@@ -87,14 +87,13 @@
+         let scale = self.editor.scale();
+         let line = self.editor.try_layout().and_then(|layout| layout.lines().next());
+         let line_height = line.map_or(font_size * scale * 1.2, |line| line.metrics().line_height);
+-        let em = font_size * scale;
+-        let (average, widest) = self.char_widths.unwrap_or((0.5, 1.0));
+-        let average = (average * em).max((average * em).round());
+-        let widest = (widest * em).max(average);
++        let (average, widest) = self.char_widths.unwrap_or((font_size * scale * 0.5, None));
++        let columns = average * columns;
+         let width = if self.is_multiline {
+-            (average * columns).ceil() + scroll_bar * scale
++            columns.ceil() + scroll_bar * scale
+         } else {
+-            (average * columns + widest.round() - average).ceil()
++            let extra = widest.map_or(0.0, |widest| widest.max(average).round() - average);
++            (columns + extra).ceil()
+         };
+         taffy::Size {
+             width: width / scale,
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/text/parley/document.rs b/src/text/parley/document.rs
+--- a/src/text/parley/document.rs
++++ b/src/text/parley/document.rs
+@@ -36,54 +36,88 @@
+     query
+ }
+ 
+-/// The CSS pixels above and below the baseline of the first font of a style.
+-pub(crate) fn font_extent(font_ctx: &mut FontContext, font_styles: &FontStyles) -> Option<(f32, f32)> {
+-    use skrifa::instance::{LocationRef, Size};
++/// The first font of a style.
++fn first_font(
++    font_ctx: &mut FontContext,
++    font_styles: &FontStyles,
++) -> Option<parley::fontique::QueryFont> {
+     let mut font = None;
+     query_for_font_styles(font_ctx, font_styles).matches_with(|found| {
+         font = Some(found.clone());
+         parley::fontique::QueryStatus::Stop
+     });
+-    let font = font?;
+-    let font = skrifa::FontRef::from_index(font.blob.as_ref(), font.index).ok()?;
+-    let size = Size::new(font_styles.font_size.used_size().px());
+-    let metrics = font.metrics(size, LocationRef::default());
+-    Some((metrics.ascent, -metrics.descent))
++    font
+ }
+ 
+-/// The widths of the average and of the widest character of the first font of a style, in em.
+-/// Chrome takes the average from the font on Linux and Android, and the width of an x elsewhere.
+-/// On a Mac it takes the font's ascent for the widest character.
+-pub(crate) fn char_widths(
++/// The device pixels above and below the baseline of the first font of a style.
++pub(crate) fn font_extent(
+     font_ctx: &mut FontContext,
+     font_styles: &FontStyles,
++    scale: f32,
+ ) -> Option<(f32, f32)> {
+     use skrifa::instance::{LocationRef, Size};
+-    let mut font = None;
+-    query_for_font_styles(font_ctx, font_styles).matches_with(|found| {
+-        font = Some(found.clone());
+-        parley::fontique::QueryStatus::Stop
+-    });
+-    let font = font?;
+-    let font = skrifa::FontRef::from_index(font.blob.as_ref(), font.index).ok()?;
++    let found = first_font(font_ctx, font_styles)?;
++    let font = skrifa::FontRef::from_index(found.blob.as_ref(), found.index).ok()?;
++    let px = font_styles.font_size.used_size().px() * scale;
++    let of_file = font.metrics(Size::new(px), LocationRef::default());
++    let mut metrics = parley::FontMetrics::fallback(px);
++    (metrics.ascent, metrics.descent) = (of_file.ascent, -of_file.descent);
++    metrics.use_browser_height(found.blob.as_ref(), found.index, px);
++    Some((metrics.ascent, metrics.descent))
++}
++
++/// Fonts whose files have a wrong average width, so that browsers take the width of a 0 instead.
++const WITHOUT_AVERAGE_WIDTH: [&str; 32] = [
++    "American Typewriter", "Arial Hebrew", "Chalkboard", "Cochin", "Corsiva Hebrew", "Courier",
++    "Euphemia UCAS", "Geneva", "Gill Sans", "Hei", "Helvetica", "Hoefler Text", "InaiMathi", "Kai",
++    "Lucida Grande", "Marker Felt", "Monaco", "Mshtakan", "New Peninim MT", "Osaka", "Raanana",
++    "STHeiti", "Symbol", "Times", "Apple Braille", "Apple LiGothic", "Apple LiSung",
++    "Apple Myungjo", "AppleGothic", "AppleMyungjo", "Zapf Dingbats", "Webdings",
++];
++
++/// The widths of the average and of the widest character of the first font of a style, in
++/// device pixels. Chrome takes the average from the font on Linux and Android, and the width of an x
++/// elsewhere. On a Mac it takes the font's ascent for the widest character.
++pub(crate) fn char_widths(
++    font_ctx: &mut FontContext,
++    font_styles: &FontStyles,
++    scale: f32,
++) -> Option<(f32, Option<f32>)> {
++    use skrifa::instance::{LocationRef, Size};
++    let found = first_font(font_ctx, font_styles)?;
++    let font = skrifa::FontRef::from_index(found.blob.as_ref(), found.index).ok()?;
++    let mut px = font_styles.font_size.used_size().px() * scale;
++    if cfg!(target_vendor = "apple") {
++        // The 13.33 pixels of a control are a little less there, so that a letter of Courier has 8.
++        px = (px * 64.0).floor() / 64.0;
++    }
+     let metrics = font.metrics(Size::unscaled(), LocationRef::default());
+-    let em = f32::from(metrics.units_per_em).max(1.0);
+-    let of_font = metrics.average_width.filter(|width| *width > 0.0);
+-    let of_x = || {
+-        let x = font.charmap().map('x')?;
+-        font.glyph_metrics(Size::unscaled(), LocationRef::default())
+-            .advance_width(x)
++    let px_per_unit = px / f32::from(metrics.units_per_em).max(1.0);
++    let width_of = |letter: char| {
++        let glyph = font.charmap().map(letter)?;
++        let glyphs = font.glyph_metrics(Size::unscaled(), LocationRef::default());
++        glyphs.advance_width(glyph).map(|width| width * px_per_unit)
+     };
++    let family = font_styles.font_family.families.iter().next();
++    if let Some(stylo_to_parley::stylo::SingleFontFamily::FamilyName(family)) = family
++        && WITHOUT_AVERAGE_WIDTH.contains(&family.name.as_str())
++        && let Some(width) = width_of('0')
++    {
++        return Some((width, None));
++    }
++
++    let of_font = metrics.average_width.filter(|width| *width > 0.0).map(|width| width * px_per_unit);
+     let average = if cfg!(any(target_vendor = "apple", windows)) {
+-        of_x().or(of_font)
++        width_of('x').or(of_font)
+     } else {
+-        of_font.or_else(of_x)
+-    };
+-    let widest = match metrics.bounds {
+-        _ if cfg!(target_vendor = "apple") => Some(metrics.ascent),
+-        bounds => bounds.map(|bounds| bounds.x_max - bounds.x_min),
++        of_font.or_else(|| width_of('x'))
++    }?;
++    let widest = if cfg!(target_vendor = "apple") {
++        font_extent(font_ctx, font_styles, scale).map(|(ascent, _)| ascent)
++    } else {
++        metrics.bounds.map(|bounds| (bounds.x_max - bounds.x_min) * px_per_unit)
+     };
+-    Some((average? / em, widest? / em))
++    Some((average.max(average.round()), widest))
+ }
+ 
+ #[derive(Clone)]

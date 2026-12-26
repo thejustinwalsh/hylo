@@ -221,3 +221,16 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/shape/shaped_text.rs b/src/shap
      /// Set the advance of the inline object whose shaped cluster is at `cluster_index`, which
      /// indexes into [`Self::shaped_clusters`].
      ///
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/shape/shaper.rs b/src/shape/shaper.rs
+--- a/src/shape/shaper.rs
++++ b/src/shape/shaper.rs
+@@ -546,7 +546,8 @@
+ }
+ 
+ impl FontMetrics {
+-    pub(crate) fn use_browser_height(&mut self, data: &[u8], index: u32, font_size: f32) {
++    /// Take the height that browsers give to some fonts of the system, whose files say another.
++    pub fn use_browser_height(&mut self, data: &[u8], index: u32, font_size: f32) {
+         // DirectWrite gives browsers the metrics for Windows of this font, not those for macOS.
+         if cfg!(windows) && is_family(data, index, b"Consolas") {
+             self.ascent = font_size * 1884.0 / 2048.0;
