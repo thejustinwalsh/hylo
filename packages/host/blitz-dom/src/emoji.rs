@@ -269,7 +269,7 @@ mod tests {
     fn picture_of(scene: Scene) -> Vec<u8> {
         let mut pixels = vec![0; SIDE * SIDE * 4];
         let mut renderer = crate::renderer::Renderer::new(SIDE as u32, SIDE as u32);
-        renderer.render(&scene, &mut pixels);
+        renderer.render(&scene, &mut pixels).unwrap();
         pixels
     }
     /// The glyph's picture, with its origin in the middle of the page.
