@@ -176,7 +176,7 @@ it("translates a stylesheet with rules for Blitz", async () => {
 it("reports what a stylesheet from another server uses that Blitz cannot do", async () => {
   await inFolder(async (folder) => {
     const url = "https://cdn.test/a.css";
-    const files = { [url]: '@font-face{font-family:A;src:url(a.ttf)}\na{initial-letter:2}' };
+    const files = { [url]: "@font-face{font-family:A;src:url(a.ttf)}\na{initial-letter:2}" };
     const { gaps } = await saveWebFonts(webFonts(`@import "${url}";`), folder, server(files));
     expect(gaps).toMatchObject([{ file: url, line: 2, feature: "initial-letter" }]);
     expect(describeGaps(gaps)[0]).toContain(`(${url}:2:3)`);
