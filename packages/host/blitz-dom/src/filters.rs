@@ -15,7 +15,7 @@ use anyrender::{
 };
 use peniko::{
     BlendMode, Blob, Color, ImageAlphaType, ImageData, ImageFormat, color::DynamicColor,
-    color::Srgb,
+    color::Srgb, kurbo::{Affine, Vec2},
 };
 use std::{collections::HashMap, sync::Arc};
 
@@ -158,6 +158,79 @@ impl Filters {
         }
         self.images.retain(|_, (_, used)| std::mem::take(used));
         result
+    }
+}
+
+/// Vello counts pixels in 16 bits. No group may be larger, whatever the GPU can do.
+pub const LARGEST: f64 = 65_000.;
+/// More than the renderer rounds up, and leaves free around a filter's pixels.
+const SLACK: f64 = 32.;
+
+/// The width and height that the renderer adds to a group for its effect: for the blur alone,
+/// and for the distance alone.
+fn margins(effect: &FilterEffect, transform: Affine) -> (Vec2, Vec2) {
+    let [a, b, c, d, ..] = transform.as_coeffs().map(f64::abs);
+    let margin = |x: f32, y: f32| {
+        let (x, y) = (f64::from(x.abs()), f64::from(y.abs()));
+        Vec2::new(a * x + c * y, b * x + d * y)
+    };
+    match effect {
+        FilterEffect::GaussianBlur(it) => {
+            (margin(it.std_deviation_x * 6., it.std_deviation_y * 6.), Vec2::ZERO)
+        }
+        FilterEffect::DropShadow(it) => {
+            (margin(it.std_deviation_x * 6., it.std_deviation_y * 6.), margin(it.dx, it.dy))
+        }
+        _ => (Vec2::ZERO, Vec2::ZERO),
+    }
+}
+
+/// The renderer cannot paint a group that is larger than `limit`, with the margin of its blur
+/// and of those around it. Make the blurs that need more so small that they fit, and leave out a
+/// shadow that is too far away.
+pub fn fit(scene: &mut Scene, page: (u32, u32), limit: f64) {
+    let mut size = Vec2::new(page.0.into(), page.1.into());
+    let mut open = Vec::new();
+    for command in &mut scene.commands {
+        let layer = match command {
+            PushLayer(layer) => layer,
+            PushClipLayer(_) | PushMaskLayer(_) => {
+                open.push(size);
+                continue;
+            }
+            PopLayer => {
+                size = open.pop().unwrap_or(size);
+                continue;
+            }
+            _ => continue,
+        };
+        open.push(size);
+        let Some(node) = layer.filter.as_ref().and_then(|filter| filter.nodes().first()) else {
+            continue;
+        };
+        let (blur, distance) = margins(&node.effect, layer.transform);
+        let room = Vec2::new(limit - SLACK, limit - SLACK) - size - distance;
+        if blur.x <= room.x && blur.y <= room.y {
+            size += blur + distance;
+            continue;
+        }
+        let less = (room.x / blur.x).min(room.y / blur.y) as f32;
+        let mut effect = node.effect.clone();
+        let deviations = match &mut effect {
+            FilterEffect::GaussianBlur(it) => [&mut it.std_deviation_x, &mut it.std_deviation_y],
+            FilterEffect::DropShadow(it) => [&mut it.std_deviation_x, &mut it.std_deviation_y],
+            _ => continue,
+        };
+        for deviation in deviations {
+            *deviation *= less;
+        }
+        let (blur, _) = margins(&effect, layer.transform);
+        // An endless blur has no part that fits.
+        let fits = less > 0. && blur.x.is_finite() && blur.y.is_finite();
+        layer.filter = fits.then(|| Arc::new(Filter::linear_list([effect], node.subregion)));
+        if fits {
+            size += blur + distance;
+        }
     }
 }
 
