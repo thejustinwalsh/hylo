@@ -2,6 +2,7 @@ import { basename, resolve } from "node:path";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { BuildOptions } from "./build.ts";
+import type { DevGaps } from "./dev-gaps.ts";
 
 /** The options of `hylo build`. Paths start at the Vite root. */
 export interface NativeOptions extends Omit<BuildOptions, "root"> {
@@ -29,6 +30,7 @@ export interface NativePlugin {
   apply(config: unknown, env: { command: string }): boolean;
   configResolved(config: ViteConfig): void;
   configureServer(server: ViteServer): void;
+  transform: { order: "pre"; handler(code: string, id: string): void };
   buildEnd(): void;
   generateBundle(this: unknown): void;
   closeBundle: { sequential: true; order: "post"; handler(): Promise<void> };
@@ -47,7 +49,7 @@ interface ViteServer {
   /** Vite 5. Later versions export its successor from the package. */
   ssrTransform?: ModuleTransform;
   readonly httpServer: Server | null;
-  readonly watcher: { on(event: "change", listener: () => void): unknown };
+  readonly watcher: { on(event: "change", listener: (file: string) => void): unknown };
 }
 
 /** Set while the app's own page is built, which loads the game's config again. */
@@ -84,6 +86,13 @@ export function native({ dev = true, device, ...options }: NativeOptions = {}): 
   let skip = false;
   let bundled = false;
   let closeApp: (() => void) | undefined;
+  let gaps: DevGaps | undefined;
+  /** The build gives these warnings too. */
+  const warn = async (watcher: ViteServer["watcher"], phone: boolean) => {
+    const { DevGaps } = (await load("./dev-gaps.ts")) as typeof import("./dev-gaps.ts");
+    gaps = new DevGaps(root, phone);
+    watcher.on("change", (file) => gaps?.changed(file));
+  };
   const plugin: NativePlugin = {
     name: "hylo:native",
     // Vitest also starts a dev server.
@@ -109,6 +118,7 @@ export function native({ dev = true, device, ...options }: NativeOptions = {}): 
           const target = process.env.HYLO_DEV_TARGET ?? options.target;
           if (target === "ios" || target === "android") {
             if (https) return console.warn(`hylo: only the web page is served. ${https}`);
+            await warn(watcher, true);
             const { openPhoneApp } = (await load(
               "./phone-dev.ts",
             )) as typeof import("./phone-dev.ts");
@@ -133,6 +143,7 @@ export function native({ dev = true, device, ...options }: NativeOptions = {}): 
           }
           const reason = builder.unsupported() ?? https;
           if (reason) return console.warn(`hylo: only the web page is served. ${reason}`);
+          await warn(watcher, false);
           const { openDevApp } = (await load("./dev.ts")) as typeof import("./dev.ts");
           if (!httpServer.listening) return;
           const app = openDevApp(address(httpServer, base), cache, options.network);
@@ -143,11 +154,15 @@ export function native({ dev = true, device, ...options }: NativeOptions = {}): 
         );
       });
     },
+    // Before any plugin has changed the code. The warnings read the file itself.
+    transform: { order: "pre", handler: (_, id) => gaps?.served(id) },
     // A dev server calls this when it begins to close. Its HTTP server closes only
     // after the app has disconnected.
     buildEnd() {
       closeApp?.();
       closeApp = undefined;
+      gaps?.close();
+      gaps = undefined;
     },
     generateBundle() {
       const { environment } = this as { environment?: { name: string } };
