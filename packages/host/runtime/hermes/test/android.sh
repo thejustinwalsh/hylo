@@ -52,6 +52,13 @@ unset HYLO_TEST_C
 emulator "$1"
 export ANDROID_SERIAL="emulator-$port"
 run() { "$here/apk-run.sh" "$@"; }
+# The app stays open: stay <when to take the picture> <name> <text to wait for> <picture>. Not
+# HYLO_STAY=1 run ..., as sh keeps a variable that is set for a function.
+stay() (
+  export HYLO_STAY=1 HYLO_SHOT="$1"
+  shift
+  run "$@"
+)
 same() { # what, expected, got
   if diff "$2" "$3"; then echo "$1: the same as on macOS"; else echo "$1: FAILED"; fi
 }
@@ -65,7 +72,11 @@ run pointers-android "pointers done|FAILED$|Uncaught"
 run tags-android "pointers done|FAILED$|Uncaught"
 run ffi "ffi done|FAILED$|Uncaught"
 run dom "dom done|Uncaught" >"$out/dom.android.txt"
-same "DOM cases" "$out/dom.macos.txt" "$out/dom.android.txt"
+# A phone has a finger and no mouse, and fonts with other heights of a line.
+printf '%s\n' "IntersectionObserver" "a rect of a scrolled element and in it" \
+  "inline boxes in high and low lines" "media queries" >"$out/dom.other.txt"
+grep -v "^  \|DOM cases are\|^dom done" "$out/dom.android.txt" | sort >"$out/dom.differ.txt"
+if diff "$out/dom.other.txt" "$out/dom.differ.txt"; then echo "DOM cases: as in Chrome on a phone"; else echo "DOM cases: FAILED"; fi
 run cube-window "cube done|FAILED|Uncaught" "$out/cube.android.png" >"$out/cube.android.txt"
 grep -v PIXELS "$out/cube.android.txt"
 "$bun" "$here/compare.ts" "$out/cube.bun.txt" "$out/cube.android.txt"
@@ -77,21 +88,21 @@ run audio "audio done|FAILED|Uncaught" >"$out/audio.android.txt"
 HYLO_AUDIO_LOG="$out/audio.android.txt" "$here/audio.sh" "$HYLO_GAME"
 # The game as an app that a person plays, and the page of touch-page.ts.
 shown="STATE .*left\":\[|FAILED|Uncaught"
-HYLO_STAY=1 HYLO_SHOT=$shown run play - "$out/play.android.png"
+stay "$shown" play - "$out/play.android.png"
 "$here/record.sh" "$out/play.android.mp4" 28
 "$here/bars.sh"
 "$here/background.sh" 10
 $adb root >/dev/null
 $adb wait-for-device
-HYLO_SHOT= HYLO_STAY=1 run touch "touch ready|FAILED" "$out/touch.android.png"
+stay "" touch "touch ready|FAILED" "$out/touch.android.png"
 "$bun" "$here/touch-run.ts"
 # The same beside a cutout: the page is clear of it, or gets its size with viewport-fit=cover.
 cutout=com.android.internal.display.cutout.emulation.tall
 $adb shell cmd overlay enable $cutout
 sleep 4
-HYLO_SHOT= HYLO_STAY=1 run touch "touch ready|FAILED" "$out/touch-cutout.android.png"
+stay "" touch "touch ready|FAILED" "$out/touch-cutout.android.png"
 "$bun" "$here/touch-run.ts"
-HYLO_STAY=1 HYLO_SHOT=$shown run play - "$out/play-cutout.android.png"
+stay "$shown" play - "$out/play-cutout.android.png"
 "$here/record.sh" "$out/play-cutout.android.mp4" 28
 $adb shell cmd overlay disable $cutout
 # The Mac's size and pixel ratio. The emulator is read-only and forgets them.
