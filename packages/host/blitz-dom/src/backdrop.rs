@@ -3,12 +3,16 @@
 //! The game's frame is behind the document, and only the host has it. So the
 //! host draws the layers in order, and filters its own picture between them.
 
+use crate::cover::{Area, Cover, areas};
 use anyrender::{
     Filter, Scene,
     filters::FilterEffect,
     recording::RenderCommand::{self, PopLayer, PushClipLayer, PushLayer, PushMaskLayer},
 };
 use peniko::kurbo::{Affine, BezPath, PathEl, Rect, Shape};
+
+/// The widest blur of a browser, in device pixels.
+const WIDEST: f32 = 532.;
 
 /// What the host does to its picture before it draws a layer. The C ABI copies
 /// this as 40 floats.
@@ -100,7 +104,7 @@ impl Backdrop {
         let edges = |rect: Rect| [rect.x0, rect.y0, rect.x1, rect.y1].map(|edge| edge as f32);
         Self {
             area: edges(area),
-            blur: variance.sqrt() * scale,
+            blur: (variance.sqrt() * scale).min(WIDEST),
             opacity,
             color,
             shape: edges(path.bounding_box()),
@@ -114,13 +118,23 @@ impl Backdrop {
 pub struct Layer {
     pub scene: Scene,
     pub backdrop: Option<Backdrop>,
+    /// Where the scene can draw. Without any, the layer is only its backdrop.
+    pub areas: Vec<Area>,
 }
 
 /// `scale` is device pixels per CSS pixel. `page` is the size of the document.
+///
+/// Elements that filter different parts of the page share a layer, if nothing in
+/// it is behind them. Each but the last then has a layer without a scene before it.
 pub fn split(scene: Scene, page: Rect, scale: f32) -> Vec<Layer> {
     let mut layers = Vec::new();
-    let mut current = Layer { scene: Scene::with_tolerance(scene.tolerance), backdrop: None };
+    let empty = || Scene::with_tolerance(scene.tolerance);
+    let mut current = Layer { scene: empty(), backdrop: None, areas: Vec::new() };
     let mut open: Vec<RenderCommand> = Vec::new();
+    let mut cover = Cover::new(page);
+    // Where the current layer draws, and what its elements filter.
+    let mut drawn: Vec<Rect> = Vec::new();
+    let mut filtered: Vec<Rect> = Vec::new();
     for mut command in scene.commands {
         match &mut command {
             PushLayer(layer) => {
@@ -148,13 +162,27 @@ pub fn split(scene: Scene, page: Rect, scale: f32) -> Vec<Layer> {
                             &layer.clip,
                             layer.transform,
                         );
-                        current.scene.commands.extend(open.iter().map(|_| PopLayer));
-                        let mut next = Scene::with_tolerance(current.scene.tolerance);
-                        next.commands.extend(open.iter().cloned());
-                        layers.push(std::mem::replace(
-                            &mut current,
-                            Layer { scene: next, backdrop: Some(backdrop) },
-                        ));
+                        // The host rounds the area.
+                        let around = area.inflate(1., 1.);
+                        let is_free = |it: &Rect| !it.overlaps(around);
+                        if drawn.iter().all(is_free) && filtered.iter().all(is_free) {
+                            if let Some(backdrop) = current.backdrop.replace(backdrop) {
+                                let areas = Vec::new();
+                                layers.push(Layer { scene: empty(), backdrop: Some(backdrop), areas });
+                            }
+                        } else {
+                            current.scene.commands.extend(open.iter().map(|_| PopLayer));
+                            current.areas = areas(&drawn, page);
+                            drawn.clear();
+                            filtered.clear();
+                            let mut next = empty();
+                            next.commands.extend(open.iter().cloned());
+                            layers.push(std::mem::replace(
+                                &mut current,
+                                Layer { scene: next, backdrop: Some(backdrop), areas: Vec::new() },
+                            ));
+                        }
+                        filtered.push(area);
                     }
                 }
                 open.push(command.clone());
@@ -163,8 +191,10 @@ pub fn split(scene: Scene, page: Rect, scale: f32) -> Vec<Layer> {
             PopLayer => drop(open.pop()),
             _ => {}
         }
+        drawn.extend(cover.next(&command));
         current.scene.commands.push(command);
     }
+    current.areas = areas(&drawn, page);
     layers.push(current);
     layers
 }
@@ -225,7 +255,8 @@ mod tests {
         let mut scene = Scene::new();
         dot(&mut scene);
         scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &Rect::new(0., 0., 60., 200.));
-        dot(&mut scene);
+        let behind = Rect::new(30., 30., 40., 40.);
+        scene.fill(Fill::NonZero, Affine::IDENTITY, BLACK, None, &behind, AntiAliasing::Enabled);
         group(&mut scene, Rect::new(10., 20., 200., 200.), 0.5, Some(3.));
         dot(&mut scene);
         scene.pop_layer();
@@ -240,6 +271,29 @@ mod tests {
         assert_eq!((backdrop.blur, backdrop.opacity), (6., 0.5));
         // Without saturation each channel gets the same weights.
         assert_eq!(backdrop.color[0..3], backdrop.color[5..8]);
+    }
+
+    #[test]
+    fn elements_apart_from_each_other_share_a_layer() {
+        let mut scene = Scene::new();
+        dot(&mut scene);
+        for area in [Rect::new(10., 10., 30., 30.), Rect::new(50., 10., 70., 30.)] {
+            group(&mut scene, area, 1., Some(3.));
+            dot(&mut scene);
+            scene.pop_layer();
+        }
+        let layers = split(scene.clone(), PAGE, 1.);
+        assert_eq!(layers.len(), 2);
+        assert!(layers[0].scene.commands.is_empty() && layers[0].areas.is_empty());
+        assert_eq!(layers.iter().map(|it| it.backdrop.unwrap().area[0]).collect::<Vec<_>>(), [10., 50.]);
+        assert_eq!(layers[1].scene.commands.len(), scene.commands.len());
+        assert_eq!(layers[1].areas.len(), 1);
+        // The third one filters what the second one shows.
+        group(&mut scene, Rect::new(60., 10., 90., 30.), 1., Some(3.));
+        scene.pop_layer();
+        let layers = split(scene, PAGE, 1.);
+        assert_eq!(layers.len(), 3);
+        assert!(!layers[1].areas.is_empty() && layers[2].areas.is_empty());
     }
 
     #[test]

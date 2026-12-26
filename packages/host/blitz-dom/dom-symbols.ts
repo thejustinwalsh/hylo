@@ -99,6 +99,7 @@ export const domSymbols = {
   image_decode: { args: ["ptr", "usize", "ptr"], returns: "ptr" },
   image_free: { args: ["ptr", "usize"], returns: "void" },
   dom_paint: { args: ["ptr", "f64"], returns: "u32" },
+  dom_layer_areas: { args: ["ptr", "u32", "ptr", "usize"], returns: "u32" },
   dom_layer: { args: ["ptr", "u32", "ptr", "ptr", "usize"], returns: "bool" },
 } as const satisfies Symbols;
 

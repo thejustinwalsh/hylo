@@ -224,7 +224,7 @@ fn as_chrome(filter: &Filter, transform: Affine) -> Option<Filter> {
 
 /// The width and height that the renderer adds to a group for its effect: for the blur alone,
 /// and for the distance alone.
-fn margins(effect: &FilterEffect, transform: Affine) -> (Vec2, Vec2) {
+pub fn margins(effect: &FilterEffect, transform: Affine) -> (Vec2, Vec2) {
     let [a, b, c, d, ..] = transform.as_coeffs().map(f64::abs);
     let margin = |x: f32, y: f32| {
         let (x, y) = (f64::from(x.abs()), f64::from(y.abs()));
