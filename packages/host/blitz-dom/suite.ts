@@ -18,6 +18,7 @@ const parts: Record<string, string[]> = {
   downloads: ["download-support.ts"],
   // Paints on a device of wgpu-native, as in an app, and reads the texture back.
   css: ["css-support.ts", "--check", ...(images ? [images] : [])],
+  emoji: ["emoji-support.ts", ...(images ? [images] : [])],
   mutations: ["mutation-support.ts", "60"],
   gpu: ["../webgpu/release-objects-proof.ts"],
   // Reads the sources of Blitz, which patch-crates.sh gets.
