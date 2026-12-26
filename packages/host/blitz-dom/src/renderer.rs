@@ -95,8 +95,12 @@ impl Painter {
         if !matches!(result, Err(RenderError::IntermediateTexture(_))) {
             return result;
         }
+        // Nothing is left to see of such a blur, so it need not take the most memory that the GPU
+        // allows, which can be a gigabyte.
+        let side = self.size.0.max(self.size.1);
+        let limit = f64::from(self.limit).min(f64::from(side * 2).max(4096.));
         let mut smaller = scene.clone();
-        crate::filters::fit(&mut smaller, self.size, self.limit.into());
+        crate::filters::fit(&mut smaller, self.size, limit);
         self.try_paint(view, &smaller)
     }
 
