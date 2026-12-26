@@ -37,7 +37,7 @@ it("finds elements, and the styles and scripts of a page", () => {
 <p style="border-image: url(a.png) 9"><details>a</details><meter></meter>
 <style>
   p::first-line { color: red }
-</style><script type="module">new EventSource("a")</script>
+</style><script type="module">new WebTransport("a")</script>
 <input type="file"><form method="post"></form>
 <a href="b" contenteditable="false"></a><a href="b" download></a><p contenteditable></p>`;
   expect(found(htmlGaps(html, "index.html")).sort()).toEqual(
@@ -46,7 +46,7 @@ it("finds elements, and the styles and scripts of a page", () => {
       "3:1 border-image",
       "3:39 <details> without a <summary>",
       "5:3 ::first-line",
-      "6:35 EventSource",
+      "6:35 WebTransport",
       "7:20 a form with POST",
       "8:41 a link that saves a file",
       "8:66 contenteditable",
@@ -80,7 +80,7 @@ it("leaves names that the script declares or tests for", () => {
 new Notification(1);
 if (navigator.vibrate) navigator.vibrate(10);
 navigator.share?.({});
-const seen = typeof EventSource === "undefined" ? 0 : new EventSource("a");
+const seen = typeof WebTransport === "undefined" ? 0 : new WebTransport("a");
 if ("caches" in window) caches.open("a");
 const state = { indexedDB: 1 };
 state.indexedDB;
