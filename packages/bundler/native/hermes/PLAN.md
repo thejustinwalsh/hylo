@@ -214,7 +214,17 @@ match-3d in play with its HTML, one wgpu, `gpu-queue.c` and today's release engi
 
 What is left, by what it can give:
 
-1. **The HTML layer.** In play about half of the frames on iOS paint it again (208 of 447), and then Blitz draws the whole screen: about 1.9 ms for each of those frames. What changes in them was not traced. To draw only the part that changed is the largest single step for a game with a small display over it. It is work in Blitz's painter, and nobody has tried it here.
+1. **The HTML layer, but not by painting less.** A trace of each paint (**measured** on December 26 with temporary logging: the 900 frames of the test at the size of the screen, three runs on iOS and two on Android, load average 5 to 8) corrects what stood here. The frames that painted the whole layer in the profile, 1.9 ms each, were those of the menu after the game was over, with its moving background, and not play. So the line "HTML over the game" above is too high for play too. In play:
+
+   | What a play frame does to the HTML layer               | iOS, frames | ms each (style to scene + drawing) | Android, frames | ms each   |
+   | ------------------------------------------------------ | ----------- | ---------------------------------- | --------------- | --------- |
+   | The page writes the same content again; nothing drawn  | 731         | 0.26 + 0                           | 730             | 0.28 + 0  |
+   | Something is drawn, and no pixel differs by over 2/255 | 3           | 0.5 + 3.4                          | 1               | 0.3 + 5.6 |
+   | A small area changes: next gems, score, progress bar   | 41          | 0.5 + 3.7                          | 50              | 0.5 + 5.6 |
+   | Most of the screen changes                             | 0           |                                    | 0               |           |
+
+   The game takes out its three "next" gems and makes equal ones in every frame. Blitz styles them, lays them out and makes the same scene, and the comparison of scenes that is there already stops the drawing. Two numbers bound what is left. Without the needless rebuild, a play frame on iOS is about 0.4 ms shorter (0.26 in Blitz, 0.14 in the game's function). To draw only the changed boxes, with only the commands that touch them, took 2.6 ms and not 3.0 for the gems, and saved nothing for the score and the bar. That is less than 0.02 ms of an average play frame, so we do not build it. These are times of the processor; what the GPU would save was not measured.
+
 2. **Work that three.js repeats.** It makes the same matrices, keys, sort orders and uniform checks in each frame. A trial copy of three.js that skips what did not change draws the same frames ([no GPU](../../../host/runtime/hermes/test/profile/no-gpu.c), seven runs in turn; the same program twice differs by up to 1.5%):
 
    |                             | Median frame, ms | Skipping | Change | Instructions |
