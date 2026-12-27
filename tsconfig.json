@@ -17,6 +17,9 @@
       "path": "packages/ubrowser"
     },
     {
+      "path": "packages/platform"
+    },
+    {
       "path": "packages/cli"
     },
     {

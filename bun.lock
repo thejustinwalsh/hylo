@@ -110,6 +110,10 @@
         "typescript": "5.9.3",
       },
     },
+    "packages/platform": {
+      "name": "@hylo/platform",
+      "version": "0.0.0",
+    },
     "packages/plugin-bun": {
       "name": "@hylo/plugin-bun",
       "version": "0.0.0",
@@ -327,6 +331,8 @@
     "@hylo/host": ["@hylo/host@workspace:packages/host"],
 
     "@hylo/oracle-strada": ["@hylo/oracle-strada@workspace:packages/oracle-strada"],
+
+    "@hylo/platform": ["@hylo/platform@workspace:packages/platform"],
 
     "@hylo/plugin-bun": ["@hylo/plugin-bun@workspace:packages/plugin-bun"],
 
