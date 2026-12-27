@@ -13,6 +13,6 @@ export default defineConfig({
     include: ["packages/*/test/**/*.test.ts"],
     exclude: [...configDefaults.exclude, "**/.stryker-tmp/**", "**/*.bun.test.ts"],
     pool: "forks",
-    poolOptions: { forks: { maxForks: 2 } },
+    maxWorkers: 2,
   },
 });
