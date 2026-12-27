@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -710,5 +710,26 @@ describe("a build in a container", () => {
     expect(registry).toBeDefined();
     expect(nativeRuntime).toBeDefined();
     expect(runtime).toBe(`FROM ${registry}${nativeRuntime}`);
+  });
+
+  it("rejects a Steam build without the explicit receipt from the game's installed Hylo", async () => {
+    const { containerCommands } = await import("../src/container.ts");
+    const commands = containerCommands(
+      { root: ".", target: "steam", out: "/tmp/steam", arguments: [] },
+      { image: "steam", container: "c", context: "x", playwright: "1.2.3" },
+    );
+    const script = commands.create.at(-1)!;
+    const check = /'node' '-e' '(.*)' '\/out\/hylo-steam\.json'$/s
+      .exec(script)![1]!
+      .replaceAll("'\\''", "'");
+    const stage = mkdtempSync(join(tmpdir(), "hylo-receipt-"));
+    folders.push(stage);
+    const file = join(stage, "hylo-steam.json");
+    const verify = () => spawnSync(process.execPath, ["-e", check, file], { encoding: "utf8" });
+    expect(verify().stderr).toContain("Update Hylo in the game.");
+    writeFileSync(file, JSON.stringify({ target: "linux-x64" }));
+    expect(verify().status).toBe(1);
+    writeFileSync(file, JSON.stringify({ target: "steam", runtime: "steamrt4" }));
+    expect(verify().status).toBe(0);
   });
 });

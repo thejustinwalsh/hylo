@@ -78,12 +78,21 @@ export function containerCommands(
   );
   const quote = (text: string) => "'" + text.replaceAll("'", "'\\''") + "'";
   // The game's own lock file decides how it is installed, as in the build action.
-  const script =
+  const install =
     "if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile; " +
-    "elif [ -f package-lock.json ]; then npm ci; else npm install; fi && " +
-    ["npx", "--no-install", "hylo", "build", ".", "--out", "/out", ...build.arguments]
-      .map(quote)
-      .join(" ");
+    "elif [ -f package-lock.json ]; then npm ci; else npm install; fi";
+  const app = ["npx", "--no-install", "hylo", "build", ".", "--out", "/out", ...build.arguments]
+    .map(quote)
+    .join(" ");
+  // An older Hylo in the game can build a generic app without honoring the Steam profile.
+  const checkSteam = `try {
+  const build = require(process.argv[1]);
+  if (build.target === "steam" && build.runtime === "steamrt4") process.exit(0);
+} catch {}
+console.error("The game's installed Hylo did not produce a Steam Runtime 4 build. Update Hylo in the game.");
+process.exit(1);`;
+  const verify = ["node", "-e", checkSteam, "/out/hylo-steam.json"].map(quote).join(" ");
+  const script = (steam ? [install, app, verify] : [install, app]).join(" && ");
   return {
     image: [
       "build",
