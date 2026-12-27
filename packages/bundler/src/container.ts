@@ -2,7 +2,15 @@
 // CPU. Nothing is mounted: the game's files are copied in and the app is
 // copied out, so a remote Docker (DOCKER_HOST, or a docker context) works too.
 import { spawnSync } from "node:child_process";
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -20,8 +28,25 @@ export type ContainerTarget = keyof typeof containerTargets;
 
 /** The Bun that installs a game with a bun.lock in the container. */
 const BUN_VERSION = "1.3.14";
-/** Not copied into the container: installed or made again there, or not part of the game. */
-export const LEFT_OUT = ["node_modules", ".git", "dist", "dist-native", "dist-steam", ".reports"];
+const localFolders = ["node_modules", ".git", ".reports"];
+const buildOutputs = ["dist", "dist-native", "dist-steam"];
+
+export function gameArchiveArgs(root: string, archive: string): string[] {
+  // A workspace dependency can use its own dist/ as input. Exclude only the game's
+  // top-level build outputs. Dependencies installed for this host never travel.
+  const sources = readdirSync(root)
+    .filter((name) => !buildOutputs.includes(name) && !localFolders.includes(name))
+    .map((name) => "./" + name);
+  if (!sources.length) throw new Error("No game files to pack in " + root);
+  return [
+    "-cf",
+    archive,
+    ...localFolders.flatMap((name) => ["--exclude", name]),
+    "-C",
+    root,
+    ...sources,
+  ];
+}
 
 export interface ContainerBuild {
   root: string;
@@ -124,11 +149,9 @@ export function buildInContainer(build: ContainerBuild): void {
   try {
     docker(commands.image);
     const archive = join(work, "game.tar");
-    const tar = spawnSync(
-      "tar",
-      ["-cf", archive, ...LEFT_OUT.flatMap((name) => ["--exclude", "./" + name]), "-C", root, "."],
-      { stdio: ["ignore", "inherit", "inherit"] },
-    );
+    const tar = spawnSync("tar", gameArchiveArgs(root, archive), {
+      stdio: ["ignore", "inherit", "inherit"],
+    });
     if (tar.status !== 0) throw new Error("tar could not pack " + root);
     docker(commands.create);
     try {

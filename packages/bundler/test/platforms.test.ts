@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -608,6 +609,30 @@ describe("a build in a container", () => {
       ),
     ).toEqual(["--name", "x", "--no-aot", "--play", "play.ts"]);
     expect(forwarded(["build", "--title=A b"])).toEqual(["--title=A b"]);
+  });
+
+  it("keeps a workspace package's built inputs while excluding host dependencies and app output", async () => {
+    const { gameArchiveArgs } = await import("../src/container.ts");
+    const stage = mkdtempSync(join(tmpdir(), "hylo-pack-inputs-"));
+    folders.push(stage);
+    const root = join(stage, "game");
+    for (const name of [
+      "dist/app.js",
+      "dist-steam/binary",
+      "packages/first/dist/module.js",
+      "packages/first/node_modules/dependency/index.js",
+    ]) {
+      const path = join(root, name);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, "");
+    }
+    const archive = join(stage, "game.tar");
+    execFileSync("tar", gameArchiveArgs(root, archive));
+    const entries = execFileSync("tar", ["-tf", archive], { encoding: "utf8" });
+    expect(entries).toContain("packages/first/dist/module.js");
+    expect(entries).not.toContain("node_modules");
+    expect(entries).not.toContain("dist/app.js");
+    expect(entries).not.toContain("dist-steam");
   });
 
   it("replaces an earlier build, also one without a library for Blitz", async () => {
