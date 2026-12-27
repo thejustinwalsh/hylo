@@ -19,10 +19,44 @@ interface Entry {
 }
 type Bytes = Uint8Array<ArrayBuffer>;
 
-const LIMIT = 100 * 1024 * 1024;
+const CACHE_LIMIT = 100 * 1024 * 1024;
+const RESOURCE_LIMIT = 64 * 1024 * 1024;
 /** The time before the second and last try after a connection failed. */
 const RETRY = 1000;
 const YEAR = 365 * 86_400_000;
+
+class ResourceTooLarge extends RangeError {}
+
+/** Count bytes after HTTP decoding as they arrive. The cache has a separate storage budget. */
+async function readResource(response: Response, limit: number): Promise<Bytes> {
+  const reader = response.body?.getReader();
+  let bytes = new Uint8Array(0);
+  if (!reader) return bytes;
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return bytes.subarray(0, size);
+      const needed = size + value.byteLength;
+      if (needed > limit) {
+        const error = new ResourceTooLarge(
+          `An image or font exceeds the ${limit}-byte download limit.`,
+        );
+        void reader.cancel(error).catch(() => {});
+        throw error;
+      }
+      if (needed > bytes.byteLength) {
+        const grown = new Uint8Array(Math.min(limit, Math.max(needed, bytes.byteLength * 2)));
+        grown.set(bytes);
+        bytes = grown;
+      }
+      bytes.set(value, size);
+      size = needed;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 /** How long the headers of a response allow its use, in milliseconds, or null for not at all. */
 export function lifetime(headers: Headers, now: number): number | null {
@@ -46,14 +80,16 @@ export function lifetime(headers: Headers, now: number): number | null {
 export class FileCache {
   readonly #folder: string | undefined;
   readonly #limit: number;
+  readonly #resourceLimit: number;
   #entries: Map<string, Entry> | undefined;
   #uses = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   /** Without a folder it keeps nothing. */
-  constructor(folder?: string, limit = LIMIT) {
+  constructor(folder?: string, limit = CACHE_LIMIT, resourceLimit = RESOURCE_LIMIT) {
     this.#folder = folder;
     this.#limit = limit;
+    this.#resourceLimit = resourceLimit;
   }
   get #index() {
     return join(this.#folder!, "index.json");
@@ -161,11 +197,11 @@ export class FileCache {
       const ask = async () => {
         const response = await get({});
         // An answer such as 404 is final, even when its page breaks off.
-        const body = response.ok ? await response.arrayBuffer() : new ArrayBuffer(0);
-        return [response, new Uint8Array(body)] as const;
+        const body = response.ok ? await readResource(response, this.#resourceLimit) : undefined;
+        return [response, body] as const;
       };
       const [response, body] = await ask().catch(async (error: unknown) => {
-        if (refusal(new URL(url))) throw error;
+        if (error instanceof ResourceTooLarge || refusal(new URL(url))) throw error;
         // On a phone a connection can break off, and an image element does not ask again.
         await new Promise((done) => setTimeout(done, RETRY));
         return ask();
@@ -205,7 +241,7 @@ export class FileCache {
       this.#drop(url);
       throw new Error(`${response.status} ${url}`);
     }
-    const bytes = body ?? new Uint8Array(await response.arrayBuffer());
+    const bytes = body ?? (await readResource(response, this.#resourceLimit));
     check(response, bytes);
     if (!this.#folder) return bytes;
     const { headers } = response;

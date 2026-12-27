@@ -121,6 +121,78 @@ it("asks once more when a connection fails, but not when the server answers", as
   expect((await load(cache, "offline", at("e"))).asked).toEqual([{}]);
 });
 
+function streamed(chunks: number[][], headers?: Record<string, string>) {
+  const cancel = vi.fn();
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        const chunk = chunks.shift();
+        if (chunk) controller.enqueue(Uint8Array.from(chunk));
+        else controller.close();
+      },
+      cancel,
+    },
+    { highWaterMark: 0 },
+  );
+  const response = new Response(body, headers && { headers });
+  return { response, body, cancel };
+}
+
+it("returns a resource at the download limit even when it is too large to store on disk", async () => {
+  const cache = new FileCache(folder, 4, 5);
+  const { response, body, cancel } = streamed([[1], [2, 3], [4, 5]], hour);
+  const file = await cache.load(
+    "https://cdn.test/a.png",
+    async () => response,
+    () => {},
+  );
+  expect(file).toEqual(Uint8Array.of(1, 2, 3, 4, 5));
+  expect(body.locked).toBe(false);
+  expect(cancel).not.toHaveBeenCalled();
+  cache.save();
+  expect(readdirSync(folder)).toEqual([]);
+});
+
+it.each([undefined, { "content-length": "4", "content-encoding": "gzip" }])(
+  "stops an oversized response without another request, with headers %j",
+  async (headers) => {
+    const cache = new FileCache(folder, 100, 5);
+    const { response, body, cancel } = streamed([[1, 2, 3], [4, 5, 6], [7]], headers);
+    const get = vi.fn(async () => response);
+    const check = vi.fn();
+    const file = cache.load("https://cdn.test/a.png", get, check);
+    await Promise.all([
+      expect(file).rejects.toThrow("5-byte download limit"),
+      vi.runAllTimersAsync(),
+    ]);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(body.locked).toBe(false);
+    expect(get).toHaveBeenCalledOnce();
+    expect(check).not.toHaveBeenCalled();
+    cache.save();
+    expect(readdirSync(folder)).toEqual([]);
+  },
+);
+
+it("keeps a stale file when the replacement exceeds the download limit", async () => {
+  const cache = new FileCache(folder, 100, 5);
+  const url = "https://cdn.test/a.png";
+  await load(cache, { body: "one", headers: { "cache-control": "no-cache", etag: '"1"' } });
+  const { response, cancel } = streamed(
+    [
+      [1, 2, 3],
+      [4, 5, 6],
+    ],
+    hour,
+  );
+  const get = vi.fn(async () => response);
+  const bytes = await cache.load(url, get, () => {});
+  expect(new TextDecoder().decode(bytes)).toBe("one");
+  expect(get.mock.calls).toEqual([[{ "if-none-match": '"1"' }]]);
+  expect(cancel).toHaveBeenCalledOnce();
+  expect((await load(cache, "offline")).text).toBe("one");
+});
+
 it("a host that is no longer allowed gives nothing from the disk", async () => {
   const cache = new FileCache(folder);
   await load(cache, { body: "one", headers: hour });
