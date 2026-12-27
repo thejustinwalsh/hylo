@@ -4,20 +4,22 @@
 import { spawnSync } from "node:child_process";
 import {
   closeSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostFolder } from "./native-app.ts";
 import { checkOutput } from "./output.ts";
-import { platforms } from "./platforms.ts";
+import { platforms, type NativePlatform } from "./platforms.ts";
 
 export const containerTargets = {
   "linux-x64": "linux/amd64",
@@ -30,6 +32,25 @@ export type ContainerTarget = keyof typeof containerTargets;
 const BUN_VERSION = "1.3.14";
 const localFolders = ["node_modules", ".git", ".reports"];
 const buildOutputs = ["dist", "dist-native", "dist-steam"];
+const credentialFolders = [".aws", ".docker", ".gnupg", ".kube", ".ssh"];
+const excludedInputFolders = [...localFolders, ...credentialFolders];
+const localConfig = [".env", ".env.*", ".envrc", ".npmrc"];
+const credentialFiles = [
+  ".git-credentials",
+  ".netrc",
+  ".pypirc",
+  "*.key",
+  "*.p12",
+  "*.pfx",
+  "*.pem",
+];
+const credentialPatterns = [...credentialFolders, ...localConfig, ...credentialFiles].map((name) =>
+  name.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`),
+);
+const archiveMetadata = [
+  "--no-xattrs",
+  ...(process.platform === "darwin" ? ["--no-mac-metadata"] : []),
+];
 
 export function gameArchiveArgs(root: string, archive: string): string[] {
   // A workspace dependency can use its own dist/ as input. Exclude only the game's
@@ -41,13 +62,48 @@ export function gameArchiveArgs(root: string, archive: string): string[] {
   return [
     "-cf",
     archive,
-    "--no-xattrs",
-    ...(process.platform === "darwin" ? ["--no-mac-metadata"] : []),
-    ...localFolders.flatMap((name) => ["--exclude", name]),
+    ...archiveMetadata,
+    ...[...localFolders, ".hylo-output-*", ...credentialPatterns].flatMap((name) => [
+      "--exclude",
+      name,
+    ]),
     "-C",
     root,
     ...sources,
   ];
+}
+
+/** Append explicitly selected build configuration files without following links. */
+export function containerInputArchiveArgs(
+  root: string,
+  archive: string,
+  inputs: readonly string[],
+): string[] {
+  const sources = [...new Set(inputs)].map((input) => {
+    const parts = input.split("/");
+    if (
+      Array.from(input).some(
+        (character) =>
+          character === "\\" || character === ":" || character < " " || character === "\x7f",
+      ) ||
+      parts.some((part) => part === "" || part === "." || part === "..") ||
+      parts.some((part) => excludedInputFolders.includes(part.toLowerCase())) ||
+      buildOutputs.includes(parts[0]!) ||
+      !/^(?:\.env(?:\..*)?|\.envrc|\.npmrc)$/i.test(parts.at(-1)!)
+    )
+      throw new Error("--container-input needs a project-relative env file or .npmrc.");
+    let path = root;
+    for (const [index, part] of parts.entries()) {
+      path = join(path, part);
+      const entry = lstatSync(path, { throwIfNoEntry: false });
+      if (!(index === parts.length - 1 ? entry?.isFile() : entry?.isDirectory()))
+        throw new Error(
+          `--container-input ${input} must select a regular file without symbolic links.`,
+        );
+    }
+    return "./" + input;
+  });
+  return ["-rf", archive, ...archiveMetadata, "-C", root, ...sources];
 }
 
 export interface ContainerBuild {
@@ -57,6 +113,8 @@ export interface ContainerBuild {
   out: string;
   /** The other arguments of `hylo build`, with paths from the game's folder. */
   arguments: readonly string[];
+  /** Exact local build configuration files that may enter this container. */
+  inputs?: readonly string[];
 }
 
 /** The docker commands of a build, in order. `archive` is a tar file of the game. */
@@ -122,16 +180,70 @@ process.exit(1);`;
     ],
     copyIn: ["cp", "-", names.container + ":/game"],
     start: ["start", "--attach", names.container],
-    copyOut: ["cp", names.container + ":/out/.", build.out],
+    copyOut: (destination = build.out) => ["cp", names.container + ":/out/.", destination],
     remove: ["rm", "--force", names.container],
   };
+}
+
+function existingOutput(out: string, platform: NativePlatform): boolean {
+  const entry = lstatSync(out, { throwIfNoEntry: false });
+  if (entry && !entry.isDirectory()) throw new Error(`${out} must be an output directory.`);
+  checkOutput(out, platform);
+  return !!entry;
+}
+
+/** Copy and check the built app before replacing a previous build. */
+export function publishContainerOutput(
+  out: string,
+  platform: NativePlatform,
+  copy: (staged: string) => void,
+): void {
+  const parent = dirname(out);
+  mkdirSync(parent, { recursive: true });
+  const stage = mkdtempSync(join(parent, ".hylo-output-"));
+  const next = join(stage, "app");
+  const previous = join(stage, "previous");
+  let keepPrevious = false;
+  try {
+    mkdirSync(next);
+    copy(next);
+    const lib = join(next, "lib");
+    if (
+      !lstatSync(next, { throwIfNoEntry: false })?.isDirectory() ||
+      !lstatSync(lib, { throwIfNoEntry: false })?.isDirectory() ||
+      !lstatSync(join(lib, platform.libraries.window), { throwIfNoEntry: false })?.isFile() ||
+      (platform.target === "steam" &&
+        !lstatSync(join(next, "hylo-steam.json"), { throwIfNoEntry: false })?.isFile())
+    )
+      throw new Error("Docker did not copy a complete native app.");
+    const existing = existingOutput(out, platform);
+    if (existing) renameSync(out, previous);
+    try {
+      renameSync(next, out);
+    } catch (error) {
+      if (existing) {
+        try {
+          renameSync(previous, out);
+        } catch (restoreError) {
+          keepPrevious = true;
+          throw new Error(`Could not restore the previous app. It is still at ${previous}.`, {
+            cause: restoreError,
+          });
+        }
+      }
+      throw error;
+    }
+  } finally {
+    if (!keepPrevious) rmSync(stage, { recursive: true, force: true });
+  }
 }
 
 export function buildInContainer(build: ContainerBuild): void {
   const root = resolve(build.root);
   const out = resolve(build.out);
   const key = build.target === "steam" ? "steam-x64" : build.target;
-  checkOutput(out, platforms.find((platform) => platform.key === key)!);
+  const platform = platforms.find((platform) => platform.key === key)!;
+  existingOutput(out, platform);
   const docker = (args: readonly string[], stdin: number | "ignore" = "ignore") => {
     const { status, error } = spawnSync("docker", args, { stdio: [stdin, "inherit", "inherit"] });
     if (error)
@@ -158,12 +270,20 @@ export function buildInContainer(build: ContainerBuild): void {
     },
   );
   try {
-    docker(commands.image);
     const archive = join(work, "game.tar");
+    const inputs = build.inputs?.length
+      ? containerInputArchiveArgs(root, archive, build.inputs)
+      : undefined;
+    docker(commands.image);
     const tar = spawnSync("tar", gameArchiveArgs(root, archive), {
       stdio: ["ignore", "inherit", "inherit"],
     });
     if (tar.status !== 0) throw new Error("tar could not pack " + root);
+    if (
+      inputs &&
+      spawnSync("tar", inputs, { stdio: ["ignore", "inherit", "inherit"] }).status !== 0
+    )
+      throw new Error("tar could not add the chosen container inputs.");
     docker(commands.create);
     try {
       const file = openSync(archive, "r");
@@ -173,9 +293,7 @@ export function buildInContainer(build: ContainerBuild): void {
         closeSync(file);
       }
       docker(commands.start);
-      rmSync(out, { recursive: true, force: true });
-      mkdirSync(out, { recursive: true });
-      docker(commands.copyOut);
+      publishContainerOutput(out, platform, (staged) => docker(commands.copyOut(staged)));
     } finally {
       spawnSync("docker", commands.remove, { stdio: "ignore" });
     }
@@ -184,14 +302,14 @@ export function buildInContainer(build: ContainerBuild): void {
   }
 }
 
-/** The arguments of `hylo build` for the build inside a container: all but the folder, --out and --target. */
+/** The arguments for the build inside a container, leaving the outer command's inputs out. */
 export function forwarded(args: readonly string[]): string[] {
   const kept: string[] = [];
   let positionals = 0;
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]!;
-    if (arg === "--out" || arg === "--target") index++;
-    else if (arg.startsWith("--out=") || arg.startsWith("--target=")) continue;
+    if (arg === "--out" || arg === "--target" || arg === "--container-input") index++;
+    else if (/^--(?:out|target|container-input)=/.test(arg)) continue;
     else if (arg.startsWith("-")) {
       kept.push(arg);
       // An option with a value takes the next argument.

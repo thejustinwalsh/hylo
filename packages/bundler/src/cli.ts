@@ -21,6 +21,7 @@ const usage = `Usage: hylo dev [folder] [--target ios|android] [--device name]
                   [--no-app] [--app-id id] [--app-version version] [--icon file]
                   [--category type] [--info-plist file] [--entitlements file] [--sign identity] [--profile file]
                   [--target ios|android|linux-x64|linux-arm64|steam] [--dev] [--safe-area] [--network <hosts>] [--no-network] [--web-address <address>] [--preload <address>]...
+                  [--container-input <file>]...
        hylo deploy <app-folder> --target steam-deck --device <ssh-host> --name <id> [--entry file] [--dry-run]
        hylo record [folder] [--scripts] [--play script]... [--seconds N] [--check | --replace]
        hylo splash [folder] [--splash file] [--shot out.png]
@@ -54,6 +55,8 @@ On Linux use --no-aot for a copy that runs on Mesa's software Vulkan driver, as 
 On a Linux machine without a GPU the build does not run the app, and packs the recordings in hylo-shaders/ only.
 --target builds a Linux app from any system, in a Docker container of that CPU. It needs the docker command, and
 works with a remote Docker through DOCKER_HOST. Run it in the game's folder and give paths from there.
+Container builds omit local env files, .npmrc, and common credential files and directories. Use --container-input
+with a specific project-relative env file or .npmrc only when you want that file sent to the configured Docker daemon.
 --target steam builds for Steam Linux Runtime 4.0 on x64. It uses Valve's SDK and its own native kit.
 The Steam build keeps Bun's JIT by default. Load recorded shaders from hylo-shaders/ and use the Deck to test rendering.
 --target ios makes <name>.app for the iOS Simulator. Needs Xcode.
@@ -140,6 +143,7 @@ try {
       aot: { type: "boolean" },
       "no-aot": { type: "boolean" },
       target: { type: "string" },
+      "container-input": { type: "string", multiple: true },
       dev: { type: "boolean" },
       device: { type: "string" },
       entry: { type: "string" },
@@ -156,6 +160,13 @@ try {
   const [command, root = ".", ...extra] = positionals;
   if (values.help) console.log(usage);
   else if (extra.length) throw new Error(usage);
+  else if (
+    values["container-input"] &&
+    (command !== "build" ||
+      values.target === undefined ||
+      !Object.hasOwn(containerTargets, values.target))
+  )
+    throw new Error("--container-input requires hylo build with a Linux or Steam target.");
   else if (command === "deploy") {
     const { target, device, name, entry, "dry-run": dryRun = false } = values;
     if (
@@ -259,6 +270,7 @@ try {
         target: target as ContainerTarget,
         out: folder,
         arguments: forwarded(process.argv.slice(2)),
+        ...(values["container-input"] && { inputs: values["container-input"] }),
       });
       console.log(`${resolve(folder)} has the app for ${target}`);
       process.exit(0);

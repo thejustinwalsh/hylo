@@ -608,7 +608,16 @@ describe("a build in a container", () => {
         ),
       ),
     ).toEqual(["--name", "x", "--no-aot", "--play", "play.ts"]);
-    expect(forwarded(["build", "--title=A b"])).toEqual(["--title=A b"]);
+    expect(
+      forwarded([
+        "build",
+        ".",
+        "--title=A b",
+        "--container-input",
+        ".env",
+        "--container-input=packages/game/.npmrc",
+      ]),
+    ).toEqual(["--title=A b"]);
   });
 
   it("keeps a workspace package's built inputs while excluding host dependencies and app output", async () => {
@@ -621,6 +630,12 @@ describe("a build in a container", () => {
       "dist-steam/binary",
       "packages/first/dist/module.js",
       "packages/first/node_modules/dependency/index.js",
+      "package-lock.json",
+      ".env.production",
+      "packages/first/.NPMRC",
+      "packages/first/.env.local",
+      "packages/first/test.key",
+      ".ssh/config",
     ]) {
       const path = join(root, name);
       mkdirSync(dirname(path), { recursive: true });
@@ -633,9 +648,28 @@ describe("a build in a container", () => {
     execFileSync("tar", args);
     const entries = execFileSync("tar", ["-tf", archive], { encoding: "utf8" });
     expect(entries).toContain("packages/first/dist/module.js");
+    expect(entries).toContain("package-lock.json");
     expect(entries).not.toContain("node_modules");
     expect(entries).not.toContain("dist/app.js");
     expect(entries).not.toContain("dist-steam");
+    expect(entries).not.toMatch(/\.env|\.NPMRC|test\.key|\.ssh/);
+
+    const { containerInputArchiveArgs } = await import("../src/container.ts");
+    const chosen = containerInputArchiveArgs(root, archive, [
+      ".env.production",
+      "packages/first/.NPMRC",
+    ]);
+    execFileSync("tar", chosen);
+    const combined = execFileSync("tar", ["-tf", archive], { encoding: "utf8" });
+    expect(combined).toContain(".env.production");
+    expect(combined).toContain("packages/first/.NPMRC");
+    expect(combined).not.toMatch(/\.env\.local|test\.key|\.ssh/);
+    expect(() => containerInputArchiveArgs(root, archive, ["package-lock.json"])).toThrow(
+      /env file/,
+    );
+    expect(() => containerInputArchiveArgs(root, archive, [".env.missing"])).toThrow(
+      /regular file/,
+    );
   });
 
   it("replaces an earlier build, also one without a library for Blitz", async () => {
@@ -659,6 +693,28 @@ describe("a build in a container", () => {
     const build = { root, target: "linux-x64", out: root, arguments: [] } as const;
     expect(() => buildInContainer(build)).toThrow(root);
     expect(readFileSync(join(root, "game.ts"), "utf8")).toBe("");
+  });
+
+  it("keeps the previous app through a failed or incomplete Docker copy", async () => {
+    const { publishContainerOutput } = await import("../src/container.ts");
+    const root = mkdtempSync(join(tmpdir(), "hylo-output-"));
+    folders.push(root);
+    const out = join(root, "game");
+    const library = join("lib", linux.libraries.window);
+    mkdirSync(join(out, "lib"), { recursive: true });
+    writeFileSync(join(out, library), "previous library");
+    expect(() =>
+      publishContainerOutput(out, linux, () => {
+        throw new Error("copy failed");
+      }),
+    ).toThrow("copy failed");
+    expect(() => publishContainerOutput(out, linux, () => {})).toThrow("complete native app");
+    expect(readFileSync(join(out, library), "utf8")).toBe("previous library");
+    publishContainerOutput(out, linux, (app) => {
+      mkdirSync(join(app, "lib"));
+      writeFileSync(join(app, library), "new library");
+    });
+    expect(readFileSync(join(out, library), "utf8")).toBe("new library");
   });
 
   it("installs by the game's lock file and builds for the target's CPU", async () => {
@@ -686,7 +742,7 @@ describe("a build in a container", () => {
     expect(commands.create.at(-1)).toContain(
       `'hylo' 'build' '.' '--out' '/out' '--title' 'It'\\''s'`,
     );
-    expect(commands.copyOut).toEqual(["cp", "c:/out/.", "/tmp/app"]);
+    expect(commands.copyOut()).toEqual(["cp", "c:/out/.", "/tmp/app"]);
   });
 
   it("uses the same pinned Steam SDK for compiling the game and its native kit", async () => {

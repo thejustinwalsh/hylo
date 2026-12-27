@@ -57,6 +57,8 @@ hylo deploy ./dist-steam --target steam-deck --device my-deck --name my-game --d
 hylo deploy ./dist-steam --target steam-deck --device my-deck --name my-game
 ```
 
+Container builds omit local env files, `.npmrc`, and common credential files and directories. To include a specific env file or `.npmrc`, pass `--container-input` with its project-relative path, such as `--container-input .env.production`. Use this option with a Docker daemon you trust. Standard project files and workspace build inputs are included as usual.
+
 Configure `my-deck` in OpenSSH and verify its host key before deployment. Hylo copies the app over SSH using rsync. Use the path printed by Hylo to add one non-Steam shortcut on the Deck, and select Steam Linux Runtime 4.0 for the Steam build. Later uploads update the same shortcut path. Use `--entry` to select a launcher in an existing build folder.
 
 ### iPhone, iPad and Android
