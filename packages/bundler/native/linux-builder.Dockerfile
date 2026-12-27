@@ -9,12 +9,30 @@ ENV DEBIAN_FRONTEND=noninteractive
 # the audio binding needs for ALSA and D-Bus.
 # MORE_PACKAGES is for the build with HYLO_ONE_WGPU, which needs libclang.
 ARG MORE_PACKAGES=""
-RUN missing=""; \
+# Debian 11 and its security updates moved to the signed Debian archive.
+# SDL3 needs PipeWire 0.3.44 or newer. The backport still targets Debian 11.
+ARG BULLSEYE_BACKPORTS=0
+RUN set -eu; \
+    pipewire=libpipewire-0.3-dev; \
+    if [ "$BULLSEYE_BACKPORTS" = 1 ]; then \
+      keyring=/usr/share/keyrings/debian-archive-keyring.gpg; \
+      printf '%s\n' \
+        "deb [signed-by=$keyring] http://archive.debian.org/debian bullseye main" \
+        "deb [signed-by=$keyring] http://archive.debian.org/debian bullseye-updates main" \
+        "deb [signed-by=$keyring] http://archive.debian.org/debian bullseye-backports main" \
+        "deb [signed-by=$keyring] http://archive.debian.org/debian-security bullseye-security main" \
+        > /etc/apt/sources.list; \
+      apt-get update && apt-get install -y --no-install-recommends ca-certificates; \
+      sed -i 's|http://archive.debian.org/|https://archive.debian.org/|g' /etc/apt/sources.list; \
+      pipewire=libpipewire-0.3-dev=0.3.65-2~bpo11+1; \
+    fi; \
+    missing=""; \
     for package in $MORE_PACKAGES build-essential ca-certificates cmake curl git python3 \
-        libasound2-dev libdbus-1-dev libdrm-dev libegl-dev libfontconfig1-dev libgbm-dev libpulse-dev libwayland-dev \
+        libasound2-dev libdbus-1-dev libdrm-dev libegl-dev libfontconfig-dev libgbm-dev libgles-dev \
+        libibus-1.0-dev libjack-jackd2-dev "$pipewire" libpulse-dev libudev-dev libusb-1.0-0-dev libwayland-dev \
         libx11-dev libxcursor-dev libxext-dev libxfixes-dev libxi-dev libxkbcommon-dev \
         libxrandr-dev pkg-config; do \
-      dpkg -s "$package" >/dev/null 2>&1 || missing="$missing $package"; \
+      dpkg -s "${package%%=*}" >/dev/null 2>&1 || missing="$missing $package"; \
     done; \
     if [ -n "$missing" ]; then \
       echo "installing:$missing" \

@@ -16,6 +16,9 @@ case "${HYLO_STEAM_RUNTIME:-}-$platform" in
   *) echo "No Steam Runtime $HYLO_STEAM_RUNTIME image for $platform." >&2; exit 1 ;;
 esac
 arguments=(--build-arg BASE="$base")
+if [[ -z "${HYLO_STEAM_RUNTIME:-}" ]]; then
+  arguments+=(--build-arg BULLSEYE_BACKPORTS=1)
+fi
 if [[ $platform == linux/arm64 ]]; then
   arguments+=(
     --build-arg RUSTUP_TARGET=aarch64-unknown-linux-gnu
