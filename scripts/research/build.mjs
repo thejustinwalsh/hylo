@@ -1,7 +1,7 @@
 // Run from the repository root. Rebuild the static site using the checked-out compiler.
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { pages } from "./pages.mjs";
-import { overviewCatalog, overviewHero } from "./overview-page.mjs";
+import { overviewCatalog } from "./overview-page.mjs";
 import { benchmarkComparison } from "./benchmarks-page.mjs";
 import { pluginHero } from "./plugin-research.mjs";
 import { bundlerHero, bundlerRun } from "./bundler-research.mjs";
@@ -18,6 +18,7 @@ import {
   shaderSeparateSource,
   shaderSeparateOutput,
 } from "./compiler-research.mjs";
+// The GitHub and Linux marks in docs/assets come from Simple Icons 14.15.0 (CC0-1.0).
 const repo = "https://github.com/thejustinwalsh/hylo";
 const escape = (s) =>
   s
@@ -80,13 +81,13 @@ function demo(page) {
  ${page.cases.map((c, i) => view(page, c, i)).join("")}</section>
  <div aria-live="polite">${page.cases.map((c, i) => `<p class="explain" data-outcome="${i}" ${i !== 0 ? "hidden" : ""}>${c.why}</p>`).join("")}</div>`;
 }
-const galaxy = `<figure class="galaxy">
- <div class="simulation-choice controls" role="group" aria-label="Select simulation code"><button type="button" data-simulation="0" aria-pressed="false">Original</button><button type="button" data-simulation="1" aria-pressed="true">With Hylo</button></div>
- <canvas id="galaxy" width="900" height="468" aria-label="20,000 particles orbit a common center. Move the step slider to advance time.">Particle simulation</canvas>
- <figcaption><p>20,000 particles in a live CPU simulation</p><div class="playline"><button type="button" id="play">Replay</button>
+const galaxy = `<figure class="galaxy" aria-labelledby="simulation">
+ <div class="sim-head"><span id="simulation">20,000 particles</span>
+ <div class="simulation-choice controls" role="group" aria-label="Select simulation code"><button type="button" data-simulation="0" aria-pressed="false">Original</button><button type="button" data-simulation="1" aria-pressed="true">With Hylo</button></div></div>
+ <div class="orbit"><canvas id="galaxy" width="900" height="468" aria-label="20,000 particles orbit a common center. Move the step slider to advance time.">Particle simulation</canvas></div>
+ <figcaption><div class="playline"><button type="button" id="play">Replay</button>
  <input aria-label="Simulation step" id="tick" type="range" min="0" max="140" value="140"><span>Step <span id="step">140</span></span></div>
- <div class="metrics"><div>Direction object constructions<strong id="objects">0</strong></div><div>Position checksum<strong id="checksum">-1434.254</strong></div></div></figcaption></figure>`;
-const logo = `<svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true" fill="none"><path d="M4 3v26M28 3v26" stroke="#58dfcc" stroke-width="4"/><path d="M4 8l12 8 12-8M4 24l12-8 12 8" stroke="#bb89ff" stroke-width="3.5"/></svg>`;
+ <div class="metrics"><div>Direction objects <strong id="objects">0</strong></div><div>Position checksum <strong id="checksum">-1434.254</strong></div></div></figcaption></figure>`;
 function vectorComparison() {
   const { original, hylo, reduction, speedup, environment } = performance;
   return `<figure class="vector-comparison">
@@ -108,14 +109,16 @@ function vectorComparison() {
     </div>
   </figure>`;
 }
-const particleInvestigation = `<section class="investigation">
-  <div class="body"><h2>Open investigation</h2><p>Hylo removes the temporary direction object from this 20,000-particle simulation. Both versions produce the same position at every step. The next question is how much that helps the frame budget. Our isolated Node and Hermes timing runs have yet to establish a repeatable speedup for this workload.</p>
-  <p>Try both versions and profile the update on your engine. Share a timing distribution, allocation or garbage collection measurements, and any improvement you can reproduce in a <a href="${repo}/issues">Hylo issue</a>.</p>
-  <p><a href="${repo}/blob/HEAD/scripts/research/scene.mjs">Reproduce the coordinate check</a> · <a href="${repo}/blob/HEAD/examples/three/sim.ts">Read the simulation</a></p></div>
+const particleComparison = `<section class="simulation">
+  <div><span class="kicker">Compiler output</span><h2>Identical orbits with 2.8 million fewer object constructions</h2>
+  <p>The original simulation constructs a direction object for each particle at every step. Hylo replaces that object with three local values.</p>
+  <p>The two versions agree on every coordinate of all 20,000 particles across 140 steps. The counter tracks object constructions in the code. The checksum tracks the positions.</p>
+  <p><a href="${repo}/blob/HEAD/examples/three/sim.ts">Simulation source ↗</a> · <a href="${repo}/blob/HEAD/scripts/research/scene.mjs">Coordinate checks ↗</a></p></div>
   ${galaxy}
 </section>`;
 function hero(page) {
-  if (page.id === "index") return overviewHero();
+  if (page.id === "index")
+    return '<img class="devices" width="1717" height="916" src="assets/hylo-device-stack.jpg" fetchpriority="high" alt="Hylo artwork on desktop, handheld, tablet and phone screens">';
   if (page.id === "benchmarks") return benchmarkComparison();
   if (page.id === "plugins") return pluginHero();
   if (page.id === "bundler") return bundlerHero();
@@ -164,6 +167,8 @@ function researchCatalog(page) {
 function setup(page) {
   if (page.id !== "optimizer") return "";
   return `<section class="optimizer-setup"><h2>${escape(optimizerSetup.title)}</h2><p>${escape(optimizerSetup.description)}</p>
+  <div class="step"><pre><code>${escape(pages.find((item) => item.id === "plugins").cmd)}</code></pre><button type="button" aria-label="Copy installation command">Copy</button></div>
+  <p><code>vite.config.ts</code></p>
   <div class="step"><pre><code class="setup-code">${optimizerSetup.code.split("\n").map(paint).join("\n")}</code></pre><button type="button" aria-label="Copy Vite configuration">Copy</button></div>
   <p>${escape(optimizerSetup.followup)} <a href="${optimizerSetup.link}">${escape(optimizerSetup.linkLabel)} ↗</a>.</p></section>`;
 }
@@ -214,10 +219,70 @@ function paths(page) {
     .map(([file, title]) => `<li><a href="${repo}/blob/HEAD/${file}">${title}</a></li>`)
     .join("");
 }
+function header(page) {
+  const link = (id) => {
+    const item = pages.find((candidate) => candidate.id === id);
+    return `<a href="${id}.html"${page === item ? ' aria-current="page"' : ""}>${item.nav}</a>`;
+  };
+  return `<a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap mast">
+  <a class="brand" href="index.html"><img width="40" height="40" src="assets/hylo-mark.svg" alt="">Hylo</a>
+  <nav aria-label="Products">${link("index")}${link("bundler")}${link("optimizer")}
+    <details class="research-menu"><summary>Research</summary><div>${["plugins", "native", "shaders", "ubrowser", "test262"].map(link).join("")}</div></details>
+    ${link("benchmarks")}
+  </nav>
+  <div class="utility"><a href="#try">Quickstart</a><a class="source" href="${repo}"><img alt="" src="assets/github.svg" width="18" height="18">GitHub</a></div>
+</div></header>`;
+}
+
+function lead(page) {
+  const overview = page.id === "index";
+  const guide = ["bundler", "optimizer", "plugins"].includes(page.id);
+  const category = overview
+    ? "Open-source game tools"
+    : guide
+      ? "Developer guides"
+      : "Compiler research";
+  const title = overview
+    ? escape(page.title).replace("WebGPU games.", "<em>WebGPU games.</em>")
+    : escape(page.title);
+  return `<div class="lead">
+    <div><span class="kicker">${category}</span>
+    <h1>${title}</h1><p>${page.intro}</p>
+    </div>
+    ${hero(page)}
+  </div>`;
+}
+
+function bundlerGuide() {
+  const sections = [
+    ["vite", "Vite setup"],
+    ["dev", "Hot updates"],
+    ["bun", "Bun setup"],
+    ["app", "App identity"],
+    ["cli", "Command line"],
+    ["check", "Compatibility"],
+    ["targets", "Build targets"],
+    ["desktop", "Desktop"],
+    ["phones", "iOS and Android"],
+    ["steam", "Steam Deck"],
+    ["network", "Network access"],
+    ["times", "Frame and GPU times"],
+    ["shader-stalls", "Shader recording"],
+  ];
+  return `<div class="guide"><a class="skip" href="#shader-stalls">Skip to code comparisons</a><aside aria-label="Bundler guide"><span class="kicker">In this guide</span>${sections.map(([id, label]) => `<a href="#${id}">${label}</a>`).join("")}</aside>${bundlerRun()}</div>`;
+}
+
+function quickstart(page) {
+  return `<section class="quickstart"><h2 id="try">${page.try}</h2><p>${page.requires}</p>
+  <div class="step" id="quickstart-command"><pre><code>${escape(page.cmd)}</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+  <details><summary>Source files and references</summary><ul>${paths(page)}</ul></details></section>`;
+}
+
 function pageHTML(page, i) {
   const next = pages[(i + 1) % pages.length];
   const first = page.id === "index";
-  const visual = hero(page);
+  const bundler = page.id === "bundler";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -225,35 +290,30 @@ function pageHTML(page, i) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="${escape(page.intro)}">
 <title>Hylo · ${escape(page.title)}</title>
+<meta property="og:title" content="Hylo · ${escape(page.title)}">
+<meta property="og:description" content="${escape(page.intro)}">
+<meta property="og:image" content="https://tjw.dev/hylo/${bundler ? "match-3d.jpg" : "assets/hylo-device-stack.jpg"}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/hylo-mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="launch.css">
 <script src="launch.js" defer></script>
 ${first ? '<script src="simulation.js" defer></script>' : ""}
 </head>
-<body><header><div class="wrap"><div class="mast">
- <a class="brand" href="index.html">${logo} Hylo<span>Compiler research</span></a>
- <div class="utility"><a href="#try">Quickstart</a><a href="${repo}/blob/HEAD/CONTRIBUTING.md">Contribute</a><a class="source" href="${repo}">GitHub ↗</a></div>
-</div>
-<nav aria-label="Products">${pages.map((item) => `<a href="${item.id}.html"${page === item ? ' aria-current="page"' : ""}>${item.nav}</a>`).join("")}</nav></div></header>
-<main class="wrap"><article id="${page.id}">
-<div class="lead${visual && page.id !== "bundler" ? "" : " single"}">
- <div><h1>${escape(page.title)}</h1><p>${page.intro}</p>
-${first ? '<div class="lead-actions"><a href="optimizer.html">Explore the optimizer →</a><a href="plugins.html#try">Install the plugins</a></div>' : page.id === "optimizer" ? '<div class="lead-actions"><a href="plugins.html#try">Install the optimizer →</a><a href="#scalar-replacement">See emitted code</a></div>' : ""}</div>
-${visual && page.id !== "bundler" ? `<div>${visual}</div>` : ""}
-</div>
-${page.id === "bundler" ? visual + bundlerRun() : ""}
-${first ? overviewCatalog : ""}
+<body>${header(page)}
+<main class="wrap" id="main"><article id="${page.id}">
+${lead(page)}
+${bundler ? quickstart(page) + bundlerGuide() : ""}
+${first ? overviewCatalog + particleComparison : ""}
 ${setup(page)}
 ${catalogIndex(page)}${page.research ? "\n" + researchIndex(page) : ""}
 ${demo(page)}${page.research ? "\n" + researchCatalog(page) : ""}
 ${catalog(page)}
 <div class="body"><h2>${page.finding}</h2>${page.facts.map((p) => `<p>${p}</p>`).join("")}
-<h2 id="try">${page.try}</h2><p>${page.requires}</p>
-<div class="step" id="quickstart-command"><pre><code>${escape(page.cmd)}</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-<details><summary>Explore the source</summary><ul>${paths(page)}</ul></details>
-${page.investigation ? `<h2>Open investigation</h2><p>${page.investigation} <a href="${repo}/issues">Contribute an experiment or fix.</a></p>` : ""}</div>
+${bundler ? "" : quickstart(page)}
+</div>
 </article>
-${first ? particleInvestigation : ""}
-<footer><span>Justin Walsh · <a href="${repo}/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="${repo}/blob/HEAD/CONTRIBUTING.md">Contribute a test or fix ↗</a>
+<a class="back" href="#main">Back to top ↑</a>
+<footer><span>Justin Walsh · <a href="${repo}/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="${repo}/blob/HEAD/CONTRIBUTING.md">Contributor guide ↗</a>
 <a href="${next.id}.html">${next.nav} →</a></footer>
 </main></body></html>\n`;
 }

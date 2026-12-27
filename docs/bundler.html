@@ -3,40 +3,56 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Hylo turns a Vite or Bun project that draws with WebGPU into a native app for macOS, Windows, Linux, iOS or Android. The game's source stays the same, its HTML and CSS stay on screen, and its shaders are ready before play starts. You don't ship a browser.">
-<title>Hylo · Native app bundler for web games</title>
+<meta name="description" content="Hylo builds native apps around your WebGPU game and its HTML and CSS interface. Vite updates the native window as you edit. Hylo prepares recorded pipelines during loading.">
+<title>Hylo · Native app bundler</title>
+<meta property="og:title" content="Hylo · Native app bundler">
+<meta property="og:description" content="Hylo builds native apps around your WebGPU game and its HTML and CSS interface. Vite updates the native window as you edit. Hylo prepares recorded pipelines during loading.">
+<meta property="og:image" content="https://tjw.dev/hylo/match-3d.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/hylo-mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="launch.css">
 <script src="launch.js" defer></script>
 
 </head>
-<body><header><div class="wrap"><div class="mast">
- <a class="brand" href="index.html"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true" fill="none"><path d="M4 3v26M28 3v26" stroke="#58dfcc" stroke-width="4"/><path d="M4 8l12 8 12-8M4 24l12-8 12 8" stroke="#bb89ff" stroke-width="3.5"/></svg> Hylo<span>Compiler research</span></a>
- <div class="utility"><a href="#try">Quickstart</a><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute</a><a class="source" href="https://github.com/thejustinwalsh/hylo">GitHub ↗</a></div>
-</div>
-<nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html">Shaders</a><a href="native.html">Native compiler</a><a href="bundler.html" aria-current="page">App bundler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
-<main class="wrap"><article id="bundler">
-<div class="lead single">
- <div><h1>Native app bundler for web games</h1><p>Hylo turns a <a href="https://vite.dev">Vite</a> or <a href="https://bun.com">Bun</a> project that draws with <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API">WebGPU</a> into a native app for macOS, Windows, Linux, iOS or Android. The game's source stays the same, its HTML and CSS stay on screen, and its shaders are ready before play starts. You don't ship a browser.</p>
-</div>
-
-</div>
-<figure class="recording"><video controls playsinline loop preload="none" poster="match-3d.jpg" width="1600" height="582" aria-label="The same Match-3D game in Chrome on the left and in the Hylo app on the right"><source src="match-3d.mp4" type="video/mp4"></video>
-    <figcaption>Match-3D in Chrome (left) and as a Hylo app (right). Both windows were recorded together on one Mac, with the same pieces and the same scripted moves. The sound is from the Hylo app.</figcaption></figure><section class="optimizer-setup" id="vite"><h2>Add it to your Vite project</h2>
-  <p>With the plugin, <code>vite build</code> writes the web build to <code>dist</code> and the native app to <code>dist-native</code>. On a system that cannot build apps yet, it warns and makes only the web build. The game must draw with WebGPU.</p>
-  <p>Add the plugin to vite.config.ts. The path leads to your Hylo checkout.</p><div class="step"><pre><code>import { defineConfig } from "vite";
+<body><a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap mast">
+  <a class="brand" href="index.html"><img width="40" height="40" src="assets/hylo-mark.svg" alt="">Hylo</a>
+  <nav aria-label="Products"><a href="index.html">Overview</a><a href="bundler.html" aria-current="page">Bundler</a><a href="optimizer.html">Optimizer</a>
+    <details class="research-menu"><summary>Research</summary><div><a href="plugins.html">Optimizer plugins</a><a href="native.html">Native compiler</a><a href="shaders.html">Shaders</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a></div></details>
+    <a href="benchmarks.html">Benchmarks</a>
+  </nav>
+  <div class="utility"><a href="#try">Quickstart</a><a class="source" href="https://github.com/thejustinwalsh/hylo"><img alt="" src="assets/github.svg" width="18" height="18">GitHub</a></div>
+</div></header>
+<main class="wrap" id="main"><article id="bundler">
+<div class="lead">
+    <div><span class="kicker">Developer guides</span>
+    <h1>Native app bundler</h1><p>Hylo builds native apps around your <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API">WebGPU</a> game and its HTML and CSS interface. <a href="https://vite.dev">Vite</a> updates the native window as you edit. Hylo prepares recorded pipelines during loading.</p>
+    </div>
+    <figure id="recording" class="recording"><video controls playsinline loop preload="none" poster="match-3d.jpg" width="1600" height="582" aria-label="The same Match-3D game in Chrome on the left and in the Hylo app on the right"><source src="match-3d.mp4" type="video/mp4"></video>
+    <figcaption>Match-3D in Chrome (left) and as a Hylo app (right). Both windows were recorded together on one Mac, with the same pieces and the same scripted moves. The sound is from the Hylo app.</figcaption></figure>
+  </div>
+<section class="quickstart"><h2 id="try">Build Match-3D on macOS</h2><p>Start on an Apple silicon Mac with <a href="https://bun.com">Bun</a> 1.3.14, <a href="https://nodejs.org">Node</a> 26.9.0, <a href="https://developer.apple.com/xcode/">Xcode</a> Command Line Tools, CMake, <a href="https://www.rust-lang.org">Rust</a> and <a href="https://www.google.com/chrome/">Chrome</a>. The experimental bundler builds from source. Compile the native libraries once, then build and open the game.</p>
+  <div class="step" id="quickstart-command"><pre><code>git clone --branch release https://github.com/thejustinwalsh/hylo.git
+cd hylo
+bun run bootstrap
+bash packages/bundler/native/build.sh
+npm --prefix examples/match-3d ci
+bun run hylo build examples/match-3d
+open examples/match-3d/dist-native/match-3d.app</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+  <details><summary>Source files and references</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/AGENTS.md">Commands, recordings, loading screens and limits</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/match-3d/README.md">The example game and its license</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/verify.ts">Build, move and play check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/verify-dev.ts">Hot update check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/verify-scenes.ts">Hidden object check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/host/blitz-dom/README.md">Native host</a></li></ul></details></section><div class="guide"><a class="skip" href="#shader-stalls">Skip to code comparisons</a><aside aria-label="Bundler guide"><span class="kicker">In this guide</span><a href="#vite">Vite setup</a><a href="#dev">Hot updates</a><a href="#bun">Bun setup</a><a href="#app">App identity</a><a href="#cli">Command line</a><a href="#check">Compatibility</a><a href="#targets">Build targets</a><a href="#desktop">Desktop</a><a href="#phones">iOS and Android</a><a href="#steam">Steam Deck</a><a href="#network">Network access</a><a href="#times">Frame and GPU times</a><a href="#shader-stalls">Shader recording</a></aside><section class="optimizer-setup" id="vite"><h2>Add it to your Vite project</h2>
+  <p>Use the native plugin from a <a href="#try">Hylo checkout</a> with a game that draws in WebGPU. On a supported desktop host, <code>vite build</code> writes the web build to <code>dist</code> and the native app to <code>dist-native</code>. Other hosts receive a warning and the web build.</p>
+  <p>Add the plugin to <code>vite.config.ts</code> and adjust the path to your Hylo checkout.</p><div class="step"><pre><code>import { defineConfig } from "vite";
 import { native } from "../hylo/packages/bundler/src/vite.ts";
 
 export default defineConfig({
   plugins: [native({ title: "My game" })],
 });</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-  <p>The bundler is not on <a href="https://www.npmjs.com">npm</a> yet, so <a href="#try">set up a checkout first</a>.</p>
   <h2 id="dev">Edit the running app</h2>
-  <p>With the same plugin, <code>vite</code> also opens the game in a native window beside the dev server. A saved change reaches the window through Vite's hot updates, as it does in a browser tab. Set <code>dev: false</code> to serve only the web page.</p>
+  <p><code>vite</code> opens a native window beside the dev server. Modules that accept <code>import.meta.hot</code> update in place. Other edits restart the game. Set <code>dev: false</code> to serve just the web page.</p>
   <figure class="recording"><img src="hot-update.jpg" width="1600" height="520" loading="lazy" alt="Two captures of one native window. The game's title is purple, then larger and green.">
     <figcaption>One Match-3D window before and after a change to the title in <code>ui.css</code>. The game did not restart.</figcaption></figure>
-  <p>Code updates in place where a module accepts them with <code>import.meta.hot</code>. Any other change starts the game again, as Vite reloads a page. A game that paints textures on a 2D canvas needs Google <a href="https://www.google.com/chrome/">Chrome</a> on the Mac, which draws them once.</p>
-  <h2 id="bun">Build with Bun instead of Vite</h2>
-  <p>The Bun plugin takes the same options, and <code>Bun.build</code> then writes both builds. The app gets the same settings and plugins as the web build. Hot updates in the native window need Vite.</p>
+  <h2 id="bun">Build with Bun</h2>
+  <p>The Bun plugin accepts the same native options and writes both builds. Use Vite if you need hot updates in the native window.</p>
   <p>Save this as build.ts beside index.html and run <code>bun build.ts</code>.</p><div class="step"><pre><code>import { native } from "../hylo/packages/bundler/src/bun.ts";
 
 await Bun.build({
@@ -45,49 +61,63 @@ await Bun.build({
   plugins: [native({ title: "My game" })],
 });</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
   <h2 id="app">Set the icon, name and version</h2>
-  <p>The app's icon is the page's favicon, and its version comes from <code>package.json</code>. On a Mac the build makes a signed <code>.app</code>. On Windows the <code>.exe</code> has the icon and version. Linux apps have no icon yet. Both plugins take other values, and entitlements, in <code>app</code>. Set <code>app: false</code> to get a plain folder with the executable instead.</p>
+  <p>The app starts with the page favicon and the version from <code>package.json</code>. Set <code>app</code> to supply an identifier, version, icon, or platform entitlements. Use <code>app: false</code> for a plain executable folder.</p>
   <p>Give the app its own identifier before you share it.</p><div class="step"><pre><code>native({
   title: "My game",
   app: { id: "com.example.game", version: "1.2.0", icon: "icon.png" },
 })</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-  <p>Without a certificate in <code>app.macos.identity</code>, the signature is only for the Mac that built the app. Notarization is not tested yet.</p>
-  <h2>Or use the command line</h2>
-  <p>The commands work with a Vite game and need no change to its config. Every plugin option has a flag, listed by <code>bun run hylo build --help</code>. The command does not read options from the Vite config. Run it in the Hylo checkout.</p>
+  <p>A macOS build uses an ad hoc signature by default. Set <code>app.macos.identity</code> to sign with a certificate. Notarization still needs testing.</p>
+  <h2 id="cli">Use the command line</h2>
+  <p>Run these commands in the Hylo checkout. The CLI runs the game's Vite configuration and reads Hylo options from flags. Use <code>bun run hylo build --help</code> to list them.</p>
   <p>Open the game in a native window with hot updates.</p><div class="step"><pre><code>bun run hylo dev path/to/your-game</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
   <p>Build the app from the folder that has your game's <code>index.html</code>.</p><div class="step"><pre><code>bun run hylo build path/to/your-game</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
   <p>Play the game once to record its shaders. The next build prepares them.</p><div class="step"><pre><code>bun run hylo record path/to/your-game</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-  <h2 id="check">Find what an app cannot do</h2>
-  <p>An app does not have every feature of a browser. The build warns about CSS, HTML, scripts and sound files that the app cannot reproduce, with the place in your source and what to use instead. A warning does not stop the build. An Oxlint and ESLint plugin shows the same for scripts in your editor: <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/AGENTS.md#css-and-browser-apis">see how to set it up</a>.</p>
+  <p>Record the menus, effects, and other scenes players will see. The <a href="https://github.com/thejustinwalsh/hylo/blob/faba6f98bfa952e5216885116435de49d9a45399/packages/bundler/verify.ts">Match-3D archive check</a> and the <a href="https://github.com/thejustinwalsh/hylo/blob/faba6f98bfa952e5216885116435de49d9a45399/packages/bundler/verify-scenes.ts">hidden-object check</a> exercise two ways to prepare pipelines before they appear on screen.</p>
+  <h2 id="check">Check browser compatibility</h2>
+  <p>Build warnings name unsupported CSS, HTML, script, and audio features and point to the source. Use the <a href="https://github.com/thejustinwalsh/hylo/blob/faba6f98bfa952e5216885116435de49d9a45399/packages/bundler/AGENTS.md#css-and-browser-apis">Oxlint or ESLint adapter</a> to see script warnings in your editor.</p>
   <p>List the warnings without a build. The command fails if there are any, for use in CI.</p><div class="step"><pre><code>bun run hylo check path/to/your-game</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-  <h2 id="phones">Build for phones and Linux</h2>
-  <p>Without <code>--target</code> the app is for the system that builds it. The option also makes an iPhone or Android app, on a Mac with Apple silicon, and a Linux app from any system with Docker. Phone apps run in the iOS Simulator and the Android emulator. Nobody has tested one on a real phone yet, and some features are missing, such as file pickers.</p>
-  <p>An app for the iOS Simulator needs <a href="https://developer.apple.com/xcode/">Xcode</a>. For a real iPhone, also give <code>--profile</code> and <code>--sign</code>.</p><div class="step"><pre><code>bun run hylo build path/to/your-game --target ios</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-  <p>An <code>.apk</code> for arm64 phones with Android 8 or newer needs the Android SDK and Java.</p><div class="step"><pre><code>bun run hylo build path/to/your-game --target android</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-  <p>A Linux app builds in a Docker container. There is also <code>linux-arm64</code>.</p><div class="step"><pre><code>bun run hylo build path/to/your-game --target linux-x64</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-  <p>If the game uses WebAssembly, the Android build also needs the Android NDK 28 or newer. <code>hylo dev --target ios</code> and <code>--target android</code> open the game on a simulator, an emulator or an Android phone, with hot updates.</p>
+  <h2 id="targets">Choose a build target</h2>
+  <p>The experimental bundler builds from a source checkout. <a href="https://github.com/thejustinwalsh/hylo/actions/runs/52132821417">Release CI</a> builds and runs the test game on macOS arm64, Windows x64, Linux x64 and arm64, and Steam Runtime 4 x64.</p>
+  <h3 id="desktop">macOS, Windows and Linux</h3>
+  <p>The default build uses your desktop host. Apple silicon uses <a href="https://developer.apple.com/metal/">Metal</a> and Windows x64 uses Direct3D 12. Generic Linux uses <a href="https://www.vulkan.org">Vulkan</a> and targets a Debian baseline with glibc 2.31. Its x64 and arm64 targets build in Docker.</p>
+  <p>Choose a generic Linux target.</p><div class="step"><pre><code>bun run hylo build path/to/your-game --target linux-x64
+bun run hylo build path/to/your-game --target linux-arm64</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+  <p>CI runs Linux tests on software Vulkan. Use <code>--no-aot</code> with that driver. Generic Linux ahead-of-time builds still need real-GPU validation. See the <a href="https://github.com/thejustinwalsh/hylo/blob/faba6f98bfa952e5216885116435de49d9a45399/packages/bundler/AGENTS.md">desktop build guide</a> for the target matrix and prerequisites.</p>
+  <h3 id="phones">iOS and Android</h3>
+  <p>The mobile kit compiles the game ahead of time with Static <a href="https://github.com/meta/hermes">Hermes</a> on iOS and packages Hermes bytecode with a JIT on Android.</p>
+  <p>In <a href="https://github.com/thejustinwalsh/hylo/blob/faba6f98bfa952e5216885116435de49d9a45399/packages/bundler/native/hermes/PLAN.md#L997-L1010">12-second Match-3D runs</a>, the iOS Simulator delivered <strong>59.2–59.3 FPS</strong> across two runs. The Android emulator delivered <strong>58.1–58.2 FPS</strong> across three runs. Physical phone testing is pending.</p>
+  <p>Build for the iOS Simulator with Xcode. A device build also needs <code>--profile</code> and <code>--sign</code>.</p><div class="step"><pre><code>bun run hylo build path/to/your-game --target ios</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+  <p>Build an arm64 APK with the Android SDK and Java. Games that use WebAssembly also need Android NDK 28 or later.</p><div class="step"><pre><code>bun run hylo build path/to/your-game --target android</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+  <p>Use <code>hylo dev --target ios</code> or <code>hylo dev --target android</code> for hot updates. The <a href="https://github.com/thejustinwalsh/hylo/blob/faba6f98bfa952e5216885116435de49d9a45399/packages/bundler/native/hermes/PLAN.md">mobile guide</a> lists SDK setup, runtime limits, and the measurements.</p>
+  <h3 id="steam">Steam Runtime 4 and Steam Deck</h3>
+  <p>The <code>steam</code> target uses Docker, Valve's pinned Steam Linux Runtime 4 SDK, and the dedicated x64 kit. It uses Bun's JIT by default. <a href="https://github.com/thejustinwalsh/hylo/actions/runs/52132821417">CI runs a packaged game inside Steam Runtime 4</a>. Physical Deck validation is pending.</p>
+  <p>Build the game and preview the upload plan without contacting the Deck.</p><div class="step"><pre><code>bun run hylo build path/to/your-game --target steam --name my-game
+bun run hylo deploy path/to/your-game/dist-steam --target steam-deck --device my-deck --name my-game --dry-run</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+  <p>Configure the OpenSSH host and verify its host key, then upload with rsync.</p><div class="step"><pre><code>bun run hylo deploy path/to/your-game/dist-steam --target steam-deck --device my-deck --name my-game</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+  <p>Add the printed path as a non-Steam shortcut on the Deck and select Steam Linux Runtime 4.0. Later uploads keep the same shortcut path. See the <a href="https://github.com/thejustinwalsh/hylo/blob/faba6f98bfa952e5216885116435de49d9a45399/README.md#steam-deck-and-linux">Steam setup notes</a> for container inputs and custom launchers.</p>
   <h2 id="network">Choose the servers that the app reaches</h2>
-  <p>An app can reach every server. With <code>network</code>, only the hosts in the list answer images, <code>fetch</code> and <code>WebSocket</code>. <code>network: false</code> allows none, and an Android app then does not ask for the internet permission. A phone app reaches only <code>https:</code> and <code>wss:</code> addresses.</p>
-  <p>The app downloads the page's images from other servers as it runs and keeps them on the disk. <code>preload</code> puts such images into the app instead, and the game keeps its addresses. The build always copies web fonts into the app.</p>
-  <p>Both options also have flags: <code>--network</code>, <code>--no-network</code> and <code>--preload</code>.</p><div class="step"><pre><code>native({
+  <p>Use <code>network</code> to allow only named hosts for runtime images, <code>fetch</code>, and <code>WebSocket</code>. Set <code>network: false</code> to block runtime network access. Phone apps use HTTPS and secure WebSocket URLs.</p>
+  <p>Use <code>preload</code> to package selected remote images while keeping their original URLs in the game. The build tries to copy referenced web fonts. Check the fonts' redistribution terms before shipping.</p>
+  <p>The CLI exposes <code>--network</code>, <code>--no-network</code>, and <code>--preload</code>.</p><div class="step"><pre><code>native({
   network: ["api.example.com", "*.example.org"],
   preload: ["https://cdn.example.com/art/*"],
 })</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
   <h2 id="times">Measure frames and the GPU</h2>
-  <p>Start a built desktop app with <code>--hylo-times</code>. When you close the window it prints the time between frames, the time of the game's code and the GPU time of each pass. The same measurement runs in Chrome, so you can compare both: <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/host/blitz-dom/README.md#frame-and-gpu-times">read how</a>.</p>
-  <p>Measure for ten seconds.</p><div class="step"><pre><code>path/to/your-game/dist-native/your-game.app/Contents/MacOS/your-game --hylo-times --hylo-seconds=10</code></pre><button type="button" aria-label="Copy command">Copy</button></div></section>
+  <p>Start a desktop app with <code>--hylo-times</code> to report frame intervals, time spent running game code, and GPU time per pass. The <a href="https://github.com/thejustinwalsh/hylo/blob/faba6f98bfa952e5216885116435de49d9a45399/packages/host/blitz-dom/README.md#frame-and-gpu-times">timing guide</a> shows how to run the same comparison in Chrome.</p>
+  <p>Measure for ten seconds.</p><div class="step"><pre><code>path/to/your-game/dist-native/your-game.app/Contents/MacOS/your-game --hylo-times --hylo-seconds=10</code></pre><button type="button" aria-label="Copy command">Copy</button></div></section></div>
 
 
 
 <section class="catalog-index"><h2>Bundler features</h2>
   <ul><li><a href="#shader-stalls">Prepare shaders before the game starts</a></li><li><a href="#native-build">Build an app from a web project</a></li><li><a href="#loading-screen">Use your own loading screen</a></li><li><a href="#window-access">Keep unused runtime code out of the app</a></li></ul></section>
-<p class="intro">The first use of a shader stops a frame while <a href="https://developer.apple.com/metal/">Metal</a> compiles it. Play the game once, or script its scenes, and Hylo records every pipeline it creates. The app then makes those pipelines behind a loading screen.</p>
+<p class="intro">Creating a pipeline can stall a frame. Play the game or script its scenes to record the pipelines those paths use. Hylo prepares the recorded pipelines while the loading screen is visible.</p>
 
  <section class="demo" id="shader-stalls" aria-label="Prepare shaders before the game starts">
  <div class="toolbar"><h2>Prepare shaders before the game starts</h2></div>
  <div data-example="0" >
- <div class="pair"><div><div class="bar"><strong>Input</strong>Recording script (excerpt)</div><pre tabindex="0" aria-label="Recording script (excerpt)"><code><span class="line">await <span class="f">step</span>(<span class="s">&quot;menu&quot;</span>, () =&gt; <span class="f">settle</span>(<span class="n">1000</span>));</span><span class="line">await <span class="f">step</span>(<span class="s">&quot;start&quot;</span>, async () =&gt; {</span><span class="line">  await <span class="f">click</span>(<span class="s">&quot;.m3d-btn&quot;</span>);</span><span class="line">  await <span class="f">until</span>(() =&gt; <span class="f">game</span>()?.state === <span class="s">&quot;playing&quot;</span>);</span><span class="line">  await <span class="f">settle</span>();</span><span class="line">});</span></code></pre></div><div><div class="bar"><strong>Output</strong>Verifier result</div><pre tabindex="0" aria-label="Verifier result"><code><span class="line">Match-3D, prepared shaders</span><span class="line">  libraries compiled during play   <span class="n">0</span></span><span class="line">  pipelines compiled during play   <span class="n">0</span></span><span class="line diff"></span><span class="line">Hidden objects, when first shown</span><span class="line">  pipelines without preparation    <span class="n">3</span></span><span class="line">  pipelines with preparation       <span class="n">0</span></span></code></pre></div></div>
- <div class="result"><b class="">No shader compiles while Match-3D plays from its prepared set</b></div></div></section>
- <div aria-live="polite"><p class="explain" data-outcome="0" >The verifier plays the built game and fails if the app compiles a shader library or a pipeline. A second check hides three objects from the first frame. They needed three pipelines when they appeared, and none after the bundled <a href="https://threejs.org">three.js</a> prepared them, with the same pixels.</p></div>
+ <div class="pair"><div><div class="bar"><strong>Input</strong>Recording script (excerpt)</div><pre tabindex="0" aria-label="Recording script (excerpt)"><code><span class="line">await <span class="f">step</span>(<span class="s">&quot;menu&quot;</span>, () =&gt; <span class="f">settle</span>(<span class="n">1000</span>));</span><span class="line">await <span class="f">step</span>(<span class="s">&quot;start&quot;</span>, async () =&gt; {</span><span class="line">  await <span class="f">click</span>(<span class="s">&quot;.m3d-btn&quot;</span>);</span><span class="line">  await <span class="f">until</span>(() =&gt; <span class="f">game</span>()?.state === <span class="s">&quot;playing&quot;</span>);</span><span class="line">  await <span class="f">settle</span>();</span><span class="line">});</span></code></pre></div><div><div class="bar"><strong>Output</strong>Verifier result</div><pre tabindex="0" aria-label="Verifier result"><code><span class="line">Match-3D, prepared shaders</span><span class="line">  pipelines compiled during play   <span class="n">0</span></span><span class="line diff"></span><span class="line">Hidden objects, when first shown</span><span class="line">  pipelines without preparation    at least <span class="n">3</span></span><span class="line">  pipelines with preparation       <span class="n">0</span></span><span class="line">  captured frame                   identical</span></code></pre></div></div>
+ <div class="result"><b class="">No new pipelines compiled during the recorded Match-3D playthrough</b></div></div></section>
+ <div aria-live="polite"><p class="explain" data-outcome="0" >The macOS verifier checks that the app loads Metal libraries, uses its pipeline archive, and compiles zero new pipelines during play. A separate <a href="https://threejs.org">three.js</a> test reveals three hidden objects. With preparation, their first appearance triggers zero pipeline compilations and produces the same pixels.</p></div>
 <div class="optimization-list"><section class="optimization-item" id="native-build">
     <h2>Build an app from a web project</h2><p class="optimization-description">Give Hylo the folder that has your game's index.html. It runs the project's own Vite config, then compiles the page's code and the native host into one executable.</p>
     <div class="demo"><div class="pair"><div><div class="bar"><strong>Input</strong>Command</div><pre tabindex="0" aria-label="Command"><code><span class="line">hylo build examples/match-3d</span></code></pre></div><div><div class="bar"><strong>Output</strong>App folder</div><pre tabindex="0" aria-label="App folder"><code><span class="line">match-3d      The game, its styles and the host</span><span class="line">lib/          WebGPU, window and document libraries</span><span class="line">shaders/      Recorded shaders and pipelines</span><span class="line">resources/    Images, fonts and other assets</span></code></pre></div></div>
@@ -105,17 +135,11 @@ await Bun.build({
     <p class="explain">The build warns about each place that reads the window by a name known only at run time. Those places can keep features in the app that it does not use. This output comes from the bundler's own rewrite.</p>
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/src/window-access.ts">Source</a> · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/test/window-access.test.ts">Evidence</a></p></section></div>
 
-<div class="body"><h2>What an app can use</h2><p>The page runs with <a href="ubrowser.html">μBrowser</a>'s browser APIs, in Bun on a desktop and in <a href="https://github.com/meta/hermes">Hermes</a> on a phone. WebGPU goes through <a href="https://github.com/gfx-rs/wgpu">wgpu</a> to the system's graphics API, and <a href="https://github.com/DioxusLabs/blitz">Blitz</a> lays out and paints the HTML and CSS above the game. Blur filters in the page also apply to the game behind them.</p><p>Apps work on Macs with Apple silicon today. The Windows x64 app runs the test game with software rendering in CI, but no one has tried it on a real graphics card yet. A Linux app for players has not run anywhere yet: it needs a graphics card, which CI does not have, so CI builds it and runs a copy made with --no-aot on software rendering instead. Phone apps are tested in the iOS Simulator and the Android emulator only. The game has to use WebGPU: a <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API">WebGL</a> renderer does not run. Web workers run as threads, and the build compiles their scripts.</p><p>After a render, the bundled three.js also prepares objects that the scene holds but does not show yet. A recording covers the pipelines that this step cannot see, such as those of materials that change later.</p>
-<h2 id="try">Build Match-3D from a checkout</h2><p>The bundler is experimental and is not on npm yet. Use a Hylo checkout on a Mac with Apple silicon, with Xcode Command Line Tools, CMake, <a href="https://www.rust-lang.org">Rust</a> and Google Chrome. The second command compiles the native libraries, which is needed once. Then build and open the example game.</p>
-<div class="step" id="quickstart-command"><pre><code>bun install
-bash packages/bundler/native/build.sh
-npm --prefix examples/match-3d ci
-bun run hylo build examples/match-3d
-open examples/match-3d/dist-native/match-3d.app</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/AGENTS.md">Commands, recordings, loading screens and limits</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/match-3d/README.md">The example game and its license</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/verify.ts">Build, move and play check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/verify-dev.ts">Hot update check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/bundler/verify-scenes.ts">Hidden object check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/host/blitz-dom/README.md">Native host</a></li></ul></details>
-<h2>Open investigation</h2><p>Build your own WebGPU game and compare it with Chrome. Report CSS that looks different, a browser API that is missing, or a shader that still compiles during play, with the smallest page that shows it. <a href="https://github.com/thejustinwalsh/hylo/issues">Contribute an experiment or fix.</a></p></div>
-</article>
+<div class="body"><h2>What an app can use</h2><p>On desktop, Bun runs the game. On mobile, Hermes runs it with ahead-of-time compilation on iOS and bytecode on Android. <a href="ubrowser.html">μBrowser</a> supplies browser APIs, <a href="https://github.com/gfx-rs/wgpu">wgpu</a> connects WebGPU to the platform, and <a href="https://github.com/DioxusLabs/blitz">Blitz</a> paints HTML and CSS above the game.</p><p>Use one WebGPU device and one presenting canvas per window. For extra views, render into textures and composite them on the same canvas. <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API">WebGL</a> games need a WebGPU renderer.</p><p>The bundled three.js prepares hidden objects after a render. Record scenes that change materials later so the app can prepare those pipelines too.</p>
 
-<footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute a test or fix ↗</a>
+</div>
+</article>
+<a class="back" href="#main">Back to top ↑</a>
+<footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contributor guide ↗</a>
 <a href="ubrowser.html">μBrowser →</a></footer>
 </main></body></html>

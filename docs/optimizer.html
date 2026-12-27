@@ -3,22 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Hylo is an experimental TypeScript and JavaScript optimizer. It analyzes source before bundling and emits JavaScript that can avoid temporary objects, repeated property reads, helper calls and loop overhead. Use it on a hot path, inspect the decisions and compare the two builds on your runtime.">
+<meta name="description" content="Hylo turns short-lived objects into local variables, reuses scratch storage and inlines small functions. Eight passes run inside Vite, Rollup or Bun and emit JavaScript with source maps.">
 <title>Hylo · TypeScript optimizer</title>
+<meta property="og:title" content="Hylo · TypeScript optimizer">
+<meta property="og:description" content="Hylo turns short-lived objects into local variables, reuses scratch storage and inlines small functions. Eight passes run inside Vite, Rollup or Bun and emit JavaScript with source maps.">
+<meta property="og:image" content="https://tjw.dev/hylo/assets/hylo-device-stack.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/hylo-mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="launch.css">
 <script src="launch.js" defer></script>
 
 </head>
-<body><header><div class="wrap"><div class="mast">
- <a class="brand" href="index.html"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true" fill="none"><path d="M4 3v26M28 3v26" stroke="#58dfcc" stroke-width="4"/><path d="M4 8l12 8 12-8M4 24l12-8 12 8" stroke="#bb89ff" stroke-width="3.5"/></svg> Hylo<span>Compiler research</span></a>
- <div class="utility"><a href="#try">Quickstart</a><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute</a><a class="source" href="https://github.com/thejustinwalsh/hylo">GitHub ↗</a></div>
-</div>
-<nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html" aria-current="page">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html">Shaders</a><a href="native.html">Native compiler</a><a href="bundler.html">App bundler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
-<main class="wrap"><article id="optimizer">
+<body><a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap mast">
+  <a class="brand" href="index.html"><img width="40" height="40" src="assets/hylo-mark.svg" alt="">Hylo</a>
+  <nav aria-label="Products"><a href="index.html">Overview</a><a href="bundler.html">Bundler</a><a href="optimizer.html" aria-current="page">Optimizer</a>
+    <details class="research-menu"><summary>Research</summary><div><a href="plugins.html">Optimizer plugins</a><a href="native.html">Native compiler</a><a href="shaders.html">Shaders</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a></div></details>
+    <a href="benchmarks.html">Benchmarks</a>
+  </nav>
+  <div class="utility"><a href="#try">Quickstart</a><a class="source" href="https://github.com/thejustinwalsh/hylo"><img alt="" src="assets/github.svg" width="18" height="18">GitHub</a></div>
+</div></header>
+<main class="wrap" id="main"><article id="optimizer">
 <div class="lead">
- <div><h1>TypeScript optimizer</h1><p>Hylo is an experimental <a href="https://www.typescriptlang.org">TypeScript</a> and JavaScript optimizer. It analyzes source before bundling and emits JavaScript that can avoid temporary objects, repeated property reads, helper calls and loop overhead. Use it on a hot path, inspect the decisions and compare the two builds on your runtime.</p>
-<div class="lead-actions"><a href="plugins.html#try">Install the optimizer →</a><a href="#scalar-replacement">See emitted code</a></div></div>
-<div><figure class="vector-comparison">
+    <div><span class="kicker">Developer guides</span>
+    <h1>TypeScript optimizer</h1><p>Hylo turns short-lived objects into local variables, reuses scratch storage and inlines small functions. Eight passes run inside <a href="https://vite.dev">Vite</a>, <a href="https://rollupjs.org">Rollup</a> or <a href="https://bun.com">Bun</a> and emit JavaScript with source maps.</p>
+    </div>
+    <figure class="vector-comparison">
     <figcaption class="chart-heading">Vector arithmetic in Node</figcaption>
     <div class="allocation-result"><strong>1,048,576</strong><span>temporary vector constructions removed per execution</span></div>
     <div class="chart-result compact"><strong>33%</strong><span>less execution time</span></div>
@@ -35,16 +45,18 @@
       <span>44.35 ms to 33.67 ms over eight executions</span>
       <a class="chart-link" href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/gc-reference.json">GC measurements ↗</a>
     </div>
-  </figure></div>
-</div>
+  </figure>
+  </div>
 
 
-<section class="optimizer-setup"><h2>Run the optimizer in Vite</h2><p>Install the package, then add Hylo in vite.config.ts. It runs the eight JavaScript passes listed below.</p>
+<section class="optimizer-setup"><h2>Run the optimizer in Vite</h2><p>The experimental package includes all three adapters. This Vite configuration enables the eight default passes.</p>
+  <div class="step"><pre><code>npm install -D https://github.com/thejustinwalsh/hylo/releases/download/optimizer-v0.1.0-experimental.0/hylo-optimizer-0.1.0-experimental.0.tgz</code></pre><button type="button" aria-label="Copy installation command">Copy</button></div>
+  <p><code>vite.config.ts</code></p>
   <div class="step"><pre><code class="setup-code">import { defineConfig } from 'vite';
 import { hylo } from 'hylo-optimizer/vite';
 
 <span class="k">export</span> default <span class="f">defineConfig</span>({ plugins: [<span class="f">hylo</span>()] });</code></pre><button type="button" aria-label="Copy Vite configuration">Copy</button></div>
-  <p>Run your normal <a href="https://vite.dev">Vite</a> build. The plugin guide explains decision callbacks, choosing passes and scoping modules. <a href="plugins.html">Install and configure the bundler plugins ↗</a>.</p></section>
+  <p>Run your normal Vite build. The plugin guide explains decision callbacks, choosing passes and scoping modules. <a href="plugins.html">Install and configure the bundler plugins ↗</a>.</p></section>
 <section class="catalog-index"><h2>Optimization features</h2>
   <p class="optimization-description">36 checked examples. Each code comparison shows the actual emitted JavaScript.</p>
   <div class="feature-groups"><div><h3>Data representation</h3><ul><li><a href="#scalar-replacement">Scalar replacement of local objects</a></li><li><a href="#scratch-reuse">Reuse temporary objects across iterations</a></li><li><a href="#tuple-replacement">Scalar replacement of tuples</a></li><li><a href="#shape-stabilization">Initialize object shapes together</a></li><li><a href="#command-buffers">Scalar replacement of command buffers</a></li></ul></div><div><h3>Loops and calls</h3><ul><li><a href="#inlining">Function inlining</a></li><li><a href="#loop-unrolling">Unroll small fixed loops</a></li><li><a href="#loop-bound-cache">Cache stable loop bounds</a></li></ul></div><div><h3>Expressions and cleanup</h3><ul><li><a href="#simplification">Constant folding, dead code and scalar reads</a></li></ul></div><div><h3>Shader analysis</h3><ul><li><a href="#shader-eligibility">Shader ahead-of-time eligibility</a></li></ul></div></div>
@@ -414,14 +426,14 @@ import { hylo } from 'hylo-optimizer/vite';
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/simplify.ts">simplify</a></p>
   </section></section>
     </section></div>
-<div class="body"><h2>Use the optimizer</h2><p>The Vite and <a href="https://bun.com">Bun</a> adapters run eight JavaScript optimization passes by default. Specify a subset or pass an empty array to disable them. Hylo records why each candidate applies or skips.</p><p>The <a href="native.html">native compiler</a> develops additional optimizations including guarded specialization, SIMD lowering, arena allocation and parallel loops. The <a href="shaders.html">shader compiler</a> compiles eligible material graphs ahead of time.</p>
-<h2 id="try">Reproduce the examples</h2><p>Use Bun 1.3.14 and Node 26.9.0 from the checkout. This script regenerates the emitted code and compares the results with Node's execution of the original TypeScript.</p>
-<div class="step" id="quickstart-command"><pre><code>bun run bootstrap
+<div class="body"><h2>Use the optimizer</h2><p>The Vite and Bun adapters run eight JavaScript optimization passes by default. Specify a subset or pass an empty array to disable them. Hylo records why each candidate applies or skips.</p><p>The <a href="native.html">native compiler</a> develops additional optimizations including guarded specialization, SIMD lowering, arena allocation and parallel loops. The <a href="shaders.html">shader compiler</a> compiles eligible material graphs ahead of time.</p>
+<section class="quickstart"><h2 id="try">Reproduce the examples</h2><p>Use Bun 1.3.14 and Node 26.9.0 from the checkout. This script regenerates the emitted code and compares the results with Node's execution of the original <a href="https://www.typescriptlang.org">TypeScript</a>.</p>
+  <div class="step" id="quickstart-command"><pre><code>bun run bootstrap
 node scripts/research/optimizations.mjs</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/index.ts">Available passes and core API</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/optimizations.mjs">Inputs and output checks for every example</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/README.md">Vector arithmetic benchmark</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/reference.json">Vector benchmark measurements</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/scratch-elision.ts">Scalar replacement implementation</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/gc-reference.json">Interpreter-only GC measurements</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/hoist-reuse/gc-reference.json">Scratch-reuse GC measurements</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/reuse-gc-benchmark.mjs">Measure scratch object reuse</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/vector-gc-benchmark.mjs">GC measurement runner</a></li></ul></details>
-<h2>Open investigation</h2><p>Try the passes on a representative hot loop in your project. Share the original and emitted JavaScript, exact output comparison, and per-frame timing distribution. If the pass skips a safe transformation, include its decision record and a minimal regression. <a href="https://github.com/thejustinwalsh/hylo/issues">Contribute an experiment or fix.</a></p></div>
+  <details><summary>Source files and references</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/index.ts">Available passes and core API</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/optimizations.mjs">Inputs and output checks for every example</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/README.md">Vector arithmetic benchmark</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/reference.json">Vector benchmark measurements</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/core/src/passes/scratch-elision.ts">Scalar replacement implementation</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/gc-reference.json">Interpreter-only GC measurements</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/hoist-reuse/gc-reference.json">Scratch-reuse GC measurements</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/reuse-gc-benchmark.mjs">Measure scratch object reuse</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/vector-gc-benchmark.mjs">GC measurement runner</a></li></ul></details></section>
+</div>
 </article>
-
-<footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute a test or fix ↗</a>
-<a href="plugins.html">Bundler plugins →</a></footer>
+<a class="back" href="#main">Back to top ↑</a>
+<footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contributor guide ↗</a>
+<a href="plugins.html">Optimizer plugins →</a></footer>
 </main></body></html>

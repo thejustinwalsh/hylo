@@ -274,7 +274,7 @@ export const benchmarksPage = {
   nav: "Benchmarks",
   title: "Compiler benchmarks",
   intro:
-    "A reproducible measurement suite for compiler experiments. Run fixed TypeScript workloads across original JavaScript, Hylo’s emitted JavaScript and native compilation. Compare exact results, allocations, operation counts, garbage collection and execution time.",
+    "Run the same inputs through two builds and check that the answers match. Then compare execution time, garbage collection and emitted instructions. Each experiment includes the workload, raw results and a way to repeat it.",
   demo: lead.title,
   demoId: lead.id,
   inLabel: lead.inLabel,
@@ -312,6 +312,4 @@ export const benchmarksPage = {
     ["scripts/research/synthetic-evidence.mjs", "Reproduce the synthetic reference observations"],
     ["benchmarks/check-synthetic.test.ts", "Reference checker tests"],
   ],
-  investigation:
-    "Measure a representative hot loop from your application. Share exact results, allocation or operation counts, latency distributions and the original and emitted code. GPU and native runtime measurements on slower devices are particularly useful.",
 };

@@ -12,6 +12,7 @@ const timing = (id) => {
   const compiled = median(results.map((r) => r.nativeMs));
   return { node, compiled, repeat, speedup: node / compiled };
 };
+export const streamTiming = timing("stream");
 const times = ["rng", "stream", "arena"]
   .map((id) => ({ id, ...timing(id) }))
   .sort((a, b) => b.speedup - a.speedup);
@@ -96,7 +97,7 @@ export const nativeResearch = [
     "Automatic parallel dispatch",
     "Independent cell updates become an outlined chunk function. The backend selects the serial or parallel path based on the estimated work and trip count.",
     "4,096 independent cell updates per step",
-    `For this compute-bound loop, trips above 512 dispatch to the worker pool. All 128 steps produced ${native.results.parallel.expected.toLocaleString("en-US")} with one, two and four workers and in Node. Parallel execution distributes work; a speedup is an open measurement.`,
+    `For this compute-bound loop, trips above 512 dispatch to the worker pool. All 128 steps produced ${native.results.parallel.expected.toLocaleString("en-US")} with one, two and four workers and in Node. This check verifies distribution and output across worker counts.`,
   ),
   nativeEntry(
     "worker",
@@ -220,7 +221,7 @@ export const shaderResearch = [
     "Precompiled shader binding",
     "At the backend’s program creation seam, a verified artifact can take the place of runtime shader source compilation.",
     "100 of 100 source-compiler calls bypassed",
-    "The recording backend received 100 precompiled module loads and zero source compiler calls for matching graph keys. A missing key reached the original compiler once. This test exercises the adapter with a fake device; real driver and GPU startup timings remain open.",
+    "The recording backend received 100 precompiled module loads and zero source compiler calls for matching graph keys. A missing key reached the original compiler once. This test measures adapter calls on a simulated device.",
     'installShaderInterception(backend, interceptor, {\n  graphKeyOf: program => program.name === "known"\n    ? compiled.graphKey : undefined\n});',
     JSON.stringify(shader.intercept, null, 2),
     "Measured adapter calls",

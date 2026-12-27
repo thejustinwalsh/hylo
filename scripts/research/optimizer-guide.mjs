@@ -1,12 +1,12 @@
 // Data for the optimizer page. Examples and measured results come from
 // optimizations.mjs and the checked benchmark evidence.
 export const optimizerIntro =
-  "Hylo is an experimental TypeScript and JavaScript optimizer. It analyzes source before bundling and emits JavaScript that can avoid temporary objects, repeated property reads, helper calls and loop overhead. Use it on a hot path, inspect the decisions and compare the two builds on your runtime.";
+  "Hylo turns short-lived objects into local variables, reuses scratch storage and inlines small functions. Eight passes run inside Vite, Rollup or Bun and emit JavaScript with source maps.";
 
 export const optimizerSetup = {
   title: "Run the optimizer in Vite",
   description:
-    "Install the package, then add Hylo in vite.config.ts. It runs the eight JavaScript passes listed below.",
+    "The experimental package includes all three adapters. This Vite configuration enables the eight default passes.",
   code: "import { defineConfig } from 'vite';\nimport { hylo } from 'hylo-optimizer/vite';\n\nexport default defineConfig({ plugins: [hylo()] });",
   followup:
     "Run your normal Vite build. The plugin guide explains decision callbacks, choosing passes and scoping modules.",

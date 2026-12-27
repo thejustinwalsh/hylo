@@ -3,22 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Optimize the TypeScript and JavaScript in your application as part of your existing build. Hylo’s plugins run the optimizer on eligible modules before the bundler emits its output, with source maps, pass selection, module filters and compiler decisions available to developers.">
+<meta name="description" content="One optimizer works across Vite, Rollup and Bun. Each adapter lets you choose modules and passes, preserves source maps and records the reason for every transformation.">
 <title>Hylo · Vite, Rollup and Bun plugins</title>
+<meta property="og:title" content="Hylo · Vite, Rollup and Bun plugins">
+<meta property="og:description" content="One optimizer works across Vite, Rollup and Bun. Each adapter lets you choose modules and passes, preserves source maps and records the reason for every transformation.">
+<meta property="og:image" content="https://tjw.dev/hylo/assets/hylo-device-stack.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/hylo-mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="launch.css">
 <script src="launch.js" defer></script>
 
 </head>
-<body><header><div class="wrap"><div class="mast">
- <a class="brand" href="index.html"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true" fill="none"><path d="M4 3v26M28 3v26" stroke="#58dfcc" stroke-width="4"/><path d="M4 8l12 8 12-8M4 24l12-8 12 8" stroke="#bb89ff" stroke-width="3.5"/></svg> Hylo<span>Compiler research</span></a>
- <div class="utility"><a href="#try">Quickstart</a><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute</a><a class="source" href="https://github.com/thejustinwalsh/hylo">GitHub ↗</a></div>
-</div>
-<nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html">Optimizer</a><a href="plugins.html" aria-current="page">Bundler plugins</a><a href="shaders.html">Shaders</a><a href="native.html">Native compiler</a><a href="bundler.html">App bundler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html">Benchmarks</a></nav></div></header>
-<main class="wrap"><article id="plugins">
+<body><a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap mast">
+  <a class="brand" href="index.html"><img width="40" height="40" src="assets/hylo-mark.svg" alt="">Hylo</a>
+  <nav aria-label="Products"><a href="index.html">Overview</a><a href="bundler.html">Bundler</a><a href="optimizer.html">Optimizer</a>
+    <details class="research-menu"><summary>Research</summary><div><a href="plugins.html" aria-current="page">Optimizer plugins</a><a href="native.html">Native compiler</a><a href="shaders.html">Shaders</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a></div></details>
+    <a href="benchmarks.html">Benchmarks</a>
+  </nav>
+  <div class="utility"><a href="#try">Quickstart</a><a class="source" href="https://github.com/thejustinwalsh/hylo"><img alt="" src="assets/github.svg" width="18" height="18">GitHub</a></div>
+</div></header>
+<main class="wrap" id="main"><article id="plugins">
 <div class="lead">
- <div><h1>Vite, Rollup and Bun plugins</h1><p>Optimize the <a href="https://www.typescriptlang.org">TypeScript</a> and JavaScript in your application as part of your existing build. Hylo’s plugins run the optimizer on eligible modules before the bundler emits its output, with source maps, pass selection, module filters and compiler decisions available to developers.</p>
-</div>
-<div><figure class="vector-comparison">
+    <div><span class="kicker">Developer guides</span>
+    <h1>Vite, Rollup and Bun plugins</h1><p>One optimizer works across <a href="https://vite.dev">Vite</a>, <a href="https://rollupjs.org">Rollup</a> and <a href="https://bun.com">Bun</a>. Each adapter lets you choose modules and passes, preserves source maps and records the reason for every transformation.</p>
+    </div>
+    <figure class="vector-comparison">
     <figcaption class="chart-heading">Vite vector workload</figcaption>
     <div class="chart-result compact"><strong>1,048,576</strong><span>temporary vector constructions removed per run</span></div>
     <div class="bar-label"><span>Vite baseline</span><strong>1,732 GC events</strong></div>
@@ -28,15 +38,15 @@
     <div class="chart-result compact"><strong>2.8× faster</strong><span>Bun bundle execution in Node, 4.30 ms → 1.54 ms</span></div>
     <div class="chart-note">32% fewer observed collections. Median cumulative GC pause time 103.18 ms → 54.89 ms across eight executions. Node 26.9.0 --jitless, Apple M4, three process pairs.</div>
     <a class="chart-link" href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/plugin-research/reference.json">All bundler and GC measurements ↗</a>
-  </figure></div>
-</div>
+  </figure>
+  </div>
 
 
 
 
 <section class="catalog-index"><h2>Build integration features</h2>
   <ul><li><a href="#bundled-vectors">Remove temporary vectors during an ordinary build</a></li><li><a href="#build-adapters">Use the same optimizer in three bundlers</a></li><li><a href="#typed-source-maps">Trace optimized output to the typed source</a></li><li><a href="#module-ownership">Limit optimization to selected modules</a></li><li><a href="#select-passes">Choose optimization passes for controlled experiments</a></li><li><a href="#compiler-observability">Receive decisions, timings and compiler facts</a></li></ul></section>
-<p class="intro">An application can keep the TypeScript vector objects used to express its arithmetic. The <a href="https://vite.dev">Vite</a>, <a href="https://rollupjs.org">Rollup</a> and <a href="https://bun.com">Bun</a> adapters run Hylo's JavaScript optimization pipeline before the bundler emits the application.</p>
+<p class="intro">An application can keep the <a href="https://www.typescriptlang.org">TypeScript</a> vector objects used to express its arithmetic. The Vite, Rollup and Bun adapters run Hylo's JavaScript optimization pipeline before the bundler emits the application.</p>
 
  <section class="demo" id="bundled-vectors" aria-label="Remove temporary vectors during an ordinary build">
  <div class="toolbar"><h2>Remove temporary vectors during an ordinary build</h2></div>
@@ -72,12 +82,12 @@
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/plugin-evidence.ts">Source</a> · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/plugin-research/reference.json">Evidence</a></p></section></div>
 
 <div class="body"><h2>Use the optimizer in a build</h2><p>The Vite and Rollup adapter runs at the module transformation stage and returns transformed JavaScript with a source map. Bun uses an onLoad hook. Both enable the same eight default JavaScript passes and accept an explicit pass list.</p><p>Run the same application with and without the plugin. In the measured vector workload, Vite, Rollup and Bun each reported four scratch-elision sites and produced the same Node result. The source-level construction count, Node timing and interpreter GC events are recorded separately.</p><p>Application modules are eligible by default. <a href="https://react.dev/learn/writing-markup-with-jsx">JSX</a> and TSX, excluded modules, declarations and assets remain with the host loaders. Dependencies require opt-in.</p>
-<h2 id="try">Install the experimental release</h2><p>Install the package from the GitHub Release tarball in your project, then add the plugin shown under <a href="#build-adapters">Use the same optimizer in three bundlers</a>. The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/docs/optimizer-package.md">package guide</a> also covers programmatic use. From a Hylo checkout, the evidence script reproduces the build and timing comparisons.</p>
-<div class="step" id="quickstart-command"><pre><code>npm install -D https://github.com/thejustinwalsh/hylo/releases/download/optimizer-v0.1.0-experimental.0/hylo-optimizer-0.1.0-experimental.0.tgz</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/docs/optimizer-package.md">Installed package API and adapters</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/plugin-research/README.md">Comparison methodology and reproducible command</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/plugin-research/reference.json">Recorded bundles, source maps, timings and GC</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/plugin-evidence.ts">Build and measurement runner</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/plugins/optimize-vectors.ts">Focused Bun build and Node parity check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/three/verify.ts">Vite and Bun particle comparison</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-vite/src/index.ts">Vite and Rollup adapter</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-bun/src/index.ts">Bun adapter</a></li></ul></details>
-<h2>Open investigation</h2><p>Try the plugins in your real application, including modules that cross bundler boundaries. Share the emitted code, decisions, source map and result comparison if a module is skipped or a transformation needs improvement. <a href="https://github.com/thejustinwalsh/hylo/issues">Contribute an experiment or fix.</a></p></div>
+<section class="quickstart"><h2 id="try">Install the experimental release</h2><p>Install the package from the GitHub Release tarball in your project, then add the plugin shown under <a href="#build-adapters">Use the same optimizer in three bundlers</a>. The <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/docs/optimizer-package.md">package guide</a> also covers programmatic use. From a Hylo checkout, the evidence script reproduces the build and timing comparisons.</p>
+  <div class="step" id="quickstart-command"><pre><code>npm install -D https://github.com/thejustinwalsh/hylo/releases/download/optimizer-v0.1.0-experimental.0/hylo-optimizer-0.1.0-experimental.0.tgz</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
+  <details><summary>Source files and references</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/docs/optimizer-package.md">Installed package API and adapters</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/plugin-research/README.md">Comparison methodology and reproducible command</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/plugin-research/reference.json">Recorded bundles, source maps, timings and GC</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/plugin-evidence.ts">Build and measurement runner</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/plugins/optimize-vectors.ts">Focused Bun build and Node parity check</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/examples/three/verify.ts">Vite and Bun particle comparison</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-vite/src/index.ts">Vite and Rollup adapter</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/packages/plugin-bun/src/index.ts">Bun adapter</a></li></ul></details></section>
+</div>
 </article>
-
-<footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute a test or fix ↗</a>
+<a class="back" href="#main">Back to top ↑</a>
+<footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contributor guide ↗</a>
 <a href="shaders.html">Shaders →</a></footer>
 </main></body></html>

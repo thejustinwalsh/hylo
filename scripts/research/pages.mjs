@@ -87,15 +87,13 @@ export const pages = [
       ["scripts/research/reuse-gc-benchmark.mjs", "Measure scratch object reuse"],
       ["scripts/research/vector-gc-benchmark.mjs", "GC measurement runner"],
     ],
-    investigation:
-      "Try the passes on a representative hot loop in your project. Share the original and emitted JavaScript, exact output comparison, and per-frame timing distribution. If the pass skips a safe transformation, include its decision record and a minimal regression.",
   },
   {
     id: "plugins",
-    nav: "Bundler plugins",
+    nav: "Optimizer plugins",
     title: "Vite, Rollup and Bun plugins",
     intro:
-      "Optimize the TypeScript and JavaScript in your application as part of your existing build. Hylo’s plugins run the optimizer on eligible modules before the bundler emits its output, with source maps, pass selection, module filters and compiler decisions available to developers.",
+      "One optimizer works across Vite, Rollup and Bun. Each adapter lets you choose modules and passes, preserves source maps and records the reason for every transformation.",
     ...featuredResearch(pluginResearch),
     researchTitle: "Build integration features",
     finding: "Use the optimizer in a build",
@@ -124,8 +122,6 @@ export const pages = [
       ["packages/plugin-vite/src/index.ts", "Vite and Rollup adapter"],
       ["packages/plugin-bun/src/index.ts", "Bun adapter"],
     ],
-    investigation:
-      "Try the plugins in your real application, including modules that cross bundler boundaries. Share the emitted code, decisions, source map and result comparison if a module is skipped or a transformation needs improvement.",
   },
   {
     id: "shaders",
@@ -133,7 +129,7 @@ export const pages = [
     category: "three.js shader compiler",
     title: "Shader compiler",
     intro:
-      "Hylo compiles three.js TSL material graphs into GPU shader binaries ahead of time. It reuses shared computations within a shader and resolves precompiled artifacts by graph key, moving eligible shader compilation out of program creation.",
+      "Hylo compiles eligible three.js TSL materials to SPIR-V before the game runs. Shared nodes compute once per shader, and the runtime looks up the right binary by its graph key.",
     demo: shaderResearch[0].title,
     demoId: shaderResearch[0].id,
     inLabel: shaderResearch[0].inLabel,
@@ -157,8 +153,6 @@ export const pages = [
       "Vulkan receives SPIR-V directly. With SPIRV-Cross installed the fan-out can also produce GLSL, ESSL, HLSL and MSL. DXIL requires DXC and additional signing constraints. Missing targets are omitted from the manifest.",
       "The verified examples above measure emitted operations, binary size and adapter calls. Driver optimization and actual rendering performance are separate experiments. The native adapter still builds generated three.js source for pipeline layout.",
     ],
-    investigation:
-      "Extend the fragment bake gate to cover UniformGroupNode, TextureNode and selection nodes in the checked examples. Vertex and compute support and derivative lowering are further frontiers. Compare precompiled and runtime material pixels on a real GPU, then measure shader build and pipeline creation latency.",
     try: "Bake and inspect the gradient",
     requires:
       "Use macOS, Bun 1.3.14, Xcode Command Line Tools, LLVM 22 with MLIR and Zig 0.15.x. The shader guide includes optional validation and translation tools. Baking executes the supplied builder module, so use trusted inputs.",
@@ -184,7 +178,7 @@ export const pages = [
     category: "TypeScript to native code",
     title: "Native compiler",
     intro:
-      "Hylo compiles TypeScript and JavaScript to native executables using LLVM and a Zig runtime. The research targets numeric and interactive workloads with static lowering, arena allocation, vector operations and automatic parallelization. When values are dynamic, guarded specialization retains a generic execution path.",
+      "Hylo compiles TypeScript to native executables with LLVM. It packs numeric fields into streams, reuses frame memory and splits independent work across threads. A Zig runtime handles dynamic values.",
     demo: nativeResearch[0].title,
     demoId: nativeResearch[0].id,
     inLabel: nativeResearch[0].inLabel,
@@ -205,12 +199,11 @@ export const pages = [
     finding: "Native lowering",
     facts: [
       'The RNG case uses David Blackman and Sebastiano Vigna’s <a href="https://prng.di.unimi.it/xoshiro256plusplus.c">xoshiro256++ algorithm</a> through Hylo’s explicit native intrinsic.',
+      "Strict ECMAScript support is experimental. The <a href='https://github.com/thejustinwalsh/hylo/blob/HEAD/native/README.md#known-wrong-results-and-crashes'>native guide</a> documents a string conversion mismatch and a nullish-selection crash.",
       "The frontend uses proofs of closed-world value flow and object lifetimes to specialize representations. The LLVM backend emits numeric operations, vector instructions and native function calls. The Zig runtime owns dynamic semantics, allocation and the worker pool.",
       "The focused timing comparisons use the same TypeScript sources in Node and Hylo, with matching integer checksums. The LLVM excerpts come from the real compiler’s diagnostic-enabled IR, with debug annotations and intervening lines omitted. Timing binaries disable diagnostic counters.",
       "The CLI writes executable IR and links a native program. Run mode evaluates the original source in Node and checks the executable’s signed safe-integer result. Export a synchronous zero-argument function named main, or give an entry name.",
     ],
-    investigation:
-      "Strict ES2025 support remains experimental. The native guide includes a captured-string conversion mismatch and a nullish-selection crash. Develop small reproductions with Node oracles. The next performance experiments should measure frame-latency distributions, SIMD speed and worker dispatch crossover on larger independent workloads.",
     try: "Compile and run the arena workload",
     requires:
       "Use a C toolchain, Rust with Cargo, LLVM 22 and Zig 0.15.x. The wrapper locates Homebrew tools or accepts HYLO_LLVM_PREFIX and HYLO_ZIG_PREFIX. Bootstrap with Bun 1.3.14 and Node 26.9.0. Run trusted input in an isolated environment.",
@@ -231,23 +224,23 @@ export const pages = [
   },
   {
     id: "bundler",
-    nav: "App bundler",
+    nav: "Bundler",
     category: "Native app builds",
-    title: "Native app bundler for web games",
+    title: "Native app bundler",
     intro:
-      "Hylo turns a Vite or Bun project that draws with WebGPU into a native app for macOS, Windows, Linux, iOS or Android. The game's source stays the same, its HTML and CSS stay on screen, and its shaders are ready before play starts. You don't ship a browser.",
+      "Hylo builds native apps around your WebGPU game and its HTML and CSS interface. Vite updates the native window as you edit. Hylo prepares recorded pipelines during loading.",
     ...featuredResearch(bundlerResearch),
     researchTitle: "Bundler features",
     finding: "What an app can use",
     facts: [
-      "The page runs with μBrowser's browser APIs, in Bun on a desktop and in Hermes on a phone. WebGPU goes through wgpu to the system's graphics API, and Blitz lays out and paints the HTML and CSS above the game. Blur filters in the page also apply to the game behind them.",
-      "Apps work on Macs with Apple silicon today. The Windows x64 app runs the test game with software rendering in CI, but no one has tried it on a real graphics card yet. A Linux app for players has not run anywhere yet: it needs a graphics card, which CI does not have, so CI builds it and runs a copy made with --no-aot on software rendering instead. Phone apps are tested in the iOS Simulator and the Android emulator only. The game has to use WebGPU: a WebGL renderer does not run. Web workers run as threads, and the build compiles their scripts.",
-      "After a render, the bundled three.js also prepares objects that the scene holds but does not show yet. A recording covers the pipelines that this step cannot see, such as those of materials that change later.",
+      "On desktop, Bun runs the game. On mobile, Hermes runs it with ahead-of-time compilation on iOS and bytecode on Android. μBrowser supplies browser APIs, wgpu connects WebGPU to the platform, and Blitz paints HTML and CSS above the game.",
+      "Use one WebGPU device and one presenting canvas per window. For extra views, render into textures and composite them on the same canvas. WebGL games need a WebGPU renderer.",
+      "The bundled three.js prepares hidden objects after a render. Record scenes that change materials later so the app can prepare those pipelines too.",
     ],
-    try: "Build Match-3D from a checkout",
+    try: "Build Match-3D on macOS",
     requires:
-      "The bundler is experimental and is not on npm yet. Use a Hylo checkout on a Mac with Apple silicon, with Xcode Command Line Tools, CMake, Rust and Google Chrome. The second command compiles the native libraries, which is needed once. Then build and open the example game.",
-    cmd: "bun install\nbash packages/bundler/native/build.sh\nnpm --prefix examples/match-3d ci\nbun run hylo build examples/match-3d\nopen examples/match-3d/dist-native/match-3d.app",
+      "Start on an Apple silicon Mac with Bun 1.3.14, Node 26.9.0, Xcode Command Line Tools, CMake, Rust and Chrome. The experimental bundler builds from source. Compile the native libraries once, then build and open the game.",
+    cmd: "git clone --branch release https://github.com/thejustinwalsh/hylo.git\ncd hylo\nbun run bootstrap\nbash packages/bundler/native/build.sh\nnpm --prefix examples/match-3d ci\nbun run hylo build examples/match-3d\nopen examples/match-3d/dist-native/match-3d.app",
     links: [
       ["packages/bundler/AGENTS.md", "Commands, recordings, loading screens and limits"],
       ["examples/match-3d/README.md", "The example game and its license"],
@@ -256,8 +249,6 @@ export const pages = [
       ["packages/bundler/verify-scenes.ts", "Hidden object check"],
       ["packages/host/blitz-dom/README.md", "Native host"],
     ],
-    investigation:
-      "Build your own WebGPU game and compare it with Chrome. Report CSS that looks different, a browser API that is missing, or a shader that still compiles during play, with the smallest page that shows it.",
   },
   {
     id: "ubrowser",
@@ -265,7 +256,7 @@ export const pages = [
     category: "Portable TypeScript library",
     title: "μBrowser host library",
     intro:
-      "μBrowser is a TypeScript library for running browser-oriented graphics code inside a host application. Supply your host’s canvas, clock, input and platform services to reuse existing three.js controls, event handlers and animation callbacks.",
+      "A native window can run unmodified three.js controls. The host supplies its canvas, clock and input. μBrowser delivers the events and animation callbacks the game expects.",
     ...featuredResearch(ubrowserResearch),
     researchTitle: "Host runtime features",
     finding: "Integrate a host",
@@ -287,15 +278,13 @@ export const pages = [
       ["packages/ubrowser/test/pointer-properties.test.ts", "Generated pointer sequence tests"],
       ["packages/ubrowser/LICENSE", "BSD 3-Clause license"],
     ],
-    investigation:
-      "Build a physical host around the library with your chosen graphics backend and input devices. Compare control behavior with a browser, record frame and event latency, and contribute missing compatibility behavior.",
   },
   {
     id: "test262",
     nav: "Test262",
-    title: "Test262 inventory and report analysis",
+    title: "Test262 analysis",
     intro:
-      "Test262 is the ECMAScript language test suite. Hylo’s analysis tool helps compiler developers understand its inventory and prioritize implementation work. Classify candidate test files, merge existing execution reports and group related failures to find the shared compiler or runtime operation behind them.",
+      "Hundreds of language tests can fail on one missing operation. Hylo groups failures by feature and traces them back to the compiler or runtime behavior they share.",
     ...featuredResearch(test262Research),
     researchTitle: "Inventory and report analysis features",
     finding: "Interpret the inventory and run reports",
@@ -317,8 +306,6 @@ export const pages = [
       ["packages/test262/src/classifier.ts", "Path and diagnostic classification rules"],
       ["packages/test262/test/classifier.test.ts", "Tests for classification and priority"],
     ],
-    investigation:
-      "If a path or diagnostic lands in an unhelpful group, share its upstream revision, verdict, reason and expected classification. Add a regression showing the more useful grouping.",
   },
   benchmarksPage,
 ];

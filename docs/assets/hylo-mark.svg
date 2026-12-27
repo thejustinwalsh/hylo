@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">Hylo mark</title>
+  <desc id="desc">White alchemical sigil for Hylo</desc>
+  <path
+    d="M60 12V108"
+    stroke="#fff"
+    stroke-width="7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M24 72H96"
+    stroke="#fff"
+    stroke-width="7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M60 22L94 88H26L60 22Z"
+    stroke="#fff"
+    stroke-width="7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle
+    cx="60"
+    cy="72"
+    r="22"
+    stroke="#fff"
+    stroke-width="7"
+    fill="none"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="60" cy="72" r="5.5" fill="#fff" />
+</svg>

@@ -1,5 +1,16 @@
-const active = document.querySelector("nav [aria-current]");
-if (active) active.parentElement.scrollLeft = Math.max(0, active.offsetLeft - 40);
+const research = document.querySelector(".research-menu");
+document.addEventListener("click", (event) => {
+  if (!research.contains(event.target)) research.open = false;
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && research.open) {
+    research.open = false;
+    research.querySelector("summary").focus();
+  }
+});
+research.addEventListener("focusout", (event) => {
+  if (event.relatedTarget && !research.contains(event.relatedTarget)) research.open = false;
+});
 const panels = document.querySelectorAll("[data-example]");
 const choices = document.querySelectorAll("[data-choice]");
 function choose(index) {
@@ -15,6 +26,12 @@ for (const step of document.querySelectorAll(".step")) {
   const copy = step.querySelector("button");
   const command = step.querySelector("code");
   if (!copy || !command) continue;
+  const label = copy.getAttribute("aria-label");
+  const feedback = document.createElement("span");
+  feedback.className = "sr-only";
+  feedback.setAttribute("role", "status");
+  step.append(feedback);
+  let reset;
   copy.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(command.textContent);
@@ -24,7 +41,15 @@ for (const step of document.querySelectorAll(".step")) {
       selection.selectAllChildren(command);
       copy.textContent = "Selected";
     }
-    setTimeout(() => (copy.textContent = "Copy"), 1800);
+    clearTimeout(reset);
+    feedback.textContent =
+      copy.textContent === "Copied" ? "Copied to clipboard" : "Text selected for copying";
+    copy.setAttribute("aria-label", feedback.textContent);
+    reset = setTimeout(() => {
+      copy.textContent = "Copy";
+      copy.setAttribute("aria-label", label);
+      feedback.textContent = "";
+    }, 1800);
   });
 }
 const sample = document.querySelector("#uv");

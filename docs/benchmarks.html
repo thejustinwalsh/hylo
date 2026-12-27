@@ -3,22 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="A reproducible measurement suite for compiler experiments. Run fixed TypeScript workloads across original JavaScript, Hylo’s emitted JavaScript and native compilation. Compare exact results, allocations, operation counts, garbage collection and execution time.">
+<meta name="description" content="Run the same inputs through two builds and check that the answers match. Then compare execution time, garbage collection and emitted instructions. Each experiment includes the workload, raw results and a way to repeat it.">
 <title>Hylo · Compiler benchmarks</title>
+<meta property="og:title" content="Hylo · Compiler benchmarks">
+<meta property="og:description" content="Run the same inputs through two builds and check that the answers match. Then compare execution time, garbage collection and emitted instructions. Each experiment includes the workload, raw results and a way to repeat it.">
+<meta property="og:image" content="https://tjw.dev/hylo/assets/hylo-device-stack.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/hylo-mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="launch.css">
 <script src="launch.js" defer></script>
 
 </head>
-<body><header><div class="wrap"><div class="mast">
- <a class="brand" href="index.html"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true" fill="none"><path d="M4 3v26M28 3v26" stroke="#58dfcc" stroke-width="4"/><path d="M4 8l12 8 12-8M4 24l12-8 12 8" stroke="#bb89ff" stroke-width="3.5"/></svg> Hylo<span>Compiler research</span></a>
- <div class="utility"><a href="#try">Quickstart</a><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute</a><a class="source" href="https://github.com/thejustinwalsh/hylo">GitHub ↗</a></div>
-</div>
-<nav aria-label="Products"><a href="index.html">Overview</a><a href="optimizer.html">Optimizer</a><a href="plugins.html">Bundler plugins</a><a href="shaders.html">Shaders</a><a href="native.html">Native compiler</a><a href="bundler.html">App bundler</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a><a href="benchmarks.html" aria-current="page">Benchmarks</a></nav></div></header>
-<main class="wrap"><article id="benchmarks">
+<body><a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap mast">
+  <a class="brand" href="index.html"><img width="40" height="40" src="assets/hylo-mark.svg" alt="">Hylo</a>
+  <nav aria-label="Products"><a href="index.html">Overview</a><a href="bundler.html">Bundler</a><a href="optimizer.html">Optimizer</a>
+    <details class="research-menu"><summary>Research</summary><div><a href="plugins.html">Optimizer plugins</a><a href="native.html">Native compiler</a><a href="shaders.html">Shaders</a><a href="ubrowser.html">μBrowser</a><a href="test262.html">Test262</a></div></details>
+    <a href="benchmarks.html" aria-current="page">Benchmarks</a>
+  </nav>
+  <div class="utility"><a href="#try">Quickstart</a><a class="source" href="https://github.com/thejustinwalsh/hylo"><img alt="" src="assets/github.svg" width="18" height="18">GitHub</a></div>
+</div></header>
+<main class="wrap" id="main"><article id="benchmarks">
 <div class="lead">
- <div><h1>Compiler benchmarks</h1><p>A reproducible measurement suite for compiler experiments. Run fixed <a href="https://www.typescriptlang.org">TypeScript</a> workloads across original JavaScript, Hylo’s emitted JavaScript and native compilation. Compare exact results, allocations, operation counts, garbage collection and execution time.</p>
-</div>
-<div><figure class="vector-comparison">
+    <div><span class="kicker">Compiler research</span>
+    <h1>Compiler benchmarks</h1><p>Run the same inputs through two builds and check that the answers match. Then compare execution time, garbage collection and emitted instructions. Each experiment includes the workload, raw results and a way to repeat it.</p>
+    </div>
+    <figure class="vector-comparison">
     <figcaption class="chart-heading">Scratch reuse and garbage collection</figcaption>
     <div class="chart-result compact"><strong>53%</strong><span>fewer collections</span></div>
     <div class="bar-label"><span>Original JS</span><strong>105</strong></div>
@@ -29,8 +39,8 @@
     <div class="gc-results"><strong>51% less time in GC pauses</strong><span>4.99 ms to 2.43 ms over eight executions</span></div>
     <p class="chart-note"><a href="https://nodejs.org">Node</a> v26.9.0 --jitless on Apple M4. Three process pairs, two warm-up runs per process. Median totals.</p>
     <a class="chart-link" href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/hoist-reuse/gc-reference.json">Raw measurements ↗</a>
-  </figure></div>
-</div>
+  </figure>
+  </div>
 
 
 
@@ -61,7 +71,7 @@
     <div class="result"><b>144 timing samples per variant · 8 calls per sample</b></div></div>
     <p class="explain">Each timing sample averages eight executions. Median and 95th-percentile sample means summarize both the typical and slower observations. Compilation and process startup are outside the timed interval.</p>
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/vector-benchmark.mjs">Source</a> · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/reference.json">Evidence</a></p></section><section class="optimization-item" id="bundler-runtime">
-    <h2>Compare emitted bundler builds</h2><p class="optimization-description">Each adapter is run on the same TypeScript vector workload with its normal emission path and with Hylo’s default passes. The runner executes both exported programs in Node.</p>
+    <h2>Compare emitted bundler builds</h2><p class="optimization-description">Each adapter is run on the same <a href="https://www.typescriptlang.org">TypeScript</a> vector workload with its normal emission path and with Hylo’s default passes. The runner executes both exported programs in Node.</p>
     <div class="demo"><div class="pair"><div><div class="bar"><strong>Input</strong>Bundle comparison code excerpt</div><pre tabindex="0" aria-label="Bundle comparison code excerpt"><code><span class="line">    <span class="k">const</span> decisions: DecisionRecord[] = [];</span><span class="line">    <span class="k">const</span> original = await <span class="f">bundler</span>();</span><span class="line">    <span class="k">const</span> optimized = await <span class="f">bundler</span>({ onDecisions: (_, rows) =&gt; decisions.<span class="f">push</span>(...rows) });</span><span class="line">    <span class="k">const</span> applied = decisions.<span class="f">filter</span>((decision) =&gt; decision.status === <span class="s">&quot;applied&quot;</span>);</span><span class="line">    <span class="k">const</span> scratch = applied.<span class="f">filter</span>((decision) =&gt; decision.optimization === <span class="s">&quot;scratch-elision&quot;</span>);</span><span class="line">    assert.<span class="f">equal</span>(scratch.length, <span class="n">4</span>, name + <span class="s">&quot; scratch-elision sites&quot;</span>);</span><span class="line">    <span class="k">const</span> before = <span class="f">sampleCode</span>(original);</span><span class="line">    <span class="k">const</span> after = <span class="f">sampleCode</span>(optimized);</span><span class="line">    assert.<span class="f">match</span>(before, /<span class="k">const</span> a = \{/);</span><span class="line">    assert.<span class="f">doesNotMatch</span>(after, /<span class="k">const</span> [abcd] = \{/);</span></code></pre></div><div><div class="bar"><strong>Output</strong>Median Node execution time (ms)</div><pre tabindex="0" aria-label="Median Node execution time (ms)"><code><span class="line">{</span><span class="line">  <span class="s">&quot;vite&quot;</span>: {</span><span class="line">    <span class="s">&quot;result&quot;</span>: <span class="n">459736.60932793096</span>,</span><span class="line">    <span class="s">&quot;originalMs&quot;</span>: <span class="n">4.264</span>,</span><span class="line">    <span class="s">&quot;hyloMs&quot;</span>: <span class="n">2.029</span>,</span><span class="line">    <span class="s">&quot;samplesPerVariant&quot;</span>: <span class="n">24</span></span><span class="line">  },</span><span class="line">  <span class="s">&quot;bun&quot;</span>: {</span><span class="line">    <span class="s">&quot;result&quot;</span>: <span class="n">459736.60932793096</span>,</span><span class="line">    <span class="s">&quot;originalMs&quot;</span>: <span class="n">4.302</span>,</span><span class="line">    <span class="s">&quot;hyloMs&quot;</span>: <span class="n">1.545</span>,</span><span class="line">    <span class="s">&quot;samplesPerVariant&quot;</span>: <span class="n">24</span></span><span class="line">  },</span><span class="line">  <span class="s">&quot;rollup&quot;</span>: {</span><span class="line">    <span class="s">&quot;result&quot;</span>: <span class="n">459736.60932793096</span>,</span><span class="line">    <span class="s">&quot;originalMs&quot;</span>: <span class="n">2.947</span>,</span><span class="line">    <span class="s">&quot;hyloMs&quot;</span>: <span class="n">1.738</span>,</span><span class="line">    <span class="s">&quot;samplesPerVariant&quot;</span>: <span class="n">24</span></span><span class="line">  }</span><span class="line">}</span></code></pre></div></div>
     <div class="result"><b>3 bundlers · 1,048,576 vector constructions eliminated per run in each</b></div></div>
     <p class="explain"><a href="https://vite.dev">Vite</a>, <a href="https://rollupjs.org">Rollup</a> and <a href="https://bun.com">Bun</a> each apply scratch elision at four sites. Samples average 6 calls after 18 warm-up calls, in 3 alternating process pairs. The result figures measure runtime of emitted code; the build duration is outside the interval.</p>
@@ -88,13 +98,13 @@
     <p class="pass-link"><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/check-synthetic.ts">Source</a> · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/synthetic/reference.json">Evidence</a></p></section></div>
 
 <div class="body"><h2>Reproducible comparisons</h2><p>The suite uses fixed inputs and checks results before interpreting performance. Source-level constructions count object expressions in the program. Actual heap behavior is captured separately through GC observations.</p><p>Native and JavaScript timing results refer to different execution methods and workloads. Every result links to the source, raw records, machine and measurement method. Shader artifact size and operation counts are available independently of timing.</p><p>Perry’s synthetic benchmark ports retain the upstream MIT notice and fixed input sizes.</p>
-<h2 id="try">Run the scratch-reuse GC benchmark</h2><p>Use Bun 1.3.14 and Node 26.9.0. Run on a quiet machine. The runner creates temporary programs, checks each result and prints JSON with samples and GC measurements.</p>
-<div class="step" id="quickstart-command"><pre><code>bun run bootstrap
+<section class="quickstart"><h2 id="try">Run the scratch-reuse GC benchmark</h2><p>Use Bun 1.3.14 and Node 26.9.0. Run on a quiet machine. The runner creates temporary programs, checks each result and prints JSON with samples and GC measurements.</p>
+  <div class="step" id="quickstart-command"><pre><code>bun run bootstrap
 node scripts/research/reuse-gc-benchmark.mjs</code></pre><button type="button" aria-label="Copy command">Copy</button></div>
-<details><summary>Explore the source</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/README.md">All workloads and reproduction commands</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/hoist-reuse/README.md">Scratch reuse methodology</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/README.md">Vector methodology</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/native-research/README.md">Native workloads and timing</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/shader-research/README.md">Shader code size and operation counts</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/synthetic-evidence.mjs">Reproduce the synthetic reference observations</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/check-synthetic.test.ts">Reference checker tests</a></li></ul></details>
-<h2>Open investigation</h2><p>Measure a representative hot loop from your application. Share exact results, allocation or operation counts, latency distributions and the original and emitted code. GPU and native runtime measurements on slower devices are particularly useful. <a href="https://github.com/thejustinwalsh/hylo/issues">Contribute an experiment or fix.</a></p></div>
+  <details><summary>Source files and references</summary><ul><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/README.md">All workloads and reproduction commands</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/hoist-reuse/README.md">Scratch reuse methodology</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/simd-vec4f/README.md">Vector methodology</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/native-research/README.md">Native workloads and timing</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/workloads/shader-research/README.md">Shader code size and operation counts</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/scripts/research/synthetic-evidence.mjs">Reproduce the synthetic reference observations</a></li><li><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/benchmarks/check-synthetic.test.ts">Reference checker tests</a></li></ul></details></section>
+</div>
 </article>
-
-<footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contribute a test or fix ↗</a>
+<a class="back" href="#main">Back to top ↑</a>
+<footer><span>Justin Walsh · <a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CITATION.cff">Cite Hylo</a></span><a href="https://github.com/thejustinwalsh/hylo/blob/HEAD/CONTRIBUTING.md">Contributor guide ↗</a>
 <a href="index.html">Overview →</a></footer>
 </main></body></html>
