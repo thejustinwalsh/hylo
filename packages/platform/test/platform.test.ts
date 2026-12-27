@@ -1,5 +1,11 @@
 import { expect, test, vi } from "vitest";
-import { createPlatform, type LeaderboardDefinition, type PlatformPlugin } from "../src/index.ts";
+import {
+  checkCloudPath,
+  createPlatform,
+  type LeaderboardDefinition,
+  type PlatformPlugin,
+  type PlatformServices,
+} from "../src/index.ts";
 
 test("only the configured plugin initializes and handles leaderboard calls", async () => {
   const board: LeaderboardDefinition = {
@@ -57,4 +63,52 @@ test("configuration errors never silently select another provider", () => {
   expect(() => createPlatform({ backend: "none" }, [{ ...plugin, id: "none" }])).toThrow(
     'The platform backend "none" is reserved',
   );
+});
+
+test("forwards only the services supplied by the selected backend", () => {
+  const progression = {
+    request: async () => {},
+    getStat: () => 4,
+    setStat: () => true,
+    getAchievement: () => false,
+    unlock: () => true,
+    store: () => true,
+    onStored: () => () => {},
+  };
+  const cloudSaves = {
+    read: async () => new Uint8Array([3]),
+    write: async () => {},
+    remove: async () => {},
+  };
+  const services: PlatformServices = {
+    progression,
+    cloudSaves,
+    social: { friends: async () => [] },
+    entitlements: { owns: async () => false },
+    lobbies: {
+      create: async () => "lobby",
+      find: async () => [],
+      get: async () => undefined,
+      join: async () => {},
+      leave: async () => {},
+      members: () => [],
+    },
+    peerMessages: { maxPayloadSize: () => 900, send: () => true, receive: () => undefined },
+    ugc: { list: async () => ({ items: [] }), download: async () => new Uint8Array() },
+  };
+  const platform = createPlatform({ backend: "test" }, [{ id: "test", create: () => services }]);
+  for (const [name, service] of Object.entries(services)) {
+    expect(platform[name as keyof PlatformServices]).toBe(service);
+  }
+  expect(platform.leaderboards).toBeUndefined();
+  expect(platform.currentPlayer).toBeUndefined();
+});
+
+test("save paths stay relative and cannot escape a provider's save space", () => {
+  for (const path of ["profile.json", "slots/slot 1.json", "garage/café.bin"]) {
+    expect(() => checkCloudPath(path)).not.toThrow();
+  }
+  for (const path of ["", "/save", "a/../b", "a/./b", "a//b", "a/", "C:/data", "a\\b", "a\nfile"]) {
+    expect(() => checkCloudPath(path)).toThrow(TypeError);
+  }
 });

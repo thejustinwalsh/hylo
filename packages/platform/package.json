@@ -1,12 +1,13 @@
 {
   "name": "@hylo/platform",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "private": true,
   "description": "Configurable platform services for Hylo games.",
   "license": "MIT",
   "files": [
-    "dist/index.d.ts",
-    "dist/index.js"
+    "dist/*.d.ts",
+    "dist/*.js",
+    "providers.md"
   ],
   "type": "module",
   "types": "./dist/index.d.ts",
@@ -14,6 +15,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./steam": {
+      "types": "./dist/steam.d.ts",
+      "default": "./dist/steam.js"
     }
   },
   "scripts": {

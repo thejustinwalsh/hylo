@@ -1,3 +1,15 @@
+import type {
+  CloudSaveService,
+  EntitlementService,
+  LobbyService,
+  PeerMessageService,
+  ProgressionService,
+  SocialService,
+  UserContentService,
+} from "./services.js";
+
+export * from "./services.js";
+
 export interface PlayerIdentity {
   readonly id: string;
   readonly displayName?: string;
@@ -30,6 +42,13 @@ export interface LeaderboardService {
 export interface PlatformServices {
   readonly currentPlayer?: () => PlayerIdentity | undefined;
   readonly leaderboards?: LeaderboardService;
+  readonly progression?: ProgressionService;
+  readonly lobbies?: LobbyService;
+  readonly peerMessages?: PeerMessageService;
+  readonly cloudSaves?: CloudSaveService;
+  readonly social?: SocialService;
+  readonly entitlements?: EntitlementService;
+  readonly ugc?: UserContentService;
 }
 
 export interface Platform extends PlatformServices {
@@ -63,10 +82,26 @@ export function createPlatform(
   if (!plugin) throw new Error(`Platform backend "${backend}" is not registered`);
   const services = plugin.create();
   const currentPlayer = services.currentPlayer?.bind(services);
-  const { leaderboards } = services;
+  const {
+    leaderboards,
+    progression,
+    lobbies,
+    peerMessages,
+    cloudSaves,
+    social,
+    entitlements,
+    ugc,
+  } = services;
   return {
     backend,
     ...(currentPlayer && { currentPlayer }),
     ...(leaderboards && { leaderboards }),
+    ...(progression && { progression }),
+    ...(lobbies && { lobbies }),
+    ...(peerMessages && { peerMessages }),
+    ...(cloudSaves && { cloudSaves }),
+    ...(social && { social }),
+    ...(entitlements && { entitlements }),
+    ...(ugc && { ugc }),
   };
 }
