@@ -627,7 +627,10 @@ describe("a build in a container", () => {
       writeFileSync(path, "");
     }
     const archive = join(stage, "game.tar");
-    execFileSync("tar", gameArchiveArgs(root, archive));
+    const args = gameArchiveArgs(root, archive);
+    expect(args).toContain("--no-xattrs");
+    if (process.platform === "darwin") expect(args).toContain("--no-mac-metadata");
+    execFileSync("tar", args);
     const entries = execFileSync("tar", ["-tf", archive], { encoding: "utf8" });
     expect(entries).toContain("packages/first/dist/module.js");
     expect(entries).not.toContain("node_modules");

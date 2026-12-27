@@ -41,6 +41,8 @@ export function gameArchiveArgs(root: string, archive: string): string[] {
   return [
     "-cf",
     archive,
+    "--no-xattrs",
+    ...(process.platform === "darwin" ? ["--no-mac-metadata"] : []),
     ...localFolders.flatMap((name) => ["--exclude", name]),
     "-C",
     root,
