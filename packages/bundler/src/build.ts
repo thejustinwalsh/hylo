@@ -703,7 +703,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
             stage,
             target: "bun",
             interpret,
-            limited: !!hosts || !!address,
+            limited: true, // Desktop workers always install the packaged-file boundary.
           })
         : [];
     const inApp = new Set([...scripts, ...entries.flatMap(({ file }) => [file, file + ".cjs"])]);

@@ -1,6 +1,6 @@
 import { resolveObjectURL } from "node:buffer";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { appFile } from "./app-files.ts";
 
 /** The text at an address, now, as importScripts needs it. */
 export function read(href: string): string {
@@ -15,5 +15,5 @@ export function read(href: string): string {
     if (typeof text !== "string") throw new Error("The blob is gone");
     return text;
   }
-  return readFileSync(fileURLToPath(href), "utf8");
+  return readFileSync(appFile(new URL(href)), "utf8");
 }

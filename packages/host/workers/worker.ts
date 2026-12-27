@@ -28,6 +28,8 @@ export interface WorkerFiles {
   readonly base: string;
   /** The module that Bun starts for the script at `href`, or undefined if the app has none. */
   module(href: string): string | undefined;
+  /** A desktop executable starts its own worker modules only. */
+  compiled?: boolean;
 }
 
 /** Resolve an address. A path from the root starts at the app's folder, as on a site of its own. */
@@ -65,8 +67,10 @@ export function installWorkers(files: WorkerFiles): void {
         type,
         base: files.base,
       };
-      // Without a module, Bun fires `error` with the address.
-      super(files.module(href) ?? href, { workerData: start } as WorkerOptions);
+      const module = files.module(href);
+      if (files.compiled && module === undefined)
+        throw new DOMException("The worker is not part of the app.", "NetworkError");
+      super(module ?? href, { workerData: start } as WorkerOptions);
       super.addEventListener("message", (event) => {
         const fault = (event.data as Record<string, WorkerFault> | null)?.[FAULT];
         if (!fault) return;

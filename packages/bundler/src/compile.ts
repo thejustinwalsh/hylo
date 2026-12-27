@@ -57,7 +57,7 @@ const {
   id: string;
   /** Keep names, source maps and Bun's inspector. */
   debug: boolean;
-  /** worker-stage.ts wrote network.ts, for the hosts that the app may reach or its web address. */
+  /** worker-stage.ts wrote network.ts, with the desktop file and network policies. */
   limited: boolean;
 };
 const { html, scripts, title } = inlinePage(page);
@@ -153,7 +153,7 @@ const page = openPage({
   seconds: seconds ? Number(seconds.slice(15)) : Infinity,
   ${play ? "play," : ""}
 });
-${usesWorkers ? "installWorkers({ href: baseUrl, base: baseUrl, module: (href) => moduleOf(href, baseUrl) });" : ""}
+${usesWorkers ? "installWorkers({ href: baseUrl, base: baseUrl, compiled: true, module: (href) => moduleOf(href, baseUrl) });" : ""}
 Object.assign(globalThis.window, builtins);
 await page.splash();
 const report = await page.run([

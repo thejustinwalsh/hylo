@@ -46,9 +46,13 @@ export function writeNetwork(
       stage,
       fileURLToPath(new URL("../../host/workers/" + file, import.meta.url)),
     );
-    lines.unshift(`import { ${name} } from ${JSON.stringify(from.replaceAll("\\", "/"))};`);
+    const path = from.replaceAll("\\", "/");
+    lines.unshift(
+      `import { ${name} } from ${JSON.stringify(isAbsolute(from) || from.startsWith(".") ? path : "./" + path)};`,
+    );
     lines.push(`${name}(${values.map((value) => JSON.stringify(value)).join(", ")});`);
   };
+  if (target === "bun") call("app-files.ts", "restrictAppFiles");
   if (hosts) {
     if (target === "bun") call("limit-network.ts", "limitNetwork", hosts);
     else call("allowed-hosts.ts", "allowHosts", hosts);
@@ -122,7 +126,7 @@ export function moduleOf(href: string, base: string): string | undefined {
     `${limited ? 'import "./network.ts";\n' : ""}import { start } from ${host("scope.ts")};
 import { installWorkers } from ${host("worker.ts")};
 import { moduleOf } from "./worker-table.ts";
-installWorkers({ href: start.href, base: start.base, module: (href) => moduleOf(href, start.base) });`,
+installWorkers({ href: start.href, base: start.base,${target === "bun" ? " compiled: true," : ""} module: (href) => moduleOf(href, start.base) });`,
   );
   return names;
 }

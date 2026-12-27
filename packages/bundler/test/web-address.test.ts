@@ -161,13 +161,15 @@ describe("the module that an app starts with", () => {
   const web = { address: play, files: ["a.png"] };
   test("says the hosts, the address and the files", () => {
     expect(written({ hosts: ["a.test"], web }, "bun")).toEqual([
+      "restrictAppFiles();",
       'limitNetwork(["a.test"]);',
       `useWebAddress("${play}", ["a.png"]);`,
       "sendOrigin();",
     ]);
     expect(written({ web }, "hermes")).toEqual([`useWebAddress("${play}", ["a.png"]);`]);
     expect(written({ hosts: [] }, "hermes")).toEqual(["allowHosts([]);"]);
-    expect(written({}, "bun")).toBeUndefined();
+    expect(written({}, "bun")).toEqual(["restrictAppFiles();"]);
+    expect(written({}, "hermes")).toBeUndefined();
   });
 });
 
