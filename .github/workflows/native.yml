@@ -317,6 +317,9 @@ jobs:
           node packages/bundler/native/e2e/run.mjs prepare --inside --manager npm \
             --tarballs "$RUNNER_TEMP/tarballs" --work "$RUNNER_TEMP/game"
           cd "$RUNNER_TEMP/game"
+          # This fixture downloads only the main and Steam tarballs. npm install omits
+          # unavailable optional platforms, which npm ci rejects in the generated lock.
+          rm package-lock.json
           npx --no-install hylo build . --target steam --name game --play play.ts --no-aot --shader-seconds 0 \
             --web-address http://127.0.0.1:47150/
           for library in node_modules/@hylo/bundler-steam-x64/lib/*.so*; do
