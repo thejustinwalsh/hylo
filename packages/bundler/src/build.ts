@@ -99,7 +99,7 @@ export interface BuildOptions {
   /**
    * Compile the app ahead of time, which is the default. On Linux such an app
    * forbids its process to make memory executable, and Mesa's software Vulkan
-   * driver then stops it. Pass false for an app that runs on that driver.
+   * driver then stops it. The Steam profile starts with Bun's usual runtime. Pass false for an app that runs on that driver.
    */
   readonly aot?: boolean;
   /** Build for a phone. The default is the system that the build runs on. */
@@ -637,8 +637,8 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
   const debug = !!options.debug;
   const { hosts } = networkOf(options.network);
   const address = options.webAddress === undefined ? undefined : webAddressOf(options.webAddress);
-  // A debugger needs Bun's usual runtime.
-  const aot = options.aot ?? !debug;
+  // Start with the JIT on Steam, where the native GPU AOT path still needs a hardware run.
+  const aot = options.aot ?? (!debug && platform.target !== "steam");
   if (options.explain && !aot)
     throw new Error("--explain needs an app that is compiled ahead of time. Add --aot.");
   const root = resolve(options.root);
@@ -740,6 +740,12 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
     );
 
     copyFiles(dist, join(app, "resources"), inApp);
+    if (platform.target === "steam") {
+      writeFileSync(
+        join(app, "hylo-steam.json"),
+        JSON.stringify({ target: "steam", runtime: "steamrt4", entry: file }, null, 2) + "\n",
+      );
+    }
     const inputs = JSON.parse(readFileSync(join(stage, "inputs.json"), "utf8")) as string[];
     const licenses = desktopLicenses(native, inputs, dist);
     writeFileSync(join(app, "licenses.txt"), licenses.text);
@@ -752,7 +758,10 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
     // An app that is compiled ahead of time stops on Linux's software Vulkan
     // driver, so the recording run needs a GPU there.
     let skip: string | undefined;
-    if (seconds > 0 && aot && platform.os === "linux") {
+    if (seconds > 0 && platform.target === "steam") {
+      skip =
+        "no recording run in the Steam SDK container. Run hylo record on a machine with a GPU.";
+    } else if (seconds > 0 && aot && platform.os === "linux") {
       const adapter = hardwareAdapter(join(stage, "probe-lib"));
       rmSync(join(stage, "probe-lib"), { recursive: true, force: true });
       if (!adapter.hardware)

@@ -12,11 +12,12 @@ repository="$(cd "$here/../../.." && pwd)"
 app="$(cd "$1" && pwd)"
 name="$2"
 bun="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")"
+HYLO_STEAM_RUNTIME=${HYLO_STEAM_RUNTIME:-3}
 source "$here/linux-image.sh"
 # The container is thrown away, so the display and the driver are installed in it.
 # Without --init, xvfb-run becomes process 1. The X server does not tell process 1
 # that it is ready, so xvfb-run would wait forever.
-docker run --rm --init --env DEBIAN_FRONTEND=noninteractive \
+docker run --rm --platform "$platform" --init --env DEBIAN_FRONTEND=noninteractive \
   --volume "$repository":/workspace:ro --volume "$app":/app:ro --volume "$bun":/usr/local/bin/bun:ro \
   --workdir /workspace "$image" bash -euc '
     ldd --version | head -1

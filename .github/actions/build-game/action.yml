@@ -35,9 +35,9 @@ inputs:
     default: "14"
   smoke-test:
     description: >
-      Also run the game off screen on the runner. On Linux this installs Xvfb
-      and Mesa's software Vulkan driver, builds a second copy with --no-aot,
-      which runs on that driver, and runs it. The uploaded app stays the first one.
+      Also run the game off screen. Generic Linux builds use a second copy
+      with --no-aot and run in the runner's software Vulkan driver. Steam
+      builds run with software Vulkan in the Steam Linux Runtime 4 SDK.
     default: "false"
 outputs:
   app:
@@ -112,6 +112,7 @@ runs:
           exit 1
         fi
         system="$(node -p 'process.platform + "-" + process.arch')"
+        if [[ -f dist-native/hylo-steam.json ]]; then system=steam-x64; fi
         if [[ "$HYLO_ARTIFACT" == auto ]]; then HYLO_ARTIFACT="$name-$system"; fi
         app="$PWD/dist-native"
         if [[ "$RUNNER_OS" == Windows ]]; then
@@ -140,6 +141,28 @@ runs:
       run: |
         name="${HYLO_NAME:-$(basename "$PWD")}"
         app=dist-native
+        run=(--hylo-offscreen)
+        # A play script ends the run. Without one, stop after a few seconds.
+        if [[ -z "$HYLO_PLAY" ]]; then run+=(--hylo-seconds=5); fi
+
+        if [[ -f "$app/hylo-steam.json" ]]; then
+          dockerfile="$GITHUB_ACTION_PATH/../../../packages/bundler/src/steam-build.Dockerfile"
+          image="$(awk '$1 == "FROM" && $2 ~ /\/steamrt4\/sdk@sha256:/ {print $2}' "$dockerfile")"
+          if [[ -z "$image" ]]; then
+            echo "Could not find Hylo's pinned Steam Runtime 4 SDK." >&2
+            exit 1
+          fi
+          docker run --rm --init --platform linux/amd64 --workdir /app \
+            --volume "$PWD/$app:/app:ro" --env DEBIAN_FRONTEND=noninteractive \
+            "$image" bash -ec '
+              apt-get update -qq
+              apt-get install -y --no-install-recommends xvfb xauth libvulkan1 mesa-vulkan-drivers
+              exec xvfb-run -a "$@"
+            ' smoke "./$name" "${run[@]}"
+          echo "app=$PWD/$app" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
         display=()
         if [[ "$RUNNER_OS" == Linux ]]; then
           # An app that is compiled ahead of time stops on the software driver.
@@ -150,9 +173,6 @@ runs:
           read -r -a more <<< "$HYLO_ARGUMENTS"
           "${display[@]}" "$HYLO_RUNNER" --no-install hylo "${arguments[@]}" ${more[@]+"${more[@]}"}
         fi
-        run=(--hylo-offscreen)
-        # A play script ends the run. Without one, stop after a few seconds.
-        if [[ -z "$HYLO_PLAY" ]]; then run+=(--hylo-seconds=5); fi
         executable="./$name"
         if [[ -d "$app/$name.app" ]]; then executable="./$name.app/Contents/MacOS/$name"; fi
         (cd "$app" && ${display[@]+"${display[@]}"} "$executable" "${run[@]}")

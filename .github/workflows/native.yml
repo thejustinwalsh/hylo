@@ -67,6 +67,7 @@ jobs:
           - { key: darwin-arm64, runner: macos-15 }
           - { key: linux-x64, runner: ubuntu-24.04 }
           - { key: linux-arm64, runner: ubuntu-24.04-arm }
+          - { key: steam-x64, runner: ubuntu-24.04 }
           - { key: win32-x64, runner: windows-2025 }
     defaults:
       run:
@@ -91,7 +92,7 @@ jobs:
           path: |
             .reports/native/${{ matrix.key }}/one-target
             .reports/native/cargo-registry
-          key: one-${{ matrix.key }}-${{ hashFiles('packages/host/one-wgpu/Cargo.lock', 'packages/host/one-wgpu/*.patch', 'packages/host/one-wgpu/fetch.sh', 'packages/host/blitz-dom/*.patch', 'packages/bundler/native/versions.sh', 'packages/bundler/native/linux-builder.Dockerfile') }}
+          key: one-${{ matrix.key }}-${{ hashFiles('packages/host/one-wgpu/Cargo.lock', 'packages/host/one-wgpu/*.patch', 'packages/host/one-wgpu/fetch.sh', 'packages/host/blitz-dom/*.patch', 'packages/bundler/native/versions.sh', 'packages/bundler/native/linux-builder.Dockerfile', 'packages/bundler/native/linux-image.sh') }}
       - name: Install the pinned Rust
         if: runner.os != 'Linux'
         env:
@@ -102,9 +103,9 @@ jobs:
       - name: Build the libraries
         if: runner.os != 'Linux'
         run: bash packages/bundler/native/build.sh
-      - name: Build the libraries in the Steam Runtime container
+      - name: Build the libraries in the target's Linux container
         if: runner.os == 'Linux'
-        run: bash packages/bundler/native/build-linux.sh
+        run: HYLO_NATIVE_KEY="$KEY" bash packages/bundler/native/build-linux.sh
       - name: Collect the licenses of the linked Rust crates
         run: node packages/bundler/native/licenses.mjs "$KEY"
       - name: Pack the package
@@ -121,34 +122,48 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Install a software Vulkan driver and a display
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.key != 'steam-x64'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers xvfb
-      - name: Install the packed package into an empty project and load it
+      - name: Install the packed package into an empty project
+        run: node packages/bundler/native/install-platform.mjs .reports/packages "$KEY" "$RUNNER_TEMP/smoke"
+      - name: Open a window and get a graphics adapter on the runner
+        if: matrix.key != 'steam-x64'
         run: |
           project="$RUNNER_TEMP/smoke"
-          node packages/bundler/native/install-platform.mjs .reports/packages "$KEY" "$project"
-          bun="$(ls "$project"/node_modules/@oven/bun-*/bin/bun* | head -1)"
+          buns=("$project"/node_modules/@oven/bun-*/bin/bun*)
           run=()
           if [[ "$RUNNER_OS" == Linux ]]; then run=(xvfb-run -a); fi
-          ${run[@]+"${run[@]}"} "$bun" packages/bundler/native/smoke.ts "$project/package.json"
-      - name: Load the package in the Steam Runtime 3 container
+          ${run[@]+"${run[@]}"} "${buns[0]}" packages/bundler/native/smoke.ts "$project/package.json"
+      - name: Load the installed package in its target's Linux container
         if: runner.os == 'Linux'
-        # The container has glibc 2.31 and no display, so this run opens no window.
         run: |
+          image=hylo-linux-builder
+          options=()
+          if [[ "$KEY" == steam-x64 ]]; then
+            image=hylo-linux-runtime-4
+            options=(--env HYLO_NATIVE_TARGET=steam)
+          fi
           project="$RUNNER_TEMP/smoke"
-          docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp \
+          docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp "${options[@]}" \
             --volume "$GITHUB_WORKSPACE":/workspace:ro --volume "$project":/project:ro --workdir /workspace \
-            hylo-linux-builder bash -c '
+            "$image" bash -ec '
               ldd --version | head -1
-              bun="$(ls /project/node_modules/@oven/bun-*/bin/bun | head -1)"
-              "$bun" packages/bundler/native/smoke.ts /project/package.json --no-window'
+              buns=(/project/node_modules/@oven/bun-*/bin/bun)
+              report=$("${buns[0]}" packages/bundler/native/smoke.ts /project/package.json --no-window)
+              echo "$report"
+              [[ "$report" == *\"platform\":\""$1"\"* ]]' smoke "$KEY"
       - name: Check how the libraries link
         if: ${{ !cancelled() }}
         run: |
-          node packages/bundler/native/linkage.mjs check "packages/bundler/platforms/$KEY/lib" \
-            --key "$KEY" ${{ runner.os == 'Linux' && '--max-glibc 2.31' || '' }}
+          libraries="packages/bundler/platforms/$KEY/lib"
+          if [[ "$KEY" == steam-x64 ]]; then
+            node packages/bundler/native/linkage.mjs audit "$libraries" --key "$KEY" --max-glibc 2.41
+          else
+            node packages/bundler/native/linkage.mjs check "$libraries" --key "$KEY" \
+              ${{ runner.os == 'Linux' && '--max-glibc 2.31' || '' }}
+          fi
 
   rust:
     # The tests of the Rust code around Blitz. Those of Core Text only build on macOS.
@@ -274,11 +289,45 @@ jobs:
         with:
           key: ${{ matrix.key }}
 
+  steam-game:
+    needs: [main, package]
+    name: game in Steam Runtime 4 on steam-x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.9.0
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: main-package
+          path: ${{ runner.temp }}/tarballs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: platform-steam-x64
+          path: ${{ runner.temp }}/tarballs
+      - name: Build the game using the packed Steam target
+        run: |
+          node packages/bundler/native/e2e/run.mjs prepare --inside --manager npm \
+            --tarballs "$RUNNER_TEMP/tarballs" --work "$RUNNER_TEMP/game"
+          cd "$RUNNER_TEMP/game"
+          npx --no-install hylo build . --target steam --name game --play play.ts --no-aot --shader-seconds 0 \
+            --web-address http://127.0.0.1:47150/
+          for library in node_modules/@hylo/bundler-steam-x64/lib/*.so*; do
+            cmp "$library" "dist-steam/lib/$(basename "$library")"
+          done
+      - name: Run the game with the matching Steam Runtime
+        run: |
+          HYLO_STEAM_RUNTIME=4 bash packages/bundler/native/test-linux.sh "$RUNNER_TEMP/game/dist-steam" game \
+            "$RUNNER_TEMP/game/node_modules/@oven/bun-linux-x64/bin/bun"
+
   runtime-game:
-    # An optional smoke test, only when someone starts the workflow by hand: the
-    # test game on Mesa's software Vulkan driver inside the Steam Runtime 4
-    # container. It never fails the workflow. The required check for the Steam
-    # Runtime 3 is in the package job, which loads every library there.
+    # An optional compatibility check for generic Linux builds in Steam Runtime 4.
+    # The dedicated Steam target uses the required steam-game job above.
     if: github.event_name == 'workflow_dispatch'
     needs: [main, package]
     name: game in Steam Runtime 4 on ${{ matrix.key }}

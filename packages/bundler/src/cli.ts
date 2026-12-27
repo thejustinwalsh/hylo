@@ -20,7 +20,8 @@ const usage = `Usage: hylo dev [folder] [--target ios|android] [--device name]
        hylo build [folder] [--out folder] [--name name] [--title title] [--optimize none|game|all] [--explain trim|allocations] [--shader-seconds N] [--metallib] [--splash file|none] [--no-scene-precache] [--aot | --no-aot]
                   [--no-app] [--app-id id] [--app-version version] [--icon file]
                   [--category type] [--info-plist file] [--entitlements file] [--sign identity] [--profile file]
-                  [--target ios|android|linux-x64|linux-arm64] [--dev] [--safe-area] [--network <hosts>] [--no-network] [--web-address <address>] [--preload <address>]...
+                  [--target ios|android|linux-x64|linux-arm64|steam] [--dev] [--safe-area] [--network <hosts>] [--no-network] [--web-address <address>] [--preload <address>]...
+       hylo deploy <app-folder> --target steam-deck --device <ssh-host> --name <id> [--entry file] [--dry-run]
        hylo record [folder] [--scripts] [--play script]... [--seconds N] [--check | --replace]
        hylo splash [folder] [--splash file] [--shot out.png]
        hylo check [folder]
@@ -53,7 +54,8 @@ On Linux use --no-aot for a copy that runs on Mesa's software Vulkan driver, as 
 On a Linux machine without a GPU the build does not run the app, and packs the recordings in hylo-shaders/ only.
 --target builds a Linux app from any system, in a Docker container of that CPU. It needs the docker command, and
 works with a remote Docker through DOCKER_HOST. Run it in the game's folder and give paths from there.
-The container has no GPU, so the app is not run: the shaders come from the recordings in hylo-shaders/.
+--target steam builds for Steam Linux Runtime 4.0 on x64. It uses Valve's SDK and its own native kit.
+The Steam build keeps Bun's JIT by default. Load recorded shaders from hylo-shaders/ and use the Deck to test rendering.
 --target ios makes <name>.app for the iOS Simulator. Needs Xcode.
 With --profile and --sign it makes the app for a real iPhone or iPad. --profile is the .mobileprovision file from your
 Apple developer account, and --sign the full name of a certificate that it allows. Without --sign the app has no
@@ -87,6 +89,9 @@ and in what the page requests in Chrome.
 installed beside the release. On Android it is signed with a key for tests. A Linux build with --target stops with an
 error, because its container makes releases only.
 --explain prints which parts of the runtime are kept, or where objects are allocated.
+
+hylo deploy copies a built app to a Steam Deck over SSH and rsync. Use an SSH host whose key you have already verified.
+--dry-run prints the upload plan without contacting the Deck. --entry chooses which file to start from a Steam shortcut.
 
 hylo record opens the game to play, and keeps the shaders and pipelines it uses in hylo-shaders/.
 Later builds compile everything in that folder. Record as many sessions as you like.
@@ -137,6 +142,8 @@ try {
       target: { type: "string" },
       dev: { type: "boolean" },
       device: { type: "string" },
+      entry: { type: "string" },
+      "dry-run": { type: "boolean" },
       profile: { type: "string" },
       "safe-area": { type: "boolean" },
       network: { type: "string" },
@@ -149,6 +156,24 @@ try {
   const [command, root = ".", ...extra] = positionals;
   if (values.help) console.log(usage);
   else if (extra.length) throw new Error(usage);
+  else if (command === "deploy") {
+    const { target, device, name, entry, "dry-run": dryRun = false } = values;
+    if (
+      positionals.length !== 2 ||
+      target !== "steam-deck" ||
+      !device ||
+      !name ||
+      !Object.keys(values).every((key) =>
+        ["target", "device", "name", "entry", "dry-run"].includes(key),
+      )
+    )
+      throw new Error(
+        "Use hylo deploy <app-folder> --target steam-deck --device <ssh-host> --name <id>.",
+      );
+    const { deployDeck } = await import("./deck-deploy.ts");
+    deployDeck({ folder: root, device, name, dryRun, ...(entry !== undefined && { entry }) });
+  } else if (values.entry !== undefined || values["dry-run"])
+    throw new Error("--entry and --dry-run are for hylo deploy.");
   else if (
     command === "dev" &&
     Object.keys(values).every((name) => name === "target" || name === "device")
@@ -196,7 +221,7 @@ try {
     )
       throw new Error(usage);
     if (seconds !== undefined && !(Number(seconds) >= 0)) throw new Error(usage);
-    if (values.device !== undefined) throw new Error("--device is for hylo dev.");
+    if (values.device !== undefined) throw new Error("--device is for hylo dev or hylo deploy.");
     const hosts = values.network?.split(",").map((host) => host.trim());
     if (hosts && values["no-network"]) throw new Error("Use --network or --no-network, not both.");
     const { target } = values;
@@ -222,19 +247,20 @@ try {
     } else if (values.profile !== undefined) throw new Error("--profile is for --target ios.");
     else if (values["safe-area"]) throw new Error("--safe-area is for --target ios and android.");
     if (target !== undefined && !isPhone(target)) {
-      if (!(target in containerTargets))
+      if (!Object.hasOwn(containerTargets, target))
         throw new Error(
-          "--target is ios, android, linux-x64 or linux-arm64. Other systems build on themselves.",
+          "--target is ios, android, linux-x64, linux-arm64 or steam. Other systems build on themselves.",
         );
       if (values.dev)
         throw new Error("--dev does not work with a Linux build from another system.");
+      const folder = out ?? (target === "steam" ? "dist-steam" : "dist-native");
       buildInContainer({
         root,
         target: target as ContainerTarget,
-        out: out ?? "dist-native",
+        out: folder,
         arguments: forwarded(process.argv.slice(2)),
       });
-      console.log(`${resolve(out ?? "dist-native")} has the app for ${target}`);
+      console.log(`${resolve(folder)} has the app for ${target}`);
       process.exit(0);
     }
     // Other systems make no bundle and have no plutil.

@@ -7,6 +7,7 @@
       "@hylo/bundler",
       "@hylo/bundler-darwin-arm64",
       "@hylo/bundler-linux-x64",
+      "@hylo/bundler-steam-x64",
       "@hylo/bundler-linux-arm64",
       "@hylo/bundler-win32-x64"
     ]

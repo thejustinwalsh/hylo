@@ -56,6 +56,7 @@
     "@hylo/bundler-darwin-arm64": "0.0.0",
     "@hylo/bundler-linux-arm64": "0.0.0",
     "@hylo/bundler-linux-x64": "0.0.0",
+    "@hylo/bundler-steam-x64": "0.0.0",
     "@hylo/bundler-win32-x64": "0.0.0"
   },
   "engines": {

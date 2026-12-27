@@ -3,6 +3,8 @@
 export interface NativePlatform {
   /** `process.platform` and `process.arch`, as in "linux-x64". */
   readonly key: string;
+  /** An explicit build profile, separate from the detected host system. */
+  readonly target?: "steam";
   readonly os: string;
   readonly cpu: string;
   /** The npm field that keeps a glibc build off Alpine. */
@@ -20,7 +22,7 @@ export interface NativePlatform {
   /**
    * Whether the platform package has its own builds of the wgpu-bun shim and
    * of the audio binding. The published Linux ones need glibc 2.34 and 2.35,
-   * and the Steam Runtime 3 has 2.31.
+   * and the generic Linux baseline has 2.31.
    */
   readonly rebuilt: boolean;
   /** Added to the app's name. */
@@ -42,7 +44,20 @@ const unix = (extension: string, sdl: string) => ({
   executableSuffix: "",
 });
 
-/** Only systems that the workflows build and run. */
+const linuxX64: NativePlatform = {
+  key: "linux-x64",
+  os: "linux",
+  cpu: "x64",
+  libc: "glibc",
+  bun: { package: "@oven/bun-linux-x64", executable: "bin/bun" },
+  wgpu: "@wgpu-bun/linux-x64",
+  audio: "node-web-audio-api.linux-x64-gnu.node",
+  backend: "vulkan",
+  rebuilt: true,
+  ...unix("so", "libSDL3.so.0"),
+};
+
+/** Host systems and explicit profiles that the workflows build. */
 export const platforms: readonly NativePlatform[] = [
   {
     key: "darwin-arm64",
@@ -55,18 +70,8 @@ export const platforms: readonly NativePlatform[] = [
     rebuilt: false,
     ...unix("dylib", "libSDL3.0.dylib"),
   },
-  {
-    key: "linux-x64",
-    os: "linux",
-    cpu: "x64",
-    libc: "glibc",
-    bun: { package: "@oven/bun-linux-x64", executable: "bin/bun" },
-    wgpu: "@wgpu-bun/linux-x64",
-    audio: "node-web-audio-api.linux-x64-gnu.node",
-    backend: "vulkan",
-    rebuilt: true,
-    ...unix("so", "libSDL3.so.0"),
-  },
+  linuxX64,
+  { ...linuxX64, key: "steam-x64", target: "steam" },
   {
     key: "linux-arm64",
     os: "linux",
@@ -101,6 +106,7 @@ export const platforms: readonly NativePlatform[] = [
 export interface System {
   readonly platform: string;
   readonly arch: string;
+  readonly target?: "steam";
   /** False on Linux with another C library, such as musl on Alpine. */
   readonly glibc?: boolean;
 }
@@ -110,8 +116,14 @@ export function platformOf(
   system: System = { platform: process.platform, arch: process.arch },
 ): NativePlatform {
   const key = `${system.platform}-${system.arch}`;
-  const found = platforms.find((platform) => platform.key === key);
-  const supported = platforms.map((platform) => platform.key).join(", ");
+  if (system.target === "steam" && key !== "linux-x64")
+    throw new Error("The Steam native kit needs Linux x64. Use hylo build --target steam.");
+  const nativeKey = system.target === "steam" ? "steam-x64" : key;
+  const found = platforms.find((platform) => platform.key === nativeKey);
+  const supported = platforms
+    .filter(({ target }) => !target)
+    .map(({ key }) => key)
+    .join(", ");
   if (!found)
     throw new Error(
       `Native builds do not support ${key}: wgpu-bun has no native package for it. They support ${supported}.`,

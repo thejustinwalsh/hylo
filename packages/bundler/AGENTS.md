@@ -5,10 +5,11 @@
 | System | Graphics API |
 | --- | --- |
 | macOS on arm64 | Metal |
-| Linux on x64 and arm64, with glibc 2.31 or later, as in the Steam Runtime 3 | Vulkan |
+| Linux on x64 and arm64, built against Debian with glibc 2.31 or later | Vulkan |
+| Steam on x64, built against Steam Linux Runtime 4 | Vulkan |
 | Windows on x64 | D3D12 |
 
-Bun compiles the app ahead of time (`aot`) on every system. `--no-aot` keeps Bun's interpreter and JIT instead, about 13 MB more.
+Bun compiles the app ahead of time (`aot`) by default on the generic desktop targets. The Steam profile defaults to the JIT. `--no-aot` keeps Bun's interpreter and JIT instead, about 13 MB more.
 
 On Linux, an ahead-of-time executable forbids its whole process to make memory executable (`PR_SET_MDWE`: "Non-executable mappings can't become executable", [prctl manual](https://man7.org/linux/man-pages/man2/PR_SET_MDWE.2const.html)). What that means for each driver:
 
@@ -21,6 +22,8 @@ On a Linux machine without a GPU, `hylo build` does not run the app to record sh
 An Intel Mac and Windows on arm64 are not supported, because wgpu-bun has no native package for them. Bun cannot compile an app for another system, so build on each one. The exception is Linux: `hylo build --target linux-x64` or `linux-arm64` builds in a Docker container of that CPU ([container.ts](src/container.ts), [linux-build.Dockerfile](src/linux-build.Dockerfile)), from macOS, Windows or Linux. It copies the game in and the app out, so it also works with a remote Docker through `DOCKER_HOST`. The container has no GPU, so that build does not run the app. CI builds the test game this way on the Linux runners only; a build from macOS or Windows, on an emulated CPU, or through a remote Docker has not been run. The [build action](../../.github/actions/build-game/README.md) does that on GitHub runners.
 
 [src/build.ts](src/build.ts) runs the steps. [src/window-access.ts](src/window-access.ts) resolves `window.x` to `globalThis.x` so that Bun can trim the runtime. [src/compile.ts](src/compile.ts) runs in the pinned Bun. The host's sources are in [packages/host](../host).
+
+`hylo build --target steam` uses [the Valve SDK container](src/steam-build.Dockerfile) and selects the explicit `steam-x64` native package. It writes `hylo-steam.json` with the executable name and matching runtime so that `hylo deploy --target steam-deck` can stage the app and print the correct shortcut setup. Deploy uses a configured SSH host and rsync. The Steam and generic Linux kits must be built and checked in their respective environments.
 
 The build compiles no C or Rust. The window, SDL3 and Blitz DOM libraries, wgpu-native and the pinned Bun come from the platform package of the system, which [src/native-app.ts](src/native-app.ts) finds. In a checkout, build that package's libraries once, and again after a change to the host's C or Rust code:
 

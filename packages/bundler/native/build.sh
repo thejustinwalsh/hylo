@@ -22,7 +22,12 @@ case "$(uname -m)" in
   x86_64 | amd64) cpu=x64 ;;
   *) echo "No native build for $(uname -m)." >&2; exit 1 ;;
 esac
-key="$system-$cpu"
+system_key="$system-$cpu"
+key="${HYLO_NATIVE_KEY:-$system_key}"
+if [[ $key != "$system_key" && ! ( $key == steam-x64 && $system_key == linux-x64 ) ]]; then
+  echo "Cannot build native kit $key on $system_key." >&2
+  exit 1
+fi
 checksum="WGPU_SHA256_${system}_${cpu}"
 if [[ -z "${!checksum:-}" ]]; then
   echo "wgpu-bun has no package for $key, so there is no native build for it." >&2
@@ -97,7 +102,7 @@ fetch() {
 }
 
 fetch "$SDL_URL" "$SDL_SHA256" "$work/sdl.tar.gz"
-fetch "https://registry.npmjs.org/@wgpu-bun/$key/-/$key-$WGPU_VERSION.tgz" "${!checksum}" "$work/wgpu.tgz"
+fetch "https://registry.npmjs.org/@wgpu-bun/$system_key/-/$system_key-$WGPU_VERSION.tgz" "${!checksum}" "$work/wgpu.tgz"
 # Linux builds the audio binding from it. Everywhere, licenses.mjs reads which crates are in it.
 fetch "https://github.com/ircam-ismm/node-web-audio-api/archive/$AUDIO_SOURCE_COMMIT.tar.gz" \
   "$AUDIO_SOURCE_SHA256" "$work/audio-source.tar.gz"
@@ -164,8 +169,7 @@ case $system in
     # cp follows the links to the one real file, which is loaded by its SONAME.
     cp -fL "$work/sdl/lib/libSDL3.so.0" "$work/window-build/libhylo_webgpu_window.so" "$out/"
     cp -f "$built.so" "$out/$dom.so"
-    # The published wgpu-bun shim and audio binding need a newer glibc than
-    # this container has, so build both from their sources.
+    # Build both from source against the same runtime as the rest of the kit.
     fetch "https://github.com/argon-chat/wgpu/archive/$WGPU_SOURCE_COMMIT.tar.gz" \
       "$WGPU_SOURCE_SHA256" "$work/wgpu-source.tar.gz"
     rm -rf "$work/wgpu-source"

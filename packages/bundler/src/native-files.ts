@@ -6,10 +6,11 @@ import { platformOf, platformPackageName, type NativePlatform, type System } fro
 
 export function currentSystem(): System {
   const { platform, arch } = process;
-  if (platform !== "linux") return { platform, arch };
+  const target = process.env.HYLO_NATIVE_TARGET === "steam" ? ("steam" as const) : undefined;
+  if (platform !== "linux") return { platform, arch, ...(target && { target }) };
   const header = (process.report?.getReport() as { header?: { glibcVersionRuntime?: string } })
     ?.header;
-  return { platform, arch, glibc: !!header?.glibcVersionRuntime };
+  return { platform, arch, glibc: !!header?.glibcVersionRuntime, ...(target && { target }) };
 }
 
 export interface NativeFiles {

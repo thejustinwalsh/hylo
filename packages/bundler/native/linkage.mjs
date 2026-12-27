@@ -5,6 +5,7 @@
 // changes one fails until the new file in linkage/ is committed.
 //
 // Usage: node linkage.mjs check <folder> --key linux-x64 [--max-glibc 2.31]
+//        node linkage.mjs audit <folder> --key steam-x64 --max-glibc 2.41
 //        node linkage.mjs capture <folder> --key linux-x64
 //        node linkage.mjs print <file>...
 // ELF files need readelf, and Mach-O files need otool and codesign.
@@ -160,8 +161,8 @@ function main([verb, ...rest]) {
     return 0;
   }
   const [folder] = rest;
-  if ((verb !== "check" && verb !== "capture") || !folder || !key) {
-    console.error("usage: linkage.mjs check|capture <folder> --key <key> [--max-glibc 2.31]");
+  if (!["check", "audit", "capture"].includes(verb) || !folder || !key) {
+    console.error("usage: linkage.mjs check|audit|capture <folder> --key <key> [--max-glibc 2.31]");
     return 2;
   }
   const files = readdirSync(folder).filter(isLibrary).sort();
@@ -171,13 +172,27 @@ function main([verb, ...rest]) {
   }
   let failed = false;
   for (const name of files) {
-    const lines = signature(join(folder, name));
+    const file = join(folder, name);
+    const bytes = readFileSync(file);
+    if (
+      key === "steam-x64" &&
+      (bytes.length < 20 ||
+        formatOf(bytes) !== "elf" ||
+        bytes[4] !== 2 ||
+        bytes[5] !== 1 ||
+        bytes.readUInt16LE(18) !== 62)
+    ) {
+      console.error(`${name}: expected a little-endian x86-64 ELF library`);
+      failed = true;
+      continue;
+    }
+    const lines = signature(file);
     if (!lines) {
       console.error(`${name}: not a library of a known format`);
       failed = true;
       continue;
     }
-    const folders = namedFolders(readFileSync(join(folder, name)));
+    const folders = namedFolders(bytes);
     if (folders.length) {
       const [first] = folders;
       console.error(
@@ -191,7 +206,9 @@ function main([verb, ...rest]) {
       console.error(`${name}: ${problem}`);
       failed = true;
     }
-    if (verb === "capture") {
+    if (verb === "audit") {
+      console.log(`${name}\n${text}`);
+    } else if (verb === "capture") {
       mkdirSync(dirname(golden), { recursive: true });
       writeFileSync(golden, text);
       console.log("wrote " + golden);

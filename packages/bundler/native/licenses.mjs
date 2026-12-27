@@ -17,6 +17,7 @@ const targets = {
   "darwin-arm64": "aarch64-apple-darwin",
   "linux-x64": "x86_64-unknown-linux-gnu",
   "linux-arm64": "aarch64-unknown-linux-gnu",
+  "steam-x64": "x86_64-unknown-linux-gnu",
   "win32-x64": "x86_64-pc-windows-msvc",
 };
 
@@ -141,7 +142,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // build.sh leaves the sources in its work folder. On macOS and Windows the audio binding is the
   // published one, whose own list of crates is not known, so this is the list of our lock file.
   const work = process.env.HYLO_NATIVE_WORK ?? join(here, "../../../.reports/native", key);
-  const linux = key.startsWith("linux-");
+  const linux = platform.os === "linux";
   copyFileSync(join(here, "audio/Cargo.lock"), join(work, "audio-source/Cargo.lock"));
   const audio = cratesOf(join(work, "audio-source/Cargo.toml"));
   const read = (path) => readFileSync(join(here, path), "utf8");

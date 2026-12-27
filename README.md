@@ -45,6 +45,20 @@ The [package guide](docs/optimizer-package.md) contains the Bun, Vite and direct
 
 The native compiler is experimental and has documented wrong results and crashes. Its checked CLI compares a single integer result with Node. The [native guide](native/README.md#known-wrong-results-and-crashes) records known failures. Shader baking supports a subset of fragment graphs. μBrowser relies on the host for rendering and other platform services.
 
+### Steam Deck and Linux
+
+`hylo build --target steam` builds a native x64 game in Valve’s pinned Steam Linux Runtime 4 SDK. It uses the Steam native library package and Bun’s JIT by default. The generic `linux-x64` and `linux-arm64` targets use native libraries built against a separate Debian baseline.
+
+From a game with Hylo installed and Docker available:
+
+```sh
+hylo build . --target steam
+hylo deploy ./dist-steam --target steam-deck --device my-deck --name my-game --dry-run
+hylo deploy ./dist-steam --target steam-deck --device my-deck --name my-game
+```
+
+Configure `my-deck` in OpenSSH and verify its host key before deployment. Hylo copies the app over SSH using rsync. Use the path printed by Hylo to add one non-Steam shortcut on the Deck, and select Steam Linux Runtime 4.0 for the Steam build. Later uploads update the same shortcut path. Use `--entry` to select a launcher in an existing build folder.
+
 ### iPhone, iPad and Android
 
 `hylo build --target ios` and `--target android` are experimental. The games run in the [Hermes](https://github.com/meta/hermes) engine, compiled ahead of time for iOS, and `hylo dev --target ios` or `android` shows changes at once. They were tested in the iOS Simulator and the Android emulator only. No real phone has run them yet.

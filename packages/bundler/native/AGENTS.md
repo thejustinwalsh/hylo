@@ -5,8 +5,9 @@ A native build needs three libraries that this repository compiles: the window l
 | Package key    | Built on                              | Graphics API |
 | -------------- | ------------------------------------- | ------------ |
 | `darwin-arm64` | macOS 15 runner, for macOS 13 and up  | Metal        |
-| `linux-x64`    | Steam Runtime 3 container, glibc 2.31 | Vulkan       |
-| `linux-arm64`  | Steam Runtime 3 container, glibc 2.31 | Vulkan       |
+| `linux-x64`    | Debian 11 container, glibc 2.31       | Vulkan       |
+| `linux-arm64`  | Debian 11 container, glibc 2.31       | Vulkan       |
+| `steam-x64`    | Steam Runtime 4 SDK, glibc 2.41       | Vulkan       |
 | `win32-x64`    | Windows runner, static C runtime      | D3D12        |
 
 Each platform package depends on the `@wgpu-bun` package with wgpu-native and on the pinned Bun for that system. Those two are not copied into it.
@@ -33,14 +34,15 @@ It writes the platform `package.json` files, the optional dependencies of the ma
 
 ```bash
 bash packages/bundler/native/build.sh         # macOS and Windows (Git Bash)
-bash packages/bundler/native/build-linux.sh   # Linux, needs Docker
+bash packages/bundler/native/build-linux.sh   # generic Linux, needs Docker
+HYLO_NATIVE_KEY=steam-x64 bash packages/bundler/native/build-linux.sh
 node packages/bundler/native/licenses.mjs <key>
 node packages/bundler/native/linkage.mjs check packages/bundler/platforms/<key>/lib --key <key>
 ```
 
 `build.sh` needs cmake, a C compiler, cargo, libclang and curl. It downloads SDL3 and the `@wgpu-bun` package of the system, checks each against the SHA-256 in [versions.sh](versions.sh), and writes the libraries to `platforms/<key>/lib`. Nothing it downloads or builds is committed.
 
-`build-linux.sh` runs the same script in [the Steam Runtime "sniper" SDK](linux-builder.Dockerfile), pinned by digest. A library built there loads on the Steam Deck, in the Steam Linux Runtime and on distributions with glibc 2.31 or later. SDL3 loads X11, Wayland and the audio systems only when it uses them, so it starts without any of them. The window asks for X11 first and falls back to Wayland; `SDL_VIDEODRIVER=wayland` forces Wayland, which no test runs yet.
+`build-linux.sh` uses [Debian 11](linux-image.sh) for generic glibc Linux. `HYLO_NATIVE_KEY=steam-x64` builds a separate kit in Valve's Steam Runtime 4 SDK. Both images are pinned by digest. SDL3 loads X11, Wayland and the audio systems only when it uses them, so it starts without any of them. The window asks for X11 first and falls back to Wayland. `SDL_VIDEODRIVER=wayland` forces Wayland, which no test runs yet.
 
 `licenses.mjs` writes `THIRD-PARTY-LICENSES.txt` with the licenses of μBrowser, Bun, and every Rust crate in the Blitz DOM library and the audio binding. The SDL3 license is copied by the build. `hylo build` joins them with the licenses of the npm packages in the app and writes `licenses.txt` into it (`../src/app-licenses.ts`). Bun's npm package has no license file, so [licenses](licenses) has a copy of its text for the pinned version. With a new Bun, get `LICENSE.md` of that tag from its repository; the script fails until the file is there.
 
@@ -49,6 +51,8 @@ Both build scripts put wgpu-native and Blitz into one library, `libwgpu_native`.
 ## Linkage check
 
 [linkage.mjs](linkage.mjs) records for each library what it needs, where it looks for it, and the oldest system it loads on. The files are in [linkage/](linkage). The check fails when a build differs from them, when a library refers to a path of the build machine, when a macOS library is not signed, or when a Linux library needs a glibc newer than `--max-glibc`. After an intended change, run `capture` in place of `check` on that system, or copy the text that the failed check prints, and commit it.
+
+`linkage.mjs audit <folder> --key steam-x64 --max-glibc 2.41` verifies the x86-64 ELF headers, checks the runtime compatibility and build paths, and prints linkage records for the new Steam kit. The package and game tests load the actual libraries in the matching runtime.
 
 ## Workflows
 

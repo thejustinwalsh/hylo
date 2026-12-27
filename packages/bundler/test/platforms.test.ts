@@ -75,11 +75,19 @@ describe("platformOf", () => {
     expect(platforms.map(({ key }) => key)).toEqual([
       "darwin-arm64",
       "linux-x64",
+      "steam-x64",
       "linux-arm64",
       "win32-x64",
     ]);
     for (const platform of platforms)
-      expect(platformOf({ platform: platform.os, arch: platform.cpu, glibc: true })).toBe(platform);
+      expect(
+        platformOf({
+          platform: platform.os,
+          arch: platform.cpu,
+          glibc: true,
+          ...(platform.target && { target: platform.target }),
+        }),
+      ).toBe(platform);
   });
 
   it("names the supported systems when the system is not one of them", () => {
@@ -150,6 +158,22 @@ describe("findNativeFiles", () => {
     );
   });
 
+  it("only selects the Steam kit when the x64 Steam profile was requested", () => {
+    const steam = platformOf({ ...system, target: "steam" });
+    const { manifest, own } = install(steam);
+    expect(findNativeFiles(manifest, { ...system, target: "steam" }).libraries).toBe(
+      join(own, "lib"),
+    );
+    expect(() => findNativeFiles(manifest, system)).toThrow("tool-linux-x64 is not installed");
+    expect(() => platformOf({ ...system, arch: "arm64", target: "steam" })).toThrow(
+      "needs Linux x64",
+    );
+    const generic = install();
+    expect(() => findNativeFiles(generic.manifest, { ...system, target: "steam" })).toThrow(
+      "tool-steam-x64 is not installed",
+    );
+  });
+
   it("does not look for the package of another system", () => {
     const { manifest } = install();
     expect(() => findNativeFiles(manifest, { platform: "win32", arch: "x64" })).toThrow(
@@ -205,7 +229,9 @@ describe("platform packages", () => {
     expect(pinned).toContain(`WGPU_VERSION=${versions.wgpu}\n`);
     for (const platform of platforms)
       expect(pinned).toMatch(
-        new RegExp(`WGPU_SHA256_${platform.key.replace("-", "_")}=[0-9a-f]{64}\n`),
+        new RegExp(
+          `WGPU_SHA256_${(platform.target === "steam" ? "linux-x64" : platform.key).replace("-", "_")}=[0-9a-f]{64}\n`,
+        ),
       );
   });
 });
@@ -611,9 +637,13 @@ describe("a build in a container", () => {
     const { containerCommands } = await import("../src/container.ts");
     const commands = containerCommands(
       { root: ".", target: "linux-arm64", out: "/tmp/app", arguments: ["--title", "It's"] },
-      { image: "i", container: "c", dockerfile: "f", context: "x", playwright: "1.2.3" },
+      { image: "i", container: "c", context: "x", playwright: "1.2.3" },
     );
     expect(commands.image).toContain("linux/arm64");
+    expect(commands.image.find((arg) => arg.endsWith(".Dockerfile"))).toMatch(
+      /linux-build\.Dockerfile$/,
+    );
+    expect(commands.create).not.toContain("HYLO_NATIVE_TARGET=steam");
     expect(commands.image).toContain("PLAYWRIGHT_VERSION=1.2.3");
     expect(commands.create.slice(0, 7)).toEqual([
       "create",
@@ -629,5 +659,28 @@ describe("a build in a container", () => {
       `'hylo' 'build' '.' '--out' '/out' '--title' 'It'\\''s'`,
     );
     expect(commands.copyOut).toEqual(["cp", "c:/out/.", "/tmp/app"]);
+  });
+
+  it("uses the same pinned Steam SDK for compiling the game and its native kit", async () => {
+    const { containerCommands } = await import("../src/container.ts");
+    const commands = containerCommands(
+      { root: ".", target: "steam", out: "/tmp/steam", arguments: ["--no-aot"] },
+      { image: "steam", container: "c", context: "x", playwright: "1.2.3" },
+    );
+    expect(commands.image).toContain("linux/amd64");
+    expect(commands.create).toContain("HYLO_NATIVE_TARGET=steam");
+    expect(commands.create.at(-1)).toContain("'--no-aot'");
+    const dockerfile = commands.image[commands.image.indexOf("--file") + 1]!;
+    expect(dockerfile).toMatch(/steam-build\.Dockerfile$/);
+    const runtime = readFileSync(dockerfile, "utf8")
+      .split("\n")
+      .find((line) => line.startsWith("FROM registry.gitlab.steamos.cloud/"));
+    expect(runtime).toMatch(/steamrt4\/sdk@sha256:[0-9a-f]{64}$/);
+    const nativeImages = readFileSync(join(__dirname, "../native/linux-image.sh"), "utf8");
+    const registry = /^registry=(.+)$/m.exec(nativeImages)?.[1];
+    const nativeRuntime = /4-linux\/amd64\) base="\$registry(\/[^"]+)"/.exec(nativeImages)?.[1];
+    expect(registry).toBeDefined();
+    expect(nativeRuntime).toBeDefined();
+    expect(runtime).toBe(`FROM ${registry}${nativeRuntime}`);
   });
 });

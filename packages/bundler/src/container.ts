@@ -14,13 +14,14 @@ import { platforms } from "./platforms.ts";
 export const containerTargets = {
   "linux-x64": "linux/amd64",
   "linux-arm64": "linux/arm64",
+  steam: "linux/amd64",
 } as const;
 export type ContainerTarget = keyof typeof containerTargets;
 
 /** The Bun that installs a game with a bun.lock in the container. */
 const BUN_VERSION = "1.3.14";
 /** Not copied into the container: installed or made again there, or not part of the game. */
-export const LEFT_OUT = ["node_modules", ".git", "dist", "dist-native", ".reports"];
+export const LEFT_OUT = ["node_modules", ".git", "dist", "dist-native", "dist-steam", ".reports"];
 
 export interface ContainerBuild {
   root: string;
@@ -37,12 +38,17 @@ export function containerCommands(
   names: {
     image: string;
     container: string;
-    dockerfile: string;
     context: string;
     playwright: string;
   },
 ) {
   const platform = containerTargets[build.target];
+  const steam = build.target === "steam";
+  const dockerfile = fileURLToPath(
+    steam
+      ? new URL("./steam-build.Dockerfile", import.meta.url)
+      : new URL("./linux-build.Dockerfile", import.meta.url),
+  );
   const quote = (text: string) => "'" + text.replaceAll("'", "'\\''") + "'";
   // The game's own lock file decides how it is installed, as in the build action.
   const script =
@@ -63,7 +69,7 @@ export function containerCommands(
       "--build-arg",
       "PLAYWRIGHT_VERSION=" + names.playwright,
       "--file",
-      names.dockerfile,
+      dockerfile,
       names.context,
     ],
     create: [
@@ -72,6 +78,7 @@ export function containerCommands(
       platform,
       "--name",
       names.container,
+      ...(steam ? ["--env", "HYLO_NATIVE_TARGET=steam"] : []),
       names.image,
       "sh",
       "-c",
@@ -87,7 +94,8 @@ export function containerCommands(
 export function buildInContainer(build: ContainerBuild): void {
   const root = resolve(build.root);
   const out = resolve(build.out);
-  checkOutput(out, platforms.find(({ key }) => key === build.target)!);
+  const key = build.target === "steam" ? "steam-x64" : build.target;
+  checkOutput(out, platforms.find((platform) => platform.key === key)!);
   const docker = (args: readonly string[], stdin: number | "ignore" = "ignore") => {
     const { status, error } = spawnSync("docker", args, { stdio: [stdin, "inherit", "inherit"] });
     if (error)
@@ -109,7 +117,6 @@ export function buildInContainer(build: ContainerBuild): void {
     {
       image: "hylo-build-" + build.target,
       container: "hylo-build-" + process.pid,
-      dockerfile: fileURLToPath(new URL("linux-build.Dockerfile", import.meta.url)),
       context: work,
       playwright,
     },
@@ -177,4 +184,6 @@ const valued = new Set([
   "sign",
   "shot",
   "web-address",
+  "network",
+  "preload",
 ]);

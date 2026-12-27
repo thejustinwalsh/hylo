@@ -1,26 +1,17 @@
-# The build container for the Linux libraries: Valve's Steam Runtime 3 "sniper"
-# SDK (Debian 11, glibc 2.31). A library built here loads on the Steam Deck, in
-# the Steam Linux Runtime, and on any distribution with glibc 2.31 or later.
-# https://gitlab.steamos.cloud/steamrt/steamrt/-/blob/steamrt/sniper/README.md
-#
-# build-linux.sh builds this image and runs build.sh in it.
-
-# linux-image.sh pins the images by digest, and also those of the Steam Runtime 4
-# for test-linux.sh. To update, read the digest of the `latest` tag of
-# steamrt/sniper/sdk, steamrt/sniper/sdk/arm64, steamrt/steamrt4/sdk and
-# steamrt/steamrt4/sdk/arm64 from the registry.
-ARG BASE=registry.gitlab.steamos.cloud/steamrt/sniper/sdk@sha256:ee829e4437aa6470b1c094ce52b99f4723ac4b32ccd0c8e13e8750a9949d728c
+# linux-image.sh pins each base image by digest. build-linux.sh runs build.sh here.
+ARG BASE
 FROM ${BASE}
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# The SDK has the compiler, cmake and most headers. Install only what is
+# Valve's SDK has the compiler, cmake and most headers. Install only what is
 # missing of the headers that SDL3 needs for X11, Wayland and audio, and that
 # the audio binding needs for ALSA and D-Bus.
 # MORE_PACKAGES is for the build with HYLO_ONE_WGPU, which needs libclang.
 ARG MORE_PACKAGES=""
 RUN missing=""; \
-    for package in $MORE_PACKAGES curl libasound2-dev libdbus-1-dev libdrm-dev libgbm-dev libpulse-dev libwayland-dev \
+    for package in $MORE_PACKAGES build-essential ca-certificates cmake curl git python3 \
+        libasound2-dev libdbus-1-dev libdrm-dev libegl-dev libfontconfig1-dev libgbm-dev libpulse-dev libwayland-dev \
         libx11-dev libxcursor-dev libxext-dev libxfixes-dev libxi-dev libxkbcommon-dev \
         libxrandr-dev pkg-config; do \
       dpkg -s "$package" >/dev/null 2>&1 || missing="$missing $package"; \
