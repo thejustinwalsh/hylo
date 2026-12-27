@@ -291,6 +291,8 @@ jobs:
 
   steam-game:
     needs: [main, package]
+    # A failure on another platform still lets us validate the Steam artifact.
+    if: ${{ !cancelled() && needs.main.result == 'success' }}
     name: game in Steam Runtime 4 on steam-x64
     runs-on: ubuntu-24.04
     timeout-minutes: 25

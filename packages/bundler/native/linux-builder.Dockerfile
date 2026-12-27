@@ -14,6 +14,7 @@ ARG MORE_PACKAGES=""
 ARG BULLSEYE_BACKPORTS=0
 RUN set -eu; \
     pipewire=libpipewire-0.3-dev; \
+    missing=""; \
     if [ "$BULLSEYE_BACKPORTS" = 1 ]; then \
       keyring=/usr/share/keyrings/debian-archive-keyring.gpg; \
       printf '%s\n' \
@@ -24,15 +25,18 @@ RUN set -eu; \
         > /etc/apt/sources.list; \
       apt-get update && apt-get install -y --no-install-recommends ca-certificates; \
       sed -i 's|http://archive.debian.org/|https://archive.debian.org/|g' /etc/apt/sources.list; \
-      pipewire=libpipewire-0.3-dev=0.3.65-2~bpo11+1; \
+      pipewire=; \
+      pipewire_version=0.3.65-2~bpo11+1; \
+      for package in libpipewire-0.3-dev libpipewire-0.3-0 libspa-0.2-dev libspa-0.2-modules; do \
+        missing="$missing $package=$pipewire_version"; \
+      done; \
     fi; \
-    missing=""; \
     for package in $MORE_PACKAGES build-essential ca-certificates cmake curl git python3 \
         libasound2-dev libdbus-1-dev libdrm-dev libegl-dev libfontconfig-dev libgbm-dev libgles-dev \
-        libibus-1.0-dev libjack-jackd2-dev "$pipewire" libpulse-dev libudev-dev libusb-1.0-0-dev libwayland-dev \
+        libibus-1.0-dev libjack-jackd2-dev $pipewire libpulse-dev libudev-dev libusb-1.0-0-dev libwayland-dev \
         libx11-dev libxcursor-dev libxext-dev libxfixes-dev libxi-dev libxkbcommon-dev \
         libxrandr-dev pkg-config; do \
-      dpkg -s "${package%%=*}" >/dev/null 2>&1 || missing="$missing $package"; \
+      dpkg -s "$package" >/dev/null 2>&1 || missing="$missing $package"; \
     done; \
     if [ -n "$missing" ]; then \
       echo "installing:$missing" \
