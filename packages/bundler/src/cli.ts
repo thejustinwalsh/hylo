@@ -16,6 +16,8 @@ import { record } from "./record.ts";
 import { previewSplash, readSplash } from "./splash.ts";
 import { isPhone, phoneTools } from "./phone-tools.ts";
 
+const artworkTargets = ["steam", "wavedash", "ios", "android"];
+const artworkUsage = `hylo artwork [folder] [--target ${artworkTargets.join("|")}] [--out folder] [--template path]`;
 const usage = `Usage: hylo dev [folder] [--target ios|android] [--device name]
        hylo build [folder] [--out folder] [--name name] [--title title] [--optimize none|game|all] [--explain trim|allocations] [--shader-seconds N] [--metallib] [--splash file|none] [--no-scene-precache] [--aot | --no-aot]
                   [--no-app] [--app-id id] [--app-version version] [--icon file]
@@ -23,6 +25,7 @@ const usage = `Usage: hylo dev [folder] [--target ios|android] [--device name]
                   [--target ios|android|linux-x64|linux-arm64|steam] [--dev] [--safe-area] [--network <hosts>] [--no-network] [--web-address <address>] [--preload <address>]...
                   [--container-input <file>]...
        hylo deploy <app-folder> --target steam-deck --device <ssh-host> --name <id> [--entry file] [--dry-run]
+       ${artworkUsage}
        hylo record [folder] [--scripts] [--play script]... [--seconds N] [--check | --replace]
        hylo splash [folder] [--splash file] [--shot out.png]
        hylo check [folder]
@@ -96,6 +99,9 @@ error, because its container makes releases only.
 hylo deploy copies a built app to a Steam Deck over SSH and rsync. Use an SSH host whose key you have already verified.
 --dry-run prints the upload plan without contacting the Deck. --entry chooses which file to start from a Steam shortcut.
 
+hylo artwork renders storefront artwork in headless Chromium. The default target is steam.
+Relative --out and --template paths are resolved from the project folder. Use hylo browser to install Chromium.
+
 hylo record opens the game to play, and keeps the shaders and pipelines it uses in hylo-shaders/.
 Later builds compile everything in that folder. Record as many sessions as you like.
 --scripts runs every script in hylo-shaders/ off screen instead of opening a window.
@@ -117,6 +123,7 @@ try {
     allowPositionals: true,
     options: {
       out: { type: "string" },
+      template: { type: "string" },
       name: { type: "string" },
       play: { type: "string", multiple: true },
       seconds: { type: "string" },
@@ -160,6 +167,8 @@ try {
   const [command, root = ".", ...extra] = positionals;
   if (values.help) console.log(usage);
   else if (extra.length) throw new Error(usage);
+  else if (values.template !== undefined && command !== "artwork")
+    throw new Error("--template is for hylo artwork.");
   else if (
     values["container-input"] &&
     (command !== "build" ||
@@ -185,7 +194,21 @@ try {
     deployDeck({ folder: root, device, name, dryRun, ...(entry !== undefined && { entry }) });
   } else if (values.entry !== undefined || values["dry-run"])
     throw new Error("--entry and --dry-run are for hylo deploy.");
-  else if (
+  else if (command === "artwork") {
+    const { out, target = "steam", template } = values;
+    if (!Object.keys(values).every((key) => ["target", "out", "template"].includes(key)))
+      throw new Error(`Use ${artworkUsage}.`);
+    if (!artworkTargets.includes(target))
+      throw new Error(`hylo artwork --target must be one of: ${artworkTargets.join(", ")}.`);
+    const { renderArtwork } = await import("./artwork.ts");
+    const files = await renderArtwork({
+      root: resolve(root),
+      target,
+      ...(out !== undefined && { out }),
+      ...(template !== undefined && { template }),
+    });
+    for (const file of files) console.log(file);
+  } else if (
     command === "dev" &&
     Object.keys(values).every((name) => name === "target" || name === "device")
   ) {

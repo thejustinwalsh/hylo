@@ -193,6 +193,45 @@ The page is HTML and CSS without scripts. Its images (PNG, JPEG, WebP), fonts (T
 
 `<html data-min-ms="1500" data-exit-ms="300">` keeps the page for at least 1.5 s, and for 0.3 s after it is ready so that it can animate out. [src/splash.html](src/splash.html) is the built-in page.
 
+## Store artwork
+
+`hylo artwork . --target steam` lays out a local HTML and CSS page at each storefront size. Choose `steam` (the default), `wavedash`, `ios` or `android`. Like the splash page, it can use the game's own art, fonts and styles. It runs in headless Chrome with scripts disabled. Install Chrome, set `HYLO_CHROME` or run `hylo browser`. No native kit or game build is needed.
+
+Start with `store-artwork.html` in the game folder. The viewport matches the destination pixels. Use media queries for aspect ratios and the root attributes `data-target` and `data-asset` for a specific composition. For example, with a background, transparent title and square icon in `art/`, the page can look like this.
+
+```html
+<!doctype html>
+<style>
+  body { margin: 0; height: 100vh; display: grid; place-items: center;
+         background: url(art/scene.jpg) center / cover; }
+  img { width: 62vw; max-height: 80vh; object-fit: contain; }
+  @media (orientation: portrait) { img { align-self: start; margin-top: 9vh; width: 90vw; } }
+  [data-asset=small] img { width: 94vw; }
+  [data-asset=library-logo] body { background: transparent; }
+  :is([data-asset=library-hero], [data-asset=product-page-header], [data-asset=search-results],
+      [data-asset$="-icon"]) img { display: none; }
+  [data-asset$="-icon"] body { background-image: url(art/icon.png); }
+</style>
+<img src="art/title.png" alt="">
+```
+
+For a different layout, Hylo looks first for `store-artwork/<target>/<asset>.html`, then `store-artwork/<target>.html`, then `store-artwork.html`. Use `--template path` to override every placement with one page. URLs resolve from the page or stylesheet, within the project. Remote resources are blocked. Hylo waits for images and fonts before capture. To preview a composition in a browser, set both attributes on `<html>` and resize its viewport.
+
+Outputs are PNG unless marked JPG. The asset name is the filename without its extension.
+
+| Target | Asset and viewport in pixels |
+| --- | --- |
+| [Steam store](https://partner.steamgames.com/doc/store/assets/standard) | `header` 920×430, `small` 462×174, `main` 1232×706, `vertical` 748×896 |
+| [Steam library](https://partner.steamgames.com/doc/store/assets/libraryassets) | `library-capsule` 600×900, `library-header` 920×430, `library-hero` 3840×1240 without text, `library-logo` 1280×720 with a transparent background |
+| [Steam icons](https://partner.steamgames.com/doc/store/assets/community) | `shortcut-icon` 256×256, `app-icon` 184×184 JPG |
+| [Wavedash](https://docs.wavedash.com/publishing/metadata) | `cover` 1920×1080 JPG, full bleed with [only the game title](https://docs.wavedash.com/publishing/content-guidelines) |
+| [iOS](https://developer.apple.com/help/app-store-connect/reference/app-information/creative-assets-specifications/) | `app-icon` 1024×1024, optional `product-page-header` 3840×1646 and `search-results` 3840×2560, all opaque |
+| [Android](https://support.google.com/googleplay/android-developer/answer/9866151) | Google Play `app-icon` 512×512 RGBA up to 1024 KB and `feature-graphic` 1024×500 RGB |
+
+Check Steam's small capsule at 120×45. Keep key subjects inside Apple's safe areas, 1646×661 at (1097, 493) in the header and 2168×1030 at (836, 765) in search. The [iOS icon goes into the app build](https://developer.apple.com/help/app-store-connect/manage-app-information/add-an-app-icon/). From the game folder, use `hylo build . --target ios --icon dist-artwork/ios/app-icon.png`. Google Play's store icon is separate from Android's adaptive launcher icon.
+
+Files go into `dist-artwork/<target>/` or the exact folder named by `--out`. `--out` and `--template` accept paths relative to the game folder. Use a dedicated output folder per target. Reruns replace matching filenames after rendering the set and leave other files alone. Nothing is uploaded. Review crops, legibility and store rules before submission. Capture screenshots and preview videos separately from the running game.
+
 ## Window and page
 
 `--title` sets the window's title. The default is the page's `<title>`. A run with `--hylo-offscreen` opens no window and plays no sound.

@@ -61,6 +61,10 @@ Container builds omit local env files, `.npmrc`, and common credential files and
 
 Configure `my-deck` in OpenSSH and verify its host key before deployment. Hylo copies the app over SSH using rsync. Use the path printed by Hylo to add one non-Steam shortcut on the Deck, and select Steam Linux Runtime 4.0 for the Steam build. Later uploads update the same shortcut path. Use `--entry` to select a launcher in an existing build folder.
 
+### Store artwork
+
+Design one responsive `store-artwork.html` in the game folder. Run `hylo artwork . --target steam` to export store and library graphics, or choose `wavedash`, `ios` or `android`. The [artwork guide](packages/bundler/AGENTS.md#store-artwork) covers template overrides, sizes and transparency. Exports stay in `dist-artwork/<target>`, separate from the game build and real gameplay captures.
+
 ### iPhone, iPad and Android
 
 `hylo build --target ios` and `--target android` are experimental. The games run in the [Hermes](https://github.com/meta/hermes) engine, compiled ahead of time for iOS, and `hylo dev --target ios` or `android` shows changes at once. They were tested in the iOS Simulator and the Android emulator only. No real phone has run them yet.
