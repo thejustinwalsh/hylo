@@ -289,6 +289,16 @@ JSTypedArrayBase *floatArray(Runtime &runtime, SHLegacyValue object, uint32_t in
 }
 } // namespace
 
+extern "C" SHLegacyValue hylo_get_float_element(SHRuntime *shr, SHLegacyValue object, uint32_t index) {
+  Runtime &runtime = getRuntime(shr);
+  auto *array = floatArray(runtime, object, index);
+  if (!array) return _sh_ljs_empty();
+  const double value = array->getKind() == CellKind::Float32ArrayKind
+      ? vmcast<Float32Array>(array)->monoAt(runtime, index)
+      : vmcast<Float64Array>(array)->monoAt(runtime, index);
+  return std::isnan(value) ? _sh_ljs_empty() : _sh_ljs_double(value);
+}
+
 extern "C" bool hylo_put_float_element(
     SHRuntime *shr, SHLegacyValue object, uint32_t index, SHLegacyValue value) {
   const double number = _sh_ljs_get_double(value);

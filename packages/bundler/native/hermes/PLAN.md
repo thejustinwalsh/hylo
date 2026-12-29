@@ -612,7 +612,7 @@ Times in `render()` vary by a tenth between runs. The count of instructions does
 
 [soundness.js](experiments/lower/soundness.js) runs 14,304 cases: every kernel with wrong values, missing, frozen, read-only and extra properties, getters, aliases, changed prototypes, proxies, classes whose memory is used again, objects that a collection moves, and values that a collection is marking. Bytecode, Static Hermes and the lowered program print the same results. Node differs in 31 of them, all about properties such as `-1` and `1.5` on typed arrays, which Hermes stores. As a check of the test, eight guards were removed one at a time. Seven removals change the results or crash. The eighth, the count for a dictionary among the prototypes, is a second check on something that Hermes already reports. On the December version, a cache that ignores collections crashes the test.
 
-Strict numeric writes into attached, in-bounds `Float32Array` and `Float64Array` views use the VM’s element accessors. NaNs, external storage, nonnumeric values and unsupported receivers follow the original operation. Reads use Hermes’ existing typed array support.
+Numeric reads and strict numeric writes on attached, in-bounds `Float32Array` and `Float64Array` views use the VM’s element accessors. NaNs, external storage, nonnumeric values and unsupported receivers follow the original operation.
 
 The [runtime test](../../../host/runtime/hermes/test/fast-runtime.sh) compares plain and optimized code in concurrent and replacement VMs, including throws, forced collections and prototype changes. Each VM owns its cache. GC visits weak entries and shutdown disables lookup. A thread without an installed cache takes the ordinary lookup path.
 

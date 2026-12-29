@@ -23,6 +23,7 @@ extern "C" {
 #endif
 SHLegacyValue hylo_get(SHRuntime *, const SHLegacyValue *, SHSymbolID, SHReadPropertyCacheEntry *);
 SHLegacyValue hylo_get_by_value(SHRuntime *, SHLegacyValue *, SHLegacyValue *);
+SHLegacyValue hylo_get_float_element(SHRuntime *, SHLegacyValue, uint32_t);
 bool hylo_put_float_element(SHRuntime *, SHLegacyValue, uint32_t, SHLegacyValue);
 struct HyloSite;
 void hylo_look(SHRuntime *, SHLegacyValue *, SHSymbolID, struct HyloSite *, bool write);
@@ -146,6 +147,10 @@ static inline SHLegacyValue hylo_get_index(SHRuntime *shr, SHLegacyValue *source
 #ifdef HYLO_VALUES
   SHLegacyValue *place = hylo_element(shr, *source, index);
   if (SH_LIKELY(place)) return *place;
+  if (hylo_float_array(*source)) {
+    const SHLegacyValue value = hylo_get_float_element(shr, *source, index);
+    if (!_sh_ljs_is_empty(value)) return value;
+  }
 #endif
   return _sh_ljs_get_by_index_rjs(shr, source, index);
 }
@@ -156,6 +161,10 @@ static inline SHLegacyValue hylo_get_value(SHRuntime *shr, SHLegacyValue *source
   if (_sh_ljs_is_double(*key) && sh_tryfast_f64_to_u32(key->f64, index)) {
     SHLegacyValue *place = hylo_element(shr, *source, index);
     if (SH_LIKELY(place)) return *place;
+    if (hylo_float_array(*source)) {
+      const SHLegacyValue value = hylo_get_float_element(shr, *source, index);
+      if (!_sh_ljs_is_empty(value)) return value;
+    }
     return _sh_ljs_get_by_val_rjs(shr, source, key);
   }
 #endif
