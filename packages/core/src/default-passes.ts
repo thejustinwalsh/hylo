@@ -31,3 +31,19 @@ export function optimizationPassesAssuming(assumptions: Assumptions): readonly P
  * adapters. It assumes nothing, so it is safe on code it has never seen.
  */
 export const defaultOptimizationPasses: readonly Pass[] = optimizationPassesAssuming({});
+
+export type OptimizeTarget = "bun-aot" | "hermes-static" | "hermes-bytecode";
+
+export interface TargetOptimization {
+  readonly passes: readonly Pass[];
+  readonly three: boolean;
+}
+
+const off: TargetOptimization = Object.freeze({ passes: Object.freeze([]), three: false });
+
+/** Native bundler defaults. Enable a pass for a target after measuring a gain on that runtime. */
+export const targetPasses: Readonly<Record<OptimizeTarget, TargetOptimization>> = Object.freeze({
+  "bun-aot": off,
+  "hermes-static": off,
+  "hermes-bytecode": off,
+});

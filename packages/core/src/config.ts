@@ -67,13 +67,13 @@ export interface HyloConfig {
 
 export const DEFAULT_SBBV_VERSION_BUDGET = 3;
 
-// TSL and three.js node-graph paths are excluded by default (spec 12.3, mitigation
-// 2): their effectful builder code must never be transformed unless forced, and
-// even then these paths stay out.
+// Exclude the effectful Three.js node graph even when the dependency is opted in.
+// The published WebGPU bundle also contains it outside of the source directories.
 export const DEFAULT_EXCLUDE: readonly string[] = [
   "**/three/**/nodes/**",
   "**/three/**/tsl/**",
   "**/three/examples/jsm/nodes/**",
+  "**/three/build/three.webgpu*.js",
   "**/*.tsl.*",
 ];
 

@@ -8,6 +8,15 @@ import {
   resolveConfig,
   shouldTransform,
 } from "../src/config.ts";
+import { targetPasses } from "../src/default-passes.ts";
+
+it("starts with no default native optimization passes for any runtime", () => {
+  expect(targetPasses).toEqual({
+    "bun-aot": { passes: [], three: false },
+    "hermes-static": { passes: [], three: false },
+    "hermes-bytecode": { passes: [], three: false },
+  });
+});
 
 describe("config / shouldTransform", () => {
   it("transforms application code by default", () => {
@@ -46,6 +55,13 @@ describe("config / shouldTransform", () => {
     const config = resolveConfig({ dependencies: ["three"] });
     expect(shouldTransform("/proj/node_modules/three/src/nodes/Node.js", config)).toBe(false);
     expect(shouldTransform("/proj/foo.tsl.ts", config)).toBe(false);
+  });
+
+  it("leaves combined WebGPU bundles intact even when three is explicitly included", () => {
+    const config = resolveConfig({ dependencies: ["three"], include: ["**/three/build/**"] });
+    for (const file of ["three.webgpu.js", "three.webgpu.min.js", "three.webgpu.nodes.js"])
+      expect(shouldTransform("/proj/node_modules/three/build/" + file, config)).toBe(false);
+    expect(shouldTransform("/proj/node_modules/three/build/three.core.js", config)).toBe(true);
   });
 
   it("honors user exclude globs", () => {

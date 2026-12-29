@@ -681,7 +681,7 @@ In detail, without passes and with all of them on the game and three.js:
 
 The old gain (442 to 207 ms) is gone for plain literals: this Hermes gives the same time without the pass, so it probably removes them itself. What remains is an object that starts empty and gets its fields one at a time. `scratch-elision` or `shape-stabilization` alone gives the whole gain there: 9% for bytecode and 13% for static code, in a loop that does nothing else.
 
-**Proposed lists.** The build target chooses one, and there is no new config file.
+**Native defaults.** The bundler chooses a list for the compiler that will run the game.
 
 | Target          | Passes on | Scope | Why                                                                      |
 | --------------- | --------- | ----- | ------------------------------------------------------------------------ |
@@ -691,24 +691,9 @@ The old gain (442 to 207 ms) is gone for plain literals: this Hermes gives the s
 
 This is one game. A game with much arithmetic of its own on objects that start empty could gain from `scratch-elision` on Hermes, so keep `--optimize game` as a choice. Measure again when a pass can prove more.
 
-**The smallest change** that gives each target its list, for the owners of those packages. (**proposed**, nothing is changed)
+The [target pass table](../../../core/src/default-passes.ts) is empty for all three compilers. Bun JIT builds also leave the optimizer off by default. The Vite and Bun page builds add an optimizer plugin only when a pass has been selected. `--optimize none` skips the bundler's JavaScript passes. `--optimize game` and `--optimize all` select the standard pipeline and its module scope for any runtime.
 
-1. `packages/core/src/default-passes.ts` exports one table beside the default list:
-
-   ```ts
-   export type OptimizeTarget = "bun-aot" | "hermes-static" | "hermes-bytecode";
-   export const targetPasses: Record<OptimizeTarget, { passes: readonly Pass[]; three: boolean }> =
-     {
-       "bun-aot": { passes: [], three: false },
-       "hermes-static": { passes: [], three: false },
-       "hermes-bytecode": { passes: [], three: false },
-     };
-   ```
-
-2. In `packages/bundler`, `optimize` without a value takes the target's entry instead of "none". `vitePage` and `bunPage` give its `passes` to `hylo()` and `hyloBun()`, which have that option already, and add `three` to `dependencies` when the entry says so. With an empty list they leave the plugin out, as today. `--optimize none|game|all` still overrides it.
-3. `DEFAULT_EXCLUDE` in `packages/core/src/config.ts` gets `**/three/build/three.webgpu*.js`. That also leaves out the renderer in that file. To optimize the renderer, the build must take three.js from `src/`, as this test does.
-
-**A gap that point 3 closes.** `--optimize all` changes the TSL node graph today, although the default rules say it must not. They name the folders `nodes` and `tsl`, but the published three.js has both inside `build/three.webgpu.js`: `shouldTransform()` answers true for that file, and there `scratch-elision` changes 28 places instead of 3. The frames of match-3d stayed the same, and the time too (-0.4%, three rounds).
+Explicit `--optimize all` includes eligible three.js modules and leaves the published `build/three.webgpu*.js` intact because those bundles contain the effectful TSL graph. The separate three.js source graph lets the research harness measure renderer modules while excluding the `nodes` and `tsl` directories.
 
 ## 3. One host on Bun and Hermes: presets
 

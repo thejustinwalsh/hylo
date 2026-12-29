@@ -14,7 +14,7 @@ import {
 import { createRequire } from "node:module";
 import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { DecisionRecord } from "@hylo/core";
+import { targetPasses, type DecisionRecord, type Pass, type TargetOptimization } from "@hylo/core";
 import { hylo } from "@hylo/plugin-vite";
 import { networkOf, webAddressOf } from "./hosts.ts";
 import { addressGaps } from "./address-gaps.ts";
@@ -45,7 +45,7 @@ import { appIcon, appId, appVersion, NO_ICON } from "./app-info.ts";
 import { makeMacApp, type AppOptions } from "./mac-app.ts";
 import { desktopLicenses } from "./app-licenses.ts";
 import { copyLibraries, hardwareAdapter, hostFolder, nativeFiles } from "./native-app.ts";
-import { buildPhone, checkPhone } from "./phone-app.ts";
+import { buildPhone, checkPhone, phoneCompiler } from "./phone-app.ts";
 import { isPhone, type PhoneTarget } from "./phone-tools.ts";
 import { PAGE_BUILD, type ModuleTransform } from "./vite.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
@@ -55,7 +55,7 @@ import { prepareWorkers, type Workers } from "./workers.ts";
 
 const host = join(hostFolder, "blitz-dom");
 
-/** Which code the Hylo optimizer changes: none, the game's, or also three.js. */
+/** Override which code the Hylo optimizer changes: none, the game's, or also eligible three.js. */
 export type Optimize = "none" | "game" | "all";
 
 export interface BuildOptions {
@@ -280,6 +280,7 @@ export async function moduleTransform(
 export type PageBundler = (root: string, dist: string, options: PageOptions) => Promise<void>;
 export interface PageOptions {
   readonly optimize: Optimize;
+  readonly passes?: readonly Pass[];
   /** Change three.js so that it prepares hidden objects. */
   readonly scenes: boolean;
   /** Keep the names in the page's code. */
@@ -298,7 +299,7 @@ export interface PageOptions {
 const vitePage: PageBundler = async (
   root,
   dist,
-  { optimize, scenes, debug, maps, onDecisions, source, script },
+  { optimize, passes, scenes, debug, maps, onDecisions, source, script },
 ) => {
   const vite = await loadVite(root);
   // Some configs read the working directory.
@@ -355,7 +356,13 @@ const vitePage: PageBundler = async (
         },
         ...(optimize === "none"
           ? []
-          : [hylo({ config: { dependencies: optimize === "all" ? ["three"] : [] }, onDecisions })]),
+          : [
+              hylo({
+                config: { dependencies: optimize === "all" ? ["three"] : [] },
+                ...(passes && { passes }),
+                onDecisions,
+              }),
+            ]),
         ...(scenes
           ? [
               {
@@ -401,7 +408,7 @@ const vitePage: PageBundler = async (
 export async function buildPage(
   root: string,
   dist: string,
-  optimize: Optimize,
+  optimization: Optimize | TargetOptimization,
   scenes = true,
   bundle = vitePage,
   debug = false,
@@ -423,8 +430,17 @@ export async function buildPage(
   const optimizations: Record<string, number> = {};
   const sources = new Set<string>();
   const scripts = new Set<string>();
+  let optimize: Optimize;
+  let passes: readonly Pass[] | undefined;
+  if (typeof optimization === "string") {
+    optimize = optimization;
+  } else {
+    passes = optimization.passes;
+    optimize = !passes.length ? "none" : optimization.three ? "all" : "game";
+  }
   await bundle(root, dist, {
     optimize,
+    ...(passes?.length && { passes }),
     scenes,
     debug,
     maps,
@@ -584,7 +600,7 @@ async function buildForPhone(
     const { scripts, ...page } = await buildPage(
       root,
       dist,
-      options.optimize ?? "none",
+      options.optimize ?? targetPasses[phoneCompiler(phone)],
       options.precacheScenes ?? true,
       bundle,
       !!options.debug,
@@ -659,7 +675,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
     const { scripts, ...page } = await buildPage(
       root,
       dist,
-      options.optimize ?? "none",
+      options.optimize ?? (aot ? targetPasses["bun-aot"] : "none"),
       options.precacheScenes ?? true,
       bundle,
       !!options.debug,

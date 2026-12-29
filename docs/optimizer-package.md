@@ -48,6 +48,8 @@ export default defineConfig({
 
 Use `passes: []` to emit JavaScript with no optimization passes. Add `// @hylo-ignore` to a source file to bypass the transformation.
 
+The native app bundler chooses its own defaults for Bun AOT, Static Hermes and Hermes bytecode. Those lists are currently empty. To enable the standard pipeline for a native build, pass `--optimize game` or `--optimize all`. The latter includes eligible three.js modules. The published `three.webgpu*.js` bundles are excluded because they contain the TSL node graph.
+
 ## Bun
 
 ```ts

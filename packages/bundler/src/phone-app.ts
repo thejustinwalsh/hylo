@@ -77,6 +77,15 @@ export interface PhoneOptions {
   readonly app: AppOptions;
 }
 
+/** Select the compiler used for the game and its workers. */
+export function phoneCompiler({
+  target,
+  debug,
+  aot,
+}: Pick<PhoneOptions, "target" | "debug" | "aot">): "hermes-static" | "hermes-bytecode" {
+  return !debug && (target === "ios" || aot === true) ? "hermes-static" : "hermes-bytecode";
+}
+
 const keyAlias = (app: AppOptions) => app.android?.keyAlias ?? process.env.HYLO_KEY_ALIAS;
 /** The names of the private keys in what `keytool -list` prints. */
 export const keysIn = (list: string): string[] =>
@@ -306,7 +315,7 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
   const { kit } = tools;
   const id = phoneId(target, name, app.id, debug);
   const notes: string[] = [];
-  const machineCode = !debug && (target === "ios" || build.aot === true);
+  const machineCode = phoneCompiler(build) === "hermes-static";
 
   // The scripts.
   const scripts = join(stage, "scripts");

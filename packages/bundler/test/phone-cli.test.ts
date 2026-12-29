@@ -41,6 +41,23 @@ test.each([
   },
 );
 
+test("preserves an omitted Android optimizer setting", async () => {
+  expect((await run("--target", "android", "--aot")).status).toBeUndefined();
+  expect(vi.mocked(build).mock.calls[0]![0]).not.toHaveProperty("optimize");
+});
+
+test.each(["none", "game", "all"])(
+  "forwards an explicit Android optimizer setting %s",
+  async (optimize) => {
+    expect(
+      (await run("--target", "android", "--aot", "--optimize", optimize)).status,
+    ).toBeUndefined();
+    expect(build).toHaveBeenCalledWith(
+      expect.objectContaining({ target: "android", aot: true, optimize }),
+    );
+  },
+);
+
 test.each([
   { args: ["--target", "android", "--aot", "--no-aot"], error: "Choose either --aot or --no-aot" },
   { args: ["--target", "ios", "--aot"], error: "--aot is not for --target ios" },

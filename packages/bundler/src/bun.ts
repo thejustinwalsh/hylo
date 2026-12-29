@@ -40,7 +40,7 @@ function scenePrecache(root: string): Record<string, string> {
 /** Bundle the page for the app with the settings of the web build. */
 const bunPage =
   (config: BuildConfig): PageBundler =>
-  async (root, dist, { optimize, scenes, onDecisions, source, script }) => {
+  async (root, dist, { optimize, passes, scenes, onDecisions, source, script }) => {
     const { entrypoints, plugins = [], ...settings } = config;
     // Assets sit beside the page, but the code moves into the executable.
     const name = "[name]-[hash].[ext]";
@@ -68,6 +68,7 @@ const bunPage =
           : [
               hyloBun({
                 config: { dependencies: optimize === "all" ? ["three"] : [] },
+                ...(passes && { passes }),
                 onDecisions,
               }),
             ]),

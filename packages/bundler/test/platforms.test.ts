@@ -618,6 +618,10 @@ describe("a build in a container", () => {
         "--container-input=packages/game/.npmrc",
       ]),
     ).toEqual(["--title=A b"]);
+    expect(forwarded(["build", "game", "--target", "steam"])).toEqual([]);
+    expect(forwarded(["build", "game", "--target", "steam", "--aot", "--optimize", "all"])).toEqual(
+      ["--aot", "--optimize", "all"],
+    );
   });
 
   it("keeps a workspace package's built inputs while excluding host dependencies and app output", async () => {

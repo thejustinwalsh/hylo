@@ -9,7 +9,12 @@ export type { Artifact } from "./artifact.ts";
 export { recordDecision, siteOf } from "./artifact.ts";
 export type { Pass } from "./pass.ts";
 export { identityPass } from "./pass.ts";
-export { defaultOptimizationPasses, optimizationPassesAssuming } from "./default-passes.ts";
+export {
+  defaultOptimizationPasses,
+  optimizationPassesAssuming,
+  targetPasses,
+} from "./default-passes.ts";
+export type { OptimizeTarget, TargetOptimization } from "./default-passes.ts";
 export type { Assumptions } from "./analysis/evidence.ts";
 export { lower } from "./lower.ts";
 export { emit } from "./emit.ts";

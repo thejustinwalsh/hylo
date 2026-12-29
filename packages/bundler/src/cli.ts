@@ -40,7 +40,8 @@ On a phone or a simulator, Chrome's DevTools can debug the game: open chrome://i
 
 hylo build makes a native app folder from a Vite game, for the system that it runs on:
 macOS on arm64, Linux on x64 or arm64, or Windows on x64. The game's files don't change.
---optimize runs the Hylo optimizer on the game's code, or also on three.js.
+--optimize game runs Hylo's JavaScript passes on the game. all also includes eligible three.js modules.
+--optimize none disables these passes. Native runtime defaults currently leave them off.
 --shader-seconds is how long the build runs the app to record its shaders. The default is 4, and 0 records none.
 --metallib also compiles the recorded shaders with Xcode's Metal toolchain. This path is not verified yet.
 On macOS the result is an app bundle with an icon and a signature. --no-app makes a plain folder with an executable.
@@ -246,7 +247,7 @@ try {
   } else if (command === "splash") {
     previewSplash(readSplash(resolve(root), values.splash), basename(resolve(root)), values.shot);
   } else if (command === "build") {
-    const { out, name, play, optimize = "none", explain, "shader-seconds": seconds } = values;
+    const { out, name, play, optimize, explain, "shader-seconds": seconds } = values;
     if (
       (play?.length ?? 0) > 1 ||
       values.seconds !== undefined ||
@@ -326,14 +327,15 @@ try {
       ...(target === "android" &&
         values.sign !== undefined && { android: { keystore: resolve(values.sign) } }),
     };
-    if (optimize !== "none" && optimize !== "game" && optimize !== "all") throw new Error(usage);
+    if (optimize !== undefined && optimize !== "none" && optimize !== "game" && optimize !== "all")
+      throw new Error(usage);
     if (explain !== undefined && explain !== "trim" && explain !== "allocations")
       throw new Error(usage);
     console.log(
       describe(
         await build({
           root,
-          optimize,
+          ...(optimize !== undefined && { optimize }),
           ...(out !== undefined && { out }),
           ...(name !== undefined && { name }),
           ...(play && { play: play[0]! }),
