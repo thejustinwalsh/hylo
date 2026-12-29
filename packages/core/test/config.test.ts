@@ -10,10 +10,12 @@ import {
 } from "../src/config.ts";
 import { targetPasses } from "../src/default-passes.ts";
 
-it("starts with no default native optimization passes for any runtime", () => {
+import { numericLoopVersioningPass } from "../src/passes/numeric-loop-versioning.ts";
+
+it("enables numeric loop versioning for the default Static Hermes profile", () => {
   expect(targetPasses).toEqual({
     "bun-aot": { passes: [], three: false },
-    "hermes-static": { passes: [], three: false },
+    "hermes-static": { passes: [numericLoopVersioningPass], three: false },
     "hermes-bytecode": { passes: [], three: false },
   });
 });

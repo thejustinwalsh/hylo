@@ -24,6 +24,8 @@ export interface HyloPluginOptions {
   readonly config?: Partial<HyloConfig>;
   /** The JavaScript optimization pipeline. Pass [] to emit with no optimization. */
   readonly passes?: readonly Pass[];
+  /** Leave modules with no applied rewrites to the host loader and its source maps. */
+  readonly preserveUnchanged?: boolean;
   /** Optimization scheduling strategy. Defaults to the core single-pass path. */
   readonly strategy?: TransformOptions["strategy"];
   /** Maximum rounds when strategy is "fixpoint". */
@@ -42,6 +44,7 @@ const ASSET_QUERY = /[?&](?:raw|url|worker|sharedworker)(?:[=&]|$)/;
 
 export function hylo(options: HyloPluginOptions = {}): Plugin {
   const config = resolveConfig(options.config);
+  const passes = options.passes ?? defaultOptimizationPasses;
 
   return {
     name: "hylo",
@@ -52,13 +55,18 @@ export function hylo(options: HyloPluginOptions = {}): Plugin {
         return null;
       if (!shouldTransform(fileName, config)) return null;
       if (hasIgnoreDirective(code)) return null;
+      if (
+        options.preserveUnchanged &&
+        passes.every((pass) => pass.mayApply?.(code, fileName) === false)
+      )
+        return null;
 
       const result = transform(
         { code, fileName },
         {
           createOracle: createStradaOracle,
           config,
-          passes: options.passes ?? defaultOptimizationPasses,
+          passes,
           ...(options.strategy ? { strategy: options.strategy } : {}),
           ...(options.maxRounds !== undefined ? { maxRounds: options.maxRounds } : {}),
         },
@@ -68,6 +76,8 @@ export function hylo(options: HyloPluginOptions = {}): Plugin {
       }
       if (options.onTimings) options.onTimings(id, result.timings);
       if (options.onP2Facts) options.onP2Facts(id, result.p2Facts);
+      if (options.preserveUnchanged && !result.decisions.some(({ status }) => status === "applied"))
+        return null;
       return { code: result.code, map: result.map ?? null };
     },
   };

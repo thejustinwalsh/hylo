@@ -4,6 +4,7 @@ import { createShapeStabilizationPass } from "./passes/shape-stabilization.ts";
 import { createCommandBufferSroaPass } from "./passes/command-buffer-sroa.ts";
 import { createScratchElisionPass } from "./passes/scratch-elision.ts";
 import { createLoopBoundCachePass } from "./passes/loop-bound-cache.ts";
+import { numericLoopVersioningPass } from "./passes/numeric-loop-versioning.ts";
 import { loopUnrollPass } from "./passes/loop-unroll.ts";
 import { inlinePass } from "./passes/inline.ts";
 import { hoistReusePass } from "./passes/hoist-reuse.ts";
@@ -44,6 +45,9 @@ const off: TargetOptimization = Object.freeze({ passes: Object.freeze([]), three
 /** Native bundler defaults. Enable a pass for a target after measuring a gain on that runtime. */
 export const targetPasses: Readonly<Record<OptimizeTarget, TargetOptimization>> = Object.freeze({
   "bun-aot": off,
-  "hermes-static": off,
+  "hermes-static": Object.freeze({
+    passes: Object.freeze([numericLoopVersioningPass]),
+    three: false,
+  }),
   "hermes-bytecode": off,
 });

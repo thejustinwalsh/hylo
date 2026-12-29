@@ -2,7 +2,7 @@
 import { describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { simplifyPass, type DecisionRecord, type P2FactExport } from "@hylo/core";
+import { simplifyPass, targetPasses, type DecisionRecord, type P2FactExport } from "@hylo/core";
 import { hyloBun, hyloBunPlugin } from "../src/index.ts";
 
 const fixture = fileURLToPath(new URL("./fixture.ts", import.meta.url));
@@ -153,4 +153,45 @@ it("lets Bun load arbitrary-extension declaration names instead of returning emp
   expect(result.success).toBe(true);
   expect(transformed).toEqual([]);
   expect(run(await result.outputs[0]!.text())).toBe("42\n");
+});
+
+it("keeps Static Hermes unmatched native loader output and original source maps", async () => {
+  const build = async (source: string, enabled: boolean) => {
+    const decisions: DecisionRecord[] = [];
+    const bundle = await Bun.build({
+      entrypoints: [fixture],
+      files: { [fixture]: source },
+      target: "node",
+      sourcemap: "external",
+      plugins: enabled
+        ? [
+            hyloBun({
+              passes: targetPasses["hermes-static"].passes,
+              preserveUnchanged: true,
+              onDecisions: (_, rows) => decisions.push(...rows),
+            }),
+          ]
+        : [],
+    });
+    expect(bundle.success).toBe(true);
+    return {
+      code: await bundle.outputs[0]!.text(),
+      map: await bundle.outputs.find((output) => output.kind === "sourcemap")!.json(),
+      decisions,
+    };
+  };
+  const unmatched = "const value: number = 6 * 7;\n// preserve the host map\nconsole.log(value);";
+  expect(await build(unmatched, true)).toEqual(await build(unmatched, false));
+  const matched =
+    "function sum(n: number, x: number) { let s = 0; for (let i = 0; i < n; i++) s += i * x; return s; }\nconsole.log(sum(5, 2));";
+  const result = await build(matched, true);
+  expect(run(result.code)).toBe("20\n");
+  expect(result.code).toContain('typeof n === "number"');
+  expect(result.decisions).toMatchObject([
+    {
+      optimization: "numeric-loop-versioning",
+      status: "applied",
+      site: { fileName: fixture, line: 1 },
+    },
+  ]);
 });

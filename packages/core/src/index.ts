@@ -71,6 +71,7 @@ export * as analysis from "./analysis/index.ts";
 export { scratchElisionPass } from "./passes/scratch-elision.ts";
 export { shapeStabilizationPass } from "./passes/shape-stabilization.ts";
 export { loopUnrollPass } from "./passes/loop-unroll.ts";
+export { numericLoopVersioningPass } from "./passes/numeric-loop-versioning.ts";
 export { loopBoundCachePass } from "./passes/loop-bound-cache.ts";
 export { inlinePass } from "./passes/inline.ts";
 export { hoistReusePass } from "./passes/hoist-reuse.ts";

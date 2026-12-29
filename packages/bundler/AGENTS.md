@@ -23,7 +23,7 @@ An Intel Mac and Windows on arm64 are not supported, because wgpu-bun has no nat
 
 [src/build.ts](src/build.ts) runs the steps. [src/window-access.ts](src/window-access.ts) resolves `window.x` to `globalThis.x` so that Bun can trim the runtime. [src/compile.ts](src/compile.ts) runs in the pinned Bun. The host's sources are in [packages/host](../host).
 
-The native bundler selects its JavaScript pass list for Bun AOT, Static Hermes or Hermes bytecode. Each list is currently empty. Bun JIT also defaults to no passes. Use `--optimize game` to run the standard passes over game modules or `--optimize all` to include eligible three.js modules. The bundled WebGPU renderer contains TSL and is excluded. Use `--optimize none` to disable passes explicitly.
+The native bundler selects its JavaScript pass list for Bun AOT, Static Hermes or Hermes bytecode. Static Hermes runs only `numeric-loop-versioning` over application modules. Bun AOT, Bun JIT and Hermes bytecode default to no passes. Use `--optimize game` to run the standard passes over game modules or `--optimize all` to include eligible three.js modules. The bundled WebGPU renderer contains TSL and is excluded. Use `--optimize none` to disable passes explicitly.
 
 The Static Hermes main unit uses checked property, array and call operations when `kit.json` advertises `fastPaths`. Rebuild the pinned release kits after changing the header or runtime. Check `hylo-build.json` in the app output. Run `HERMES=path/to/engine bash packages/host/runtime/hermes/test/fast-runtime.sh` on macOS and rerun the differential tests in `native/hermes/experiments/lower` when updating the engine.
 

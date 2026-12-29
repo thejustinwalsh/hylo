@@ -71,6 +71,8 @@ Design one responsive `store-artwork.html` in the game folder. Run `hylo artwork
 
 Android release builds use Hermes bytecode with a JIT by default. Use `hylo build path/to/game --target android --aot` to try Static Hermes for the game and its bundled workers. This mode requires Android NDK 28 or newer and takes longer to build. Use `--no-aot` to select bytecode explicitly. Games that include WebAssembly still need the NDK in either mode.
 
+Static Hermes builds specialize eligible scalar accumulation loops in application code by default. They check the inputs once before choosing numeric arithmetic or the original JavaScript. Use `--optimize none` to skip source optimizations.
+
 Rebuilt iOS and Android release kits for the pinned engine accelerate common property reads, writes, array accesses and calls in the main Static Hermes unit. Code that fails a runtime check uses Hermes’ ordinary operation. Check `fastPaths` in `hylo-build.json` to confirm that the build includes these paths. Older kits, workers and bytecode use ordinary Hermes.
 
 The prebuilt parts of a phone app are not in a package yet, so a build needs a checkout of this repository with Xcode or the Android SDK. A build for the desktop needs none of this. The [phone guide](packages/bundler/native/hermes/PLAN.md) has the details, the measurements and the full list of what is missing.

@@ -143,7 +143,11 @@ test("Vite omits the optimizer for empty profiles and installs the active pass l
   const active = { passes: [simplifyPass], three: true };
   await expect(buildPage(root, join(root, "out"), active)).rejects.toBe(stop);
   expect(hylo).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ passes: active.passes, config: { dependencies: ["three"] } }),
+    expect.objectContaining({
+      passes: active.passes,
+      preserveUnchanged: true,
+      config: { dependencies: ["three"] },
+    }),
   );
 });
 
@@ -174,6 +178,10 @@ test("Bun omits the optimizer for empty profiles and uses the selected phone pas
   distinctProfiles();
   await run();
   expect(hyloBun).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ passes: [simplifyPass], config: { dependencies: ["three"] } }),
+    expect.objectContaining({
+      passes: [simplifyPass],
+      preserveUnchanged: true,
+      config: { dependencies: ["three"] },
+    }),
   );
 });

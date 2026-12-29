@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { rollup } from "rollup";
 import { TraceMap, originalPositionFor } from "@jridgewell/trace-mapping";
 import fc from "fast-check";
-import { simplifyPass, type DecisionRecord, type TransformTiming } from "@hylo/core";
+import { simplifyPass, targetPasses, type DecisionRecord, type TransformTiming } from "@hylo/core";
 import { hylo } from "../src/index.ts";
 
 function execute(code: string) {
@@ -133,4 +133,49 @@ describe("module selection", () => {
     ) => { code: string };
     expect(hook("export const answer = 6 * 7;", id).code).toContain("42");
   });
+});
+
+it("preserves unmatched Static Hermes modules byte-for-byte and maps matched edits", async () => {
+  const id = resolve("src/static.ts");
+  for (const loop of [false, true]) {
+    const source = loop
+      ? "function sum(n: number, x: number) { let s = 0; for (let i = 0; i < n; i++) s += i * x; return s; }\nconsole.log(sum(5, 2));"
+      : "const value: number = 6 * 7;\n// preserve this line\nconsole.log(value);";
+    const build = async (enabled: boolean) => {
+      const bundle = await rollup({
+        input: id,
+        plugins: [
+          { name: "source", resolveId: () => id, load: () => source },
+          ...(enabled
+            ? [hylo({ passes: targetPasses["hermes-static"].passes, preserveUnchanged: true })]
+            : []),
+          ...(!loop
+            ? [
+                {
+                  name: "strip-types",
+                  transform(code: string) {
+                    return stripTypeScriptTypes(code);
+                  },
+                },
+              ]
+            : []),
+        ],
+      });
+      try {
+        return (await bundle.generate({ format: "es", sourcemap: true })).output[0];
+      } finally {
+        await bundle.close();
+      }
+    };
+    if (loop) {
+      const chunk = await build(true);
+      expect(chunk.code).toContain('typeof n === "number"');
+      expect(chunk.map?.sourcesContent).toEqual([source]);
+    } else {
+      const baseline = await build(false);
+      const optimized = await build(true);
+      expect(optimized.code).toBe(baseline.code);
+      expect(optimized.map?.sourcesContent).toEqual(baseline.map?.sourcesContent);
+    }
+  }
 });

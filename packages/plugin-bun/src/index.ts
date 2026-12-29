@@ -26,6 +26,8 @@ export interface HyloBunOptions {
   readonly config?: Partial<HyloConfig>;
   /** The JavaScript optimization pipeline. Pass [] to emit with no optimization. */
   readonly passes?: readonly Pass[];
+  /** Leave modules with no applied rewrites to the host loader and its source maps. */
+  readonly preserveUnchanged?: boolean;
   /** Optimization scheduling strategy. Defaults to the core single-pass path. */
   readonly strategy?: TransformOptions["strategy"];
   /** Maximum rounds when strategy is "fixpoint". */
@@ -41,6 +43,7 @@ export interface HyloBunOptions {
 /** Build a Bun plugin with an explicit pipeline, scope config, and/or sink. */
 export function hyloBun(options: HyloBunOptions = {}): BunPlugin {
   const config = resolveConfig(options.config);
+  const passes = options.passes ?? defaultOptimizationPasses;
   return {
     name: "hylo",
     setup(build) {
@@ -58,12 +61,17 @@ export function hyloBun(options: HyloBunOptions = {}): BunPlugin {
               ? await input.text()
               : new TextDecoder().decode(input);
         if (hasIgnoreDirective(code)) return;
+        if (
+          options.preserveUnchanged &&
+          passes.every((pass) => pass.mayApply?.(code, args.path) === false)
+        )
+          return;
         const result = transform(
           { code, fileName: args.path },
           {
             createOracle: createStradaOracle,
             config,
-            passes: options.passes ?? defaultOptimizationPasses,
+            passes,
             ...(options.strategy ? { strategy: options.strategy } : {}),
             ...(options.maxRounds !== undefined ? { maxRounds: options.maxRounds } : {}),
           },
@@ -73,6 +81,11 @@ export function hyloBun(options: HyloBunOptions = {}): BunPlugin {
         }
         if (options.onTimings) options.onTimings(args.path, result.timings);
         if (options.onP2Facts) options.onP2Facts(args.path, result.p2Facts);
+        if (
+          options.preserveUnchanged &&
+          !result.decisions.some(({ status }) => status === "applied")
+        )
+          return;
         return { contents: result.code, loader: args.loader === "jsx" ? "jsx" : "js" };
       });
     },

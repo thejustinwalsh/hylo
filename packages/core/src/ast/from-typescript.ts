@@ -16,6 +16,7 @@ import type {
   ArrayLiteralExpression,
   BinaryOperator,
   Expression,
+  Identifier,
   ObjectLiteralExpression,
   ObjectLiteralMember,
   PrefixOperator,
@@ -29,7 +30,13 @@ import {
   isOwnDataRead,
   isPlainPrimitive,
   isReadableThis,
+  isLetList,
 } from "../analysis/evidence.ts";
+
+import { siteOf, type Artifact } from "../artifact.ts";
+import type { DecisionRecord } from "../decision.ts";
+import { isNoTransformRoot } from "../analysis/no-transform.ts";
+import { unchangedSince, valueSymbol } from "../analysis/references.ts";
 
 const cache = new WeakMap<ts.Node, Expression>();
 
@@ -320,5 +327,246 @@ export function typeScriptPropertyFacts(
       const origin = expressionOrigin.get(node);
       return origin !== undefined && isPlainPrimitive(origin, checker, given);
     },
+  };
+}
+
+export interface AccumulatingLoop {
+  readonly site: DecisionRecord["site"];
+  readonly functionBody: object;
+  readonly accumulatorIsPriorLet: boolean;
+  readonly indexIsLet: boolean;
+  readonly indexStartsAtZero: boolean;
+  readonly stepIncrementsIndex: boolean;
+  readonly bound: Identifier | undefined;
+  readonly update: Expression;
+  readonly bindingOf: (node: Identifier) => "parameter" | "index" | "accumulator" | undefined;
+}
+
+function declarationOf(list: ts.VariableDeclarationList | undefined) {
+  if (list && isLetList(list) && list.declarations.length === 1) return list.declarations[0];
+}
+
+function asIdentifier(node: ts.Identifier): Identifier {
+  return fromTypeScript(node) as Identifier;
+}
+
+function accumulatingUpdate(loop: ts.ForStatement) {
+  const body = ts.isBlock(loop.statement)
+    ? loop.statement.statements.length === 1 && loop.statement.statements[0]
+    : loop.statement;
+  if (!body || !ts.isExpressionStatement(body) || !ts.isBinaryExpression(body.expression)) return;
+  const update = body.expression;
+  if (update.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken && ts.isIdentifier(update.left))
+    return { update, accumulator: update.left };
+}
+
+/** A syntax-only check before constructing the oracle for a native-only pass. */
+export function hasAccumulatingLoop(code: string, fileName: string): boolean {
+  const source = ts.createSourceFile(fileName, code, ts.ScriptTarget.Latest, true);
+  const find = (node: ts.Node): true | undefined => {
+    if (
+      ts.isForStatement(node) &&
+      ts.isBlock(node.parent) &&
+      ts.isFunctionLike(node.parent.parent) &&
+      accumulatingUpdate(node)
+    )
+      return true;
+    return ts.forEachChild(node, find);
+  };
+  return find(source) === true;
+}
+
+/** Expose lexical facts for a direct loop statement and build the guarded edit
+ * only when the optimization chooses its inputs. */
+export function rewriteAccumulatingLoops(
+  artifact: Artifact,
+  chooseInputs: (loop: AccumulatingLoop) => readonly Identifier[] | undefined,
+): ts.TransformerFactory<ts.SourceFile> {
+  return (context) => (sourceFile) => {
+    const checker = artifact.oracle.checker;
+    const unchanged = unchangedSince(artifact.sourceFile, sourceFile);
+    const { factory } = context;
+
+    const rewrite = (
+      loop: ts.ForStatement,
+      update: ts.BinaryExpression,
+      accumulator: ts.Identifier,
+      condition: ts.BinaryExpression,
+      inputs: ReadonlyMap<ts.Symbol, ts.Identifier>,
+    ): ts.Statement => {
+      const parameters = [...inputs];
+      const carried = valueSymbol(accumulator, checker)!;
+      const temp = factory.createUniqueName("_hyloSum");
+      const aliases = new Map([
+        [carried, temp] as const,
+        ...parameters.map(([symbol]) => [symbol, factory.createUniqueName("_hyloNumber")] as const),
+      ]);
+      const numberLocal = (symbol: ts.Symbol, name: ts.Identifier) =>
+        factory.createVariableDeclaration(
+          aliases.get(symbol)!,
+          undefined,
+          undefined,
+          factory.createPrefixUnaryExpression(ts.SyntaxKind.PlusToken, name),
+        );
+      const locals = (nodes: ts.VariableDeclaration[], flags: ts.NodeFlags) =>
+        factory.createVariableStatement(
+          undefined,
+          factory.createVariableDeclarationList(nodes, flags),
+        );
+      const numeric: ts.Visitor = (node) => {
+        if (ts.isIdentifier(node)) {
+          const symbol = valueSymbol(node, checker);
+          const alias = symbol && aliases.get(symbol);
+          if (alias)
+            return ts.setSourceMapRange(factory.createPartiallyEmittedExpression(alias), node);
+        }
+        return ts.visitEachChild(node, numeric, context);
+      };
+
+      // The guard reads initialized function-local bindings only. Once it passes,
+      // the loop performs number arithmetic exclusively, so it cannot run user code
+      // or make the accumulator observable until the loop exits.
+      const guard = [accumulator, ...inputs.values()]
+        .map((input) =>
+          factory.createStrictEquality(
+            factory.createTypeOfExpression(input),
+            factory.createStringLiteral("number"),
+          ),
+        )
+        .reduce((left, right) => factory.createLogicalAnd(left, right));
+      const fastLoop = ts.setSourceMapRange(
+        factory.createForStatement(
+          loop.initializer,
+          ts.visitNode(condition, numeric, ts.isExpression),
+          loop.incrementor,
+          factory.createExpressionStatement(ts.visitNode(update, numeric, ts.isExpression)!),
+        ),
+        loop,
+      );
+      return factory.createIfStatement(
+        guard,
+        factory.createBlock(
+          [
+            locals(
+              parameters.map(([symbol, name]) => numberLocal(symbol, name)),
+              ts.NodeFlags.Const,
+            ),
+            locals([numberLocal(carried, accumulator)], ts.NodeFlags.Let),
+            fastLoop,
+            factory.createExpressionStatement(factory.createAssignment(accumulator, temp)),
+          ],
+          true,
+        ),
+        factory.createBlock([loop], true),
+      );
+    };
+
+    const inspect = (
+      loop: ts.ForStatement,
+      previous: ts.Statement | undefined,
+      functionBody: ts.Block,
+      parameters: ReadonlySet<ts.Symbol>,
+    ): ts.Statement | undefined => {
+      const shape = accumulatingUpdate(loop);
+      if (!shape) return;
+      const { update, accumulator } = shape;
+      const carried = valueSymbol(accumulator, checker);
+      const local = declarationOf(
+        previous && ts.isVariableStatement(previous) ? previous.declarationList : undefined,
+      );
+      const initializer = loop.initializer;
+      const decl = declarationOf(
+        initializer && ts.isVariableDeclarationList(initializer) ? initializer : undefined,
+      );
+      const index =
+        decl && ts.isIdentifier(decl.name) ? valueSymbol(decl.name, checker) : undefined;
+      const step = loop.incrementor;
+      const condition =
+        loop.condition && ts.isBinaryExpression(loop.condition) ? loop.condition : undefined;
+      const bound =
+        condition &&
+        condition.operatorToken.kind === ts.SyntaxKind.LessThanToken &&
+        index &&
+        ts.isIdentifier(condition.left) &&
+        valueSymbol(condition.left, checker) === index &&
+        ts.isIdentifier(condition.right)
+          ? asIdentifier(condition.right)
+          : undefined;
+      const lookup = new Map<Identifier, { name: ts.Identifier; symbol: ts.Symbol }>();
+      const selected = chooseInputs({
+        site: siteOf(loop),
+        functionBody,
+        accumulatorIsPriorLet: !!local?.initializer && carried?.valueDeclaration === local,
+        indexIsLet: decl !== undefined,
+        indexStartsAtZero:
+          !!decl?.initializer &&
+          ts.isNumericLiteral(decl.initializer) &&
+          Number(decl.initializer.text) === 0,
+        stepIncrementsIndex:
+          !!index &&
+          !!step &&
+          (ts.isPrefixUnaryExpression(step) || ts.isPostfixUnaryExpression(step)) &&
+          step.operator === ts.SyntaxKind.PlusPlusToken &&
+          ts.isIdentifier(step.operand) &&
+          valueSymbol(step.operand, checker) === index,
+        bound,
+        update: fromTypeScript(update.right),
+        bindingOf(node) {
+          const name = expressionOrigin.get(node);
+          if (!name || !ts.isIdentifier(name)) return;
+          const symbol = valueSymbol(name, checker);
+          if (!symbol) return;
+          if (symbol === carried) return "accumulator";
+          if (symbol === index) return "index";
+          if (parameters.has(symbol)) {
+            lookup.set(node, { name, symbol });
+            return "parameter";
+          }
+        },
+      });
+      if (!selected || !condition || !carried) return;
+      const inputs = new Map<ts.Symbol, ts.Identifier>();
+      for (const entry of selected) {
+        const found = lookup.get(entry);
+        if (!found) return;
+        inputs.set(found.symbol, found.name);
+      }
+      return rewrite(loop, update, accumulator, condition, inputs);
+    };
+
+    const visit: ts.Visitor = (node) => {
+      if (isNoTransformRoot(node, artifact.noTransformNodes)) return node;
+      if (
+        ts.isFunctionLike(node) &&
+        "body" in node &&
+        node.body &&
+        ts.isBlock(node.body) &&
+        unchanged(node)
+      ) {
+        const body = node.body;
+        const parameters = new Set<ts.Symbol>();
+        for (const parameter of node.parameters) {
+          if (!ts.isIdentifier(parameter.name) || parameter.dotDotDotToken) continue;
+          const symbol = valueSymbol(parameter.name, checker);
+          if (symbol?.valueDeclaration === parameter) parameters.add(symbol);
+        }
+        const rewritten = body.statements.map(
+          (statement, index) =>
+            (ts.isForStatement(statement) &&
+              inspect(statement, body.statements[index - 1], body, parameters)) ||
+            ts.visitNode(statement, visit, ts.isStatement)!,
+        );
+        const nextBody = rewritten.some((statement, index) => statement !== body.statements[index])
+          ? factory.updateBlock(body, rewritten)
+          : body;
+        return ts.visitEachChild(
+          node,
+          (child) => (child === body ? nextBody : visit(child)),
+          context,
+        );
+      }
+      return ts.visitEachChild(node, visit, context);
+    };
+    return ts.visitEachChild(sourceFile, visit, context);
   };
 }

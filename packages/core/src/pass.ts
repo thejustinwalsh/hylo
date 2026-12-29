@@ -8,6 +8,8 @@ import type { Artifact } from "./artifact.ts";
  */
 export interface Pass {
   readonly name: string;
+  /** A false result proves the original module cannot use this pass. */
+  mayApply?(source: string, fileName: string): boolean;
   transformer(artifact: Artifact): ts.TransformerFactory<ts.SourceFile>;
 }
 

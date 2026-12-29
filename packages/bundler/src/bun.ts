@@ -68,7 +68,7 @@ const bunPage =
           : [
               hyloBun({
                 config: { dependencies: optimize === "all" ? ["three"] : [] },
-                ...(passes && { passes }),
+                ...(passes && { passes, preserveUnchanged: true }),
                 onDecisions,
               }),
             ]),

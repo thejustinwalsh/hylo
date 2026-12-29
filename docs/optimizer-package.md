@@ -48,7 +48,9 @@ export default defineConfig({
 
 Use `passes: []` to emit JavaScript with no optimization passes. Add `// @hylo-ignore` to a source file to bypass the transformation.
 
-The native app bundler chooses its own defaults for Bun AOT, Static Hermes and Hermes bytecode. Those lists are currently empty. To enable the standard pipeline for a native build, pass `--optimize game` or `--optimize all`. The latter includes eligible three.js modules. The published `three.webgpu*.js` bundles are excluded because they contain the TSL node graph.
+The native app bundler chooses its own defaults for Bun AOT, Static Hermes and Hermes bytecode. Static Hermes runs `numeric-loop-versioning` over application modules. Bun AOT and Hermes bytecode currently default to no JavaScript passes. To enable the standard pipeline for a native build, pass `--optimize game` or `--optimize all`. The latter includes eligible three.js modules. The published `three.webgpu*.js` bundles are excluded because they contain the TSL node graph.
+
+For a loop such as `let total = seed; for (let i = 0; i < count; i++) total += i * scale;` the pass checks the local inputs once. When all are numbers, numeric locals let Static Hermes emit double arithmetic. The original loop handles all other inputs, including objects with coercion hooks. This limited form of loop versioning allows up to three versions per function, one per eligible loop. Calls, property accesses and array reads in the update are ineligible. Run [the comparison](../packages/bundler/native/hermes/experiments/optimizer/numeric-loop.sh) with a macOS Static Hermes build to check the generated C, timings and checksums. Use `--optimize none` to skip the source pass.
 
 The separate Static Hermes backend can accelerate property access, array elements and calls even with `--optimize none`. This happens as the main unit compiles to machine code. The build records `fastPaths: true` in `hylo-build.json` when the release kit supports it. See the [runtime checks and measurements](../packages/bundler/native/hermes/PLAN.md).
 
