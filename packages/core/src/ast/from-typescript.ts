@@ -36,7 +36,7 @@ import {
 import { siteOf, type Artifact } from "../artifact.ts";
 import type { DecisionRecord } from "../decision.ts";
 import { isNoTransformRoot } from "../analysis/no-transform.ts";
-import { unchangedSince, valueSymbol } from "../analysis/references.ts";
+import { valueSymbol } from "../analysis/references.ts";
 
 const cache = new WeakMap<ts.Node, Expression>();
 
@@ -380,11 +380,12 @@ export function hasAccumulatingLoop(code: string, fileName: string): boolean {
  * only when the optimization chooses its inputs. */
 export function rewriteAccumulatingLoops(
   artifact: Artifact,
+  unchangedIn: (source: ts.SourceFile) => (node: ts.Node) => boolean,
   chooseInputs: (loop: AccumulatingLoop) => readonly Identifier[] | undefined,
 ): ts.TransformerFactory<ts.SourceFile> {
   return (context) => (sourceFile) => {
     const checker = artifact.oracle.checker;
-    const unchanged = unchangedSince(artifact.sourceFile, sourceFile);
+    const unchanged = unchangedIn(sourceFile);
     const { factory } = context;
 
     const rewrite = (
@@ -541,7 +542,7 @@ export function rewriteAccumulatingLoops(
         "body" in node &&
         node.body &&
         ts.isBlock(node.body) &&
-        unchanged(node)
+        unchanged(ts.getOriginalNode(node))
       ) {
         const body = node.body;
         const parameters = new Set<ts.Symbol>();

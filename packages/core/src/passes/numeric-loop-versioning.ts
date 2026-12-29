@@ -5,6 +5,7 @@ import {
   rewriteAccumulatingLoops,
   type AccumulatingLoop,
 } from "../ast/from-typescript.ts";
+import { unchangedSince } from "../analysis/references.ts";
 import { ProofBuilder } from "../analysis/proof.ts";
 import { DEFAULT_SBBV_VERSION_BUDGET } from "../config.ts";
 import type { Pass } from "../pass.ts";
@@ -71,30 +72,37 @@ export const numericLoopVersioningPass: Pass = {
     // Repeated passes must not recalculate the per-function budget on their own output.
     if (artifact.optimizationRound !== 1) return () => (sourceFile) => sourceFile;
     const versions = new WeakMap<object, number>();
-    return rewriteAccumulatingLoops(artifact, (loop) => {
-      const inputs = numericInputs(loop);
-      const used = versions.get(loop.functionBody) ?? 0;
-      const skipped =
-        typeof inputs === "string"
-          ? inputs
-          : used >= DEFAULT_SBBV_VERSION_BUDGET
-            ? "function reached its loop version budget"
-            : undefined;
-      const proof = new ProofBuilder().pass("enumerate", "counted loop with a local += update");
-      recordDecision(artifact, {
-        site: loop.site,
-        optimization: numericLoopVersioningPass.name,
-        status: skipped ? "skipped" : "applied",
-        reason: skipped ?? "guarded numeric locals with the original loop as fallback",
-        proof: skipped
-          ? proof.fail("numeric-version", skipped).blocked(skipped)
-          : proof
-              .pass("numeric-version", "primitive Number guard and effect-free numeric recurrence")
-              .applied(),
-      });
-      if (skipped || typeof inputs === "string") return;
-      versions.set(loop.functionBody, used + 1);
-      return inputs;
-    });
+    return rewriteAccumulatingLoops(
+      artifact,
+      (current) => unchangedSince(artifact.sourceFile, current),
+      (loop) => {
+        const inputs = numericInputs(loop);
+        const used = versions.get(loop.functionBody) ?? 0;
+        const skipped =
+          typeof inputs === "string"
+            ? inputs
+            : used >= DEFAULT_SBBV_VERSION_BUDGET
+              ? "function reached its loop version budget"
+              : undefined;
+        const proof = new ProofBuilder().pass("enumerate", "counted loop with a local += update");
+        recordDecision(artifact, {
+          site: loop.site,
+          optimization: numericLoopVersioningPass.name,
+          status: skipped ? "skipped" : "applied",
+          reason: skipped ?? "guarded numeric locals with the original loop as fallback",
+          proof: skipped
+            ? proof.fail("numeric-version", skipped).blocked(skipped)
+            : proof
+                .pass(
+                  "numeric-version",
+                  "primitive Number guard and effect-free numeric recurrence",
+                )
+                .applied(),
+        });
+        if (skipped || typeof inputs === "string") return;
+        versions.set(loop.functionBody, used + 1);
+        return inputs;
+      },
+    );
   },
 };
