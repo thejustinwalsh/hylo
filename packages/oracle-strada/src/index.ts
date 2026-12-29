@@ -36,18 +36,24 @@ const COMPILER_OPTIONS: ts.CompilerOptions = {
 const LIB_DIR = dirname(ts.getDefaultLibFilePath(COMPILER_OPTIONS));
 const libSnapshotCache = new Map<string, ts.IScriptSnapshot | undefined>();
 
-interface ServiceEntry {
+interface SourceEntry {
   code: string;
   version: number;
   readonly fileName: string;
-  service: ts.LanguageService | undefined;
+}
+
+interface ServiceEntry extends SourceEntry {
+  readonly service: ts.LanguageService;
 }
 
 const documentRegistry = ts.createDocumentRegistry(
   ts.sys.useCaseSensitiveFileNames,
   ts.sys.getCurrentDirectory(),
 );
-const serviceCache = new Map<string, ServiceEntry>();
+// Keep only the last returned service warm for another pass over the same
+// file. A service retains its entire program, including transitive imports.
+let idleService: ServiceEntry | undefined;
+let sourceVersion = 0;
 
 function scriptKind(fileName: string): ts.ScriptKind {
   return fileName.endsWith(".js") || fileName.endsWith(".mjs") || fileName.endsWith(".cjs")
@@ -55,7 +61,7 @@ function scriptKind(fileName: string): ts.ScriptKind {
     : ts.ScriptKind.TS;
 }
 
-function scriptSnapshot(fileName: string, entry: ServiceEntry): ts.IScriptSnapshot | undefined {
+function scriptSnapshot(fileName: string, entry: SourceEntry): ts.IScriptSnapshot | undefined {
   if (fileName === entry.fileName) return ts.ScriptSnapshot.fromString(entry.code);
   if (fileName.startsWith(LIB_DIR)) {
     if (libSnapshotCache.has(fileName)) return libSnapshotCache.get(fileName);
@@ -68,27 +74,29 @@ function scriptSnapshot(fileName: string, entry: ServiceEntry): ts.IScriptSnapsh
   return text === undefined ? undefined : ts.ScriptSnapshot.fromString(text);
 }
 
-function fileVersion(fileName: string, entry: ServiceEntry): string {
-  if (fileName === entry.fileName) return String(entry.version);
+function fileVersion(fileName: string, entry: SourceEntry): string {
+  if (fileName === entry.fileName) return `memory:${entry.version}`;
   const modified = ts.sys.getModifiedTime?.(fileName);
   return modified ? String(modified.getTime()) : "0";
 }
 
-function serviceEntryFor(input: { code: string; fileName: string }): ServiceEntry {
-  const cached = serviceCache.get(input.fileName);
-  if (cached) {
+function takeService(input: { code: string; fileName: string }): ServiceEntry {
+  const cached = idleService;
+  if (cached?.fileName === input.fileName) {
+    idleService = undefined;
     if (cached.code !== input.code) {
       cached.code = input.code;
-      cached.version++;
+      cached.version = ++sourceVersion;
     }
     return cached;
   }
 
-  const entry: ServiceEntry = {
+  // The registry also shares sources between overlapping oracles. A distinct
+  // version distinguishes in-memory edits from other contexts and disk files.
+  const entry: SourceEntry = {
     code: input.code,
-    version: 0,
+    version: ++sourceVersion,
     fileName: input.fileName,
-    service: undefined,
   };
   // JavaScript must come out meaning what it meant going in.
   // `strict` makes the compiler write "use strict" at the top of every script.
@@ -120,35 +128,43 @@ function serviceEntryFor(input: { code: string; fileName: string }): ServiceEntr
     readFile: (name) => (name === entry.fileName ? entry.code : ts.sys.readFile(name)),
     useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
   };
-  entry.service = ts.createLanguageService(host, documentRegistry);
-  serviceCache.set(input.fileName, entry);
-  return entry;
+  return Object.assign(entry, { service: ts.createLanguageService(host, documentRegistry) });
 }
 
 /**
  * Build a one-file in-memory compilation. The input file is served from memory
- * through a warm LanguageService entry keyed by file name; code changes bump that
- * script version. The default lib is snapshotted once and cached; every other file
- * (local imports, .d.ts) is read fresh from disk through `ts.sys` and versioned by
- * mtime when TypeScript asks for it.
+ * through a leased LanguageService. Repeated transforms can reuse the last
+ * returned service for that file; code changes bump its script version. Default
+ * libs are cached, while disk imports are versioned by mtime.
  */
 export const createStradaOracle: OracleFactory = (input): TypeOracle => {
-  const entry = serviceEntryFor(input);
-  const program = entry.service?.getProgram();
-  if (!program) throw new Error("hylo oracle: language service did not produce a program");
-  const checker = program.getTypeChecker();
+  const entry = takeService(input);
+  try {
+    const program = entry.service.getProgram();
+    if (!program) throw new Error("hylo oracle: language service did not produce a program");
+    const checker = program.getTypeChecker();
+    let disposed = false;
 
-  return {
-    program,
-    checker,
-    getSourceFile: () => {
-      const sf = program.getSourceFile(input.fileName);
-      if (sf === undefined) {
-        throw new Error(`hylo oracle: source file '${input.fileName}' not in program`);
-      }
-      return sf;
-    },
-    getTypeAtNode: (node) => checker.getTypeAtLocation(node),
-    dispose: () => {},
-  };
+    return {
+      program,
+      checker,
+      getSourceFile: () => {
+        const sf = program.getSourceFile(input.fileName);
+        if (sf === undefined) {
+          throw new Error(`hylo oracle: source file '${input.fileName}' not in program`);
+        }
+        return sf;
+      },
+      getTypeAtNode: (node) => checker.getTypeAtLocation(node),
+      dispose: () => {
+        if (disposed) return;
+        disposed = true;
+        idleService?.service.dispose();
+        idleService = entry;
+      },
+    };
+  } catch (error) {
+    entry.service.dispose();
+    throw error;
+  }
 };
