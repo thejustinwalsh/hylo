@@ -6848,3 +6848,54 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/table.rs b/src/layout/ta
      }
      if is_fixed {
          // In the fixed table layout algorithm, percentage column widths resolve against
+diff -ruN -x .cargo-ok -x *.orig -x target a/src/layout/mod.rs b/src/layout/mod.rs
+--- a/src/layout/mod.rs
++++ b/src/layout/mod.rs
+@@ -55,6 +55,27 @@
+         .ok()
+         .filter(|value| *value > 0)
+         .map(|value| value as f32)
++}
++
++fn textarea_scrollbar_width() -> f32 {
++    #[cfg(target_os = "macos")]
++    {
++        #[link(name = "AppKit", kind = "framework")]
++        unsafe extern "C" {}
++
++        if objc2::MainThreadMarker::new().is_some() {
++            // SAFETY: AppKit's NSScroller class method takes no arguments, returns an
++            // NSInteger-backed NSScrollerStyle, and is called on the main thread.
++            let style: isize = unsafe {
++                objc2::msg_send![objc2::class!(NSScroller), preferredScrollerStyle]
++            };
++            // Chrome uses the track width of the regular overlay scroller on macOS.
++            if style == 1 {
++                return 16.0;
++            }
++        }
++    }
++    15.0
+ }
+
+ /// The default object size for replaced elements
+@@ -300,7 +321,6 @@
+         let hides_overflow = node.primary_styles().is_some_and(|style| {
+             matches!(style.get_box().overflow_y, StyloOverflow::Hidden | StyloOverflow::Clip)
+         });
+-        let scroll_bar = if hides_overflow { 0.0 } else { 15.0 };
+
+         match &mut node.data {
+             NodeData::Text(data) => {
+@@ -348,6 +368,11 @@
+                         .attr(local_name!("cols"))
+                         .and_then(control_dimension)
+                         .unwrap_or(20.0);
++                    let scroll_bar = if hides_overflow {
++                        0.0
++                    } else {
++                        textarea_scrollbar_width()
++                    };
+                     let natural_size = element_data
+                         .text_input_data()
+                         .map(|input| input.natural_size(cols, rows, font_size, scroll_bar))

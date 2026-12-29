@@ -1,6 +1,7 @@
 # linkage v1
 format macho
 id @rpath/libhylo_blitz_dom.dylib
+load /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
 load /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
 load /System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
 load /System/Library/Frameworks/CoreText.framework/Versions/A/CoreText
