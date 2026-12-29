@@ -29,9 +29,9 @@ export const optimizerGroups = [
   },
   {
     title: "Loops and calls",
-    ids: ["inlining", "loop-unrolling", "loop-bound-cache"],
+    ids: ["inlining", "loop-unrolling", "numeric-loop-versioning", "loop-bound-cache"],
     description:
-      "Expand eligible helper calls and short fixed loops, or cache a private array's stable length.",
+      "Expand eligible calls and fixed loops, specialize numeric accumulations for Static Hermes, or cache a private array’s stable length.",
   },
   {
     title: "Expressions and cleanup",

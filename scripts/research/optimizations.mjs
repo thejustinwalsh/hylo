@@ -11,6 +11,7 @@ import {
   inlinePass,
   loopBoundCachePass,
   loopUnrollPass,
+  numericLoopVersioningPass,
   simplifyPass,
   shaderAotGatePass,
 } from "../../packages/core/src/index.ts";
@@ -235,6 +236,22 @@ function run(a: number, b: number) {
   return sum;
 }`,
     inputs: [[0], [-3], [8]],
+  }),
+  example({
+    id: "numeric-loop-versioning",
+    impact: "One input check before the numeric loop.",
+    title: "Specialize a numeric accumulation",
+    pass: numericLoopVersioningPass,
+    description:
+      "The Static Hermes profile checks the inputs once. Numbers take a loop compiled to double arithmetic. Other values take the original loop, preserving JavaScript additions and conversions.",
+    condition:
+      "A local accumulator must immediately precede a counted loop. The update can use the index, accumulator, parameters and numeric literals. Calls and property reads keep the original loop.",
+    source: `function run(count, scale, seed) {
+  let total = seed;
+  for (let i = 0; i < count; i++) total += i * scale;
+  return total;
+}`,
+    inputs: [[3, 2, "start"], [0, 2, -1], [4, 1.5, 2]],
   }),
   example({
     id: "loop-bound-cache",
