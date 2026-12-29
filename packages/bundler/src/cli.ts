@@ -67,7 +67,8 @@ With --profile and --sign it makes the app for a real iPhone or iPad. --profile 
 Apple developer account, and --sign the full name of a certificate that it allows. Without --sign the app has no
 signature, and no device installs it.
 --target android makes <name>.apk for phones with arm64 and Android 8 or newer. Needs the Android SDK and Java, and
-the NDK when the game has WebAssembly.
+Android NDK 28 or newer for WebAssembly or --aot. Android uses Hermes bytecode with a JIT by default.
+Use --aot for an experimental Static Hermes release build, or --no-aot to explicitly select bytecode.
 Both take the shaders from the recordings in hylo-shaders/. Both need a Mac with Apple silicon.
 For a phone, --app-id, --app-version, --icon, --title, --name, --out, --optimize, --splash and --no-scene-precache work as
 described here, and --info-plist adds to the iOS app's Info.plist. The page's web app manifest gives the orientation, and
@@ -262,8 +263,7 @@ try {
     if (isPhone(target)) {
       const other = (
         [
-          "aot",
-          "no-aot",
+          ...(target === "ios" ? (["aot", "no-aot"] as const) : []),
           "category",
           "entitlements",
           "explain",
@@ -274,6 +274,8 @@ try {
         ] as const
       ).find((name) => values[name] !== undefined);
       if (other) throw new Error(`--${other} is not for --target ${target}. See hylo --help.`);
+      if (target === "android" && values.aot && values["no-aot"])
+        throw new Error("Choose either --aot or --no-aot for an Android build.");
       if (target === "android" && values["info-plist"] !== undefined)
         throw new Error("--info-plist is not for --target android. See hylo --help.");
       if (target === "android" && values.profile !== undefined)

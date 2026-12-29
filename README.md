@@ -69,6 +69,8 @@ Design one responsive `store-artwork.html` in the game folder. Run `hylo artwork
 
 `hylo build --target ios` and `--target android` are experimental. The games run in the [Hermes](https://github.com/meta/hermes) engine, compiled ahead of time for iOS, and `hylo dev --target ios` or `android` shows changes at once. They were tested in the iOS Simulator and the Android emulator only. No real phone has run them yet.
 
+Android release builds use Hermes bytecode with a JIT by default. Use `hylo build path/to/game --target android --aot` to try Static Hermes for the game and its bundled workers. This mode requires Android NDK 28 or newer and takes longer to build. Use `--no-aot` to select bytecode explicitly. Games that include WebAssembly still need the NDK in either mode.
+
 The prebuilt parts of a phone app are not in a package yet, so a build needs a checkout of this repository with Xcode or the Android SDK. A build for the desktop needs none of this. The [phone guide](packages/bundler/native/hermes/PLAN.md) has the details, the measurements and the full list of what is missing.
 
 Known gaps on phones, which `hylo build` names when your code uses them:

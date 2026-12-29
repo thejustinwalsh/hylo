@@ -121,6 +121,8 @@ export interface Needs {
   readonly target: PhoneTarget;
   /** The debug variant. */
   readonly debug: boolean;
+  /** Android needs the Static Hermes compiler and the NDK even without WebAssembly. */
+  readonly aot?: boolean;
   /** For a real iPhone or iPad, not for the simulator. Android has one kind for both. */
   readonly device?: boolean;
   /** Also what starts the app in a simulator or an emulator. */
@@ -129,7 +131,7 @@ export interface Needs {
 
 /** Finds everything, or throws one error with all that is missing. */
 export function phoneTools(
-  { target, debug, device = false }: Needs,
+  { target, debug, aot, device = false }: Needs,
   machine: Machine = thisMachine,
 ): PhoneTools {
   const missing: string[] = [];
@@ -168,6 +170,14 @@ export function phoneTools(
       compilers = { cc: [clang, ...flags], cxx: [clang + "++", ...flags], strip: find("strip")! };
     }
   } else {
+    if (
+      aot &&
+      folder &&
+      !["bin/shermes", "objects/main-static.o"].every((file) => machine.exists(join(folder, file)))
+    )
+      missing.push(
+        `The Static Hermes parts of ${kitName}. Rebuild the kit with packages/bundler/native/hermes/kit.sh android release.`,
+      );
     const sdk =
       machine.env.ANDROID_HOME ??
       machine.env.ANDROID_SDK_ROOT ??
@@ -206,7 +216,10 @@ export function phoneTools(
         cxx: [join(bin, "clang++"), ...flags, ...harden],
         strip: join(bin, "llvm-strip"),
       };
-    }
+    } else if (aot)
+      missing.push(
+        'Android NDK 28 or newer for --aot. Install it with Android Studio, or with: sdkmanager "ndk;28.2.13676358"',
+      );
     if (tools && platform && java)
       android = { tools, platform: join(platform, "android.jar"), java, adb };
   }

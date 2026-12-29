@@ -100,6 +100,7 @@ export interface BuildOptions {
    * Compile the app ahead of time, which is the default. On Linux such an app
    * forbids its process to make memory executable, and Mesa's software Vulkan
    * driver then stops it. The Steam profile starts with Bun's usual runtime. Pass false for an app that runs on that driver.
+   * Android release builds opt in to Static Hermes with true. Android otherwise uses bytecode.
    */
   readonly aot?: boolean;
   /** Build for a phone. The default is the system that the build runs on. */
@@ -560,6 +561,7 @@ async function buildForPhone(
   const phone = {
     target: options.target,
     debug: !!options.debug,
+    ...(options.target === "android" && options.aot && { aot: true }),
     safeArea: !!options.safeArea,
     ...networkOf(options.network),
     ...(options.webAddress !== undefined && {

@@ -1,0 +1,53 @@
+import { beforeEach, expect, test, vi } from "vitest";
+import { build } from "../src/build.ts";
+
+vi.mock("../src/build.ts", () => ({ build: vi.fn(), describe: () => "Built" }));
+
+async function run(...args: string[]) {
+  const { argv, exitCode } = process;
+  const stdout = vi.spyOn(console, "log").mockImplementation(() => {});
+  const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+  process.argv = [process.execPath, "hylo", "build", ...args];
+  process.exitCode = undefined;
+  vi.resetModules();
+  try {
+    await import("../src/cli.ts");
+    return {
+      status: process.exitCode,
+      error: stderr.mock.calls.flat().join("\n"),
+    };
+  } finally {
+    process.argv = argv;
+    process.exitCode = exitCode;
+    stdout.mockRestore();
+    stderr.mockRestore();
+  }
+}
+
+beforeEach(() => vi.mocked(build).mockClear());
+
+test.each([
+  { flags: [], aot: undefined },
+  { flags: ["--aot"], aot: true },
+  { flags: ["--no-aot"], aot: false },
+])(
+  "passes Android's explicit release code selection to the build with $flags",
+  async ({ flags, aot }) => {
+    expect((await run("--target", "android", ...flags)).status).toBeUndefined();
+    expect(build).toHaveBeenCalledOnce();
+    const options = vi.mocked(build).mock.calls[0]![0];
+    expect(options.target).toBe("android");
+    expect(options.aot).toBe(aot);
+  },
+);
+
+test.each([
+  { args: ["--target", "android", "--aot", "--no-aot"], error: "Choose either --aot or --no-aot" },
+  { args: ["--target", "ios", "--aot"], error: "--aot is not for --target ios" },
+  { args: ["--target", "ios", "--no-aot"], error: "--no-aot is not for --target ios" },
+])("rejects incompatible phone code options $args", async ({ args, error }) => {
+  const result = await run(...args);
+  expect(result.status).toBe(1);
+  expect(result.error).toContain(error);
+  expect(build).not.toHaveBeenCalled();
+});

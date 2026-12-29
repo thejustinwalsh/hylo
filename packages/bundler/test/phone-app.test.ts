@@ -108,6 +108,29 @@ test("one message names everything that a build for Android needs", () => {
   expect(text).toContain("android-release");
   expect(text).toContain('sdkmanager "build-tools;36.0.0" "platforms;android-36" "platform-tools"');
   expect(text).toContain("JAVA_HOME");
+  expect(text).not.toContain("Android NDK");
+});
+
+test("Android release AOT reports a missing NDK and an incomplete Static Hermes kit", () => {
+  const machine = mac(["/kits/android-release/kit.json"]);
+  const text = message(() => phoneTools({ target: "android", debug: false, aot: true }, machine));
+  expect(text).toContain("The Static Hermes parts of android-release");
+  expect(text).toContain("Android NDK 28 or newer for --aot");
+});
+
+test("Android debug builds reject machine code before checking the toolchain", () => {
+  expect(() =>
+    checkPhone({
+      target: "android",
+      debug: true,
+      aot: true,
+      safeArea: false,
+      network: false,
+      name: "game",
+      root: folder,
+      app: {},
+    }),
+  ).toThrow("--aot needs an Android release build");
 });
 
 test("the message leaves out what is installed", () => {

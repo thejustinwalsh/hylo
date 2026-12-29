@@ -62,6 +62,8 @@ export interface PhoneScripts {
 export interface PhoneOptions {
   readonly target: PhoneTarget;
   readonly debug: boolean;
+  /** Opt in to Static Hermes on Android. */
+  readonly aot?: boolean;
   readonly safeArea: boolean;
   /** Whether the app may use the network. */
   readonly network: boolean;
@@ -120,7 +122,11 @@ export const partsOfDev = (program: Buffer): string[] =>
 
 /** What the build checks before it starts, so that a mistake costs no time. */
 export function checkPhone(options: PhoneOptions): PhoneTools {
-  const { target, debug, app, name } = options;
+  const { target, debug, aot, app, name } = options;
+  if (target === "android" && debug && aot)
+    throw new Error(
+      "--aot needs an Android release build. Remove --dev, or use --no-aot for bytecode.",
+    );
   const { identity, profile } = (target === "ios" && app.ios) || {};
   if (identity !== undefined && profile === undefined)
     throw new Error(
@@ -140,7 +146,12 @@ export function checkPhone(options: PhoneOptions): PhoneTools {
     checkProfile(read, id);
     if (identity !== undefined) certificateOf(read, identity);
   }
-  const tools = phoneTools({ target, debug, device: profile !== undefined });
+  const tools = phoneTools({
+    target,
+    debug,
+    device: profile !== undefined,
+    ...(aot && { aot }),
+  });
   if (target === "android" && keystore !== undefined)
     chooseKey(keyNames(keystore, tools.android!.java), keyAlias(app));
   return tools;
@@ -295,7 +306,7 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
   const { kit } = tools;
   const id = phoneId(target, name, app.id, debug);
   const notes: string[] = [];
-  const machineCode = target === "ios" && !debug;
+  const machineCode = !debug && (target === "ios" || build.aot === true);
 
   // The scripts.
   const scripts = join(stage, "scripts");
