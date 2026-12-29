@@ -60,3 +60,7 @@ $cxx $cflags -std=c++17 "$here/test/fast-runtime.cpp" "$here/fast/fast.cpp" \
   "$out/reference.o" "$out/fast.o" "$library" $link -o "$out/fast-runtime"
 "$out/fast-runtime"
 echo "Fast-path parity across garbage collection, parallel runtimes and runtime replacement"
+$cxx $cflags -std=c++17 -DHYLO_TEST_FAST_CACHE_COLLISION "$here/test/fast-runtime.cpp" "$here/fast/fast.cpp" \
+  "$out/reference.o" "$out/fast.o" "$library" $link -o "$out/fast-runtime-collision"
+"$out/fast-runtime-collision"
+echo "Fast-path parity across cache collisions, fallback and slot reuse"

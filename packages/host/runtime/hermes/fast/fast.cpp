@@ -31,13 +31,11 @@
 #define HYLO_FAST_IMPLEMENTATION
 #include "fast.h"
 
-#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
-#include <vector>
 
 using namespace hermes::vm;
 
@@ -89,32 +87,57 @@ struct Cache {
   Entry entries[kSize]{};
 };
 
-// The runtime owns the entries. TLS keeps a small handle rather than retaining
-// the entries if a runtime is shut down on a different thread.
-struct CacheHandle {
-  Runtime *const runtime;
-  std::atomic<Cache *> live;
+// A running VM is serialized with its own shutdown. Other VMs can only inspect
+// the owner and use another slot. The GC hooks, rather than the table, own the
+// cache. A full probe window leaves the VM on ordinary Hermes operations.
+struct CacheSlot {
+  std::atomic<Runtime *> owner{nullptr};
+  std::atomic<Cache *> live{nullptr};
 };
-thread_local std::vector<std::weak_ptr<CacheHandle>> installed;
-thread_local std::shared_ptr<CacheHandle> last;
+#ifdef HYLO_TEST_FAST_CACHE_COLLISION
+constexpr size_t kCacheSlots = 2;
+constexpr size_t kCacheProbes = 2;
+#else
+constexpr size_t kCacheSlots = 64;
+constexpr size_t kCacheProbes = 4;
+#endif
+static_assert((kCacheSlots & (kCacheSlots - 1)) == 0 && kCacheProbes <= kCacheSlots);
+CacheSlot installed[kCacheSlots];
 std::atomic<uint64_t> generation{1};
 
-Cache *cacheFor(Runtime &runtime) {
-  if (last) {
-    Cache *cache = last->live.load(std::memory_order_acquire);
-    if (!cache) last.reset();
-    else if (last->runtime == &runtime) return cache;
+inline size_t cacheBucket(Runtime &runtime) {
+#ifdef HYLO_TEST_FAST_CACHE_COLLISION
+  (void)runtime;
+  return 0;
+#else
+  const uintptr_t address = reinterpret_cast<uintptr_t>(&runtime);
+  return ((address >> 4) ^ (address >> 16)) & (kCacheSlots - 1);
+#endif
+}
+
+CacheSlot *slotFor(Runtime &runtime) {
+  const size_t bucket = cacheBucket(runtime);
+  for (size_t probe = 0; probe < kCacheProbes; ++probe) {
+    auto &slot = installed[(bucket + probe) & (kCacheSlots - 1)];
+    if (slot.owner.load(std::memory_order_acquire) == &runtime) return &slot;
   }
-  // The running VM owns the cache. Do not carry a shared_ptr across a Hermes
-  // call: Static Hermes can unwind an exception without running destructors.
-  for (auto it = installed.rbegin(); it != installed.rend(); ++it) {
-    auto candidate = it->lock();
-    if (candidate && candidate->runtime == &runtime) {
-      if (Cache *cache = candidate->live.load(std::memory_order_acquire)) {
-        last = std::move(candidate);
-        return cache;
-      }
-    }
+  return nullptr;
+}
+
+Cache *cacheFor(Runtime &runtime) {
+  CacheSlot *slot = slotFor(runtime);
+  return slot ? slot->live.load(std::memory_order_acquire) : nullptr;
+}
+
+CacheSlot *reserveSlot(Runtime &runtime) {
+  const size_t bucket = cacheBucket(runtime);
+  for (size_t probe = 0; probe < kCacheProbes; ++probe) {
+    auto &slot = installed[(bucket + probe) & (kCacheSlots - 1)];
+    Runtime *empty = nullptr;
+    if (slot.owner.compare_exchange_strong(empty, &runtime,
+            std::memory_order_acq_rel, std::memory_order_acquire))
+      return &slot;
+    if (empty == &runtime) return nullptr;
   }
   return nullptr;
 }
@@ -371,7 +394,7 @@ extern "C" uint64_t hylo_fast_generation(SHRuntime *shr) {
 /// Checks the mirrored layouts and connects the cache to the collector.
 extern "C" void hylo_fast_install(void *vm) {
   Runtime &runtime = *static_cast<Runtime *>(vm);
-  if (cacheFor(runtime)) return;
+  if (slotFor(runtime)) return;
 #ifdef HYLO_VALUES
   SHRuntime *shr = getSHRuntime(runtime);
   ClassFlags indexLike, frozen;
@@ -396,19 +419,23 @@ extern "C" void hylo_fast_install(void *vm) {
   }
 #endif
   auto cache = std::shared_ptr<Cache>(new Cache{runtime, generation.fetch_add(1, std::memory_order_relaxed)});
-  auto handle = std::shared_ptr<CacheHandle>(new CacheHandle{&runtime, cache.get()});
-  runtime.addCustomWeakRootsFunction([cache](GC *, WeakRootAcceptor &acceptor) {
-    cache->generation = generation.fetch_add(1, std::memory_order_relaxed);
-    collected(*cache, acceptor);
-    COUNT("collections");
-  });
-  runtime.addShutdownCallback([cache, handle] {
-    handle->live.store(nullptr, std::memory_order_release);
+  CacheSlot *slot = reserveSlot(runtime);
+  if (!slot) return;
+  try {
+    runtime.addCustomWeakRootsFunction([cache](GC *, WeakRootAcceptor &acceptor) {
+      cache->generation = generation.fetch_add(1, std::memory_order_relaxed);
+      collected(*cache, acceptor);
+      COUNT("collections");
+    });
+    runtime.addShutdownCallback([cache, slot] {
+      slot->live.store(nullptr, std::memory_order_release);
+      cache->enabled = false;
+      slot->owner.store(nullptr, std::memory_order_release);
+    });
+  } catch (...) {
     cache->enabled = false;
-    if (last.get() == handle.get()) last.reset();
-  });
-  installed.erase(std::remove_if(installed.begin(), installed.end(),
-      [](const auto &entry) { return entry.expired(); }), installed.end());
-  installed.emplace_back(handle);
-  last = std::move(handle);
+    slot->owner.store(nullptr, std::memory_order_release);
+    throw;
+  }
+  slot->live.store(cache.get(), std::memory_order_release);
 }

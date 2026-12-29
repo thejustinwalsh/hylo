@@ -38,6 +38,27 @@ int main() {
   Run reference(sh_export_reference, false);
   const auto first = reference.sample(1);
   const auto second = reference.sample(2);
+#ifdef HYLO_TEST_FAST_CACHE_COLLISION
+  auto owner = std::make_unique<Run>(sh_export_fast, true);
+  Run displaced(sh_export_fast, true);
+  Run fallback(sh_export_fast, true);
+  if (!owner->generation() || !displaced.generation() || fallback.generation() ||
+      owner->sample(1) != first || displaced.sample(2) != second || fallback.sample(2) != second)
+    throw std::runtime_error("a full cache table changed another runtime's state or results");
+
+  const auto retired = owner->generation();
+  const auto displacedGeneration = displaced.generation();
+  owner.reset();
+  if (displaced.generation() != displacedGeneration || displaced.sample(2) != second)
+    throw std::runtime_error("a displaced cache became unreachable when an earlier slot was released");
+
+  hylo_fast_install(fallback.vm());
+  const auto reused = fallback.generation();
+  hylo_fast_install(fallback.vm());
+  if (!reused || reused == retired || fallback.generation() != reused || fallback.sample(1) != first ||
+      displaced.sample(2) != second)
+    throw std::runtime_error("released cache slots could not be safely reused");
+#else
   auto check = [&](int id, const std::string &expected) {
     Run fast(sh_export_fast, true);
     const auto initial = fast.generation();
@@ -63,4 +84,5 @@ int main() {
   Run afterForeignTeardown(sh_export_fast, false);
   if (afterForeignTeardown.generation() || afterForeignTeardown.sample(1) != first)
     throw std::runtime_error("fast paths used a runtime retired on another thread");
+#endif
 }
