@@ -659,9 +659,15 @@ export class DomElement extends DomNode {
       add,
       remove,
       contains: (token: string) => names().has(token),
-      toggle: (token: string, on = !names().has(token)) => {
-        if (on) add(token);
-        else remove(token);
+      toggle: (token: string, force?: boolean) => {
+        const set = names();
+        const present = set.has(token);
+        const on = force === undefined ? !present : Boolean(force);
+        if (on !== present) {
+          if (on) set.add(token);
+          else set.delete(token);
+          write(set);
+        }
         return on;
       },
     };

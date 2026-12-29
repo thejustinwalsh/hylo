@@ -30,6 +30,20 @@ export const cases = Object.entries({
   "a matrix from the computed style": 'one.style.transform = "translate(3px, 4px) scale(2)"; const m = new DOMMatrix(getComputedStyle(one).transform); return [m.a, m.d, m.e, m.f]',
   "a style that is set again after another change":
     'const s = one.style, out = [], log = []; const look = () => out.push([s.left, s.color, s.getPropertyValue("--n"), one.getAttribute("style")]); s.left = "3px"; s.color = "red"; s.setProperty("--n", "1"); look(); one.setAttribute("style", "left:9px"); look(); s.left = "3px"; s.color = "red"; look(); s.inset = "5px"; look(); s.left = "3px"; look(); s.left = "nonsense"; look(); s.cssText = "color:blue"; s.left = "3px"; look(); s.left = ""; look(); s.left = "3px"; one.removeAttribute("style"); look(); s.left = "3px"; look(); s.setProperty("left", "4px", "important"); s.left = "4px"; look(); const o = new MutationObserver((l) => log.push(...l.map((m) => m.attributeName + " " + m.oldValue))); o.observe(one, { attributes: true, attributeOldValue: true }); s.left = "8px"; s.width = "bad"; await wait(20); o.disconnect(); one.removeAttribute("style"); return [out, log]',
+  "no-op class toggles leave the attribute alone": `const observer = new MutationObserver(() => {});
+    const options = { attributes: true, attributeFilter: ["class"], attributeOldValue: true };
+    observer.observe(main, options);
+    observer.observe(one, options);
+    const toggle = (node, token, ...force) => [
+      node.classList.toggle(token, ...force),
+      node.getAttribute("class"),
+      observer.takeRecords().map((record) => record.oldValue),
+    ];
+    return [
+      toggle(main, "a", true), toggle(main, "missing", false),
+      toggle(one, "missing", false), toggle(main, "b", false),
+      toggle(main, "b", true), toggle(main, "b"), toggle(main, "b", undefined),
+    ];`,
   "smooth scrolling":
     'list.scrollTo({ top: 60, behavior: "smooth" }); const at = list.scrollTop; await until(() => list.scrollTop === 60); return [at < 60, list.scrollTop]',
   "smooth scrolling from the style":
