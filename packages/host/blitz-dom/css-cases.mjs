@@ -69,6 +69,12 @@ export const cases = [
   ["clip-path circle", ".t{width:90px;height:70px;background:red;clip-path:circle(30px at 40px 35px)}", box],
   ["clip-path inset round", ".t{width:90px;height:70px;background:red;clip-path:inset(8px round 12px)}", box],
   ["clip-path path", ".t{width:90px;height:70px;background:red;clip-path:path(\"M0 0L90 35L0 70Z\")}", box],
+  [
+    "clip-path arc sweep",
+    ".t{position:absolute;top:20px;left:10px;width:90px;height:80px;background:red;clip-path:path('M15 40 A30 30 0 0 1 75 40 Z')}" +
+      ".reverse{left:110px;clip-path:path('M15 40 A30 30 0 0 0 75 40 Z')}",
+    '<div class="t"></div><div class="t reverse"></div>',
+  ],
   ["3D transform", ".t{perspective:200px;width:100px;height:80px}.t b{display:block;width:100px;height:80px;background:red;transform:rotateY(45deg)}", '<div class="t"><b></b></div>'],
   ["rotate scale translate", ".t{width:60px;height:40px;background:red;rotate:12deg;scale:1.2;translate:30px 10px}", box],
   ["dashed border", ".t{width:100px;height:60px;border:4px dashed red}", box],

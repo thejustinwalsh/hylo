@@ -1302,6 +1302,28 @@ diff -ruN -x .cargo-ok -x *.orig -x target a/src/render/clip_path.rs b/src/rende
                  Some(Ellipse::new(Point::new(cx, cy), (rx, ry), 0.0).into_path(0.1))
              }
              GenericBasicShape::Polygon(polygon) => {
+@@ -371,7 +381,6 @@
+                 arc_size,
+                 rotate,
+             } => {
+-                // SVG arc commands are complex; approximate as a line for now
+                 let p = resolve_endpoint(point, cur, &resolve_x, &resolve_y);
+                 let svg_arc = SvgArc {
+                     from: cur,
+@@ -385,11 +394,8 @@
+                         ArcSize::Large => true,
+                         ArcSize::Small => false,
+                     },
+-                    // TODO: check mapping is correct
+-                    sweep: match arc_sweep {
+-                        ArcSweep::Ccw => true,
+-                        ArcSweep::Cw => false,
+-                    },
++                    // SVG sweep 1 follows increasing angles in the document.
++                    sweep: matches!(arc_sweep, ArcSweep::Cw),
+                 };
+                 let arc = kurbo::Arc::from_svg_arc(&svg_arc)?;
+                 for el in arc.append_iter(0.1) {
 diff -ruN -x .cargo-ok -x *.orig -x target a/src/render.rs b/src/render.rs
 --- a/src/render.rs
 +++ b/src/render.rs
