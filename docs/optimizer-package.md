@@ -50,6 +50,8 @@ Use `passes: []` to emit JavaScript with no optimization passes. Add `// @hylo-i
 
 The native app bundler chooses its own defaults for Bun AOT, Static Hermes and Hermes bytecode. Those lists are currently empty. To enable the standard pipeline for a native build, pass `--optimize game` or `--optimize all`. The latter includes eligible three.js modules. The published `three.webgpu*.js` bundles are excluded because they contain the TSL node graph.
 
+The separate Static Hermes backend can accelerate property access, array elements and calls even with `--optimize none`. This happens as the main unit compiles to machine code. The build records `fastPaths: true` in `hylo-build.json` when the release kit supports it. See the [runtime checks and measurements](../packages/bundler/native/hermes/PLAN.md).
+
 ## Bun
 
 ```ts

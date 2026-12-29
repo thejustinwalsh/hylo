@@ -118,6 +118,29 @@ test("Android release AOT reports a missing NDK and an incomplete Static Hermes 
   expect(text).toContain("Android NDK 28 or newer for --aot");
 });
 
+const fastKitFiles = ["include/hylo-fast.h", "objects/fast.o", "objects/main-static.o"];
+test.each(fastKitFiles)("an advertised fast-path kit requires %s", (missing) => {
+  const kit = join(folder, "android-release");
+  mkdirSync(kit);
+  const manifest = join(kit, "kit.json");
+  writeFileSync(manifest, JSON.stringify({ variant: "release", fastPaths: true }));
+  const sdk = "/home/Library/Android/sdk";
+  const machine = mac(
+    [
+      manifest,
+      ...fastKitFiles.filter((file) => file !== missing).map((file) => join(kit, file)),
+      join(sdk, "build-tools/36.0.0/aapt2"),
+      join(sdk, "platforms/android-36/android.jar"),
+      join(sdk, "platform-tools/adb"),
+      "/java/bin/java",
+    ],
+    { HYLO_KITS: folder, JAVA_HOME: "/java" },
+  );
+  expect(() => phoneTools({ target: "android", debug: false }, machine)).toThrow(
+    `Missing ${missing}.`,
+  );
+});
+
 test("Android debug builds reject machine code before checking the toolchain", () => {
   expect(() =>
     checkPhone({

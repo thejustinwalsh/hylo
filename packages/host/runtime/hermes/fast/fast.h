@@ -25,7 +25,7 @@ SHLegacyValue hylo_get(SHRuntime *, const SHLegacyValue *, SHSymbolID, SHReadPro
 SHLegacyValue hylo_get_by_value(SHRuntime *, SHLegacyValue *, SHLegacyValue *);
 struct HyloSite;
 void hylo_look(SHRuntime *, SHLegacyValue *, SHSymbolID, struct HyloSite *, bool write);
-extern uint64_t hylo_collections;
+uint64_t hylo_fast_generation(SHRuntime *);
 #ifdef __cplusplus
 }
 #endif
@@ -71,7 +71,7 @@ static inline bool hylo_plain(SHRuntime *shr, SHLegacyValue array) {
 typedef struct HyloSite {
   uint32_t symbol; // Its index in the unit.
   uint32_t slot;
-  uint64_t collections;
+  uint64_t generation;
   SHCompressedPointerRawType clazz;
 } HyloSite;
 static inline SHSymbolID hylo_symbol(SHUnit *unit, uint32_t index) { return unit->symbols[index]; }
@@ -79,7 +79,7 @@ static inline SHSymbolID hylo_symbol(SHUnit *unit, uint32_t index) { return unit
 static inline SHLegacyValue *hylo_own(SHRuntime *shr, SHUnit *unit, SHLegacyValue object, HyloSite *site, bool write) {
   if (SH_UNLIKELY(!_sh_ljs_is_object(object))) return 0;
   if (SH_LIKELY(site->clazz == ((SHJSObject *)_sh_ljs_get_pointer(object))->clazz) &&
-      SH_LIKELY(site->collections == hylo_collections))
+      SH_LIKELY(site->generation != 0 && site->generation == hylo_fast_generation(shr)))
     return hylo_slot(shr, object, site->slot);
   hylo_look(shr, &object, hylo_symbol(unit, site->symbol), site, write);
   return 0;
@@ -107,7 +107,7 @@ static inline SHLegacyValue *hylo_writable_element(SHRuntime *shr, SHLegacyValue
 
 static inline SHLegacyValue hylo_get_inline(
     SHRuntime *shr, const SHLegacyValue *source, SHSymbolID name, SHReadPropertyCacheEntry *entry) {
-  if (SH_LIKELY(_sh_ljs_is_object(*source)) &&
+  if (SH_LIKELY(entry && _sh_ljs_is_object(*source)) &&
       SH_LIKELY(entry->clazz == ((SHJSObject *)_sh_ljs_get_pointer(*source))->clazz))
     return _sh_prload_inline(shr, *source, entry->_slot16);
   return hylo_get(shr, source, name, entry);
@@ -116,7 +116,7 @@ static inline SHLegacyValue hylo_get_inline(
 /// The global object keeps its properties in a dictionary. Hermes' cache works for it.
 static inline SHLegacyValue hylo_try_get(
     SHRuntime *shr, const SHLegacyValue *source, SHSymbolID name, SHReadPropertyCacheEntry *entry) {
-  if (SH_LIKELY(_sh_ljs_is_object(*source)) &&
+  if (SH_LIKELY(entry && _sh_ljs_is_object(*source)) &&
       SH_LIKELY(entry->clazz == ((SHJSObject *)_sh_ljs_get_pointer(*source))->clazz))
     return _sh_prload_inline(shr, *source, entry->_slot16);
   return _sh_ljs_try_get_by_id_rjs(shr, source, name, entry);
@@ -126,7 +126,7 @@ static inline void hylo_put(
     SHRuntime *shr, SHUnit *unit, SHLegacyValue *target, SHSymbolID name, SHLegacyValue *value,
     SHWritePropertyCacheEntry *entry) {
 #ifdef HYLO_VALUES
-  if (SH_LIKELY(_sh_ljs_is_object(*target)) &&
+  if (SH_LIKELY(entry && _sh_ljs_is_object(*target)) &&
       SH_LIKELY(entry->clazz == ((SHJSObject *)_sh_ljs_get_pointer(*target))->clazz) &&
       SH_LIKELY(hylo_replace(hylo_slot(shr, *target, entry->slotAndAddCacheIndex & 0xff), *value)))
     return;

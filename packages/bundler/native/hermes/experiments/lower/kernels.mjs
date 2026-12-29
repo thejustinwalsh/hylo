@@ -264,8 +264,8 @@ function patch(list, output) {
     return `// ${label}
 static bool hylo_kernel_${id}(SHRuntime *shr, SHUnit *shUnit, SHLegacyValue *frame) {
 #pragma STDC FP_CONTRACT OFF
-  static HyloSite sites[${Math.max(names.length, 1)}] = {${names.map((name) => `{${symbols.get(name)}}`)}};
-  static uint32_t failures;
+  static _Thread_local HyloSite sites[${Math.max(names.length, 1)}] = {${names.map((name) => `{${symbols.get(name)}}`)}};
+  static _Thread_local uint32_t failures;
   if (failures > 1000 || _sh_stackframe_get_argcount(frame) < ${count}) return false;
   ++failures;
 ${[...checks, ...distinct.map((test) => `if (${test}) return false;`), ...lines, ...stores.map(([check]) => check), "failures = 0;", ...stores.map(([, write]) => write)].map((line) => "  " + line).join("\n")}

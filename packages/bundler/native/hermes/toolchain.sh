@@ -5,7 +5,7 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
-revision=859a8cef1d98c60f299fa9c95bcde744568dbde9
+revision=$(cat "$here/revision")
 out="$root/.reports/hermes-859a8cef"
 source="$root/.reports/hermes-source"
 export TMPDIR="$root/.reports/tmp"

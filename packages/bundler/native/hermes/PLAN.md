@@ -105,7 +105,7 @@ The fast paths of question 2 are not in this build.
 - **Not the collector:** 160 collections in 12 seconds take 54 to 77 ms together, and the longest takes 1.9 ms. The heap is 25 MB. A first heap of 512 MB and an occupancy target of 0.1 changed neither the worst frame nor the slowest 1%, so the settings stay at Hermes' defaults.
 - **Fixed by us, and now by Hermes:** the September version of Static Hermes compiles a regular expression literal each time the code reaches it, and bytecode has it ready. That was 27% of the time to build a material. The fast paths compiled each literal once and copied it, with Hermes' own function for `new RegExp(other)`. A new material takes 12.0 ms instead of 15.6 (`test/materials.ts`), against 4.8 in Bun.
 - **What remains** is spread over three.js: property reads and writes that miss the cache, and small objects. A game can also build its materials early with `renderer.compileAsync()`.
-- The fast paths are still an experiment, on with `HYLO_FAST=1` in `test/app.sh`.
+- The pinned release kits now compile the main Static Hermes unit with guarded property, array and call paths. The standalone `test/app.sh` harness uses `HYLO_FAST=1` to compare with ordinary Static Hermes. The numeric method generator remains an experiment.
 
 Hermes compiles closures in loops wrongly by default: each sees the last value of a `let` or a `const`. `-Xes6-block-scoping`, and `withES6BlockScoping` in the runtime's settings, correct it. Every build needs both. It costs nothing that I can measure: it changes 0.6% of the lines of C for these programs, and programs built with and without it, run in turn, differ by less than 3% in time. The numbers in this section and in question 2 are from builds with the flag, except the Android column above and the share of each operation. (**measured**)
 
@@ -579,7 +579,7 @@ The unknown uses could go through generated accessors ([boundary.flow](experimen
 
 **5. The prototype.** It starts from unmodified three.js, and the results have the same bits.
 
-- [fast.h](experiments/lower/fast.h) and [fast.cpp](experiments/lower/fast.cpp) replace eight operations in the C that shermes writes. No change to Hermes is needed.
+- [fast.h](../../../host/runtime/hermes/fast/fast.h) and [fast.cpp](../../../host/runtime/hermes/fast/fast.cpp) replace guarded property, array and call operations in the C that shermes writes. No change to Hermes is needed.
 - [kernels.mjs](experiments/lower/kernels.mjs) found 22 methods that it can turn into C, such as `Matrix4.compose` and `Vector3.applyMatrix4`. It refuses methods with branches, calls, loops or a value returned.
 
 | Best ms, macOS             | World matrices | `render()` |
@@ -612,7 +612,9 @@ Times in `render()` vary by a tenth between runs. The count of instructions does
 
 [soundness.js](experiments/lower/soundness.js) runs 14,304 cases: every kernel with wrong values, missing, frozen, read-only and extra properties, getters, aliases, changed prototypes, proxies, classes whose memory is used again, objects that a collection moves, and values that a collection is marking. Bytecode, Static Hermes and the lowered program print the same results. Node differs in 31 of them, all about properties such as `-1` and `1.5` on typed arrays, which Hermes stores. As a check of the test, eight guards were removed one at a time. Seven removals change the results or crash. The eighth, the count for a dictionary among the prototypes, is a second check on something that Hermes already reports. On the December version, a cache that ignores collections crashes the test.
 
-Not proven: more than one runtime or thread, compressed pointers, and a debug build of Hermes. The header mirrors private layouts of one Hermes commit. It checks the array layout and the numbers of the cell kinds, and must be tested again with each update.
+The [runtime test](../../../host/runtime/hermes/test/fast-runtime.sh) compares plain and optimized code in concurrent and replacement VMs, including throws, forced collections and prototype changes. Each VM owns its cache. GC visits weak entries and shutdown disables lookup. A thread without an installed cache takes the ordinary lookup path.
+
+The header depends on private layouts. [kit.sh](kit.sh) checks the pinned revision and excludes custom source edits, debugger builds, boxed doubles and compressed pointers. Recheck the array layout, cell kinds, lifecycle test and differential corpus on every Hermes update. The historical timings above belong to their own workloads and engine versions.
 
 **What Hylo's optimizer should provide.** (**inferred**, from reading `packages/core` and `packages/oracle-strada`)
 

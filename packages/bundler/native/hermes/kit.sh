@@ -33,7 +33,24 @@ new="$kit.new"
 rm -rf "$new"
 mkdir -p "$new/program" "$new/objects" "$new/libraries" "$new/include" "$new/bin"
 flags="$cflags -DHYLO_SDL -I$host -I$root/.reports/gpu/$system/include"
-$cc $flags "-DUNITS=U(externs) U(app)" -c "$host/main.c" -o "$new/objects/main-static.o"
+# Only the static application unit uses these helpers. They depend on the exact
+# VM class layout, so custom engines keep ordinary shermes operations.
+revision=$(git -C "$h/source" rev-parse --verify HEAD 2>/dev/null || echo unknown)
+pinned=$(cat "$root/packages/bundler/native/hermes/revision")
+install=
+features=
+if [ "$variant" = release ] && [ "$revision" = "$pinned" ] &&
+  git -C "$h/source" diff --quiet HEAD -- include public lib &&
+  ! grep -Eq '^#define HERMESVM_(COMPRESSED_POINTERS|BOXED_DOUBLES)' "$h/$system/libhermesvm-config.h" &&
+  ! grep -q HERMES_ENABLE_DEBUGGER "$h/defines" 2>/dev/null; then
+  $cxx $cflags -std=c++17 -c "$host/fast/fast.cpp" -o "$new/objects/fast.o"
+  cp "$host/fast/fast.h" "$new/include/hylo-fast.h"
+  install=-DHYLO_INSTALL=hylo_fast_install
+  features='"fastPaths": true,'
+elif [ "$variant" = release ]; then
+  echo "Using standard Static Hermes operations for this custom VM build." >&2
+fi
+$cc $flags "-DUNITS=U(externs) U(app)" $install -c "$host/main.c" -o "$new/objects/main-static.o"
 while read -r file; do
   case $file in */HyloApp-main.o) cp "$file" "$new/objects/main-bytecode.o" ;; *) cp "$file" "$new/objects/" ;; esac
 done <"$made/kit-objects"
@@ -47,6 +64,7 @@ cat >"$work/uses.c" <<END
 #include "native.h"
 #include "poll.h"
 END
+if [ -n "$install" ]; then echo '#include "fast/fast.h"' >>"$work/uses.c"; fi
 printf '#include "module.h"\n#include <simde/wasm/simd128.h>\n' >"$work/uses-wasm.c"
 roots="$include -I$host -I$root/packages/host/workers/hermes -I$host/wasm -I$root/.reports/wabt/simde"
 $cc $cflags $roots -M "$work/uses.c" "$work/uses-wasm.c" | tr -d '\\' | tr ' ' '\n' | sort -u >"$work/headers"
@@ -89,7 +107,8 @@ cat >"$new/kit.json" <<END
 {
   "system": "$system",
   "variant": "$variant",
-  "hermes": "859a8cef",
+  "hermes": "$(printf '%.8s' "$revision")",
+  $features
   "linkTimeOptimization": $lto,
   "compile": [$(words $cflags -fno-strict-aliasing)],
   "link": [$(words $(cat "$made/kit-flags"))]

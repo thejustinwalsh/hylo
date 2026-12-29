@@ -5,6 +5,7 @@
 set -eu
 . "$(dirname "$0")/../target.sh"
 here="$hermes_folder/experiments/lower"
+fast="$root/packages/host/runtime/hermes/fast"
 out="$root/.reports/experiments/lower"
 packages="$root/.reports/slice/node_modules" # From ../typed/run.sh.
 game=$1
@@ -13,7 +14,7 @@ mkdir -p "$out"
 target "${TARGET:-macos}"
 out="$out${TARGET:+/$TARGET}"
 mkdir -p "$out"
-$cxx $cflags -std=c++17 -c "$here/fast.cpp" -o "$out/fast.o"
+$cxx $cflags -std=c++17 -c "$fast/fast.cpp" -o "$out/fast.o"
 runner "$out" bytecode "" ""
 
 # program <name>: one bundle as bytecode, as plain Static Hermes, and lowered.
@@ -25,8 +26,8 @@ program() {
   unit "$1_marked" "$out/$1-marked.js" "$out"
   node "$here/kernels.mjs" patch "$out/$1_marked.c" "$out/$1.json" "$out/$1-lowered.c"
   $cc $cflags -fno-strict-aliasing -c "$out/$1.c" -o "$out/$1.o"
-  $cc $cflags -fno-strict-aliasing -include "$here/fast.h" -c "$out/$1.c" -o "$out/$1-fast.o"
-  $cc $cflags -fno-strict-aliasing -include "$here/fast.h" -c "$out/$1-lowered.c" -o "$out/$1-lowered.o"
+  $cc $cflags -fno-strict-aliasing -include "$fast/fast.h" -c "$out/$1.c" -o "$out/$1-fast.o"
+  $cc $cflags -fno-strict-aliasing -include "$fast/fast.h" -c "$out/$1-lowered.c" -o "$out/$1-lowered.o"
   runner "$out" "$1-plain" "U($1)" "" "$out/$1.o"
   runner "$out" "$1-fast" "U($1)" hylo_fast_install "$out/$1-fast.o" "$out/fast.o"
   runner "$out" "$1-lowered" "U($1_marked)" hylo_fast_install "$out/$1-lowered.o" "$out/fast.o"
@@ -58,7 +59,7 @@ case "$part" in
     unit kinds_marked "$out/kinds_marked.js" "$out"
     node "$here/kernels.mjs" patch "$out/kinds_marked.c" "$out/kinds.json" "$out/kinds_lowered.c"
     for name in kinds_typed kinds_plain; do $cc $cflags -fno-strict-aliasing -c "$out/$name.c" -o "$out/$name.o"; done
-    for name in kinds_plain kinds_lowered; do $cc $cflags -fno-strict-aliasing -include "$here/fast.h" -c "$out/$name.c" -o "$out/$name-fast.o"; done
+    for name in kinds_plain kinds_lowered; do $cc $cflags -fno-strict-aliasing -include "$fast/fast.h" -c "$out/$name.c" -o "$out/$name-fast.o"; done
     runner "$out" kinds "U(kinds_typed) U(kinds_plain)" "" "$out/kinds_typed.o" "$out/kinds_plain.o"
     runner "$out" kinds-fast "U(kinds_plain) U(kinds_marked)" hylo_fast_install "$out/kinds_plain-fast.o" "$out/kinds_lowered-fast.o" "$out/fast.o"
     "$out/kinds"; echo "with fast.h, then with kernels:"; "$out/kinds-fast" ;;

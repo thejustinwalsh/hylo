@@ -25,6 +25,8 @@ An Intel Mac and Windows on arm64 are not supported, because wgpu-bun has no nat
 
 The native bundler selects its JavaScript pass list for Bun AOT, Static Hermes or Hermes bytecode. Each list is currently empty. Bun JIT also defaults to no passes. Use `--optimize game` to run the standard passes over game modules or `--optimize all` to include eligible three.js modules. The bundled WebGPU renderer contains TSL and is excluded. Use `--optimize none` to disable passes explicitly.
 
+The Static Hermes main unit uses checked property, array and call operations when `kit.json` advertises `fastPaths`. Rebuild the pinned release kits after changing the header or runtime. Check `hylo-build.json` in the app output. Run `HERMES=path/to/engine bash packages/host/runtime/hermes/test/fast-runtime.sh` on macOS and rerun the differential tests in `native/hermes/experiments/lower` when updating the engine.
+
 `hylo build --target steam` uses [the Valve SDK container](src/steam-build.Dockerfile) and selects the explicit `steam-x64` native package. It writes `hylo-steam.json` with the executable name and matching runtime so that `hylo deploy --target steam-deck` can stage the app and print the correct shortcut setup. Deploy uses a configured SSH host and rsync. The Steam and generic Linux kits must be built and checked in their respective environments.
 
 The build compiles no C or Rust. The window, SDL3 and Blitz DOM libraries, wgpu-native and the pinned Bun come from the platform package of the system, which [src/native-app.ts](src/native-app.ts) finds. In a checkout, build that package's libraries once, and again after a change to the host's C or Rust code:

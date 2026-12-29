@@ -316,6 +316,11 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
   const id = phoneId(target, name, app.id, debug);
   const notes: string[] = [];
   const machineCode = phoneCompiler(build) === "hermes-static";
+  const fastPaths = machineCode && kit.fastPaths === true;
+  if (machineCode && !fastPaths)
+    notes.push(
+      "This kit uses standard Static Hermes operations. Rebuild the pinned release kit for fast paths.",
+    );
 
   // The scripts.
   const scripts = join(stage, "scripts");
@@ -426,7 +431,7 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
   let program: string;
   if (machineCode || page.wasm.length) {
     if (!tools.cc) throw new Error(NO_NDK);
-    program = link(build, scripts, names, page.wasm, machineCode, sources);
+    program = link(build, scripts, names, page.wasm, { machineCode, fastPaths }, sources);
   } else program = join(kit.folder, "program", target === "ios" ? "HyloApp" : "libmain.so");
   const unwanted = debug || build.live ? [] : partsOfDev(readFileSync(program));
   if (unwanted.length) throw new Error(`This release would contain ${unwanted.join(" and ")}`);
@@ -455,6 +460,7 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
         hermes: kit.hermes,
         linkTimeOptimization: kit.linkTimeOptimization,
         code: machineCode ? "machine code" : "bytecode",
+        fastPaths,
       },
       null,
       2,
@@ -535,7 +541,7 @@ function link(
   scripts: string,
   workers: readonly string[],
   wasm: PhoneScripts["wasm"],
-  machineCode: boolean,
+  { machineCode, fastPaths }: { machineCode: boolean; fastPaths: boolean },
   sources: Sources,
 ): string {
   const { kit } = tools;
@@ -574,7 +580,12 @@ function link(
   const objects: string[] = [];
   const table: string[] = [];
   if (machineCode) {
-    objects.push(compile(unit("app", "app")));
+    objects.push(
+      compile(
+        unit("app", "app"),
+        fastPaths ? ["-include", join(kit.folder, "include/hylo-fast.h")] : [],
+      ),
+    );
     workers.forEach((worker, index) => {
       const source = unit(worker, "worker" + index);
       // Lets terminate() stop a loop.
@@ -610,6 +621,7 @@ const struct Unit hylo_worker_units[] = {${[...table, "{0, 0}"].join(", ")}};
   const left = new Set([
     machineCode ? "main-bytecode.o" : "main-static.o",
     ...(machineCode ? ["no-workers.o"] : []),
+    ...(fastPaths ? [] : ["fast.o"]),
   ]);
   const own = (folder: string) =>
     run("ls", [join(kit.folder, folder)])

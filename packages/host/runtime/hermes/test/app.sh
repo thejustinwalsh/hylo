@@ -20,7 +20,7 @@
 # An empty HYLO_ONE_WGPU links wgpu-native and Blitz's own library, as on macOS. one-wgpu/build-static.sh made it in .reports/one-wgpu/<target>.
 # HYLO_RUST is a static library with everything of the app that is in Rust, for phones: one-wgpu
 # and audio/. It takes the place of both.
-# HYLO_FAST=1 compiles the script with the fast paths of experiments/lower.
+# HYLO_FAST=1 compiles the app unit with the guarded Static Hermes fast paths.
 # HYLO_KIT=1 leaves everything of the program but the page for ../../../../bundler/native/hermes/kit.sh:
 # the lists <target>/kit-objects, kit-libraries and kit-flags say what it was linked from.
 # With HYLO_BYTECODE=1 the program is bytecode in <name>.hbc, which builds fast.
@@ -61,18 +61,19 @@ fi
 units='U(externs)'
 app=
 fast=
+fast_hash=
 if [ -n "${HYLO_BYTECODE:-}" ]; then
   "$h/host/hermesc" -w -O -Xes6-block-scoping -emit-binary -out "$to/$program.hbc" "$3"
 else
   units="$units U(app)"
   mkdir -p "$to/$program-unit"
   if [ -n "${HYLO_FAST:-}" ]; then
-    lower="$root/packages/bundler/native/hermes/experiments/lower"
-    fast="-include $lower/fast.h"
-    $cxx $cflags -std=c++17 -c "$lower/fast.cpp" -o "$to/fast.o"
+    fast="-include $here/fast/fast.h"
+    fast_hash=$(shasum -a 256 "$here/fast/fast.h")
+    $cxx $cflags -std=c++17 -c "$here/fast/fast.cpp" -o "$to/fast.o"
   fi
   # The compiler takes minutes for a game, so it runs only when something changed.
-  made="$cc $flags $fast ${HYLO_SHERMES:-} $(shasum -a 256 "$3")"
+  made="$cc $flags $fast $fast_hash ${HYLO_SHERMES:-} $(shasum -a 256 "$3")"
   if [ "$(cat "$to/$program-unit/made" 2>/dev/null)" != "$made" ] || [ ! "$to/$program-unit/app.o" -nt "$library" ]; then
     rm -f "$to/$program-unit/made"
     unit app "$3" "$to/$program-unit"
