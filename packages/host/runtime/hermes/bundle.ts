@@ -6,6 +6,7 @@
 // and the app's way to the background and back.
 // With HYLO_MAP=1 there is also <output>.map, a source map, for test/profile/.
 // With HYLO_FOR=bun it only finds the packages, for the same program in Bun.
+import { hermesScript } from "./script.ts";
 import { existsSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -119,9 +120,4 @@ if (process.env.HYLO_MAP) {
   await Bun.write(output + ".map", JSON.stringify(map));
 }
 if (forBun) await Bun.write(output, code);
-else {
-  const module = /^(import|export)\b.*/m.exec(code);
-  if (module) throw new Error("The bundle still has a module's syntax: " + module[0]);
-  // An async function, because Hermes has no await outside of one.
-  await Bun.write(output, `(async function () {\n${code}\n})();\n`);
-}
+else await Bun.write(output, hermesScript(code));
