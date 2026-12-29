@@ -22,6 +22,11 @@ root=$(cd "$(dirname "$0")/../../../.." && pwd)
 export TMPDIR="$root/.reports/tmp"
 mkdir -p "$TMPDIR" "$out/host"
 [ "$source" = "$out/source" ] || { rm -f "$out/source"; ln -s "$source" "$out/source"; }
+. "$root/packages/bundler/native/hermes/engine-stamp.sh"
+before=$(git -C "$source" rev-parse --verify HEAD 2>/dev/null || true)
+if [ -n "${HERMES_OPTIONS:-}" ] || ! git -C "$source" diff --quiet HEAD -- 2>/dev/null; then
+  before=
+fi
 type=Release debugger=OFF
 [ "${HERMES_DEV:-0}" = 0 ] || type=RelWithDebInfo debugger=ON
 options="-G Ninja -DCMAKE_BUILD_TYPE=$type -DHERMES_ENABLE_DEBUGGER=$debugger -DHERMES_ENABLE_TEST_SUITE=OFF
@@ -119,6 +124,12 @@ for target in "$@"; do
     rm "$out/$target/libhermes.a"
     "$root/.reports/llvm/ar" rcs "$out/$target/libhermes.a" "$out/$target/hermes.o"
     rm "$out/$target/hermes.o"
+  fi
+  stamp="$out/$target/engine.stamp"
+  rm -f "$stamp"
+  if [ -n "$before" ] && [ "$before" = "$(git -C "$source" rev-parse --verify HEAD)" ]; then
+    engine_stamp "$out" "$target" >"$stamp.tmp"
+    mv "$stamp.tmp" "$stamp"
   fi
   echo "built $target"
 done

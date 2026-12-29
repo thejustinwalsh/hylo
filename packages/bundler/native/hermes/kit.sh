@@ -37,12 +37,13 @@ flags="$cflags -DHYLO_SDL -I$host -I$root/.reports/gpu/$system/include"
 # VM class layout, so custom engines keep ordinary shermes operations.
 revision=$(git -C "$h/source" rev-parse --verify HEAD 2>/dev/null || echo unknown)
 pinned=$(cat "$root/packages/bundler/native/hermes/revision")
+. "$root/packages/bundler/native/hermes/engine-stamp.sh"
 install=
 features=
 if [ "$variant" = release ] && [ "$revision" = "$pinned" ] &&
-  git -C "$h/source" diff --quiet HEAD -- include public lib &&
+  engine_matches "$h" "$system" 2>/dev/null &&
   ! grep -Eq '^#define HERMESVM_(COMPRESSED_POINTERS|BOXED_DOUBLES)' "$h/$system/libhermesvm-config.h" &&
-  ! grep -q HERMES_ENABLE_DEBUGGER "$h/defines" 2>/dev/null; then
+  ! grep -Eq 'HERMES_ENABLE_DEBUGGER|HERMES_MEMORY_INSTRUMENTATION' "$h/defines"; then
   $cxx $cflags -std=c++17 -c "$host/fast/fast.cpp" -o "$new/objects/fast.o"
   cp "$host/fast/fast.h" "$new/include/hylo-fast.h"
   install=-DHYLO_INSTALL=hylo_fast_install

@@ -614,7 +614,7 @@ Times in `render()` vary by a tenth between runs. The count of instructions does
 
 The [runtime test](../../../host/runtime/hermes/test/fast-runtime.sh) compares plain and optimized code in concurrent and replacement VMs, including throws, forced collections and prototype changes. Each VM owns its cache. GC visits weak entries and shutdown disables lookup. A thread without an installed cache takes the ordinary lookup path.
 
-The header depends on private layouts. [kit.sh](kit.sh) checks the pinned revision and excludes custom source edits, debugger builds, boxed doubles and compressed pointers. Recheck the array layout, cell kinds, lifecycle test and differential corpus on every Hermes update. The historical timings above belong to their own workloads and engine versions.
+The header depends on private layouts. [kit.sh](kit.sh) checks the pinned revision and the per-target build stamp for the compiler, VM, defines and target configuration. It excludes tracked source edits, debugger builds, boxed doubles and compressed pointers. Rebuild older engine folders with [build-engine.sh](build-engine.sh) to create the stamp. Recheck the array layout, cell kinds, lifecycle test and differential corpus on every Hermes update. The historical timings above belong to their own workloads and engine versions.
 
 **What Hylo's optimizer should provide.** (**inferred**, from reading `packages/core` and `packages/oracle-strada`)
 

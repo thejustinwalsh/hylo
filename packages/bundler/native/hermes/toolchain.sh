@@ -12,9 +12,11 @@ export TMPDIR="$root/.reports/tmp"
 mkdir -p "$TMPDIR"
 [ "$(uname -sm)" = "Darwin arm64" ] || { echo "The experiments run on an Apple silicon Mac." >&2; exit 1; }
 
+. "$here/engine-stamp.sh"
 missing=
 for target in "$@"; do
-  [ -f "$out/$target/libhermes.a" ] || missing="$missing $target"
+  [ "$(git -C "$out/source" rev-parse HEAD 2>/dev/null || true)" = "$revision" ] &&
+    engine_matches "$out" "$target" 2>/dev/null || missing="$missing $target"
 done
 [ -n "$missing" ] || exit 0
 if [ "$(git -C "$source" rev-parse HEAD 2>/dev/null || true)" != "$revision" ]; then
