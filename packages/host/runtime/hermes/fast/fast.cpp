@@ -89,17 +89,32 @@ struct Cache {
   Entry entries[kSize]{};
 };
 
-// The runtime owns its cache through the GC hooks. Other threads and runtimes
-// fall back to Hermes. A weak reference does not outlive a destroyed runtime.
-thread_local std::vector<std::weak_ptr<Cache>> installed;
+// The runtime owns the entries. TLS keeps a small handle rather than retaining
+// the entries if a runtime is shut down on a different thread.
+struct CacheHandle {
+  Runtime *const runtime;
+  std::atomic<Cache *> live;
+};
+thread_local std::vector<std::weak_ptr<CacheHandle>> installed;
+thread_local std::shared_ptr<CacheHandle> last;
 std::atomic<uint64_t> generation{1};
 
 Cache *cacheFor(Runtime &runtime) {
+  if (last) {
+    Cache *cache = last->live.load(std::memory_order_acquire);
+    if (!cache) last.reset();
+    else if (last->runtime == &runtime) return cache;
+  }
   // The running VM owns the cache. Do not carry a shared_ptr across a Hermes
   // call: Static Hermes can unwind an exception without running destructors.
   for (auto it = installed.rbegin(); it != installed.rend(); ++it) {
-    auto cache = it->lock();
-    if (cache && &cache->runtime == &runtime && cache->enabled) return cache.get();
+    auto candidate = it->lock();
+    if (candidate && candidate->runtime == &runtime) {
+      if (Cache *cache = candidate->live.load(std::memory_order_acquire)) {
+        last = std::move(candidate);
+        return cache;
+      }
+    }
   }
   return nullptr;
 }
@@ -371,13 +386,19 @@ extern "C" void hylo_fast_install(void *vm) {
   }
 #endif
   auto cache = std::shared_ptr<Cache>(new Cache{runtime, generation.fetch_add(1, std::memory_order_relaxed)});
+  auto handle = std::shared_ptr<CacheHandle>(new CacheHandle{&runtime, cache.get()});
   runtime.addCustomWeakRootsFunction([cache](GC *, WeakRootAcceptor &acceptor) {
     cache->generation = generation.fetch_add(1, std::memory_order_relaxed);
     collected(*cache, acceptor);
     COUNT("collections");
   });
-  runtime.addShutdownCallback([cache] { cache->enabled = false; });
+  runtime.addShutdownCallback([cache, handle] {
+    handle->live.store(nullptr, std::memory_order_release);
+    cache->enabled = false;
+    if (last.get() == handle.get()) last.reset();
+  });
   installed.erase(std::remove_if(installed.begin(), installed.end(),
       [](const auto &entry) { return entry.expired(); }), installed.end());
-  installed.emplace_back(cache);
+  installed.emplace_back(handle);
+  last = std::move(handle);
 }

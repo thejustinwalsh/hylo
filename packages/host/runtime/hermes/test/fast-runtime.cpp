@@ -56,4 +56,11 @@ int main() {
   if (withoutCache.generation() || withoutCache.sample(1) != first)
     throw std::runtime_error("fast paths used the cache of a retired runtime");
   check(2, second);
+  auto moved = std::make_unique<Run>(sh_export_fast, true);
+  if (moved->sample(1) != first) throw std::runtime_error("bad result before migration");
+  std::thread destroy([vm = std::move(moved)]() mutable { vm.reset(); });
+  destroy.join();
+  Run afterForeignTeardown(sh_export_fast, false);
+  if (afterForeignTeardown.generation() || afterForeignTeardown.sample(1) != first)
+    throw std::runtime_error("fast paths used a runtime retired on another thread");
 }
