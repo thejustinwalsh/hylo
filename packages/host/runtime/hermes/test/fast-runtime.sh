@@ -35,6 +35,21 @@ globalThis.probe = function (value) {
   result.push(index(values, "0"), index(values, 0), load(object));
   Object.freeze(values);
   try { set(values, 1, 0); } catch (error) { result.push(error.name); }
+  for (const Type of [Float32Array, Float64Array]) {
+    const buffer = new ArrayBuffer(4 * Type.BYTES_PER_ELEMENT);
+    const whole = new Type(buffer);
+    const part = new Type(buffer, Type.BYTES_PER_ELEMENT, 3);
+    set(part, -0, -0);
+    set(part, 1, 1 + 2 ** -24);
+    set(part, 2, NaN);
+    result.push(Object.is(index(whole, 1), -0), index(whole, 2), String(index(whole, 3)));
+    result.push(Array.from(new Uint8Array(buffer)));
+    let conversions = 0;
+    set(part, 3, { valueOf() { conversions++; return 12; } });
+    result.push(conversions, String(index(part, 3)), String(index(part, "-0")));
+    const proxy = new Proxy(part, { get(target, key) { return key === "1" ? "trap" : target[key]; } });
+    result.push(index(proxy, 1));
+  }
   return JSON.stringify(result);
 };
 JS

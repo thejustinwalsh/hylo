@@ -22,6 +22,7 @@
 #include <hermes/VM/Callable.h>
 #include <hermes/VM/JSArray.h>
 #include <hermes/VM/JSObject.h>
+#include <hermes/VM/JSTypedArray.h>
 #include <hermes/VM/Operations.h>
 #include <hermes/VM/PropertyAccessor.h>
 #include <hermes/VM/StaticHUtils.h>
@@ -32,6 +33,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -40,6 +42,8 @@
 using namespace hermes::vm;
 
 static_assert(HYLO_KIND_JSArray == static_cast<int>(CellKind::JSArrayKind));
+static_assert(HYLO_KIND_Float32Array == static_cast<int>(CellKind::Float32ArrayKind));
+static_assert(HYLO_KIND_Float64Array == static_cast<int>(CellKind::Float64ArrayKind));
 static_assert(HYLO_KIND_NativeJSFunction == static_cast<int>(CellKind::NativeJSFunctionKind));
 static_assert(WritePropertyCacheEntry::kMaxSlot == 0xff);
 static_assert(sizeof(HyloArray) <= sizeof(JSArray));
@@ -259,7 +263,30 @@ inline bool find(
   value = JSObject::getNamedSlotValueUnsafe(holder, runtime, entry.slot).unboxToHV(runtime);
   return true;
 }
+
+// Callers have checked both the indexed key and the concrete float-array kind.
+// The pinned VM has fixed ArrayBuffers only. Leave external storage to Hermes.
+JSTypedArrayBase *floatArray(Runtime &runtime, SHLegacyValue object, uint32_t index) {
+  auto *array = vmcast<JSTypedArrayBase>(*toPHV(&object));
+  if (index >= array->getLength() || !array->attached(runtime) || array->getBuffer(runtime)->external())
+    return nullptr;
+  return array;
+}
 } // namespace
+
+extern "C" bool hylo_put_float_element(
+    SHRuntime *shr, SHLegacyValue object, uint32_t index, SHLegacyValue value) {
+  const double number = _sh_ljs_get_double(value);
+  if (std::isnan(number)) return false;
+  Runtime &runtime = getRuntime(shr);
+  auto *array = floatArray(runtime, object, index);
+  if (!array) return false;
+  if (array->getKind() == CellKind::Float32ArrayKind)
+    vmcast<Float32Array>(array)->monoAt(runtime, index) = Float32Array::toDestType(*toPHV(&value));
+  else
+    vmcast<Float64Array>(array)->monoAt(runtime, index) = number;
+  return true;
+}
 
 extern "C" SHLegacyValue hylo_get(
     SHRuntime *shr, const SHLegacyValue *source, SHSymbolID name, SHReadPropertyCacheEntry *site) {

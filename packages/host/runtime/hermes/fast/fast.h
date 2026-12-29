@@ -23,6 +23,7 @@ extern "C" {
 #endif
 SHLegacyValue hylo_get(SHRuntime *, const SHLegacyValue *, SHSymbolID, SHReadPropertyCacheEntry *);
 SHLegacyValue hylo_get_by_value(SHRuntime *, SHLegacyValue *, SHLegacyValue *);
+bool hylo_put_float_element(SHRuntime *, SHLegacyValue, uint32_t, SHLegacyValue);
 struct HyloSite;
 void hylo_look(SHRuntime *, SHLegacyValue *, SHSymbolID, struct HyloSite *, bool write);
 uint64_t hylo_fast_generation(SHRuntime *);
@@ -103,6 +104,13 @@ static inline SHLegacyValue *hylo_writable_element(SHRuntime *shr, SHLegacyValue
   SHLegacyValue *place = hylo_element(shr, array, index);
   return place && hylo_untracked(*place) && hylo_plain(shr, array) ? place : 0;
 }
+
+static inline bool hylo_float_array(SHLegacyValue object) {
+  if (!_sh_ljs_is_object(object)) return false;
+  const uint32_t kind = hylo_kind(_sh_ljs_get_pointer(object));
+  return kind == HYLO_KIND_Float32Array || kind == HYLO_KIND_Float64Array;
+}
+
 #endif
 
 static inline SHLegacyValue hylo_get_inline(
@@ -157,7 +165,9 @@ static inline SHLegacyValue hylo_get_value(SHRuntime *shr, SHLegacyValue *source
 static inline bool hylo_put_element(SHRuntime *shr, SHLegacyValue *target, uint32_t index, SHLegacyValue *value) {
 #ifdef HYLO_VALUES
   SHLegacyValue *place = hylo_element(shr, *target, index);
-  if (SH_UNLIKELY(!place)) return false;
+  if (SH_UNLIKELY(!place))
+    return _sh_ljs_is_double(*value) && hylo_float_array(*target) &&
+        hylo_put_float_element(shr, *target, index, *value);
   return hylo_plain(shr, *target) && hylo_replace(place, *value);
 #else
   return false;
