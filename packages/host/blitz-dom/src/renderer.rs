@@ -33,6 +33,9 @@ pub struct Painter {
     textures: ExternalTextures,
     /// When the last picture with a large blur was painted, if its textures are still there.
     large_blur: Option<Instant>,
+    /// A full draw may have reduced a filter to fit the device. Its pixels
+    /// cannot be patched with an unmodified replay of the original scene.
+    pub(crate) fitted: bool,
 }
 
 fn render_size(width: u32, height: u32) -> RenderSize {
@@ -78,11 +81,12 @@ impl Painter {
             images,
             textures: Default::default(),
             large_blur: None,
+            fitted: false,
         }
     }
 
     /// Give back the textures of a large blur that is gone.
-    fn free_textures(&mut self, scene: &anyrender::Scene) {
+    pub(crate) fn free_textures(&mut self, scene: &anyrender::Scene) {
         if crate::filters::has_large_blur(scene) {
             self.large_blur = Some(Instant::now());
         } else if self.large_blur.is_some_and(|at| at.elapsed() >= KEEP_TEXTURES) {
@@ -113,7 +117,35 @@ impl Painter {
         #[cfg(test)]
         assert!(!crate::net::tests::FAULT.get());
         self.free_textures(scene);
-        let result = self.try_paint(view, scene);
+        self.prepare_replay(scene);
+        self.finish_paint(view, scene)
+    }
+
+    /// Paint a scratch target at the original filter strength. The caller retries a full paint
+    /// if the smaller target cannot hold the effect.
+    #[cfg(feature = "shared-gpu")]
+    pub(crate) fn paint_patch(
+        &mut self,
+        view: &TextureView,
+        scene: &anyrender::Scene,
+        prepared: bool,
+    ) -> Result<(), RenderError> {
+        #[cfg(test)]
+        assert!(!crate::net::tests::FAULT.get());
+        if !prepared {
+            self.free_textures(scene);
+            self.prepare_replay(scene);
+        }
+        self.commit_replay(view)
+    }
+
+    fn finish_paint(
+        &mut self,
+        view: &TextureView,
+        scene: &anyrender::Scene,
+    ) -> Result<(), RenderError> {
+        self.fitted = false;
+        let result = self.commit_replay(view);
         if !matches!(result, Err(RenderError::IntermediateTexture(_))) {
             return result;
         }
@@ -121,16 +153,16 @@ impl Painter {
         // allows, which can be a gigabyte.
         let side = self.size.0.max(self.size.1);
         let limit = f64::from(self.limit).min(f64::from(side * 2).max(4096.));
+        self.fitted = true;
         let mut smaller = scene.clone();
         crate::filters::fit(&mut smaller, self.size, limit);
-        self.try_paint(view, &smaller)
+        self.prepare_replay(&smaller);
+        self.commit_replay(view)
     }
 
-    fn try_paint(
-        &mut self,
-        view: &TextureView,
-        scene: &anyrender::Scene,
-    ) -> Result<(), RenderError> {
+    /// Only scenes accepted by the worker can replay here off the host thread.
+    /// The ordinary host path also uploads image brushes during replay.
+    pub(crate) fn prepare_replay(&mut self, scene: &anyrender::Scene) {
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
         let images = ImageManager::new(
             &mut self.resources,
@@ -143,6 +175,15 @@ impl Painter {
             &mut VelloGpuScenePainter::new(&mut self.scene, images, &self.gpu),
             Affine::IDENTITY,
         );
+    }
+
+    #[cfg(any(feature = "shared-gpu", test))]
+    pub(crate) fn discard_replay(&mut self) {
+        self.scene.reset();
+    }
+
+    fn commit_replay(&mut self, view: &TextureView) -> Result<(), RenderError> {
+        let (device, queue) = (&self.gpu.device, &self.gpu.queue);
         let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor::default());
         let result = self.vello.render(
             &self.scene,
@@ -152,8 +193,14 @@ impl Painter {
             self.textures.bindings(),
             RenderOptions::default(),
         );
-        ImageManager::new(&mut self.resources, device, queue, &mut self.images, &mut self.textures)
-            .finish_frame();
+        ImageManager::new(
+            &mut self.resources,
+            device,
+            queue,
+            &mut self.images,
+            &mut self.textures,
+        )
+        .finish_frame();
         if result.is_ok() {
             queue.submit([encoder.finish()]);
         }
@@ -224,6 +271,98 @@ mod tests {
         let at = (y * SIDE as usize + x) * 4;
         pixels[at..at + 4].try_into().unwrap()
     }
+
+    #[test]
+    fn shared_worker_matches_live_text_and_clipped_vector_icons() {
+        use crate::worker::PaintWorker;
+
+        let mut reference = Renderer::new(SIDE, SIDE);
+        let gpu = reference.target.device_handle.clone();
+        let output = BufferRenderer::new(
+            BufferRendererConfig {
+                width: SIDE,
+                height: SIDE,
+                usage: TextureUsages::RENDER_ATTACHMENT,
+            },
+            gpu.clone(),
+            reference.target.dev_id,
+        );
+        let mut painter = Some(Painter::new(gpu, SIDE, SIDE));
+        let mut worker = PaintWorker::new().unwrap();
+        let markup = br#"<!doctype html><html><body style="margin:0;font-family:sans-serif;color:white">
+            <section style="width:440px;border-radius:22px;overflow:hidden;background:linear-gradient(105deg,rgba(15,15,48,.7),rgba(30,60,80,.85));padding:24px">
+                <svg xmlns="http://www.w3.org/2000/svg" width="28" height="24" viewBox="0 0 28 24"><path fill="gold" d="M0 24 L14 0 L28 24 Z"/></svg>
+                <span style="font-size:24px">LAP 1 / 3</span>
+                <div style="font-size:40px;text-shadow:2px 3px 4px #0059dd" id="live">0</div>
+            </section></body></html>"#;
+        let dom = unsafe {
+            crate::dom_new(markup.as_ptr(), markup.len(), [].as_ptr(), 0, SIDE, SIDE, 1.)
+        };
+        assert!(!dom.is_null());
+        let field = unsafe { crate::dom_by_id(dom, b"live".as_ptr(), 4) };
+        let mut expected = vec![0; (SIDE * SIDE * 4) as usize];
+        let mut actual = expected.clone();
+        let mut previous = actual.clone();
+        let mut ready_count = 0;
+
+        for revision in 0..120 {
+            let digits = format!(
+                "{} km/h    0:{:02}.{:02}",
+                (revision * 13) % 230,
+                revision / 6,
+                revision % 100
+            );
+            let scene = unsafe {
+                crate::dom_set_text(dom, field, digits.as_ptr(), digits.len());
+                assert_eq!(crate::dom_paint(dom, 16. * revision as f64), 1);
+                &(&(*dom).layers)[0].scene
+            };
+            assert!(worker.try_prepare(revision, &mut painter, scene));
+            assert!(painter.is_none());
+
+            // Rendering the unchanged control on the same device exercises concurrent host use
+            // while the worker prepares a distinct painter's scene.
+            reference.painter.paint(&reference.target.target_texture_view(), scene).unwrap();
+            let result = if let Some(ready) = worker.take_ready() {
+                ready_count += 1;
+                ready
+            } else {
+                worker.finish().unwrap()
+            };
+            assert_eq!(result.revision, revision);
+            assert!(result.prepared);
+            assert!(worker.finish().is_none());
+            let mut prepared = result.painter;
+            let view = output.target_texture_view();
+            match revision {
+                #[cfg(feature = "shared-gpu")]
+                117 => prepared.paint_patch(&view, scene, true).unwrap(),
+                #[cfg(feature = "shared-gpu")]
+                118 => {
+                    prepared.discard_replay();
+                    prepared.paint_patch(&view, scene, false).unwrap();
+                }
+                119 => {
+                    prepared.discard_replay();
+                    prepared.paint(&view, scene).unwrap();
+                }
+                _ => prepared.finish_paint(&view, scene).unwrap(),
+            }
+            reference.target.copy_texture_to_buffer(&mut expected);
+            output.copy_texture_to_buffer(&mut actual);
+            assert!(actual == expected, "different pixels at revision {revision}");
+            assert!(actual != previous, "stale pixels at revision {revision}");
+            assert!(at(&actual, 55, 48)[3] > 0);
+            assert_eq!(at(&actual, 1, 1), [0; 4]);
+            previous.copy_from_slice(&actual);
+            painter = Some(prepared);
+        }
+        unsafe { crate::dom_free(dom) };
+        eprintln!(
+            "120 overlay frames matched, {ready_count} ready after independent host rendering"
+        );
+    }
+
     /// A red square of 200 pixels in the middle, in one group for each filter.
     fn scene(filters: &[FilterEffect], blend: BlendMode, alpha: f32) -> anyrender::Scene {
         let mut scene = anyrender::Scene::new();
@@ -306,7 +445,7 @@ mod tests {
         };
         plain.draw_image(peniko::ImageBrush::new(image).as_ref(), Affine::translate((20., 20.)));
         let mut renderer = Renderer::new(SIDE, SIDE);
-        let mut paint = |renderer: &mut Renderer, scene: &anyrender::Scene| {
+        let paint = |renderer: &mut Renderer, scene: &anyrender::Scene| {
             let mut pixels = vec![7; (SIDE * SIDE * 4) as usize];
             renderer.render(scene, &mut pixels).unwrap();
             pixels

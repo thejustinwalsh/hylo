@@ -4,16 +4,147 @@
 //! Only the crate in ../../one-wgpu has this module. There, wgpu-native and
 //! Blitz are in one library with one wgpu-core.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex, Weak,
+    atomic::{AtomicBool, Ordering},
+};
 
 use anyrender_vello_gpu::wgpu::{
-    Device, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
+    Device, Extent3d, Texture, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
     TextureViewDescriptor,
 };
 use wgpu_context::DeviceHandle;
 use wgpu_native::{WGPUDeviceImpl, WGPUQuerySetImpl, WGPUTextureImpl};
 
-use crate::{Dom, backdrop::Backdrop, renderer::Painter};
+use crate::{
+    Dom,
+    backdrop::{Backdrop, Layer},
+    damage,
+    net::Net,
+    renderer::Painter,
+    worker::PaintWorker,
+};
+
+/// Only a successful draw can be used as the base for a later partial update.
+/// A weak reference distinguishes texture replacement even at the same size.
+pub(crate) struct Shared {
+    gpu: DeviceHandle,
+    failed: Arc<AtomicBool>,
+    painter: Option<Painter>,
+    worker: Option<PaintWorker>,
+    revision: u64,
+    target: Weak<WGPUTextureImpl>,
+    damage: Option<(damage::Damage, anyrender::Scene)>,
+    scratch: Option<Texture>,
+    glyphs: crate::cover::GlyphCache,
+}
+
+impl Shared {
+    fn new(gpu: DeviceHandle, failed: Arc<AtomicBool>) -> Self {
+        Self {
+            gpu,
+            failed,
+            painter: None,
+            worker: None,
+            revision: 0,
+            target: Weak::new(),
+            damage: None,
+            scratch: None,
+            glyphs: Default::default(),
+        }
+    }
+
+    pub fn invalidate(&mut self) {
+        self.target = Weak::new();
+        self.damage = None;
+        self.scratch = None;
+        self.revision = self.revision.wrapping_add(1);
+        self.collect(false);
+    }
+
+    /// Start work after the display list is final. The page thread can locate
+    /// elements, scale the canvas and flush its queue before collecting the job.
+    pub fn prepare(
+        &mut self,
+        old: &[Layer],
+        new: &[Layer],
+        committed: bool,
+        changed: &[bool],
+        size: (u32, u32),
+        net: &mut Net,
+    ) {
+        self.revision = self.revision.wrapping_add(1);
+        self.collect(false);
+        self.damage = None;
+        let ([before], [layer]) = (old, new) else {
+            self.target = Weak::new();
+            self.scratch = None;
+            return;
+        };
+        if !committed || layer.areas.is_empty() || layer.backdrop.is_some() {
+            self.target = Weak::new();
+            return;
+        }
+        if changed == [false] {
+            return;
+        }
+        if self.target.strong_count() == 0 || net.rests(0) {
+            return;
+        }
+        if self.painter.as_ref().is_none_or(|p| p.fitted) {
+            return;
+        }
+        self.damage = net
+            .catch(|| {
+                let rows = damage::between(before, layer, size, &mut self.glyphs)?;
+                Some((rows, damage::clipped(&layer.scene, rows)))
+            })
+            .flatten();
+        // For a complete paint, transferring all commands and waiting for
+        // replay can cost more than the work it overlaps. Keep it local.
+        if let Some((rows, scene)) = &self.damage {
+            let height = rows.paint_height;
+            if net
+                .catch(|| {
+                    if self.worker.is_none() {
+                        self.worker = PaintWorker::new().ok();
+                    }
+                    if let Some(worker) = &mut self.worker {
+                        if let Some(painter) = &mut self.painter {
+                            painter.resize(size.0, height);
+                        }
+                        worker.try_prepare(self.revision, &mut self.painter, scene);
+                    }
+                })
+                .is_none()
+            {
+                self.worker = None;
+                self.painter = None;
+            }
+        }
+    }
+
+    /// Work and input are from the same frame. Only the page thread submits
+    /// commands, including the renderer's internal glyph atlas uploads.
+    fn collect(&mut self, accept: bool) -> bool {
+        // Abandoned work must never stall layout or replace a newer painter.
+        let Some(job) = self.worker.as_mut().and_then(|worker| {
+            if accept && self.painter.is_none() { worker.finish() } else { worker.take_ready() }
+        }) else {
+            return false;
+        };
+        if !job.prepared || self.painter.is_some() {
+            return false;
+        }
+        let use_job = accept && job.revision == self.revision;
+        let mut painter = job.painter;
+        if !use_job {
+            painter.discard_replay();
+        }
+        self.painter = Some(painter);
+        use_job
+    }
+}
 
 /// Another reference to an object behind a C handle.
 ///
@@ -40,8 +171,11 @@ pub unsafe extern "C" fn dom_share_device(dom: *mut Dom, device: *const WGPUDevi
         unsafe { Device::from_core_shared(global, adapter, device, queue, owner) };
     // The game can destroy its device. Report what fails then, and carry on.
     // Such as a window that is wider than the device allows. It fails in every frame.
+    let failed = Arc::new(AtomicBool::new(false));
+    let signal = failed.clone();
     let last = Mutex::new(String::new());
     device.on_uncaptured_error(Arc::new(move |error| {
+        signal.store(true, Ordering::Release);
         let error = error.to_string();
         let mut last = last.lock().unwrap();
         if *last != error {
@@ -50,13 +184,15 @@ pub unsafe extern "C" fn dom_share_device(dom: *mut Dom, device: *const WGPUDevi
         }
     }));
     let handle = DeviceHandle { instance, adapter, device, queue };
-    dom.shared = Some((handle, None));
+    dom.shared = Some(Shared::new(handle, failed));
     dom.changed.fill(true);
 }
 
 /// Like `dom_layer`, but paint the layer into `texture` if it changed. The
 /// texture needs the format rgba8unorm, the size of the document and the usage
-/// RENDER_ATTACHMENT. Without a texture, only `backdrop` gets its value.
+/// RENDER_ATTACHMENT. Keep the layer's contents intact between calls. If COPY_DST
+/// is set, a changed layer may update only part of the texture. Without a
+/// texture, only `backdrop` gets its value.
 ///
 /// # Safety
 /// See `dom_share_device`. `backdrop` must have space for one `Backdrop`.
@@ -77,11 +213,27 @@ pub unsafe extern "C" fn dom_layer_texture(
     let owner = unsafe { retain(texture) };
     let (id, size, format) = owner.core();
     let fits = (size.width, size.height) == dom.size && format == Some(TextureFormat::Rgba8Unorm);
-    let Some((gpu, painter)) = &mut dom.shared else { return false };
-    if !dom.changed[index] || !fits || dom.net.rests(index) {
+    let Some(shared) = &mut dom.shared else { return false };
+    // Submission may have failed validation after the previous call returned.
+    if shared.failed.swap(false, Ordering::AcqRel) {
+        shared.invalidate();
+        dom.changed.fill(true);
+    }
+    let single = dom.layers.len() == 1;
+    let same = single && std::ptr::eq(shared.target.as_ptr(), texture);
+    if !fits || dom.net.rests(index) || (!dom.changed[index] && (same || !single)) {
         return false;
     }
-    dom.changed[index] = false;
+    let previous = Arc::downgrade(&owner);
+    // SAFETY: this is the live handle we just retained. External callers may
+    // supply render-only textures, which still accept a complete paint.
+    let can_copy = unsafe { wgpu_native::wgpuTextureGetUsage(texture) }
+        & wgpu_native::native::WGPUTextureUsage_CopyDst
+        != 0;
+    let mut usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
+    if can_copy {
+        usage |= TextureUsages::COPY_DST;
+    }
     let description = TextureDescriptor {
         label: None,
         size,
@@ -89,18 +241,69 @@ pub unsafe extern "C" fn dom_layer_texture(
         sample_count: 1,
         dimension: TextureDimension::D2,
         format: TextureFormat::Rgba8Unorm,
-        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+        usage,
         view_formats: &[],
     };
+    let damage = shared.damage.take();
+    let patch = damage.as_ref().filter(|_| same && can_copy && dom.changed[index]);
+    let prepared = shared.collect(patch.is_some());
+    let Shared { gpu, painter, scratch, .. } = shared;
     // SAFETY: as for the device.
     let target = unsafe { gpu.device.texture_from_core_shared(id, &description, owner) };
-    let view = target.create_view(&TextureViewDescriptor::default());
     let (width, height) = dom.size;
-    let renew = || Painter::new(gpu.clone(), width, height);
-    dom.net.paint(index, painter, renew, |painter| {
-        painter.resize(width, height);
-        painter.paint(&view, &layer.scene)
-    })
+    let mut painted = false;
+    if let Some((damage, scene)) = patch {
+        // Render in the original coordinate system, including a guard band.
+        // Commit only the proven rows after the whole patch succeeded.
+        painted = dom
+            .net
+            .catch(|| {
+                let Some(painter) = painter.as_mut() else { return false };
+                let extent = Extent3d { height: damage.paint_height, ..size };
+                if scratch.as_ref().is_none_or(|tex| tex.size() != extent) {
+                    *scratch = Some(gpu.device.create_texture(&TextureDescriptor {
+                        size: extent,
+                        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+                        ..description.clone()
+                    }));
+                }
+                let temp = scratch.as_ref().unwrap();
+                let view = temp.create_view(&TextureViewDescriptor::default());
+                if !prepared {
+                    painter.resize(width, extent.height);
+                }
+                let result = painter.paint_patch(&view, scene, prepared);
+                if result.is_err() {
+                    return false;
+                }
+                let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                encoder.copy_texture_to_texture(
+                    temp.as_image_copy(),
+                    target.as_image_copy(),
+                    Extent3d { height: damage.copy_height, ..extent },
+                );
+                gpu.queue.submit([encoder.finish()]);
+                true
+            })
+            .unwrap_or(false);
+        if !painted {
+            *painter = None;
+            *scratch = None;
+        }
+    }
+    if !painted {
+        let view = target.create_view(&TextureViewDescriptor::default());
+        let renew = || Painter::new(gpu.clone(), width, height);
+        painted = dom.net.paint(index, painter, renew, |painter| {
+            painter.resize(width, height);
+            painter.paint(&view, &layer.scene)
+        });
+    }
+    dom.changed[index] = !painted;
+    if single {
+        shared.target = if painted { previous } else { Weak::new() };
+    }
+    painted
 }
 
 /// Have the render passes of the painters write their times to the timestamp

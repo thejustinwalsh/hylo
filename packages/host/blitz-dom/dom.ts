@@ -2707,7 +2707,11 @@ export class DomDocument {
     return this.#areas.slice(0, count * 4);
   }
   readonly #areas = new Uint16Array(1024 * 4);
-  /** Write a layer's premultiplied RGBA to `target`, if there is one and the layer changed. */
+  /**
+   * Write a layer's premultiplied RGBA to `target` if the layer changed.
+   * Keep one target per layer and leave its pixels intact between calls.
+   * A texture with COPY_DST permits updates to only the changed rows.
+   */
   layer(
     index: number,
     target?: Uint8Array | { readonly handle: Pointer },

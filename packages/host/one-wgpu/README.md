@@ -39,12 +39,25 @@ wgpu-bun 29.1.0 is written for wgpu-native 29 and refuses version 30 unless `WGP
 
 Compare them again after a change of either version.
 
+## Retained layers
+
+The overlay owns the contents of each layer texture between frames. When only
+bounded text changes near the top of a single layer, the host draws a shorter
+texture and copies back just the changed rows. It keeps padding around filters
+and includes both old and new ink. Resizing, changing targets, missing a paint
+or encountering an unsupported effect forces a complete draw.
+
+Eligible patches can replay their drawing commands on a worker while the host
+prepares the canvas. The host waits for the current frame before encoding GPU
+commands. It retains control of input, image uploads and submission.
+
 ## Check
 
 [proof.ts](proof.ts) draws a game texture and a document in one frame. Run it with the pinned Bun and `HYLO_NATIVE_LIB` set to a folder with all the libraries of an app:
 
 ```bash
 bun proof.ts pixels out        # both ways to paint give the same pixels
+bun proof.ts retained          # compare consecutive partial paints with full redraws
 bun proof.ts bench direct 2560 1600
 bun proof.ts bench copy 2560 1600
 ```

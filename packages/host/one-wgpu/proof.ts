@@ -4,6 +4,7 @@
 //   proof.ts pixels <folder>     save each composed picture; compare both ways if possible
 //   proof.ts compare <a> <b>     compare the pictures of two runs, for two libraries
 //   proof.ts bench <copy|direct> [width] [height] [frames]
+//   proof.ts retained           compare retained HUD pixels with complete repaints
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cases, document as caseDocument, size as caseSize } from "../blitz-dom/css-cases.mjs";
@@ -138,10 +139,10 @@ html,body{margin:0;height:100%}body{color:#fff;font:18px sans-serif}
 <div class="score" id="score">0</div>
 <div class="card"><i></i><i></i><i></i><i></i><i></i></div></body></html>`;
 
-const finish = (report: object) => {
+const finish = (report: object, failed = false) => {
   if (errors.length) console.error(errors.join("\n"));
   console.log(JSON.stringify({ sharedGpu: !!sharedGpu(), ...report, errors: errors.length }));
-  process.exit(errors.length ? 1 : 0);
+  process.exit(errors.length || failed ? 1 : 0);
 };
 
 if (mode === "pixels") {
@@ -180,6 +181,224 @@ if (mode === "pixels") {
     if (pictures[1]) rows.push({ name, a: pictures[0]!, b: pictures[1] });
   }
   finish({ saved: pages.length, uploads: counted, copyAndDirect: total(rows) });
+} else if (mode === "retained") {
+  if (!sharedGpu()) throw new Error("This library cannot paint on the page's device");
+  const html = `<!doctype html><html><head><style>
+html,body{margin:0;height:100%}
+body{font:24px monospace;color:#fff}
+#value{position:absolute;top:16px;left:24px;white-space:nowrap}
+#clock{position:absolute;top:16px;right:24px;color:#bdf}
+#controls{position:absolute;right:22px;bottom:20px;display:flex;gap:10px}
+#controls b{width:54px;height:54px;border-radius:50%;border:2px solid #8cdef1;
+ display:grid;place-items:center;background:linear-gradient(#39708ccc,#1a2848e6);
+ box-shadow:0 2px 8px #1238}
+</style></head><body><div id="value"></div><div id="clock"></div>
+<div id="controls"><b>+</b><b>−</b></div></body></html>`;
+
+  type Viewport = { width: number; height: number; scale: number };
+  type State = { value: string; clock: string; top: number; left: number; shadow: string };
+  const defaultViewport: Viewport = { width: 640, height: 432, scale: 1 };
+  const first: State = { value: "POWER 10", clock: "0:01", top: 16, left: 24, shadow: "none" };
+  const makeDocument = ({ width, height, scale }: Viewport) =>
+    new DomDocument(html, { pixelWidth: width, pixelHeight: height, scale });
+  function update(document: InstanceType<typeof DomDocument>, value: State, previous?: State) {
+    const score = document.querySelector("#value")!;
+    if (value.value !== previous?.value) score.textContent = value.value;
+    if (value.clock !== previous?.clock)
+      document.querySelector("#clock")!.textContent = value.clock;
+    if (value.top !== previous?.top) score.style.top = `${value.top}px`;
+    if (value.left !== previous?.left) score.style.left = `${value.left}px`;
+    if (value.shadow !== previous?.shadow) score.style.textShadow = value.shadow;
+  }
+  function texture({ width, height }: Viewport, retained: boolean) {
+    return device.createTexture({
+      size: { width, height },
+      format: "rgba8unorm",
+      usage:
+        GPUTextureUsage.RENDER_ATTACHMENT |
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_SRC |
+        (retained ? GPUTextureUsage.COPY_DST : 0),
+    });
+  }
+  const pixels = async (target: GPUTexture) =>
+    new Uint8Array((await readTexture(native, target as never)).pixels);
+  function prepare(document: InstanceType<typeof DomDocument>, time: number) {
+    const layers = document.paint(time);
+    if (layers > 1 || !document.layerAreas(0).length) {
+      throw new Error("Expected a single nonempty HUD layer");
+    }
+    return layers;
+  }
+  function rawPaint(document: InstanceType<typeof DomDocument>, time: number, target: GPUTexture) {
+    prepare(document, time);
+    return document.layer(0, target as never).changed;
+  }
+
+  // An ordinary full redraw would overwrite this pixel below all changing ink.
+  // Keep the sentinel in a separate texture so every image comparison is unmodified.
+  const probe = makeDocument(defaultViewport);
+  probe.share(native);
+  const probeTarget = texture(defaultViewport, true);
+  update(probe, first);
+  if (!rawPaint(probe, 0, probeTarget)) throw new Error("Initial probe paint failed");
+  const before = await pixels(probeTarget);
+  const marker = [237, 63, 192, 255];
+  device.queue.writeTexture(
+    { texture: probeTarget, origin: { x: 2, y: defaultViewport.height - 1 } },
+    new Uint8Array(marker),
+    {},
+    [1, 1],
+  );
+  update(probe, { ...first, value: "POWER 11" }, first);
+  if (!rawPaint(probe, 16, probeTarget)) throw new Error("Changed probe paint failed");
+  const after = await pixels(probeTarget);
+  const offset = ((defaultViewport.height - 1) * defaultViewport.width + 2) * 4;
+  const partial = marker.every((value, index) => after[offset + index] === value);
+  const upper = defaultViewport.width * 128 * 4;
+  if (!compare(before.subarray(0, upper), after.subarray(0, upper)).pixels) {
+    throw new Error("Probe did not change the upper HUD");
+  }
+  probeTarget.destroy();
+  probe.close();
+
+  const still = { shadow: "1px 2px 4px #101822" };
+  const steps: {
+    name: string;
+    change?: Partial<State>;
+    abandon?: Partial<State>;
+    viewport?: Viewport;
+    replace?: boolean;
+  }[] = [
+    { name: "initial" },
+    { name: "text-and-clock", change: { value: "POWER 11", clock: "0:02" } },
+    { name: "pause" },
+    { name: "before-abandon", change: { value: "POWER 999", top: 96 } },
+    {
+      name: "abandon-before-mutation",
+      abandon: { value: "POWER 88", top: 16 },
+      change: { value: "2", top: 16, clock: "0:03" },
+    },
+    {
+      name: "replace-same-size-with-pending-change",
+      change: { value: "POWER 12" },
+      replace: true,
+    },
+    { name: "add-shadow", change: still },
+    { name: "shadowed-text", change: { value: "POWER 98", clock: "0:03" } },
+    { name: "shorten", change: { value: "9" } },
+    { name: "move-shadowed", change: { top: 52, left: 84 } },
+    { name: "change-shadow", change: { shadow: "2px 1px 6px #310c26" } },
+    { name: "pause-shadow" },
+    { name: "replace-same-size", replace: true },
+    { name: "change-after-replace", change: { value: "POWER 42", top: 18 } },
+    { name: "rescale-same-size", viewport: { ...defaultViewport, scale: 1.5 } },
+    { name: "fractional-scale-text", change: { value: "3", clock: "0:04" } },
+    { name: "resize", viewport: { width: 816, height: 578, scale: 2 } },
+    { name: "resize-text", change: { value: "POWER 74", top: 24, left: 16 } },
+    { name: "remove-shadow", change: { shadow: "none" } },
+    { name: "pause-after-resize" },
+  ];
+
+  let viewport = defaultViewport;
+  let state = first;
+  let retained = texture(viewport, true);
+  let composed = canvas(viewport.width, viewport.height);
+  let composedReference = canvas(viewport.width, viewport.height);
+  const live = makeDocument(viewport);
+  const full = makeDocument(viewport);
+  const over = makeDocument(viewport);
+  const overlay = new Overlay(native, format);
+  const overlayReference = new Overlay(native, format);
+  for (const document of [live, full]) document.share(native);
+  for (const document of [live, full, over]) update(document, state);
+  const rawResult: Parameters<typeof total>[0] = [];
+  const compositionResult: Parameters<typeof total>[0] = [];
+  const painted: string[] = [];
+  let previous: Uint8Array | undefined;
+  for (const [index, step] of steps.entries()) {
+    const time = index * 16;
+    const dimensionsChanged =
+      step.viewport &&
+      (step.viewport.width !== viewport.width || step.viewport.height !== viewport.height);
+    if (step.viewport) {
+      viewport = step.viewport;
+      for (const document of [live, full, over]) {
+        document.resize(viewport.width, viewport.height, viewport.scale);
+      }
+    }
+    if (dimensionsChanged) {
+      retained.destroy();
+      retained = texture(viewport, true);
+      composed.destroy();
+      composedReference.destroy();
+      composed = canvas(viewport.width, viewport.height);
+      composedReference = canvas(viewport.width, viewport.height);
+    }
+    const next = { ...state, ...step.change };
+    const abandoned = { ...state, ...step.abandon };
+    for (const document of [live, over]) {
+      if (step.abandon) {
+        // Record the intermediate scene without committing it to a texture.
+        update(document, abandoned, state);
+        if (prepare(document, time - 8) !== 1) throw new Error("No intermediate scene to abandon");
+      }
+      update(document, next, abandoned);
+    }
+    update(full, next, state);
+    state = next;
+
+    // Prepare with the old target still alive to force a target identity check
+    // when we immediately paint on a different texture of the same size.
+    prepare(live, time);
+    if (step.replace) {
+      const retired = retained;
+      retained = texture(viewport, true);
+      retired.destroy();
+    }
+    const changed = live.layer(0, retained as never).changed;
+    if (changed) painted.push(step.name);
+    const redraw = texture(viewport, false);
+    if (!rawPaint(full, time, redraw)) throw new Error(`Full redraw failed: ${step.name}`);
+    const a = await pixels(retained);
+    const b = await pixels(redraw);
+    redraw.destroy();
+    if (previous && previous.length === b.length) {
+      const different = !!compare(previous, b).pixels;
+      if (different !== !!(step.change || step.viewport)) {
+        throw new Error(`Unexpected change in full reference: ${step.name}`);
+      }
+    }
+    const expectPaint = index === 0 || !!(step.change || step.viewport || step.replace);
+    if (changed !== expectPaint) throw new Error(`Unexpected retained paint status: ${step.name}`);
+    rawResult.push({ name: step.name, a, b });
+    previous = b;
+
+    // A fresh independent document forces Overlay to allocate and fully paint a
+    // new layer. The retained Overlay follows its normal per-frame entry point.
+    const reference = makeDocument(viewport);
+    update(reference, state);
+    game(composed, 1 + index / 10);
+    overlay.draw(over, time, composed as never);
+    game(composedReference, 1 + index / 10);
+    if (!overlayReference.draw(reference, time, composedReference as never)) {
+      throw new Error(`Full composition failed: ${step.name}`);
+    }
+    compositionResult.push({
+      name: step.name,
+      a: await pixels(composed),
+      b: await pixels(composedReference),
+    });
+    reference.close();
+  }
+  for (const document of [live, full, over]) document.close();
+  for (const target of [retained, composed, composedReference]) target.destroy();
+  const raw = total(rawResult);
+  const composition = total(compositionResult);
+  finish(
+    { partial, painted, raw, composition },
+    !partial || !!(raw.different || composition.different),
+  );
 } else if (mode === "bench") {
   const direct = rest[0] === "direct";
   if (direct && !sharedGpu()) throw new Error("This library cannot paint on the page's device");
@@ -227,4 +446,4 @@ if (mode === "pixels") {
     rssMb: Math.round(process.memoryUsage().rss / 1e6),
     footprint: /Footprint: ([\d.]+ \w+)/.exec(footprint)?.[1],
   });
-} else throw new Error("usage: proof.ts pixels|compare|bench, see the top of the file");
+} else throw new Error("usage: proof.ts pixels|compare|bench|retained, see the top of the file");

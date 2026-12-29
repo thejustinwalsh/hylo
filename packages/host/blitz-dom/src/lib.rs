@@ -53,6 +53,10 @@ mod renderer;
 mod style_settings;
 #[cfg(feature = "shared-gpu")]
 mod shared;
+#[cfg(any(feature = "shared-gpu", test))]
+mod worker;
+#[cfg(any(feature = "shared-gpu", test))]
+mod damage;
 use blitz_traits::events::{BlitzDataTransferArc, BlitzPointerId};
 use events::{Listener, Shell};
 use backdrop::{Backdrop, Layer};
@@ -236,7 +240,7 @@ pub struct Dom {
     /// With a device of its own, for `dom_layer`.
     renderer: Option<Renderer>,
     #[cfg(feature = "shared-gpu")]
-    shared: Option<(wgpu_context::DeviceHandle, Option<renderer::Painter>)>,
+    shared: Option<shared::Shared>,
     net: net::Net,
     emoji: emoji::Emoji,
     filters: Filters,
@@ -643,6 +647,8 @@ api! {
         dom.size = (width, height);
         dom.scale = scale;
         dom.layers.clear();
+        #[cfg(feature = "shared-gpu")]
+        if let Some(shared) = &mut dom.shared { shared.invalidate(); }
         let scheme = if dark { ColorScheme::Dark } else { ColorScheme::Light };
         dom.doc.set_viewport(Viewport::new(width, height, scale, scheme));
         if let Some(renderer) = &mut dom.renderer {
@@ -1353,6 +1359,8 @@ api! {
             dom.broken = true;
             return 0;
         };
+        #[cfg(feature = "shared-gpu")]
+        let committed = dom.changed == [false];
         dom.changed.resize(layers.len(), true);
         for (i, layer) in layers.iter().enumerate() {
             // An animation can run without a visible change, such as in a hidden
@@ -1360,6 +1368,10 @@ api! {
             if dom.layers.get(i).is_none_or(|before| before.scene != layer.scene) {
                 dom.changed[i] = true;
             }
+        }
+        #[cfg(feature = "shared-gpu")]
+        if let Some(shared) = &mut dom.shared {
+            shared.prepare(&dom.layers, &layers, committed, &dom.changed, dom.size, &mut dom.net);
         }
         dom.layers = layers;
         dom.layers.len() as u32
@@ -1389,6 +1401,8 @@ api! {
         if dom.net.rests(index) {
             return false;
         }
+        #[cfg(feature = "shared-gpu")]
+        if let Some(shared) = &mut dom.shared { shared.invalidate(); }
         dom.changed[index] = false;
         // SAFETY: the caller supplies `len` writable bytes.
         let pixels = unsafe { std::slice::from_raw_parts_mut(out, len) };

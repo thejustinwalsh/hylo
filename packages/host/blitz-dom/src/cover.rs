@@ -15,6 +15,18 @@ use peniko::{
     kurbo::{Affine, Rect, Shape, Stroke as Pen},
 };
 use skrifa::{FontRef, raw::TableProvider};
+#[cfg(any(feature = "shared-gpu", test))]
+use skrifa::{
+    GlyphId, MetadataProvider, Tag,
+    instance::{LocationRef, Size},
+    outline::{
+        DrawSettings, Engine, HintingInstance, HintingOptions, OutlineGlyphCollection, OutlinePen,
+        SmoothMode, Target,
+    },
+};
+
+#[cfg(any(feature = "shared-gpu", test))]
+use std::collections::HashMap;
 
 /// For anti-aliased edges, and for a shape without a width.
 const EDGE: f64 = 1.;
@@ -65,6 +77,186 @@ fn glyphs(run: &GlyphRunCommand) -> Option<Rect> {
     let first = Rect::new(x, y, x, y);
     let all = places.fold(first, |all, place| all.union_pt(place));
     Some(Rect::new(all.x0 + one.x0, all.y0 + one.y0, all.x1 + one.x1, all.y1 + one.y1))
+}
+
+/// Device-space outline bounds for the static monochrome glyphs in a document.
+#[cfg(any(feature = "shared-gpu", test))]
+#[derive(Default)]
+pub(crate) struct GlyphCache {
+    ink: HashMap<GlyphKey, Option<f64>>,
+}
+
+#[cfg(any(feature = "shared-gpu", test))]
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+struct GlyphKey {
+    font: u64,
+    face: u32,
+    size: u32,
+    hinted: bool,
+    glyph: u32,
+}
+
+#[cfg(any(feature = "shared-gpu", test))]
+impl GlyphCache {
+    /// The lower ink edge of a static monochrome run drawn by the Vello/GliFo outline path.
+    pub(crate) fn bottom(&mut self, run: &GlyphRunCommand) -> Option<f64> {
+        let [scale, yx, xy, scale_y, tx, ty] = run.transform.as_coeffs();
+        if !(0.125..=8.).contains(&scale)
+            || scale != scale_y
+            || xy != 0.
+            || yx != 0.
+            || tx.abs() > 32768.
+            || ty.abs() > 32768.
+            || !tx.is_finite()
+            || !ty.is_finite()
+            || run.glyph_transform.is_some()
+            || run.embolden != peniko::kurbo::Vec2::ZERO
+            || !run.normalized_coords.is_empty()
+            || !matches!(run.style, Style::Fill(_))
+            || !matches!(run.brush, Paint::Solid(_))
+            || !(0.25..=256.).contains(&run.font_size)
+        {
+            return None;
+        }
+
+        let size = run.font_size * scale as f32;
+        let key = GlyphKey {
+            font: run.font_data.data.id(),
+            face: run.font_data.index,
+            size: size.to_bits(),
+            hinted: run.pixel_snap.hints(),
+            glyph: 0,
+        };
+        if run.glyphs.is_empty() {
+            GlyphOutlines::new(run, size, key.hinted)?;
+            return Some(f64::NEG_INFINITY);
+        }
+        let mut outlines = None;
+        let mut bottom = f64::NEG_INFINITY;
+        for glyph in &run.glyphs {
+            if !(glyph.x.abs() <= 32768. && glyph.y.abs() <= 32768.) {
+                return None;
+            }
+            let key = GlyphKey { glyph: glyph.id, ..key };
+            let extent = match self.ink.get(&key) {
+                Some(extent) => *extent,
+                None => {
+                    if outlines.is_none() {
+                        outlines = Some(GlyphOutlines::new(run, size, key.hinted)?);
+                    }
+                    let extent = outlines.as_ref()?.extent(glyph.id)?;
+                    if self.ink.len() >= 2048 {
+                        self.ink.clear();
+                    }
+                    self.ink.insert(key, extent);
+                    extent
+                }
+            };
+            if let Some(extent) = extent {
+                let baseline = f64::from(glyph.y) * scale + ty;
+                // Allow for a snapped origin, antialiasing and subpixel conversion.
+                bottom = bottom.max(baseline + extent + 4.);
+            }
+        }
+        Some(bottom)
+    }
+}
+
+#[cfg(any(feature = "shared-gpu", test))]
+struct GlyphOutlines<'a> {
+    outlines: OutlineGlyphCollection<'a>,
+    hint: Option<HintingInstance>,
+    draw_scale: f64,
+    draw_size: Size,
+}
+
+#[cfg(any(feature = "shared-gpu", test))]
+impl<'a> GlyphOutlines<'a> {
+    fn new(run: &'a GlyphRunCommand, size: f32, hinted: bool) -> Option<Self> {
+        let font = FontRef::from_index(run.font_data.data.as_ref(), run.font_data.index).ok()?;
+        if [b"fvar", b"COLR", b"CBDT", b"EBDT", b"sbix", b"SVG "]
+            .iter()
+            .any(|tag| font.data_for_tag(Tag::new(tag)).is_some())
+        {
+            return None;
+        }
+        let outlines = font.outline_glyphs();
+        let (hint, draw_scale, draw_size) = if hinted {
+            // Match GliFo's configured outline hinter at the absorbed device scale.
+            let settings = HintingOptions {
+                engine: Engine::AutoFallback,
+                target: Target::Smooth {
+                    mode: SmoothMode::Lcd,
+                    symmetric_rendering: false,
+                    preserve_linear_metrics: true,
+                },
+            };
+            let size = Size::new(size);
+            let hint = HintingInstance::new(&outlines, size, LocationRef::default(), settings).ok()?;
+            (Some(hint), 1., size)
+        } else {
+            let units = f32::from(font.head().ok()?.units_per_em());
+            if units <= 0. {
+                return None;
+            }
+            (None, f64::from(size / units), Size::new(units))
+        };
+        Some(Self { outlines, hint, draw_scale, draw_size })
+    }
+
+    fn extent(&self, glyph: u32) -> Option<Option<f64>> {
+        let mut hull = OutlineHull::default();
+        let settings = match &self.hint {
+            Some(hinter) => DrawSettings::hinted(hinter, false),
+            None => DrawSettings::unhinted(self.draw_size, LocationRef::default()),
+        };
+        self.outlines.get(GlyphId::new(glyph))?.draw(settings, &mut hull).ok()?;
+        // GliFo flips the font Y axis.
+        (!hull.invalid).then(|| hull.lowest.map(|lowest| -f64::from(lowest) * self.draw_scale))
+    }
+}
+
+/// The curve stays inside the hull of its control points.
+#[cfg(any(feature = "shared-gpu", test))]
+#[derive(Default)]
+struct OutlineHull {
+    lowest: Option<f32>,
+    invalid: bool,
+}
+
+#[cfg(any(feature = "shared-gpu", test))]
+impl OutlineHull {
+    fn point(&mut self, x: f32, y: f32) {
+        if !(x.abs() <= 32768. && y.abs() <= 32768.) {
+            self.invalid = true;
+        } else {
+            self.lowest = Some(self.lowest.map_or(y, |old| old.min(y)));
+        }
+    }
+}
+
+#[cfg(any(feature = "shared-gpu", test))]
+impl OutlinePen for OutlineHull {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.point(x, y);
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.point(x, y);
+    }
+
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        self.point(cx, cy);
+        self.point(x, y);
+    }
+
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        self.point(cx0, cy0);
+        self.point(cx1, cy1);
+        self.point(x, y);
+    }
+
+    fn close(&mut self) {}
 }
 
 impl Cover {

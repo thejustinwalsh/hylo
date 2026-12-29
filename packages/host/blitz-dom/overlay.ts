@@ -360,7 +360,8 @@ export class Overlay {
       format: "rgba8unorm",
       usage:
         GPUTextureUsage.TEXTURE_BINDING |
-        (this.#direct ? GPUTextureUsage.RENDER_ATTACHMENT : GPUTextureUsage.COPY_DST),
+        GPUTextureUsage.COPY_DST |
+        (this.#direct ? GPUTextureUsage.RENDER_ATTACHMENT : 0),
     });
     const group = this.#device.createBindGroup({
       layout: this.#pipeline.getBindGroupLayout(0),
