@@ -62,8 +62,8 @@ impl Shared {
         self.collect(false);
     }
 
-    /// Start work after the display list is final. The page thread can locate
-    /// elements, scale the canvas and flush its queue before collecting the job.
+    /// A canvas may prepare a candidate before the page finishes drawing.
+    /// A later mutation records a new revision and abandons the old replay.
     pub fn prepare(
         &mut self,
         old: &[Layer],
@@ -272,18 +272,17 @@ pub unsafe extern "C" fn dom_layer_texture(
                 if !prepared {
                     painter.resize(width, extent.height);
                 }
-                let result = painter.paint_patch(&view, scene, prepared);
-                if result.is_err() {
-                    return false;
-                }
-                let mut encoder = gpu.device.create_command_encoder(&Default::default());
-                encoder.copy_texture_to_texture(
-                    temp.as_image_copy(),
-                    target.as_image_copy(),
-                    Extent3d { height: damage.copy_height, ..extent },
-                );
-                gpu.queue.submit([encoder.finish()]);
-                true
+                // Keep the scratch draw and its dependent copy in the same
+                // submission. A failed render never encodes or submits the copy.
+                painter
+                    .paint_patch(&view, scene, prepared, |encoder| {
+                        encoder.copy_texture_to_texture(
+                            temp.as_image_copy(),
+                            target.as_image_copy(),
+                            Extent3d { height: damage.copy_height, ..extent },
+                        );
+                    })
+                    .is_ok()
             })
             .unwrap_or(false);
         if !painted {

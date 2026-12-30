@@ -1,6 +1,6 @@
 // MutationObserver and ResizeObserver over the native document. A page pays for
 // them only while it observes something.
-import type { DomDocument, DomElement, DomNode } from "./dom.ts";
+import { observedSize, type DomDocument, type DomElement, type DomNode } from "./dom.ts";
 
 export interface MutationOptions {
   attributes?: boolean;
@@ -95,14 +95,14 @@ export interface Resize {
 export class ResizeObserver {
   #callback: (entries: Resize[], observer: ResizeObserver) => void;
   /** The last size that each element was reported with. */
-  #targets = new Map<DomElement, string>();
+  #targets = new Map<DomElement, readonly [number, number] | undefined>();
 
   constructor(callback: (entries: Resize[], observer: ResizeObserver) => void) {
     this.#callback = callback;
   }
 
   observe(target: DomElement): void {
-    this.#targets.set(target, "");
+    this.#targets.set(target, undefined);
     target.ownerDocument.resizeObservers.add(this);
   }
   unobserve(target: DomElement): void {
@@ -118,10 +118,11 @@ export class ResizeObserver {
   check(scale: number): void {
     const entries: Resize[] = [];
     for (const [target, last] of this.#targets) {
-      const { width, height } = target.place().box;
-      const size = width + "x" + height;
-      if (size === last) continue;
-      this.#targets.set(target, size);
+      const boxSize = observedSize(target);
+      const width = boxSize[2]!;
+      const height = boxSize[3]!;
+      if (last && width === last[0] && height === last[1]) continue;
+      this.#targets.set(target, [width, height]);
       const box = [{ inlineSize: width, blockSize: height }];
       entries.push({
         target,

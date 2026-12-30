@@ -26,6 +26,7 @@ const parts: Record<string, string[]> = {
   probe: ["probe-support.ts", "--corrected"],
   gpu: ["../webgpu/release-objects-proof.ts"],
   "gpu-limits": ["gpu-limits-support.ts"],
+  frame: ["frame-support.ts"],
   times: ["../webgpu/frame-times-proof.ts"],
   // Reads the sources of Blitz, which patch-crates.sh gets.
   ...(existsSync(join(import.meta.dir, "vendor/stylo")) && { api: ["api-support.ts"] }),

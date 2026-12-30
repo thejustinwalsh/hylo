@@ -36,6 +36,12 @@ Blitz has no top layer. An open modal `<dialog>` gets a `z-index` above the page
 
 `element.animate()` writes `@keyframes` and an `animation` into a style element for Blitz to play. `animate.ts` keeps the time, the state and the events. `getAnimations()` lists only these, not the animations of the page's CSS.
 
+## Painting over a WebGPU canvas
+
+With [one wgpu](../one-wgpu/README.md), the page can prepare a single retained layer when an animation callback first asks for the canvas texture. A worker can replay an image-free patch while the game records its draws. The page thread still delivers resize observers before presentation and submits the patch and its copy to the retained texture together. A late DOM write, resize or decoded image invalidates the recording. Both passes sample CSS animations at the same time.
+
+When present, the report's `overlap.recorded` counts early recordings, including startup frames. `overlap.replaced` counts those for which the final paint recorded again. Neither count measures worker time. The `frame` part of `suite.ts` reads the final pixels back to check writes before and after texture acquisition and from a resize observer.
+
 ## Frame and GPU times
 
 `--times` adds `times` to the report: the time between frames, the time of the page's code, and the GPU time in milliseconds, as median, 95th and 99th percentile and maximum. `passes` splits the GPU time by the label of the pass, and `late` has the frames that came late, with what each spent. An app does the same with `--hylo-times`, when the player closes the window or `--hylo-seconds=N` is over.
@@ -63,7 +69,7 @@ Start Chrome with `--enable-webgpu-developer-features`, or turn on `chrome://fla
 - A modal dialog inside an element with a transform, a filter, opacity or a `z-index` of its own stays in that element's layer.
 - An input method shows its unfinished text in its own window, not in the text field.
 - `scrollTo` and `scrollIntoView` always scroll at once.
-- The document is painted by its own GPU device and copied through memory each frame.
+- With separate libraries for Blitz and wgpu-native, the document uses its own GPU device and its pixels pass through memory.
 - `backdrop-filter` does nothing inside a group with opacity, a filter or a blend mode.
 - A color filter such as `brightness()` changes the colors of the elements inside. It does not change the game's canvas.
 - Images and fonts from the network come with the page's own `fetch`, and the page shows before they arrive. An app keeps up to 100 MB of them in the system's cache folder and follows the server's cache headers ([file-cache.ts](file-cache.ts)). Without a connection it shows an old copy. The bundler saves the web fonts that it finds, so the app has them offline. A stylesheet from the network works only when the bundler saved it.

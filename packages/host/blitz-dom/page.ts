@@ -225,6 +225,9 @@ export function openPage(options: PageOptions) {
   times?.watch(host.gpu as unknown as GPU);
 
   let rendered = false;
+  let animating = false;
+  let prepared: { time: number; layers: number } | undefined;
+  const overlap = { recorded: 0, replaced: 0 };
   const scale = () => host.metrics.pixelWidth / host.metrics.width;
   const document = new DomDocument(
     html,
@@ -314,6 +317,15 @@ export function openPage(options: PageOptions) {
         if (onscreen && !own) host.context.unconfigure();
       },
       getCurrentTexture() {
+        // A game often updates the document before it starts encoding draws.
+        // Replay its image-free patch while that work runs. Never fire observers
+        // or submit GPU work from here, or carry a candidate across page tasks.
+        if (animating && !rendered && !own && !unseen && overlay?.canPrepare) {
+          const time = performance.now();
+          const layers = document.preparePaint(time);
+          prepared = { time, layers };
+          frames.paint += performance.now() - time;
+        }
         rendered = true;
         // A game can draw fewer pixels than the window has, or more. The window
         // can also have no drawable, as after its first configuration. The page
@@ -335,6 +347,8 @@ export function openPage(options: PageOptions) {
   }
 
   if (trace) {
+    const prepare = document.preparePaint.bind(document);
+    document.preparePaint = (time) => trace.time("documentPaint", () => prepare(time));
     const paint = document.paint.bind(document);
     document.paint = (time) => trace.time("documentPaint", () => paint(time));
     const layer = document.layer.bind(document);
@@ -580,6 +594,8 @@ export function openPage(options: PageOptions) {
     return document.paint(time);
   }
   canvas.present = () => {
+    const candidate = prepared;
+    prepared = undefined;
     document.flush();
     checkSizes(document, scale());
     if (!rendered) return presentDocument();
@@ -594,8 +610,21 @@ export function openPage(options: PageOptions) {
     type Target = ReturnType<typeof host.context.getCurrentTexture>;
     let texture = drawable ? host.context.getCurrentTexture() : (spare as unknown as Target);
     const start = performance.now();
-    const layers = paint(start);
-    if (layers) locate();
+    // Reuse the timestamp so CSS animations advance once. Changes from later
+    // callbacks, decoder completions and resize still invalidate the scene.
+    const time = candidate?.time ?? start;
+    const updated = paint(time);
+    let layers = updated || candidate?.layers || 0;
+    if (layers) {
+      const hadHole = !!box?.hole;
+      locate();
+      // The new canvas position may change the cutout in the recorded scene.
+      if (hadHole || box?.hole) layers = document.preparePaint(time) || layers;
+    }
+    if (candidate?.layers) {
+      overlap.recorded++;
+      if (updated) overlap.replaced++;
+    }
     if (!direct && spare) {
       const { pixelWidth, pixelHeight } = host.metrics;
       const fits = !box && spare.width === pixelWidth && spare.height === pixelHeight;
@@ -790,6 +819,15 @@ export function openPage(options: PageOptions) {
   // A script can wait for a frame before it ends, or for the whole game.
   let loaded = false;
   const { raf } = host.platform;
+  const drain = raf.drain;
+  raf.drain = (time) => {
+    animating = true;
+    try {
+      drain(time);
+    } finally {
+      animating = false;
+    }
+  };
   const requestFrame = raf.requestAnimationFrame;
   const frameAsked = new Promise<void>((resolve) => {
     raf.requestAnimationFrame = (callback) => {
@@ -1073,6 +1111,7 @@ export function openPage(options: PageOptions) {
       presented: frames.count,
       fps: +(frames.count / elapsed).toFixed(1),
       documentPaints: frames.painted,
+      ...(overlap.recorded && { overlap }),
       paintMs: +(frames.paint / frames.count).toFixed(2),
       frameMs: +(frames.script / frames.count).toFixed(2),
       // Frame time without the document paint.

@@ -514,6 +514,15 @@ function serialize(node: DomNode): string {
 
 const localPart = (name: string) => name.replace(/^xlink:/, "");
 
+// Resize observers need only two numbers. The native placement query never
+// calls page code. Reuse its ten-double output until the next query.
+const observedBox = new Float64Array(10);
+export function observedSize(target: DomElement): Float64Array {
+  observedBox[2] = observedBox[3] = 0;
+  native.dom_place(target.ownerDocument.pointer, target.handle, observedBox);
+  return observedBox;
+}
+
 export class DomElement extends DomNode {
   get popover(): string | null {
     return popoverKind(this);
@@ -2614,6 +2623,11 @@ export class DomDocument {
     this.#closeList();
     native.dom_resize(this.pointer, pixelWidth, pixelHeight, scale, this.dark);
     this.mediaQueries.check();
+  }
+  /** Record a candidate scene without delivering downloads or running page code.
+   * Always validate with paint() at the same frame time before consuming layers. */
+  preparePaint(time: number): number {
+    return native.dom_paint(this.pointer, time);
   }
   /**
    * Paint the document. Returns its number of layers, or 0 when all of their

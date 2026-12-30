@@ -6,7 +6,7 @@
 
 use anyrender_vello_gpu::{
     ExternalTextures, ImageCache, ImageManager, VelloGpuScenePainter,
-    wgpu::{CommandEncoderDescriptor, TextureFormat, TextureUsages, TextureView},
+    wgpu::{CommandEncoder, CommandEncoderDescriptor, TextureFormat, TextureUsages, TextureView},
 };
 use peniko::kurbo::Affine;
 use vello_gpu::{
@@ -123,12 +123,13 @@ impl Painter {
 
     /// Paint a scratch target at the original filter strength. The caller retries a full paint
     /// if the smaller target cannot hold the effect.
-    #[cfg(feature = "shared-gpu")]
+    #[cfg(any(feature = "shared-gpu", test))]
     pub(crate) fn paint_patch(
         &mut self,
         view: &TextureView,
         scene: &anyrender::Scene,
         prepared: bool,
+        copy: impl FnOnce(&mut CommandEncoder),
     ) -> Result<(), RenderError> {
         #[cfg(test)]
         assert!(!crate::net::tests::FAULT.get());
@@ -136,7 +137,7 @@ impl Painter {
             self.free_textures(scene);
             self.prepare_replay(scene);
         }
-        self.commit_replay(view)
+        self.commit_replay(view, copy)
     }
 
     fn finish_paint(
@@ -145,7 +146,7 @@ impl Painter {
         scene: &anyrender::Scene,
     ) -> Result<(), RenderError> {
         self.fitted = false;
-        let result = self.commit_replay(view);
+        let result = self.commit_replay(view, |_| {});
         if !matches!(result, Err(RenderError::IntermediateTexture(_))) {
             return result;
         }
@@ -157,7 +158,7 @@ impl Painter {
         let mut smaller = scene.clone();
         crate::filters::fit(&mut smaller, self.size, limit);
         self.prepare_replay(&smaller);
-        self.commit_replay(view)
+        self.commit_replay(view, |_| {})
     }
 
     /// Only scenes accepted by the worker can replay here off the host thread.
@@ -182,7 +183,11 @@ impl Painter {
         self.scene.reset();
     }
 
-    fn commit_replay(&mut self, view: &TextureView) -> Result<(), RenderError> {
+    fn commit_replay(
+        &mut self,
+        view: &TextureView,
+        after: impl FnOnce(&mut CommandEncoder),
+    ) -> Result<(), RenderError> {
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
         let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor::default());
         let result = self.vello.render(
@@ -202,6 +207,7 @@ impl Painter {
         )
         .finish_frame();
         if result.is_ok() {
+            after(&mut encoder);
             queue.submit([encoder.finish()]);
         }
         self.scene.reset();
@@ -282,7 +288,7 @@ mod tests {
             BufferRendererConfig {
                 width: SIDE,
                 height: SIDE,
-                usage: TextureUsages::RENDER_ATTACHMENT,
+                usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_DST,
             },
             gpu.clone(),
             reference.target.dev_id,
@@ -335,12 +341,30 @@ mod tests {
             let mut prepared = result.painter;
             let view = output.target_texture_view();
             match revision {
-                #[cfg(feature = "shared-gpu")]
-                117 => prepared.paint_patch(&view, scene, true).unwrap(),
-                #[cfg(feature = "shared-gpu")]
-                118 => {
-                    prepared.discard_replay();
-                    prepared.paint_patch(&view, scene, false).unwrap();
+                117 | 118 => {
+                    // The retained texture receives its patch in the render submission.
+                    let scratch = BufferRenderer::new(
+                        BufferRendererConfig {
+                            width: SIDE,
+                            height: SIDE,
+                            usage: TextureUsages::RENDER_ATTACHMENT,
+                        },
+                        output.device_handle.clone(),
+                        output.dev_id,
+                    );
+                    let scratch = scratch.target_texture_view();
+                    if revision == 118 {
+                        prepared.discard_replay();
+                    }
+                    prepared
+                        .paint_patch(&scratch, scene, revision == 117, |encoder| {
+                            encoder.copy_texture_to_texture(
+                                scratch.texture().as_image_copy(),
+                                view.texture().as_image_copy(),
+                                view.texture().size(),
+                            );
+                        })
+                        .unwrap();
                 }
                 119 => {
                     prepared.discard_replay();

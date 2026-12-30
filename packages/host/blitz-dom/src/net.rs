@@ -240,6 +240,31 @@ pub mod tests {
     const LIME: [u8; 4] = [0, 255, 0, 255];
 
     #[test]
+    fn a_second_paint_in_one_frame_keeps_the_scene_unless_invalidated() {
+        let mut page = Page::new(
+            "<style>@keyframes slide { from {left:0} to {left:10px} }
+             body { margin:0; height:64px; background:red }
+             div { position:absolute; animation:slide 1s linear both }</style>
+             <body id=b><div></div></body>",
+        );
+        assert_eq!(page.frame(), (true, RED));
+        unsafe {
+            // Early recording and final validation sample one animation tick.
+            assert_eq!(dom_paint(page.0, 32.), 1);
+            assert_eq!(dom_paint(page.0, 32.), 0);
+            // A late change followed by an observer's geometry read must still paint.
+            page.style("b", "background:blue");
+            (*page.0).layout();
+            assert_eq!(page.frame(), (true, BLUE));
+            // Resizing and completed decoding must likewise invalidate the scene.
+            dom_resize(page.0, SIDE, SIDE, 1., false);
+            assert_eq!(dom_paint(page.0, 32.), 1);
+            (&*page.0).decoder.arrived.store(true, Ordering::Release);
+            assert_eq!(dom_paint(page.0, 32.), 1);
+        }
+    }
+
+    #[test]
     fn a_page_keeps_its_picture_until_it_can_be_painted() {
         let mut page = Page::new("<body id=b style='margin:0;height:64px;background:red'>");
         assert_eq!(page.frame(), (true, RED));

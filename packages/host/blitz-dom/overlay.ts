@@ -151,6 +151,11 @@ export class Overlay {
     last: GPUBindGroup;
   }[] = [];
 
+  /** Only a retained, single-layer shared target can replay on the worker. */
+  get canPrepare(): boolean {
+    return this.#direct && this.#count === 1;
+  }
+
   constructor(native: NativeDevice, format: string) {
     // The checked binding types cover only what the window host uses.
     this.#device = native as unknown as GPUDevice;

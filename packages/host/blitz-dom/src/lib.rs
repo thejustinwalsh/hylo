@@ -1330,16 +1330,23 @@ api! {
     /// Paint the document. Returns its number of layers, or 0 when all of their
     /// pixels are still current. Read the layers with `dom_layer`.
     fn dom_paint(dom, millis: f64) -> u32 {
-        dom.now = Duration::from_secs_f64((millis / 1000.).max(0.));
+        let time = Duration::from_secs_f64((millis / 1000.).max(0.));
+        let advanced = std::mem::replace(&mut dom.now, time) != time;
         if dom.decoder.arrived.swap(false, Ordering::Acquire) {
             dom.touch();
         }
         // After a panic, only a changed page is worth another try.
-        if !dom.dirty && (dom.broken || !dom.doc.is_animating()) {
+        // Canvas acquisition and presentation can sample one frame twice. An
+        // unchanged animation has the same scene and must keep its pending replay.
+        if !dom.dirty && (!advanced || dom.broken || !dom.doc.is_animating()) {
             return if dom.net.is_due(&dom.changed) { dom.layers.len() as u32 } else { 0 };
         }
         let (width, height) = dom.size;
-        dom.laid_out = false;
+        // Observer callbacks may have read the new layout already. A later
+        // mutation or decoder completion invalidates it even at this timestamp.
+        if advanced {
+            dom.laid_out = false;
+        }
         dom.layout();
         dom.dirty = false;
         if dom.broken {
