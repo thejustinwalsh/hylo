@@ -467,6 +467,8 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
         linkTimeOptimization: kit.linkTimeOptimization,
         code: machineCode ? "machine code" : "bytecode",
         fastPaths,
+        ...(fastPaths && kit.typedFloatArrays && { typedFloatArrays: true }),
+        ...(fastPaths && kit.simd && { simd: true }),
       },
       null,
       2,

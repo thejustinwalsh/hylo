@@ -56,6 +56,10 @@ export interface HyloConfig {
   readonly optimizeEntryPoints: readonly string[];
   /** Named types declared as packed SIMD vectors/matrices (type name -> shape). */
   readonly simdTypes: ReadonlyMap<string, SimdTypeDecl>;
+  /** Static Hermes kit provides Hylo's guarded native array kernels. */
+  readonly simd?: boolean;
+  /** Static Hermes kit supports typed float views and guarded view entry. */
+  readonly typedFloatArrays?: boolean;
   /**
    * Caps how many shape-specialized versions of a generic record HELPER may be
    * emitted before the fallback frontier is required.
@@ -128,6 +132,8 @@ export function resolveConfig(raw: Partial<HyloConfig> = {}): HyloConfig {
     noTransformEntryPoints: stringArray(raw.noTransformEntryPoints),
     optimizeEntryPoints: stringArray(raw.optimizeEntryPoints),
     simdTypes: parseSimdTypes((raw as { simdTypes?: unknown }).simdTypes),
+    ...(raw.simd === true && { simd: true }),
+    ...(raw.typedFloatArrays === true && { typedFloatArrays: true }),
     sbbvVersionBudget: sbbvVersionBudgetOrDefault(
       (raw as { sbbvVersionBudget?: unknown }).sbbvVersionBudget,
       DEFAULT_SBBV_VERSION_BUDGET,

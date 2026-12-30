@@ -21,6 +21,10 @@ export interface Kit {
   readonly hermes: string;
   readonly linkTimeOptimization: boolean;
   readonly fastPaths?: true;
+  /** Checked float-view types and the corresponding native dispatch guards. */
+  readonly typedFloatArrays?: true;
+  /** Guarded vector kernels installed by this kit's Static Hermes host. */
+  readonly simd?: true;
   /** Flags for the C compiler and the linker, without folders. */
   readonly compile: readonly string[];
   readonly link: readonly string[];
@@ -230,6 +234,8 @@ export function phoneTools(
         missing.map((each) => "- " + each).join("\n"),
     );
   const about = JSON.parse(readFileSync(join(folder!, "kit.json"), "utf8")) as Omit<Kit, "folder">;
+  if ((about.typedFloatArrays === true || about.simd === true) && about.fastPaths !== true)
+    throw new Error(`${kitName} needs Static Hermes fast paths for native array kernels.`);
   if (about.fastPaths === true) {
     const absent = ["include/hylo-fast.h", "objects/fast.o", "objects/main-static.o"].filter(
       (file) => !machine.exists(join(folder!, file)),

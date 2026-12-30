@@ -75,6 +75,38 @@ The compiler collects selected functions in one typed startup unit. The page che
 
 For a standalone optimizer integration, `transform(input, { createOracle, passes, output: "typescript" })` prints TypeScript after the passes. This output has no source map. The app bundler separately emits the mapped JavaScript from the original module. Both plugin adapters accept an optional `onTypedScript` callback for hosts that compile the typed script themselves.
 
+## SIMD float-array loops on Static Hermes
+
+Mark a top-level loop function with `/** @hyloSimd */` to opt in. The compiler recognizes these forms in modules or strict scripts. Parameter names can vary, and the loop can use `++i` or `i++`. Keep the loop as the function’s only statement.
+
+```js
+"use strict";
+
+/** @hyloSimd @hyloTypedFloat */
+function select(out, input, count, cutoff, high, low) {
+  for (let i = 0; i < count; ++i) out[i] = input[i] > cutoff ? high : low;
+}
+
+/** @hyloSimd @hyloTypedFloat */
+function affine(out, input, add, count, scale) {
+  for (let i = 0; i < count; ++i) out[i] = input[i] * scale + add[i];
+}
+
+/** @hyloSimd @hyloTypedFloat */
+function lerp(out, outOffset, from, fromOffset, to, toOffset, count, weight) {
+  for (let i = 0; i < count; ++i)
+    out[outOffset + i] = from[fromOffset + i] + (to[toOffset + i] - from[fromOffset + i]) * weight;
+}
+```
+
+The compare-and-select kernel uses `Float32Array`. Affine and interpolation kernels use `Float64Array`. The native runtime checks array kinds, backing storage, bounds, scalar types, and overlap before writing. Float32 compare-and-select also requires a finite cutoff representable in Float32. An affine or interpolation kernel can finish a prefix before a NaN result. JavaScript resumes at the first unprocessed element, preserving its original arithmetic and alias behavior.
+
+On kits with typed float support, `@hyloTypedFloat` also lets the compiler build the same loop with real typed array operations. The runtime checks every span and scalar before calling it. When both markers are present, typed code is tried if the native entry is absent or has made no writes. Modules still run their original JavaScript when neither path can run. The kit selects the available features automatically, and `--optimize none` leaves these loops unchanged.
+
+Add `@hyloSimd` to a view function already eligible for `@hyloTyped` to dispatch an exact nested Float64 interpolation loop inside its typed implementation. The input and output must be annotated array parameters, and the count and offsets must be numeric literals or bindings already proved numeric by the scalar analysis. Other statements in the containing function retain their normal typed-kernel behavior.
+
+Add `@hyloTypedFloat` to an eligible `@hyloTyped` view function to use actual typed array operations for proven numeric indexes. On supported kits, the runtime verifies the array views before the typed function runs. Reads still produce `undefined` out of bounds. Stores with an unproven value use typed stores for Numbers and ordinary JavaScript for other values, including `undefined`. Kits without typed float support continue to use the existing `@hyloTyped` implementation.
+
 ## Bun
 
 ```ts

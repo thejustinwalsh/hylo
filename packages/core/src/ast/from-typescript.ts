@@ -48,11 +48,20 @@ export function typedHermesPasses(
   typedKernel: typeof import("../typed-kernel.ts").typedKernel,
   moduleOptIn: boolean,
   slotFor: (source: string) => string,
+  simd = false,
+  typedFloatArrays = false,
 ): {
   typed: Pass;
   dispatch: Pass;
 } {
-  const slots = new Map<number, { key: string; views: ReadonlySet<string> | undefined }>();
+  const slots = new Map<
+    number,
+    {
+      key: string;
+      views: ReadonlySet<string> | undefined;
+      realViews: ReadonlyMap<string, number> | undefined;
+    }
+  >();
   const name = "hermes-typed-kernel";
   const f = ts.factory;
   const key = (slot: string) =>
@@ -90,6 +99,9 @@ export function typedHermesPasses(
         return !!ts.forEachChild(node, (child) => bindsGlobal(child) || undefined);
       }
       const shadowed = bindsGlobal(file);
+      const lerpEnabled = simd && !usesFloatIntrinsic(file, new Set([floatLerpIntrinsic]));
+      const floatsEnabled =
+        typedFloatArrays && !usesFloatIntrinsic(file, new Set([floatRangeGuard]));
       if (!shadowed && !artifact.program.getSyntacticDiagnostics(file).length) {
         for (const node of file.statements) {
           if (!ts.isFunctionDeclaration(node) || !node.body || artifact.noTransformNodes.has(node))
@@ -103,17 +115,63 @@ export function typedHermesPasses(
           if (!kernel) continue;
           const views = "views" in kernel ? kernel.views : undefined;
           const numbers = "numbers" in kernel ? kernel.numbers : undefined;
+          const realViews =
+            floatsEnabled && views && hasKernelMarker(node, "hyloTypedFloat")
+              ? new Map(
+                  node.parameters.flatMap((param) => {
+                    const width = floatParameterWidth(param);
+                    return width && ts.isIdentifier(param.name)
+                      ? [[param.name.text, width] as const]
+                      : [];
+                  }),
+                )
+              : undefined;
+          const aliases = new Map<string, ts.Identifier>();
+          for (const view of realViews?.keys() ?? [])
+            aliases.set(view, f.createUniqueName("__hyloView"));
+          const lerpViews =
+            lerpEnabled && numbers && hasKernelMarker(node, "hyloSimd")
+              ? new Set(
+                  node.parameters.flatMap((param) =>
+                    ts.isIdentifier(param.name) && floatParameterWidth(param) === 64
+                      ? [param.name.text]
+                      : [],
+                  ),
+                )
+              : undefined;
+          let lerp: ts.Identifier | undefined;
           const annotate: ts.Visitor = (child) => {
+            if (lerpViews?.size && numbers && ts.isForStatement(child)) {
+              const args = nestedFloatLerp(child, lerpViews, numbers);
+              if (args) {
+                lerp ??= f.createUniqueName("__hyloLerp");
+                const call = f.createCallExpression(lerp, undefined, args);
+                const initial = f.createConditionalExpression(
+                  lerp,
+                  undefined,
+                  call,
+                  undefined,
+                  f.createNumericLiteral(0),
+                );
+                return resumeFloatLoop(annotatedFor(child), initial);
+              }
+            }
+            if (realViews && numbers) {
+              const access = typedFloatAccess(child, aliases, numbers, annotate);
+              if (access) return access;
+            }
             if (ts.isVariableDeclaration(child) && ts.isIdentifier(child.name) && !child.type)
               return f.updateVariableDeclaration(
                 child,
                 child.name,
                 undefined,
                 !numbers || numbers.has(child.name.text) ? number() : any(),
-                child.initializer,
+                ts.visitNode(child.initializer, annotate, ts.isExpression),
               );
             return ts.visitEachChild(child, annotate, context);
           };
+          const annotatedFor = (child: ts.ForStatement) =>
+            ts.visitEachChild(child, annotate, context);
 
           // Typed parameters alone can silently reinterpret JS values. A local
           // assignment from any to number emits a checked cast on entry.
@@ -121,18 +179,71 @@ export function typedHermesPasses(
           const inputs = args.map((arg) =>
             f.createParameterDeclaration(undefined, undefined, arg, undefined, any()),
           );
-          const bindings = node.parameters.map((param, i) =>
-            f.createVariableDeclaration(
+          const bindings = node.parameters.map((param, i) => {
+            const name = kernel.params[i]!;
+            const width = realViews?.get(name);
+            return f.createVariableDeclaration(
               param.name,
               undefined,
-              views?.has(kernel.params[i]!) ? any() : number(),
+              width
+                ? f.createTypeReferenceNode(`Float${width}Array`)
+                : views?.has(name)
+                  ? any()
+                  : number(),
               args[i],
-            ),
-          );
+            );
+          });
           const init = f.createVariableStatement(
             undefined,
             f.createVariableDeclarationList(bindings, ts.NodeFlags.Let),
           );
+          const statements = ts.visitEachChild(node.body, annotate, context).statements;
+          const native = f.createIdentifier(floatLerpIntrinsic);
+          const viewAliases = aliases.size
+            ? [
+                f.createVariableStatement(
+                  undefined,
+                  f.createVariableDeclarationList(
+                    [...aliases].map(([view, alias]) =>
+                      f.createVariableDeclaration(
+                        alias,
+                        undefined,
+                        any(),
+                        f.createIdentifier(view),
+                      ),
+                    ),
+                    ts.NodeFlags.Const,
+                  ),
+                ),
+              ]
+            : [];
+          const nativeLerp = lerp
+            ? [
+                f.createVariableStatement(
+                  undefined,
+                  f.createVariableDeclarationList(
+                    [
+                      f.createVariableDeclaration(
+                        lerp,
+                        undefined,
+                        any(),
+                        f.createConditionalExpression(
+                          f.createStrictEquality(
+                            f.createTypeOfExpression(native),
+                            f.createStringLiteral("function"),
+                          ),
+                          undefined,
+                          native,
+                          undefined,
+                          f.createVoidZero(),
+                        ),
+                      ),
+                    ],
+                    ts.NodeFlags.Const,
+                  ),
+                ),
+              ]
+            : [];
           const entry = f.createFunctionExpression(
             undefined,
             undefined,
@@ -146,21 +257,27 @@ export function typedHermesPasses(
                   ? [f.createExpressionStatement(f.createStringLiteral("use strict"))]
                   : []),
                 init,
-                ...ts.visitEachChild(node.body, annotate, context).statements,
+                ...viewAliases,
+                ...nativeLerp,
+                ...statements,
               ],
               true,
             ),
           );
           const slot = slotFor(node.getText(file));
-          slots.set(node.pos, { key: slot, views });
+          slots.set(node.pos, { key: slot, views, realViews });
           entries.push(f.createExpressionStatement(f.createAssignment(key(slot), entry)));
           recordDecision(artifact, {
             optimization: name,
             status: "applied",
             site: siteOf(node),
-            reason: views
-              ? "checked scalar inputs with dynamic array element access"
-              : "isolated numeric function with checked scalar inputs",
+            reason: realViews
+              ? "checked scalar inputs and guarded typed float element access"
+              : lerp
+                ? "checked scalars and dynamic arrays with guarded interpolation loops"
+                : views
+                  ? "checked scalar inputs with dynamic array element access"
+                  : "isolated numeric function with checked scalar inputs",
           });
         }
       }
@@ -186,7 +303,7 @@ export function typedHermesPasses(
             ),
             f.createStrictInequality(global, f.createNull()),
           );
-          const condition = args.reduceRight<ts.Expression>(
+          let condition = args.reduceRight<ts.Expression>(
             (rest, arg) =>
               slot.views?.has(arg.text)
                 ? rest
@@ -199,6 +316,28 @@ export function typedHermesPasses(
                   ),
             available,
           );
+          if (slot.realViews) {
+            const guard = f.createIdentifier(floatRangeGuard);
+            const found = f.createStrictEquality(
+              f.createTypeOfExpression(guard),
+              f.createStringLiteral("function"),
+            );
+            const admitted = args.reduce<ts.Expression>((check, arg) => {
+              const width = slot.realViews?.get(arg.text);
+              return width
+                ? f.createLogicalAnd(
+                    check,
+                    f.createCallExpression(guard, undefined, [
+                      arg,
+                      f.createNumericLiteral(width),
+                      f.createNumericLiteral(0),
+                      f.createNumericLiteral(0),
+                    ]),
+                  )
+                : check;
+            }, found);
+            condition = f.createLogicalAnd(condition, admitted);
+          }
           const entry = f.createUniqueName("__hyloEntry");
           const lookup = f.createVariableStatement(
             undefined,
@@ -890,7 +1029,10 @@ function hasKernelParseError(node: ts.Node): boolean {
   );
 }
 
-function kernelBody(node: ts.FunctionDeclaration): ts.Block | undefined {
+function kernelBody(
+  node: ts.FunctionDeclaration,
+  result = ts.SyntaxKind.NumberKeyword,
+): ts.Block | undefined {
   const file = node.parent;
   if (
     !file ||
@@ -903,7 +1045,7 @@ function kernelBody(node: ts.FunctionDeclaration): ts.Block | undefined {
     node.asteriskToken ||
     node.typeParameters ||
     node.parameters.length === 0 ||
-    (node.type && node.type.kind !== ts.SyntaxKind.NumberKeyword) ||
+    (node.type && node.type.kind !== result) ||
     !node.body ||
     hasKernelParseError(node)
   )
@@ -1169,4 +1311,607 @@ export function fromTypeScriptArrayKernel(
   if ([...required].some((name) => !numbers.has(name))) return;
   const numberResult = returns.every((value) => expression(value, numbers, true));
   return { name: declaration, params, views, numbers, numberResult };
+}
+
+const floatLerpIntrinsic = "__hyloF64Lerp";
+
+function hasKernelMarker(node: ts.FunctionDeclaration, tag: string): boolean {
+  return ts.getJSDocTags(node).some(({ tagName }) => tagName.text === tag);
+}
+
+function resumeFloatLoop(loop: ts.ForStatement, start: ts.Expression): ts.ForStatement {
+  const f = ts.factory;
+  const init = loop.initializer as ts.VariableDeclarationList;
+  const binding = init.declarations[0]!;
+  return f.updateForStatement(
+    loop,
+    f.updateVariableDeclarationList(init, [
+      f.updateVariableDeclaration(binding, binding.name, undefined, binding.type, start),
+    ]),
+    loop.condition,
+    loop.incrementor,
+    loop.statement,
+  );
+}
+
+function withoutParens(node: ts.Expression): ts.Expression {
+  while (ts.isParenthesizedExpression(node)) node = node.expression;
+  return node;
+}
+
+function floatBinary(node: ts.Expression, op: ts.SyntaxKind): ts.BinaryExpression | undefined {
+  const inner = withoutParens(node);
+  return ts.isBinaryExpression(inner) && inner.operatorToken.kind === op ? inner : undefined;
+}
+
+function floatParameterWidth(param: ts.ParameterDeclaration): number | undefined {
+  const type = param.type;
+  if (!type || !ts.isTypeReferenceNode(type) || !ts.isIdentifier(type.typeName)) return;
+  if (type.typeName.text === "Float32Array") return 32;
+  if (type.typeName.text === "Float64Array") return 64;
+}
+
+function scalarNumber(node: ts.Expression, numbers: ReadonlySet<string>): boolean {
+  const inner = withoutParens(node);
+  if (ts.isNumericLiteral(inner)) return true;
+  if (ts.isIdentifier(inner)) return numbers.has(inner.text);
+  if (ts.isPrefixUnaryExpression(inner))
+    return (
+      (inner.operator === ts.SyntaxKind.PlusToken || inner.operator === ts.SyntaxKind.MinusToken) &&
+      scalarNumber(inner.operand, numbers)
+    );
+  return (
+    ts.isBinaryExpression(inner) &&
+    /^[+*/%-]$/.test(inner.operatorToken.getText()) &&
+    scalarNumber(inner.left, numbers) &&
+    scalarNumber(inner.right, numbers)
+  );
+}
+
+/** Keep unproved indexes and write values on the original JavaScript element operations. */
+function typedFloatAccess(
+  node: ts.Node,
+  aliases: ReadonlyMap<string, ts.Identifier>,
+  numbers: ReadonlySet<string>,
+  visit: ts.Visitor,
+): ts.Node | undefined {
+  const f = ts.factory;
+  const any = () => f.createKeywordTypeNode(ts.SyntaxKind.AnyKeyword);
+  const number = () => f.createKeywordTypeNode(ts.SyntaxKind.NumberKeyword);
+  const alias = (expr: ts.Expression) =>
+    ts.isIdentifier(expr) ? aliases.get(expr.text) : undefined;
+
+  if (ts.isElementAccessExpression(node)) {
+    const dynamic = alias(node.expression);
+    if (!dynamic) return;
+    if (scalarNumber(node.argumentExpression, numbers)) {
+      // Typed loads remain Number-or-undefined. Their result participates in
+      // the original JavaScript arithmetic without a coercion or assertion.
+      return f.createAsExpression(node, any());
+    }
+    return f.updateElementAccessExpression(
+      node,
+      dynamic,
+      ts.visitNode(node.argumentExpression, visit, ts.isExpression)!,
+    );
+  }
+  if (!ts.isExpressionStatement(node)) return;
+  const store = floatBinary(node.expression, ts.SyntaxKind.EqualsToken);
+  if (!store || !ts.isElementAccessExpression(store.left)) return;
+  const access = store.left;
+  const dynamic = alias(access.expression);
+  if (!dynamic) return;
+  const index = access.argumentExpression;
+  const value = ts.visitNode(store.right, visit, ts.isExpression)!;
+  const assign = (receiver: ts.Expression, key: ts.Expression, computed: ts.Expression) =>
+    f.createExpressionStatement(
+      f.createAssignment(f.createElementAccessExpression(receiver, key), computed),
+    );
+  if (!scalarNumber(index, numbers))
+    return assign(dynamic, ts.visitNode(index, visit, ts.isExpression)!, value);
+  if (scalarNumber(store.right, numbers)) return assign(access.expression, index, value);
+
+  // Evaluate the original key before the RHS and only evaluate each once.
+  // In particular, an out-of-bounds read can produce undefined. The ordinary
+  // store still applies JavaScript's conversion for that value.
+  const at = f.createUniqueName("__hyloIndex");
+  const item = f.createUniqueName("__hyloValue");
+  const float = f.createUniqueName("__hyloNumber");
+  const binding = (id: ts.Identifier, type: ts.TypeNode, init: ts.Expression) =>
+    f.createVariableDeclaration(id, undefined, type, init);
+  const declare = (list: ts.VariableDeclaration[]) =>
+    f.createVariableStatement(undefined, f.createVariableDeclarationList(list, ts.NodeFlags.Const));
+  return f.createBlock(
+    [
+      declare([binding(at, number(), index), binding(item, any(), value)]),
+      f.createIfStatement(
+        f.createStrictEquality(f.createTypeOfExpression(item), f.createStringLiteral("number")),
+        f.createBlock(
+          [declare([binding(float, number(), item)]), assign(access.expression, at, float)],
+          true,
+        ),
+        assign(dynamic, at, item),
+      ),
+    ],
+    true,
+  );
+}
+
+function nestedFloatLerp(
+  loop: ts.ForStatement,
+  views: ReadonlySet<string>,
+  numbers: ReadonlySet<string>,
+): ts.Expression[] | undefined {
+  if (
+    !isLetList(loop.initializer) ||
+    loop.initializer.declarations.length !== 1 ||
+    !loop.condition ||
+    !loop.incrementor
+  )
+    return;
+  const binding = loop.initializer.declarations[0]!;
+  if (
+    !ts.isIdentifier(binding.name) ||
+    !binding.initializer ||
+    !ts.isNumericLiteral(binding.initializer) ||
+    binding.initializer.text !== "0"
+  )
+    return;
+  const index = binding.name.text;
+  const isIndex = (node: ts.Expression) => ts.isIdentifier(node) && node.text === index;
+  const number = (node: ts.Expression) =>
+    ts.isNumericLiteral(node) ||
+    (ts.isIdentifier(node) && numbers.has(node.text) && !isIndex(node));
+  const condition = floatBinary(loop.condition, ts.SyntaxKind.LessThanToken);
+  const step = loop.incrementor;
+  if (
+    !condition ||
+    !isIndex(condition.left) ||
+    !number(condition.right) ||
+    (!ts.isPrefixUnaryExpression(step) && !ts.isPostfixUnaryExpression(step)) ||
+    step.operator !== ts.SyntaxKind.PlusPlusToken ||
+    !isIndex(step.operand)
+  )
+    return;
+
+  function read(node: ts.Expression): readonly [ts.Identifier, ts.Expression] | undefined {
+    const access = withoutParens(node);
+    if (
+      !ts.isElementAccessExpression(access) ||
+      !ts.isIdentifier(access.expression) ||
+      !views.has(access.expression.text)
+    )
+      return;
+    const offset = floatBinary(access.argumentExpression, ts.SyntaxKind.PlusToken);
+    if (offset && number(offset.left) && isIndex(offset.right))
+      return [access.expression, offset.left];
+  }
+
+  const body =
+    ts.isBlock(loop.statement) && loop.statement.statements.length === 1
+      ? loop.statement.statements[0]!
+      : loop.statement;
+  if (!ts.isExpressionStatement(body)) return;
+  const store = floatBinary(body.expression, ts.SyntaxKind.EqualsToken);
+  const sum = store && floatBinary(store.right, ts.SyntaxKind.PlusToken);
+  const multiply = sum && floatBinary(sum.right, ts.SyntaxKind.AsteriskToken);
+  const difference = multiply && floatBinary(multiply.left, ts.SyntaxKind.MinusToken);
+  if (!store || !sum || !multiply || !difference) return;
+  const out = read(store.left),
+    from = read(sum.left),
+    to = read(difference.left),
+    again = read(difference.right);
+  const weight = withoutParens(multiply.right);
+  if (
+    !out ||
+    !from ||
+    !to ||
+    !again ||
+    from[0].text !== again[0].text ||
+    from[1].kind !== again[1].kind ||
+    from[1].getText() !== again[1].getText() ||
+    (!ts.isNumericLiteral(weight) && (!ts.isIdentifier(weight) || isIndex(weight)))
+  )
+    return;
+  // An unproven weight is already an initialized local under the enclosing proof.
+  // Passing its value performs no conversion. Native code declines non-Numbers.
+  return [...out, ...from, ...to, condition.right, weight];
+}
+
+const floatTemplates = [
+  {
+    entry: "__hyloF32Mask",
+    source:
+      "function loop(out, input, count, cutoff, high, low) { for (let i = 0; i < count; i++) out[i] = input[i] > cutoff ? high : low; }",
+    width: 32,
+    count: 2,
+    spans: [[0], [1]],
+  },
+  {
+    entry: "__hyloF64Affine",
+    source:
+      "function loop(out, input, add, count, scale) { for (let i = 0; i < count; i++) out[i] = input[i] * scale + add[i]; }",
+    width: 64,
+    count: 3,
+    spans: [[0], [1], [2]],
+  },
+  {
+    entry: floatLerpIntrinsic,
+    source:
+      "function loop(out, outOffset, from, fromOffset, to, toOffset, count, weight) { for (let i = 0; i < count; i++) out[outOffset + i] = from[fromOffset + i] + (to[toOffset + i] - from[fromOffset + i]) * weight; }",
+    width: 64,
+    count: 6,
+    spans: [
+      [0, 1],
+      [2, 3],
+      [4, 5],
+    ],
+  },
+] as const;
+
+const floatRangeGuard = "__hyloCanUseFloatArray";
+
+// Compare bindings by their position, never by the spelling of caller parameters.
+function floatShape(node: ts.Node, names: readonly string[]): unknown {
+  if (ts.isIdentifier(node)) return [node.kind, names.indexOf(node.text)];
+  if (ts.isNumericLiteral(node)) return [node.kind, node.text];
+  if (ts.isParenthesizedExpression(node)) return floatShape(node.expression, names);
+  if (ts.isBlock(node) && node.statements.length === 1)
+    return floatShape(node.statements[0]!, names);
+  if (ts.isVariableDeclarationList(node)) {
+    if (!isLetList(node) || node.declarations.length !== 1) return null;
+    const local = node.declarations[0]!;
+    if (
+      local.exclamationToken ||
+      !local.initializer ||
+      (local.type && local.type.kind !== ts.SyntaxKind.NumberKeyword)
+    )
+      return null;
+    return [node.kind, floatShape(local.name, names), floatShape(local.initializer, names)];
+  }
+  if (
+    (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+    node.operator === ts.SyntaxKind.PlusPlusToken
+  )
+    return ["++", floatShape(node.operand, names)];
+  const shape: unknown[] = [node.kind];
+  ts.forEachChild(node, (child) => {
+    shape.push(floatShape(child, names));
+  });
+  return shape;
+}
+
+const floatShapes = floatTemplates.map((template) => {
+  const file = ts.createSourceFile(
+    "float-template.js",
+    template.source,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const fn = file.statements[0] as ts.FunctionDeclaration;
+  const loop = fn.body!.statements[0] as ts.ForStatement;
+  const names = fn.parameters.map((parameter) => parameter.name.getText(file));
+  return JSON.stringify(floatShape(loop, [...names, "i"]));
+});
+
+function matchFloatTemplate(fn: ts.FunctionDeclaration) {
+  const body = kernelBody(fn, ts.SyntaxKind.VoidKeyword);
+  if (!body || !kernelInStrictFile(fn.getSourceFile()) || body.statements.length !== 1) return;
+  const loop = body.statements[0]!;
+  if (!ts.isForStatement(loop) || !isLetList(loop.initializer)) return;
+  const binding = loop.initializer.declarations[0]?.name;
+  if (!binding || !ts.isIdentifier(binding)) return;
+  const args: ts.Identifier[] = [];
+  for (const param of fn.parameters) {
+    if (
+      !ts.isIdentifier(param.name) ||
+      param.dotDotDotToken ||
+      param.questionToken ||
+      param.initializer ||
+      param.modifiers?.length
+    )
+      return;
+    args.push(param.name);
+  }
+  const names = [...args.map(({ text }) => text), binding.text];
+  if (new Set(names).size !== names.length) return;
+  const shape = JSON.stringify(floatShape(loop, names));
+  const template = floatTemplates[floatShapes.indexOf(shape)];
+  if (!template) return;
+  return { template, args, body, loop };
+}
+
+function usesFloatIntrinsic(node: ts.Node, names: ReadonlySet<string>): boolean {
+  return (
+    ((ts.isIdentifier(node) || ts.isStringLiteral(node)) && names.has(node.text)) ||
+    !!ts.forEachChild(node, (child) => usesFloatIntrinsic(child, names) || undefined)
+  );
+}
+
+/** Compile only opted-in loop templates, retaining original JavaScript for every decline. */
+export function floatHermesPasses(
+  {
+    simd,
+    typedFloatArrays,
+  }: {
+    simd: boolean;
+    typedFloatArrays: boolean;
+  },
+  slotFor: (source: string) => string,
+): { typed: Pass; dispatch: Pass } {
+  const slots = new Map<number, string>();
+  const nativeNames = new Set<string>([
+    floatRangeGuard,
+    ...floatTemplates.map(({ entry }) => entry),
+  ]);
+  const f = ts.factory;
+  const number = () => f.createKeywordTypeNode(ts.SyntaxKind.NumberKeyword);
+  const any = () => f.createKeywordTypeNode(ts.SyntaxKind.AnyKeyword);
+  const zero = () => f.createNumericLiteral(0);
+  const voidType = () => f.createKeywordTypeNode(ts.SyntaxKind.VoidKeyword);
+  const isFunction = (expr: ts.Expression) =>
+    f.createStrictEquality(f.createTypeOfExpression(expr), f.createStringLiteral("function"));
+  type Match = NonNullable<ReturnType<typeof matchFloatTemplate>>;
+
+  function specialize(
+    { args, loop, template }: Match,
+    context: ts.TransformationContext,
+  ): ts.FunctionExpression {
+    const inputs = args.map(() => f.createUniqueName("__hyloArg"));
+    const views: ReadonlySet<number> = new Set(template.spans.map(([position]) => position));
+    const type = f.createTypeReferenceNode(`Float${template.width}Array`);
+    const scalars = args.map((arg, i) =>
+      f.createVariableDeclaration(arg, undefined, views.has(i) ? type : number(), inputs[i]),
+    );
+    const annotate: ts.Visitor = (node) => {
+      if (ts.isVariableDeclaration(node))
+        return f.updateVariableDeclaration(node, node.name, undefined, number(), node.initializer);
+      // The native range guards prove every read is in bounds. This narrows
+      // the typed frontend's number-or-undefined result while preserving its float load.
+      if (
+        ts.isElementAccessExpression(node) &&
+        !(
+          ts.isBinaryExpression(node.parent) &&
+          node.parent.left === node &&
+          node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
+        )
+      )
+        return f.createBinaryExpression(node, ts.SyntaxKind.QuestionQuestionToken, zero());
+      return ts.visitEachChild(node, annotate, context);
+    };
+    const body = f.createBlock(
+      [
+        f.createExpressionStatement(f.createStringLiteral("use strict")),
+        f.createVariableStatement(
+          undefined,
+          f.createVariableDeclarationList(scalars, ts.NodeFlags.Let),
+        ),
+        ts.visitNode(loop, annotate, ts.isForStatement)!,
+      ],
+      true,
+    );
+    return f.createFunctionExpression(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      inputs.map((arg) =>
+        f.createParameterDeclaration(undefined, undefined, arg, undefined, any()),
+      ),
+      voidType(),
+      body,
+    );
+  }
+
+  const typed: Pass = {
+    name: "hermes-typed-float",
+    transformer: (artifact) => (context) => (file) => {
+      const statements: ts.Statement[] = [];
+      if (
+        !typedFloatArrays ||
+        artifact.program.getSyntacticDiagnostics(file).length ||
+        usesFloatIntrinsic(file, nativeNames)
+      )
+        return f.updateSourceFile(file, statements);
+      for (const node of file.statements) {
+        if (
+          !ts.isFunctionDeclaration(node) ||
+          artifact.noTransformNodes.has(node) ||
+          !hasKernelMarker(node, "hyloTypedFloat")
+        )
+          continue;
+        const match = matchFloatTemplate(node);
+        if (!match) continue;
+        const key = slotFor(node.getText(file));
+        if (usesFloatIntrinsic(file, new Set([key]))) continue;
+        slots.set(node.pos, key);
+        const globals = f.createUniqueName("__hyloGlobals");
+        const slot = f.createIdentifier(key);
+        // Install before app code and keep the guarded typed function read-only.
+        // Identical functions in two modules share one slot.
+        const install = f.createExpressionStatement(
+          f.createCallExpression(
+            f.createPropertyAccessExpression(
+              f.createPropertyAccessExpression(globals, "Object"),
+              "defineProperty",
+            ),
+            undefined,
+            [
+              globals,
+              f.createStringLiteral(key),
+              f.createObjectLiteralExpression([
+                f.createPropertyAssignment("value", specialize(match, context)),
+              ]),
+            ],
+          ),
+        );
+        const scope = f.createArrowFunction(
+          undefined,
+          undefined,
+          [],
+          undefined,
+          undefined,
+          f.createBlock(
+            [
+              f.createVariableStatement(
+                undefined,
+                f.createVariableDeclarationList(
+                  [
+                    f.createVariableDeclaration(
+                      globals,
+                      undefined,
+                      any(),
+                      f.createIdentifier("globalThis"),
+                    ),
+                  ],
+                  ts.NodeFlags.Const,
+                ),
+              ),
+              f.createIfStatement(
+                f.createPrefixUnaryExpression(ts.SyntaxKind.ExclamationToken, isFunction(slot)),
+                install,
+              ),
+            ],
+            true,
+          ),
+        );
+        statements.push(
+          f.createExpressionStatement(
+            f.createCallExpression(f.createParenthesizedExpression(scope), undefined, []),
+          ),
+        );
+        recordDecision(artifact, {
+          optimization: typed.name,
+          status: "applied",
+          site: siteOf(node),
+          reason: "isolated float-array template with checked spans",
+        });
+      }
+      return f.updateSourceFile(file, statements);
+    },
+  };
+
+  function typedCall(match: Match, key: string, start: ts.Identifier | undefined): ts.Statement {
+    const entry = f.createIdentifier(key);
+    const range = f.createIdentifier(floatRangeGuard);
+    const { template, args } = match;
+    const count = args[template.count]!;
+    const width = f.createNumericLiteral(template.width);
+    const viewIndices: ReadonlySet<number> = new Set(template.spans.map(([position]) => position));
+    const checks: ts.Expression[] = [isFunction(entry), isFunction(range)];
+    if (start) checks.push(f.createStrictEquality(start, zero()));
+    for (const [i, arg] of args.entries()) {
+      if (!viewIndices.has(i))
+        checks.push(
+          f.createStrictEquality(f.createTypeOfExpression(arg), f.createStringLiteral("number")),
+        );
+    }
+    for (const span of template.spans) {
+      const [position, offset] = span as readonly [number, number?];
+      const arg = args[position]!;
+      checks.push(
+        f.createCallExpression(range, undefined, [
+          arg,
+          width,
+          offset === undefined ? zero() : args[offset]!,
+          count,
+        ]),
+      );
+    }
+    return f.createIfStatement(
+      checks.reduce((left, right) => f.createLogicalAnd(left, right)),
+      f.createBlock(
+        [
+          f.createExpressionStatement(f.createCallExpression(entry, undefined, args)),
+          f.createReturnStatement(),
+        ],
+        true,
+      ),
+    );
+  }
+
+  const dispatch: Pass = {
+    name: "hermes-array-simd",
+    transformer: (artifact) => () => (file) => {
+      if (
+        artifact.optimizationRound !== 1 ||
+        artifact.program.getSyntacticDiagnostics(file).length ||
+        usesFloatIntrinsic(file, nativeNames)
+      )
+        return file;
+      return f.updateSourceFile(
+        file,
+        file.statements.map((node) => {
+          if (!ts.isFunctionDeclaration(node) || artifact.noTransformNodes.has(node)) return node;
+          const useSimd = simd && hasKernelMarker(node, "hyloSimd");
+          const key = slots.get(node.pos);
+          if (!useSimd && !key) return node;
+          const match = matchFloatTemplate(node);
+          if (!match) return node;
+          const { args, body, template } = match;
+          let { loop } = match;
+          const statements: ts.Statement[] = [];
+          let start: ts.Identifier | undefined;
+          if (useSimd) {
+            const entry = f.createIdentifier(template.entry);
+            const call = f.createCallExpression(entry, undefined, args);
+            if (template.width === 32) {
+              statements.push(
+                f.createIfStatement(
+                  f.createLogicalAnd(
+                    isFunction(entry),
+                    f.createStrictEquality(call, f.createTrue()),
+                  ),
+                  f.createReturnStatement(),
+                ),
+              );
+            } else {
+              start = f.createUniqueName("__hyloResume");
+              statements.push(
+                f.createVariableStatement(
+                  undefined,
+                  f.createVariableDeclarationList(
+                    [
+                      f.createVariableDeclaration(
+                        start,
+                        undefined,
+                        undefined,
+                        f.createConditionalExpression(
+                          isFunction(entry),
+                          undefined,
+                          call,
+                          undefined,
+                          zero(),
+                        ),
+                      ),
+                    ],
+                    ts.NodeFlags.Const,
+                  ),
+                ),
+              );
+              loop = resumeFloatLoop(loop, start);
+            }
+          }
+          if (key) statements.push(typedCall(match, key, start));
+          recordDecision(artifact, {
+            optimization: useSimd ? dispatch.name : typed.name,
+            status: "applied",
+            site: siteOf(node),
+            reason: "guarded array dispatch with original JavaScript fallback",
+          });
+          return f.updateFunctionDeclaration(
+            node,
+            node.modifiers,
+            node.asteriskToken,
+            node.name,
+            node.typeParameters,
+            node.parameters,
+            node.type,
+            f.updateBlock(body, [...statements, loop]),
+          );
+        }),
+      );
+    },
+  };
+  return { typed, dispatch };
 }

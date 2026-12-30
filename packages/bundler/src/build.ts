@@ -46,7 +46,7 @@ import { makeMacApp, type AppOptions } from "./mac-app.ts";
 import { desktopLicenses } from "./app-licenses.ts";
 import { copyLibraries, hardwareAdapter, hostFolder, nativeFiles } from "./native-app.ts";
 import { buildPhone, checkPhone, phoneCompiler } from "./phone-app.ts";
-import { isPhone, type PhoneTarget } from "./phone-tools.ts";
+import { isPhone, type Kit, type PhoneTarget } from "./phone-tools.ts";
 import { PAGE_BUILD, type ModuleTransform } from "./vite.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
 import { stageWorkers, writeAddresses, writeNetwork } from "./worker-stage.ts";
@@ -278,7 +278,9 @@ export async function moduleTransform(
 
 /** Bundles the game's page into `dist` for the app. */
 export type PageBundler = (root: string, dist: string, options: PageOptions) => Promise<void>;
+type ArrayFeatures = Pick<Kit, "typedFloatArrays" | "simd">;
 export interface PageOptions {
+  readonly arrayFeatures?: ArrayFeatures;
   readonly onTypedScript?: (code: string) => void;
   readonly optimize: Optimize;
   readonly passes?: readonly Pass[];
@@ -300,7 +302,18 @@ export interface PageOptions {
 const vitePage: PageBundler = async (
   root,
   dist,
-  { optimize, passes, scenes, debug, maps, onTypedScript, onDecisions, source, script },
+  {
+    optimize,
+    passes,
+    scenes,
+    debug,
+    maps,
+    onTypedScript,
+    arrayFeatures,
+    onDecisions,
+    source,
+    script,
+  },
 ) => {
   const vite = await loadVite(root);
   // Some configs read the working directory.
@@ -359,7 +372,7 @@ const vitePage: PageBundler = async (
           ? []
           : [
               hylo({
-                config: { dependencies: optimize === "all" ? ["three"] : [] },
+                config: { dependencies: optimize === "all" ? ["three"] : [], ...arrayFeatures },
                 ...(passes && { passes, preserveUnchanged: true }),
                 ...(onTypedScript && { onTypedScript }),
                 onDecisions,
@@ -423,6 +436,7 @@ export async function buildPage(
   /** Whether the build has the game's address on the web. */
   hasAddress = false,
   onTypedScript?: (code: string) => void,
+  arrayFeatures?: ArrayFeatures,
 ): Promise<
   Pick<BuildResult, "dynamic" | "gaps" | "optimizations" | "fonts" | "workers" | "preloaded"> & {
     /** The page's own scripts, which go into the executable. */
@@ -444,7 +458,8 @@ export async function buildPage(
   await bundle(root, dist, {
     optimize,
     ...(passes?.length && { passes }),
-    ...(onTypedScript && optimize !== "none" && { onTypedScript }),
+    ...(onTypedScript &&
+      optimize !== "none" && { onTypedScript, ...(arrayFeatures && { arrayFeatures }) }),
     scenes,
     debug,
     maps,
@@ -615,6 +630,12 @@ async function buildForPhone(
       options.preload,
       options.webAddress !== undefined,
       compiler === "hermes-static" ? (code) => typed.add(code) : undefined,
+      compiler === "hermes-static" && tools.kit.fastPaths
+        ? {
+            ...(tools.kit.typedFloatArrays && { typedFloatArrays: true }),
+            ...(tools.kit.simd && { simd: true }),
+          }
+        : undefined,
     );
     const made = join(stage, "app");
     const result = buildPhone({

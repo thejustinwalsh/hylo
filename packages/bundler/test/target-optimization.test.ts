@@ -38,7 +38,7 @@ vi.mock("@hylo/plugin-bun", async (original) => ({
 }));
 vi.mock("../src/phone-app.ts", async (original) => ({
   ...(await original<typeof import("../src/phone-app.ts")>()),
-  checkPhone: vi.fn(),
+  checkPhone: vi.fn(() => ({ kit: { fastPaths: true, typedFloatArrays: true, simd: true } })),
 }));
 vi.mock("../src/native-app.ts", async (original) => ({
   ...(await original<typeof import("../src/native-app.ts")>()),
@@ -186,7 +186,24 @@ test("Bun omits the optimizer for empty profiles and uses the selected phone pas
     expect.objectContaining({
       passes: [simplifyPass],
       preserveUnchanged: true,
-      config: { dependencies: ["three"] },
+      config: { dependencies: ["three"], simd: true, typedFloatArrays: true },
     }),
   );
+});
+
+test("only enables native array dispatch for an optimized static phone page", async () => {
+  distinctProfiles();
+  for (const [aot, optimize, enabled] of [
+    [true, undefined, true],
+    [true, "none", false],
+    [false, "all", false],
+  ] as const) {
+    const page = vi.fn<PageBundler>().mockRejectedValue(stop);
+    await expect(
+      build({ ...options, target: "android", aot, ...(optimize && { optimize }) }, page),
+    ).rejects.toBe(stop);
+    expect(page.mock.calls[0]![2].arrayFeatures).toEqual(
+      enabled ? { typedFloatArrays: true, simd: true } : undefined,
+    );
+  }
 });
