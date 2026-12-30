@@ -43,10 +43,12 @@ Compare them again after a change of either version.
 ## Retained layers
 
 The overlay owns the contents of each layer texture between frames. When only
-bounded text changes near the top of a single layer, the host draws a shorter
-texture and copies back just the changed rows. It keeps padding around filters
-and includes both old and new ink. Resizing, changing targets, missing a paint
-or encountering an unsupported effect forces a complete draw.
+bounded text or fills change near the top of a single layer, the host draws a
+rectangle from the original top-left corner. It includes the old and new ink
+and keeps extra sampling space to the right and below each overlapping filter.
+The copy back to the retained layer excludes that extra space. Resizing,
+changing targets, missing a paint or encountering an unsupported effect forces
+a complete draw.
 
 Eligible patches can replay their drawing commands on a worker while the host
 prepares the canvas. The host waits for the current frame before encoding GPU

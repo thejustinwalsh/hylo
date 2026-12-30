@@ -96,14 +96,13 @@ impl Shared {
         }
         self.damage = net
             .catch(|| {
-                let rows = damage::between(before, layer, size, &mut self.glyphs)?;
-                Some((rows, damage::clipped(&layer.scene, rows)))
+                let region = damage::between(before, layer, size, &mut self.glyphs)?;
+                Some((region, damage::clipped(&layer.scene, region)))
             })
             .flatten();
         // For a complete paint, transferring all commands and waiting for
         // replay can cost more than the work it overlaps. Keep it local.
-        if let Some((rows, scene)) = &self.damage {
-            let height = rows.paint_height;
+        if let Some((region, scene)) = &self.damage {
             if net
                 .catch(|| {
                     if self.worker.is_none() {
@@ -111,7 +110,7 @@ impl Shared {
                     }
                     if let Some(worker) = &mut self.worker {
                         if let Some(painter) = &mut self.painter {
-                            painter.resize(size.0, height);
+                            painter.resize(region.paint_width, region.paint_height);
                         }
                         worker.try_prepare(self.revision, &mut self.painter, scene);
                     }
@@ -254,12 +253,13 @@ pub unsafe extern "C" fn dom_layer_texture(
     let mut painted = false;
     if let Some((damage, scene)) = patch {
         // Render in the original coordinate system, including a guard band.
-        // Commit only the proven rows after the whole patch succeeded.
+        // Commit only the damaged region after the whole patch succeeded.
         painted = dom
             .net
             .catch(|| {
                 let Some(painter) = painter.as_mut() else { return false };
-                let extent = Extent3d { height: damage.paint_height, ..size };
+                let extent =
+                    Extent3d { width: damage.paint_width, height: damage.paint_height, ..size };
                 if scratch.as_ref().is_none_or(|tex| tex.size() != extent) {
                     *scratch = Some(gpu.device.create_texture(&TextureDescriptor {
                         size: extent,
@@ -270,7 +270,7 @@ pub unsafe extern "C" fn dom_layer_texture(
                 let temp = scratch.as_ref().unwrap();
                 let view = temp.create_view(&TextureViewDescriptor::default());
                 if !prepared {
-                    painter.resize(width, extent.height);
+                    painter.resize(extent.width, extent.height);
                 }
                 // Keep the scratch draw and its dependent copy in the same
                 // submission. A failed render never encodes or submits the copy.
@@ -279,7 +279,11 @@ pub unsafe extern "C" fn dom_layer_texture(
                         encoder.copy_texture_to_texture(
                             temp.as_image_copy(),
                             target.as_image_copy(),
-                            Extent3d { height: damage.copy_height, ..extent },
+                            Extent3d {
+                                width: damage.copy_width,
+                                height: damage.copy_height,
+                                ..extent
+                            },
                         );
                     })
                     .is_ok()

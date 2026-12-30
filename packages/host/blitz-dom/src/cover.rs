@@ -26,6 +26,8 @@ use skrifa::{
 };
 
 #[cfg(any(feature = "shared-gpu", test))]
+use peniko::kurbo::Size as Extent;
+#[cfg(any(feature = "shared-gpu", test))]
 use std::collections::HashMap;
 
 /// For anti-aliased edges, and for a shape without a width.
@@ -83,7 +85,7 @@ fn glyphs(run: &GlyphRunCommand) -> Option<Rect> {
 #[cfg(any(feature = "shared-gpu", test))]
 #[derive(Default)]
 pub(crate) struct GlyphCache {
-    ink: HashMap<GlyphKey, Option<f64>>,
+    ink: HashMap<GlyphKey, Option<Extent>>,
 }
 
 #[cfg(any(feature = "shared-gpu", test))]
@@ -98,8 +100,8 @@ struct GlyphKey {
 
 #[cfg(any(feature = "shared-gpu", test))]
 impl GlyphCache {
-    /// The lower ink edge of a static monochrome run drawn by the Vello/GliFo outline path.
-    pub(crate) fn bottom(&mut self, run: &GlyphRunCommand) -> Option<f64> {
+    /// The right and lower ink edges of a static monochrome run drawn by the Vello/GliFo outline path.
+    pub(crate) fn extent(&mut self, run: &GlyphRunCommand) -> Option<Extent> {
         let [scale, yx, xy, scale_y, tx, ty] = run.transform.as_coeffs();
         if !(0.125..=8.).contains(&scale)
             || scale != scale_y
@@ -129,10 +131,10 @@ impl GlyphCache {
         };
         if run.glyphs.is_empty() {
             GlyphOutlines::new(run, size, key.hinted)?;
-            return Some(f64::NEG_INFINITY);
+            return Some(Extent::ZERO);
         }
         let mut outlines = None;
-        let mut bottom = f64::NEG_INFINITY;
+        let mut edge = Extent::ZERO;
         for glyph in &run.glyphs {
             if !(glyph.x.abs() <= 32768. && glyph.y.abs() <= 32768.) {
                 return None;
@@ -153,12 +155,15 @@ impl GlyphCache {
                 }
             };
             if let Some(extent) = extent {
-                let baseline = f64::from(glyph.y) * scale + ty;
+                let origin = Extent::new(
+                    f64::from(glyph.x) * scale + tx,
+                    f64::from(glyph.y) * scale + ty,
+                );
                 // Allow for a snapped origin, antialiasing and subpixel conversion.
-                bottom = bottom.max(baseline + extent + 4.);
+                edge = edge.max(origin + extent + Extent::new(4., 4.));
             }
         }
-        Some(bottom)
+        Some(edge)
     }
 }
 
@@ -204,7 +209,7 @@ impl<'a> GlyphOutlines<'a> {
         Some(Self { outlines, hint, draw_scale, draw_size })
     }
 
-    fn extent(&self, glyph: u32) -> Option<Option<f64>> {
+    fn extent(&self, glyph: u32) -> Option<Option<Extent>> {
         let mut hull = OutlineHull::default();
         let settings = match &self.hint {
             Some(hinter) => DrawSettings::hinted(hinter, false),
@@ -212,7 +217,7 @@ impl<'a> GlyphOutlines<'a> {
         };
         self.outlines.get(GlyphId::new(glyph))?.draw(settings, &mut hull).ok()?;
         // GliFo flips the font Y axis.
-        (!hull.invalid).then(|| hull.lowest.map(|lowest| -f64::from(lowest) * self.draw_scale))
+        (!hull.invalid).then(|| hull.edge.map(|edge| edge * self.draw_scale))
     }
 }
 
@@ -220,7 +225,7 @@ impl<'a> GlyphOutlines<'a> {
 #[cfg(any(feature = "shared-gpu", test))]
 #[derive(Default)]
 struct OutlineHull {
-    lowest: Option<f32>,
+    edge: Option<Extent>,
     invalid: bool,
 }
 
@@ -230,7 +235,8 @@ impl OutlineHull {
         if !(x.abs() <= 32768. && y.abs() <= 32768.) {
             self.invalid = true;
         } else {
-            self.lowest = Some(self.lowest.map_or(y, |old| old.min(y)));
+            let point = Extent::new(f64::from(x), -f64::from(y));
+            self.edge = Some(self.edge.map_or(point, |old| old.max(point)));
         }
     }
 }

@@ -387,6 +387,69 @@ mod tests {
         );
     }
 
+    #[test]
+    fn partial_repaint_matches_a_full_page_at_high_pixel_density() {
+        use crate::{backdrop::Layer, cover::GlyphCache, damage};
+
+        // The right-hand label and bottom button must survive each update.
+        // Compare every pixel, including untouched areas and the edges of shadows.
+        let markup = br#"<!doctype html><style>
+            body { margin:0; font:16px monospace; color:white }
+            div { position:absolute; top:8px; text-shadow:0 2px 3px #648,2px 1px 4px #d56 }
+            #time { left:12px }
+            #other { right:10px }
+            button { position:absolute; left:24px; bottom:10px }
+            </style><div id="time"></div><div id="other">OK</div><button>Go</button>"#;
+        let mut reference = Renderer::new(SIDE, SIDE);
+        let mut patch = Renderer::new(SIDE, SIDE);
+        let mut expected = vec![0; (SIDE * SIDE * 4) as usize];
+        let mut actual = expected.clone();
+        let mut glyphs = GlyphCache::default();
+
+        for scale in [1.5, 2.] {
+            let dom = unsafe {
+                crate::dom_new(markup.as_ptr(), markup.len(), [].as_ptr(), 0, SIDE, SIDE, scale)
+            };
+            assert!(!dom.is_null());
+            let field = unsafe { crate::dom_by_id(dom, b"time".as_ptr(), 4) };
+            let mut previous: Option<Layer> = None;
+            for (tick, value) in ["12:34", "17:22", "9", "109:59"].iter().enumerate() {
+                let current = unsafe {
+                    crate::dom_set_text(dom, field, value.as_ptr(), value.len());
+                    assert_eq!(crate::dom_paint(dom, tick as f64 * 16.), 1);
+                    let layer = &(&(*dom).layers)[0];
+                    Layer { scene: layer.scene.clone(), backdrop: None, areas: Vec::new() }
+                };
+                reference.render(&current.scene, &mut expected).unwrap();
+                if let Some(old) = &previous {
+                    let d = damage::between(old, &current, (SIDE, SIDE), &mut glyphs).unwrap();
+                    eprintln!("Patch at {scale}x, frame {tick}: {d:?}");
+                    assert!(d.paint_width < SIDE && d.paint_height < SIDE);
+                    assert!(d.copy_width < d.paint_width && d.copy_height < d.paint_height);
+                    assert!(actual != expected);
+                    let clipped = damage::clipped(&current.scene, d);
+                    patch.resize(d.paint_width, d.paint_height);
+                    let mut pixels = vec![0; (d.paint_width * d.paint_height * 4) as usize];
+                    patch.render(&clipped, &mut pixels).unwrap();
+                    for row in 0..d.copy_height {
+                        let offset = (row * SIDE * 4) as usize;
+                        let src = (row * d.paint_width * 4) as usize;
+                        let n = (d.copy_width * 4) as usize;
+                        actual[offset..offset + n].copy_from_slice(&pixels[src..src + n]);
+                    }
+                    assert!(
+                        actual == expected,
+                        "different pixels at {scale}x on frame {tick}: {d:?}"
+                    );
+                } else {
+                    actual.copy_from_slice(&expected);
+                }
+                previous = Some(current);
+            }
+            unsafe { crate::dom_free(dom) };
+        }
+    }
+
     /// A red square of 200 pixels in the middle, in one group for each filter.
     fn scene(filters: &[FilterEffect], blend: BlendMode, alpha: f32) -> anyrender::Scene {
         let mut scene = anyrender::Scene::new();
