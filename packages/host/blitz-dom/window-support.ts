@@ -257,6 +257,32 @@ same("a tap counts at its end", [finger("down"), finger("up")], [false, true]);
 same("a finger that scrolls does not count", [finger("down"), finger("cancel")], [false, false]);
 
 document.close();
+// The drawable may become available after the player has already released
+// a key. Use the real SDL event queue and stand in for a blocking drawable.
+const context = host.context;
+Object.defineProperty(context, "configured", { value: true, configurable: true });
+const keys: boolean[] = [];
+const session = {
+  canvas: host.canvas,
+  update() {
+    for (const key of host.window.keys()) if ("down" in key && key.code === "KeyW") keys.push(key.down);
+  },
+};
+try {
+  host.pushKey(26, true);
+  context.prepareFrame = () => {
+    Bun.sleepSync(3);
+    host.pushKey(26, false);
+    return true;
+  };
+  host.step(session, performance.now());
+  same("keys during acquisition reach the current frame in order", keys, [true, false]);
+  host.pump();
+  same("no duplicate input on the next frame", [...host.window.keys()], []);
+} finally {
+  Reflect.deleteProperty(context, "prepareFrame");
+  Reflect.deleteProperty(context, "configured");
+}
 host.close();
 console.log(failed ? `${failed} window checks failed` : "The window checks passed");
 process.exit(failed ? 1 : 0);

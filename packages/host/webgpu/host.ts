@@ -309,9 +309,26 @@ export function createHost(
         }
         if ((nativeWindow.hidden && shown) || metrics.pixelWidth <= 0 || metrics.pixelHeight <= 0)
           return "skipped";
+        // Waiting for the desktop drawable can take most of a refresh. Collect
+        // events that arrived during that wait before the game samples input.
+        // Phones manage background transitions around acquisition separately.
+        const desktop = native.os !== "ios" && native.os !== "android";
+        const acquiring = desktop && surface.configured;
+        const start = acquiring ? performance.now() : 0;
         if (surface.configured && !surface.prepareFrame()) return "skipped";
         const before = surface.presented;
         try {
+          if (acquiring && performance.now() - start >= 1) {
+            const size = metrics;
+            if (!pump()) {
+              surface.discardFrame();
+              return "closed";
+            }
+            if (metrics !== size || (shown && nativeWindow.hidden)) {
+              surface.discardFrame();
+              return "skipped";
+            }
+          }
           session.update(time);
         } catch (error) {
           surface.discardFrame();
