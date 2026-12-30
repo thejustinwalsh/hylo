@@ -1152,13 +1152,13 @@ With the host prerequisites installed, run `kit.sh android release`, `kit.sh ios
 
 A developer has neither Hermes' sources nor our Rust. [kit.sh](kit.sh) makes a folder with everything of an app but the game: a linked program for bytecode, the objects and libraries to link a game as machine code, the headers for that, and Hermes' compilers. There is one for each system (`ios-sim`, `ios`, `android`) and variant (`release`, `dev`). They belong in packages of their own, so that a project gets only those it asks for. Packed, one is 31 to 41 MB.
 
-|             | iOS release          | Android release   | dev, both      |
-| ----------- | -------------------- | ----------------- | -------------- |
-| The game    | machine code         | bytecode or AOT   | bytecode       |
-| Hermes      | lean: no JS compiler | the same          | with compiler  |
-| Debugger    | no                   | no                | DevTools       |
-| Source maps | beside the app       | the same          | served by Hylo |
-| App id      | yours                | yours             | yours + `.dev` |
+|             | iOS release          | Android release | dev, both      |
+| ----------- | -------------------- | --------------- | -------------- |
+| The game    | machine code         | bytecode or AOT | bytecode       |
+| Hermes      | lean: no JS compiler | the same        | with compiler  |
+| Debugger    | no                   | no              | DevTools       |
+| Source maps | beside the app       | the same        | served by Hylo |
+| App id      | yours                | yours           | yours + `.dev` |
 
 For an experimental Android release, `hylo build --target android --aot` compiles the game and its bundled workers to machine code with Static Hermes. It uses the same `android-release` kit and requires Android NDK 28 or newer even for a game without WebAssembly. The build receipt `hylo-build.json` records `code` as `machine code`. Use `--no-aot` for an explicit bytecode build. Runtime-generated worker code is unsupported in both release modes.
 
