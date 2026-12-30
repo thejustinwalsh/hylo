@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { beforeEach, expect, test, vi } from "vitest";
 import { build } from "../src/build.ts";
 
@@ -45,6 +46,19 @@ test("preserves an omitted Android optimizer setting", async () => {
   expect((await run("--target", "android", "--aot")).status).toBeUndefined();
   expect(vi.mocked(build).mock.calls[0]![0]).not.toHaveProperty("optimize");
 });
+
+test.each([
+  { flags: ["--pgo-train"], pgo: { mode: "train" } },
+  { flags: ["--pgo-use", "run.profraw"], pgo: { mode: "use", file: resolve("run.profraw") } },
+])(
+  "forwards Android Static Hermes training and use options with $flags",
+  async ({ flags, pgo }) => {
+    expect((await run("--target", "android", "--aot", ...flags)).status).toBeUndefined();
+    expect(build).toHaveBeenCalledWith(
+      expect.objectContaining({ target: "android", aot: true, pgo }),
+    );
+  },
+);
 
 test.each(["none", "game", "all"])(
   "forwards an explicit Android optimizer setting %s",

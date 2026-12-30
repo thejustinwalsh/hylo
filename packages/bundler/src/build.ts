@@ -46,6 +46,7 @@ import { makeMacApp, type AppOptions } from "./mac-app.ts";
 import { desktopLicenses } from "./app-licenses.ts";
 import { copyLibraries, hardwareAdapter, hostFolder, nativeFiles } from "./native-app.ts";
 import { buildPhone, checkPhone, phoneCompiler } from "./phone-app.ts";
+import type { PhonePgo } from "./phone-pgo.ts";
 import { isPhone, type Kit, type PhoneTarget } from "./phone-tools.ts";
 import { PAGE_BUILD, type ModuleTransform } from "./vite.ts";
 import { resolveWindowAccess, type DynamicAccess } from "./window-access.ts";
@@ -103,6 +104,8 @@ export interface BuildOptions {
    * Android release builds opt in to Static Hermes with true. Android otherwise uses bytecode.
    */
   readonly aot?: boolean;
+  /** Collect or use an Android Static Hermes app profile. */
+  readonly pgo?: PhonePgo;
   /** Build for a phone. The default is the system that the build runs on. */
   readonly target?: PhoneTarget;
   /**
@@ -569,6 +572,7 @@ export function fromRoot(root: string, options: Omit<BuildOptions, "root">): Bui
     ...(options.out && { out: path(options.out) }),
     ...(options.play && { play: path(options.play) }),
     ...(options.splash && { splash: path(options.splash) }),
+    ...(options.pgo?.mode === "use" && { pgo: { ...options.pgo, file: path(options.pgo.file) } }),
     ...(typeof options.app === "object" && {
       app: {
         ...options.app,
@@ -592,11 +596,14 @@ async function buildForPhone(
   const root = resolve(options.root);
   const name = options.name ?? basename(root);
   if (!/^[\w.-]+$/.test(name)) throw new Error("The name can use letters, digits, ., _ and -");
-  const out = resolve(options.out ?? join(root, "dist-native"));
+  const out = resolve(
+    options.out ?? join(root, options.pgo?.mode === "train" ? "dist-pgo" : "dist-native"),
+  );
   const phone = {
     target: options.target,
     debug: !!options.debug,
     ...(options.target === "android" && options.aot && { aot: true }),
+    ...(options.pgo && { pgo: options.pgo }),
     safeArea: !!options.safeArea,
     ...networkOf(options.network),
     ...(options.webAddress !== undefined && {
@@ -676,6 +683,8 @@ async function buildForPhone(
 }
 
 export async function build(options: BuildOptions, bundle?: PageBundler): Promise<BuildResult> {
+  if (options.pgo && options.target !== "android")
+    throw new Error("PGO requires an Android release build with --aot.");
   if (isPhone(options.target)) return buildForPhone({ ...options, target: options.target }, bundle);
   // Fails here, with the reason, on a system that has no native files.
   const native = nativeFiles();

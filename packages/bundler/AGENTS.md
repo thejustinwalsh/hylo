@@ -27,6 +27,37 @@ The native bundler selects its JavaScript pass list for Bun AOT, Static Hermes o
 
 The Static Hermes main unit uses checked property, array and call operations when `kit.json` advertises `fastPaths`. Rebuild the pinned release kits after changing the header or runtime. Check `hylo-build.json` in the app output. Run `HERMES=path/to/engine bash packages/host/runtime/hermes/test/fast-runtime.sh` on macOS and rerun the differential tests in `native/hermes/experiments/lower` when updating the engine.
 
+### Android Static Hermes profile-guided optimization
+
+Build a local Android training APK with `hylo build . --target android --aot --pgo-train`. It defaults to `dist-pgo` and uses a test key, a debuggable manifest and an app ID ending in `.pgo`. Read the ID in `hylo-build.json` and the raw filename in `hylo-pgo.json`. Install the APK and play a representative session before requesting a checkpoint from another terminal. Keep the training app in the foreground until the file appears.
+
+```sh
+(
+set -eu
+id=$(node -p 'require("./dist-pgo/hylo-build.json").id')
+profile=$(node -p 'require("./dist-pgo/hylo-pgo.json").rawFile')
+adb shell run-as "$id" rm -f "files/$profile"
+adb shell run-as "$id" touch files/hylo-pgo.request
+attempt=0
+until adb shell run-as "$id" test -s "files/$profile"; do
+  if [ "$attempt" -ge 20 ]; then
+    echo "No new profile. Relaunch the training app and retry in the foreground." >&2
+    exit 1
+  fi
+  attempt=$((attempt + 1))
+  sleep 1
+done
+scratch=$(mktemp dist-pgo/profile.XXXXXX)
+trap 'rm -f "$scratch"' EXIT
+adb exec-out run-as "$id" cat "files/$profile" > "$scratch"
+test -s "$scratch"
+mv "$scratch" "dist-pgo/$profile"
+hylo build . --target android --aot --pgo-use "dist-pgo/$profile"
+)
+```
+
+The training app writes one snapshot per launch. The use build keeps the ordinary app ID and Android signing options. It merges the raw data using the Android NDK's `llvm-profdata` and applies it to the page's main C unit. Keep `hylo-pgo.json` next to the capture and use matching app, kit, toolchain and build options for both passes. Retrain when an input changes. Keep training builds and captures local.
+
 `hylo build --target steam` uses [the Valve SDK container](src/steam-build.Dockerfile) and selects the explicit `steam-x64` native package. It writes `hylo-steam.json` with the executable name and matching runtime so that `hylo deploy --target steam-deck` can stage the app and print the correct shortcut setup. Deploy uses a configured SSH host and rsync. The Steam and generic Linux kits must be built and checked in their respective environments.
 
 The build compiles no C or Rust. The window, SDL3 and Blitz DOM libraries, wgpu-native and the pinned Bun come from the platform package of the system, which [src/native-app.ts](src/native-app.ts) finds. In a checkout, build that package's libraries once, and again after a change to the host's C or Rust code:

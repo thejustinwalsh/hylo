@@ -24,6 +24,7 @@ import { lowerForHermes, readableSyntaxError } from "./hermes-syntax.ts";
 import { plist, type AppOptions, type PlistValue } from "./mac-app.ts";
 import { follow, followMap, mapsBy } from "./source-maps.ts";
 import { licensesOf } from "./app-licenses.ts";
+import { phonePgoCheckpoint, preparePhonePgo, type PhonePgo } from "./phone-pgo.ts";
 import { NO_NDK, phoneTools, type PhoneTarget, type PhoneTools } from "./phone-tools.ts";
 import { phoneTypedUnit } from "./phone-typed-unit.ts";
 import type { Recording } from "./recordings.ts";
@@ -64,6 +65,7 @@ export interface PhoneOptions {
   readonly debug: boolean;
   /** Opt in to Static Hermes on Android. */
   readonly aot?: boolean;
+  readonly pgo?: PhonePgo;
   readonly safeArea: boolean;
   /** Whether the app may use the network. */
   readonly network: boolean;
@@ -131,6 +133,7 @@ export const partsOfDev = (program: Buffer): string[] =>
 
 /** What the build checks before it starts, so that a mistake costs no time. */
 export function checkPhone(options: PhoneOptions): PhoneTools {
+  checkPhonePgo(options);
   const { target, debug, aot, app, name } = options;
   if (target === "android" && debug && aot)
     throw new Error(
@@ -189,10 +192,16 @@ export function phoneId(
   return debug ? id + ".dev" : id;
 }
 
-const run = (command: string, args: readonly string[], env: NodeJS.ProcessEnv = process.env) => {
+const run = (
+  command: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+  cwd?: string,
+) => {
   const { status, stdout, stderr, error } = spawnSync(command, args, {
     encoding: "utf8",
     env,
+    ...(cwd && { cwd }),
     maxBuffer: 2 ** 28,
   });
   if (status !== 0)
@@ -235,9 +244,10 @@ function compileScript(
   script: string,
   args: readonly string[],
   { mapOf, nameOf }: Sources,
+  cwd?: string,
 ): void {
   try {
-    run(compiler, args);
+    run(compiler, args, undefined, cwd);
   } catch (error) {
     const placeOf = (line: number, column: number) => {
       const place = follow({ file: script, line: line - 1, column: column - 1 }, mapOf);
@@ -286,6 +296,14 @@ export interface PhoneResult {
 export const makesCode = (script: string): boolean =>
   /\bnew Function\s*\(|(?<![\w$.])eval\s*\(|\(\s*0\s*,\s*eval\s*\)/.test(script);
 
+function checkPhonePgo(options: PhoneOptions): void {
+  if (!options.pgo) return;
+  if (options.target !== "android" || phoneCompiler(options) !== "hermes-static")
+    throw new Error("PGO requires an Android release build with --aot.");
+  if (options.pgo.mode === "train" && options.app.android?.keystore)
+    throw new Error("PGO training uses a test key. Remove --sign or the Android keystore option.");
+}
+
 /** What Blitz reads from a page's folder by itself. It cannot read inside an APK. */
 export const documentFiles = (names: readonly string[]): string[] =>
   names
@@ -315,7 +333,10 @@ function writeDocumentFiles(files: string): void {
 export function buildPhone(build: PhoneBuild): PhoneResult {
   const { target, debug, tools, dist, stage, out, name, root, app, workers, splash } = build;
   const { kit } = tools;
+  checkPhonePgo(build);
   const id = phoneId(target, name, app.id, debug);
+  const training = build.pgo?.mode === "train";
+  const packagedId = training ? id + ".pgo" : id;
   const notes: string[] = [];
   const machineCode = phoneCompiler(build) === "hermes-static";
   if (build.typedScript !== undefined && !machineCode)
@@ -435,9 +456,17 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
     );
   };
   let program: string;
+  let pgo: { readonly mode: string; readonly key: string } | undefined;
   if (machineCode || page.wasm.length) {
     if (!tools.cc) throw new Error(NO_NDK);
-    program = link(build, scripts, names, page.wasm, { machineCode, fastPaths }, sources);
+    ({ program, pgo } = link(
+      build,
+      scripts,
+      names,
+      page.wasm,
+      { machineCode, fastPaths },
+      sources,
+    ));
   } else program = join(kit.folder, "program", target === "ios" ? "HyloApp" : "libmain.so");
   const unwanted = debug || build.live ? [] : partsOfDev(readFileSync(program));
   if (unwanted.length) throw new Error(`This release would contain ${unwanted.join(" and ")}`);
@@ -450,8 +479,8 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
       "Hermes in this app was built without link-time optimization, so it is a bit slower",
     );
 
-  const label = (page.label ?? name) + (debug ? " dev" : "");
-  const common = { ...build, id, label, files, program, symbols, page, notes };
+  const label = (page.label ?? name) + (training ? " PGO training" : debug ? " dev" : "");
+  const common = { ...build, id: packagedId, label, files, program, symbols, page, notes };
   const finished = target === "ios" ? makeIosApp(common) : makeApk(common);
   // For the game's credits, or a page about it.
   writeFileSync(join(out, "licenses.txt"), licenses);
@@ -461,12 +490,13 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
       {
         target: kit.system,
         variant: kit.variant,
-        id,
+        id: packagedId,
         version: appVersion(root, app.version),
         hermes: kit.hermes,
         linkTimeOptimization: kit.linkTimeOptimization,
         code: machineCode ? "machine code" : "bytecode",
         fastPaths,
+        ...(pgo && { pgo }),
         ...(fastPaths && kit.typedFloatArrays && { typedFloatArrays: true }),
         ...(fastPaths && kit.simd && { simd: true }),
       },
@@ -474,10 +504,12 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
       2,
     ) + "\n",
   );
-  if (!app.id) notes.push(`the app id is ${id}; set your own before you share the app`);
+  if (training)
+    notes.push(`PGO training app: ${packagedId}. See hylo-pgo.json for the profile name.`);
+  else if (!app.id) notes.push(`the app id is ${id}; set your own before you share the app`);
   return {
     app: finished,
-    id,
+    id: packagedId,
     notes,
     pipelines,
   };
@@ -545,31 +577,36 @@ export function buildDevApp(options: {
 
 /** Links the kit's parts with the game's machine code or its WebAssembly. */
 function link(
-  { tools, stage, target, typedScript }: PhoneBuild,
+  { tools, stage, target, typedScript, pgo, out }: PhoneBuild,
   scripts: string,
   workers: readonly string[],
   wasm: PhoneScripts["wasm"],
   { machineCode, fastPaths }: { machineCode: boolean; fastPaths: boolean },
   sources: Sources,
-): string {
-  const { kit } = tools;
+): { program: string; pgo: { mode: string; key: string } | undefined } {
+  const kit = pgo ? { ...tools.kit, folder: resolve(tools.kit.folder) } : tools.kit;
   const [cc, ...system] = tools.cc!;
   const [cxx] = tools.cxx!;
-  const compile = (source: string, more: readonly string[] = []) => {
+  const compile = (source: string, more: readonly string[] = [], profile = false) => {
     const object = source.replace(/\.c$/, ".o");
-    run(cc!, [
-      ...system,
-      ...kit.compile,
-      "-I" + join(kit.folder, "include"),
-      ...more,
-      "-c",
-      source,
-      "-o",
-      object,
-    ]);
+    run(
+      cc!,
+      [
+        ...system,
+        ...(profile ? kit.compile.filter((flag) => flag !== "-w") : kit.compile),
+        "-I" + join(kit.folder, "include"),
+        ...more,
+        "-c",
+        profile ? basename(source) : source,
+        "-o",
+        object,
+      ],
+      undefined,
+      profile ? scripts : undefined,
+    );
     return object;
   };
-  const unit = (script: string, exported: string) => {
+  const unit = (script: string, exported: string, profile = false) => {
     const source = join(scripts, script + ".c");
     const from = join(scripts, script + ".js");
     const args = [
@@ -578,18 +615,32 @@ function link(
       "-Xes6-block-scoping",
       "-emit-c",
       "-exported-unit=" + exported,
-      from,
+      profile ? basename(from) : from,
       "-o",
-      source,
+      profile ? basename(source) : source,
     ];
-    compileScript(join(kit.folder, "bin/shermes"), from, args, sources);
+    compileScript(
+      join(kit.folder, "bin/shermes"),
+      from,
+      args,
+      sources,
+      profile ? scripts : undefined,
+    );
     return source;
   };
   const objects: string[] = [];
   const table: string[] = [];
+  let profile: ReturnType<typeof preparePhonePgo> | undefined;
   if (machineCode) {
     const fast = fastPaths ? ["-include", join(kit.folder, "include/hylo-fast.h")] : [];
-    objects.push(compile(unit("app", typedScript === undefined ? "app" : "page"), fast));
+    const app = unit("app", typedScript === undefined ? "app" : "page", !!pgo);
+    if (pgo) profile = preparePhonePgo(pgo, { app, kit, cc: cc!, system, out, run });
+    objects.push(compile(app, [...fast, ...(profile?.flags ?? [])], !!profile));
+    if (profile?.train) {
+      const checkpoint = join(scripts, "pgo-checkpoint.c");
+      writeFileSync(checkpoint, phonePgoCheckpoint(profile.key));
+      objects.push(compile(checkpoint));
+    }
     if (typedScript !== undefined) {
       try {
         const [startup, entry] = phoneTypedUnit(
@@ -671,10 +722,11 @@ const struct Unit hylo_worker_units[] = {${[...table, "{0, 0}"].join(", ")}};
     ...own("libraries"),
     ...kit.link,
     ...shared,
+    ...(profile?.train ? ["-fprofile-generate", "-Wl,--wrap=SDL_PollEvent"] : []),
     "-o",
     program,
   ]);
-  return program;
+  return { program, pgo: pgo && profile && { mode: pgo.mode, key: profile.key } };
 }
 
 interface Packing extends PhoneBuild {
@@ -869,6 +921,7 @@ ${app.network ? '  <uses-permission android:name="android.permission.INTERNET" /
 function makeApk(build: Packing): string {
   const { app, name, stage, out, root, dist, tools, notes, page, debug } = build;
   const { tools: sdk, platform, java } = tools.android!;
+  const testing = debug || build.pgo?.mode === "train";
   const env = { ...process.env, JAVA_HOME: java, PATH: join(java, "bin") + ":" + process.env.PATH };
   const folder = join(stage, "apk");
   const libraries = join(folder, "lib/arm64-v8a");
@@ -919,6 +972,7 @@ function makeApk(build: Packing): string {
     manifest,
     androidManifest({
       ...build,
+      debug: testing,
       network: build.network,
       version,
       orientation: page.orientation,
@@ -954,7 +1008,7 @@ function makeApk(build: Packing): string {
     );
   const { keystore } = app.android ?? {};
   const alias = keyAlias(app);
-  const signed = keystore !== undefined || debug;
+  const signed = keystore !== undefined || testing;
   const apk = join(out, name + (signed ? "" : "-unsigned") + ".apk");
   run(join(sdk, "zipalign"), ["-f", "-P", "16", "4", base, apk]);
   if (!signed) {

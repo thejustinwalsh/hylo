@@ -70,6 +70,7 @@ signature, and no device installs it.
 --target android makes <name>.apk for phones with arm64 and Android 8 or newer. Needs the Android SDK and Java, and
 Android NDK 28 or newer for WebAssembly or --aot. Android uses Hermes bytecode with a JIT by default.
 Use --aot for an experimental Static Hermes release build, or --no-aot to explicitly select bytecode.
+With Android --aot, --pgo-train creates a local training APK and --pgo-use <raw-profile> applies a matching capture.
 Both take the shaders from the recordings in hylo-shaders/. Both need a Mac with Apple silicon.
 For a phone, --app-id, --app-version, --icon, --title, --name, --out, --optimize, --splash and --no-scene-precache work as
 described here, and --info-plist adds to the iOS app's Info.plist. The page's web app manifest gives the orientation, and
@@ -151,6 +152,8 @@ try {
       "with-deps": { type: "boolean" },
       aot: { type: "boolean" },
       "no-aot": { type: "boolean" },
+      "pgo-train": { type: "boolean" },
+      "pgo-use": { type: "string" },
       target: { type: "string" },
       "container-input": { type: "string", multiple: true },
       dev: { type: "boolean" },
@@ -167,6 +170,10 @@ try {
     },
   });
   const [command, root = ".", ...extra] = positionals;
+  const train = values["pgo-train"];
+  const profileData = values["pgo-use"];
+  if ((train || profileData !== undefined) && command !== "build" && !values.help)
+    throw new Error("Use --pgo-train or --pgo-use with hylo build.");
   if (values.help) console.log(usage);
   else if (extra.length) throw new Error(usage);
   else if (values.template !== undefined && command !== "artwork")
@@ -261,6 +268,14 @@ try {
     const hosts = values.network?.split(",").map((host) => host.trim());
     if (hosts && values["no-network"]) throw new Error("Use --network or --no-network, not both.");
     const { target } = values;
+    if (train && profileData !== undefined)
+      throw new Error("Choose either --pgo-train or --pgo-use.");
+    if (
+      (train || profileData !== undefined) &&
+      (target !== "android" || !values.aot || values["no-aot"] || values.dev)
+    )
+      throw new Error("PGO requires an Android release build with --aot.");
+    if (profileData === "") throw new Error("--pgo-use needs a raw profile file.");
     if (isPhone(target)) {
       const other = (
         [
@@ -356,6 +371,10 @@ try {
           ...(values["web-address"] !== undefined && { webAddress: values["web-address"] }),
           ...(values.preload && { preload: values.preload }),
           ...((values.aot || values["no-aot"]) && { aot: !values["no-aot"] }),
+          ...(train && { pgo: { mode: "train" as const } }),
+          ...(profileData !== undefined && {
+            pgo: { mode: "use" as const, file: resolve(profileData) },
+          }),
         }),
       ),
     );
