@@ -77,7 +77,7 @@ export function installAsyncPipelines(): void {
             : globals.GPURenderPipeline) as unknown as Constructor;
           const result = native.hylo_pipeline_take(pointer) as Pointer | null;
           const pipeline = result ? new Class(result, label) : undefined;
-          if (pipeline && !message) return resolve(releaseWhenUnused(pipeline));
+          if (pipeline && !message) return resolve(releaseWhenUnused(pipeline, device));
           (pipeline as unknown as { release(): void } | undefined)?.release();
           reject(
             new GPUPipelineError(message || "The pipeline could not be made", {

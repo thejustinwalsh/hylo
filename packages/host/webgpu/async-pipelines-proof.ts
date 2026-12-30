@@ -3,6 +3,7 @@
 import { create, globals as untyped } from "./binding.ts";
 import { configureNativeLibraries, domLibrary } from "./host-paths.ts";
 import { GPUPipelineError, installAsyncPipelines } from "./async-pipelines.ts";
+import { installObjectRelease, observeBindings } from "./release-objects.ts";
 import "./wgpu-source.ts";
 
 const globals = untyped as unknown as typeof globalThis;
@@ -12,6 +13,7 @@ const check = (ok: unknown, message: string) => {
   console.log("ok:", message);
 };
 configureNativeLibraries();
+installObjectRelease();
 installAsyncPipelines();
 const adapter = await create(["backend=metal"]).requestAdapter();
 const device = (await adapter!.requestDevice()) as unknown as GPUDevice;
@@ -153,6 +155,24 @@ if (scopes) {
   check(!uncaptured.length, "still no error is left uncaptured");
 } else console.log("not checked: wgpu-native 29 mixes the error scopes of threads");
 
+// Packet replay needs the same device and release notification for a pipeline
+// returned by a background job as for one made on the calling thread.
+const bindings = new Map<object, number>();
+let next = 0;
+observeBindings({
+  bind(object, _handle, owner) {
+    if (!(object instanceof globals.GPURenderPipeline || object instanceof globals.GPUComputePipeline))
+      return 0;
+    if (owner !== device) throw new Error("Async pipeline lost its device");
+    bindings.set(object, ++next);
+    return next;
+  },
+  unbind(key, object) {
+    if (!object || bindings.get(object) !== key) throw new Error("Unexpected pipeline release");
+    bindings.delete(object);
+  },
+});
+const render = await device.createRenderPipelineAsync(descriptor(modules[0]!));
 const compute = await device.createComputePipelineAsync({
   layout: "auto",
   compute: {
@@ -161,4 +181,12 @@ const compute = await device.createComputePipelineAsync({
   },
 });
 check(compute instanceof globals.GPUComputePipeline, "a compute pipeline");
+check(bindings.has(render) && bindings.has(compute), "async pipelines retain their device");
+for (const pipeline of [render, compute]) {
+  const resource = pipeline as unknown as { release(): void };
+  resource.release();
+  resource.release();
+}
+check(bindings.size === 0, "each async pipeline is unbound exactly once");
+observeBindings(undefined);
 process.exit(0);
