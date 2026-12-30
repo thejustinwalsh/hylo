@@ -16,74 +16,151 @@ export function installPackets() {
   if (!registry) return;
   installed = true;
   const keys = new Uint32Array(CAPACITY);
-  const live = new WeakMap<object, number>();
+  const live = new WeakMap<object, { key: number; device: object }>();
+  const owners = new WeakMap<object, object>();
+  let device: object | undefined;
+  let playing = false;
   const proto = types.GPURenderPassEncoder!.prototype;
   const direct = proto as unknown as Pass;
-  const {setPipeline, setBindGroup, setVertexBuffer, setIndexBuffer, draw, drawIndexed, end} = direct;
+  const { setPipeline, setBindGroup, setVertexBuffer, setIndexBuffer, draw, drawIndexed, end } =
+    direct;
   let current: Pass | undefined;
   const play = api.hylo_packets_play!;
   const writer = new RenderPassWriter(
     (words, resources) => {
-      if (!play(registry, current!.handle, words, words.length, keys, resources.length))
-        throw new Error("Invalid render pass packet or expired GPU resource");
+      playing = true;
+      try {
+        if (!play(registry, current!.handle, words, words.length, keys, resources.length))
+          throw new Error("Invalid render pass packet or expired GPU resource");
+      } finally {
+        playing = false;
+      }
     },
     {
-      setPipeline(p) { setPipeline.call(current!, p); },
-      setBindGroup(...args) { setBindGroup.apply(current!, args); },
-      setVertexBuffer(...args) { setVertexBuffer.apply(current!, args); },
-      setIndexBuffer(...args) { setIndexBuffer.apply(current!, args); },
-      draw(...args) { draw.apply(current!, args); },
-      drawIndexed(...args) { drawIndexed.apply(current!, args); },
-      end() { end.call(current!); },
+      setPipeline(p) {
+        setPipeline.call(current!, p);
+      },
+      setBindGroup(...args) {
+        setBindGroup.apply(current!, args);
+      },
+      setVertexBuffer(...args) {
+        setVertexBuffer.apply(current!, args);
+      },
+      setIndexBuffer(...args) {
+        setIndexBuffer.apply(current!, args);
+      },
+      draw(...args) {
+        draw.apply(current!, args);
+      },
+      drawIndexed(...args) {
+        drawIndexed.apply(current!, args);
+      },
+      end() {
+        end.call(current!);
+      },
     },
     (resource, at) => {
-      const key = live.get(resource);
-      if (!key) return false;
-      keys[at] = key;
+      const binding = live.get(resource);
+      if (!binding) return false;
+      if (!binding.key) throw new TypeError("A released GPU resource cannot be recorded");
+      // Route cross-device errors through the original WebGPU call.
+      if (binding.device !== device) return false;
+      keys[at] = binding.key;
       return true;
     },
   );
   function flush() {
-    if (current) writer.flush();
-    current = undefined;
+    if (!current) return;
+    try {
+      writer.flush();
+    } finally {
+      current = undefined;
+      device = undefined;
+    }
   }
   observeBindings({
-    bind(object, handle) {
-      const kind = object instanceof types.GPURenderPipeline! ? 1
-        : object instanceof types.GPUBindGroup! ? 2 : object instanceof types.GPUBuffer! ? 3 : 0;
+    bind(object, handle, owner) {
+      if (!owner) return 0;
+      if (object instanceof types.GPUCommandEncoder!) {
+        owners.set(object, owner);
+        return 0;
+      }
+      const kind =
+        object instanceof types.GPURenderPipeline!
+          ? 1
+          : object instanceof types.GPUBindGroup!
+          ? 2
+          : object instanceof types.GPUBuffer!
+          ? 3
+          : 0;
       if (!kind) return 0;
       const key = api!.hylo_packets_bind!(registry, kind, handle) as number;
-      if (key) live.set(object, key);
+      if (key) live.set(object, { key, device: owner });
       return key;
     },
-    unbind(key) {
-      try { flush(); } finally { api!.hylo_packets_unbind!(registry, key); }
+    unbind(key, released) {
+      const binding = released && live.get(released);
+      if (binding) binding.key = 0;
+      try {
+        flush();
+      } finally {
+        api!.hylo_packets_unbind!(registry, key);
+      }
     },
   });
   function select(pass: Pass) {
     if (current !== pass) {
       flush();
       current = pass;
+      device = owners.get(pass);
     }
     return writer;
   }
   // Keep the hot methods positional. Building rest arrays here costs more
   // than the short WebGPU calls they replace.
   Object.assign(proto, {
-    setPipeline(this: Pass, pipeline: object) { select(this).setPipeline(pipeline); },
-    setBindGroup(this: Pass, slot: number, group: object | null, offsets?: Iterable<number>, first?: number, length?: number) {
+    setPipeline(this: Pass, pipeline: object) {
+      select(this).setPipeline(pipeline);
+    },
+    setBindGroup(
+      this: Pass,
+      slot: number,
+      group: object | null,
+      offsets?: Iterable<number>,
+      first?: number,
+      length?: number,
+    ) {
       select(this).setBindGroup(slot, group, offsets, first, length);
     },
-    setVertexBuffer(this: Pass, slot: number, buffer: object | null, offset?: number, size?: number) {
+    setVertexBuffer(
+      this: Pass,
+      slot: number,
+      buffer: object | null,
+      offset?: number,
+      size?: number,
+    ) {
       select(this).setVertexBuffer(slot, buffer, offset, size);
     },
-    setIndexBuffer(this: Pass, buffer: object, format: "uint16" | "uint32", offset?: number, size?: number) {
+    setIndexBuffer(
+      this: Pass,
+      buffer: object,
+      format: "uint16" | "uint32",
+      offset?: number,
+      size?: number,
+    ) {
       select(this).setIndexBuffer(buffer, format, offset, size);
     },
     draw(this: Pass, count: number, instances?: number, first?: number, instance?: number) {
       select(this).draw(count, instances, first, instance);
     },
-    drawIndexed(this: Pass, count: number, instances?: number, first?: number, base?: number, instance?: number) {
+    drawIndexed(
+      this: Pass,
+      count: number,
+      instances?: number,
+      first?: number,
+      base?: number,
+      instance?: number,
+    ) {
       select(this).drawIndexed(count, instances, first, base, instance);
     },
   });
@@ -98,8 +175,32 @@ export function installPackets() {
       };
     }
   }
-  barriers("GPURenderPassEncoder", ["setViewport", "setScissorRect", "setBlendConstant", "end"]);
-  barriers("GPUCommandEncoder", ["beginRenderPass", "beginComputePass", "finish"]);
+  // Returning from a native call may synchronously deliver an uncaptured
+  // validation error. User listeners must never mutate borrowed packet storage.
+  const gpu = types.GPUDevice!.prototype;
+  const report = gpu.handleUncapturedError!;
+  gpu.handleUncapturedError = function (...args) {
+    if (playing) queueMicrotask(() => report.apply(this, args));
+    else report.apply(this, args);
+  };
+  const command = types.GPUCommandEncoder!.prototype;
+  const begin = command.beginRenderPass!;
+  command.beginRenderPass = function (...args) {
+    flush();
+    const pass = begin.apply(this, args);
+    const owner = owners.get(this);
+    if (owner) owners.set(pass, owner);
+    return pass;
+  };
+  proto.end = function () {
+    try {
+      flush();
+    } finally {
+      end.call(this);
+    }
+  };
+  barriers("GPURenderPassEncoder", ["setViewport", "setScissorRect", "setBlendConstant"]);
+  barriers("GPUCommandEncoder", ["beginComputePass", "finish"]);
   barriers("GPUDevice", ["pushErrorScope", "popErrorScope", "destroy"]);
   barriers("GPUQueue", ["submit"]);
   barriers("GPUBuffer", ["mapAsync", "destroy"]);

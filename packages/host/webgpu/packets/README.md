@@ -19,8 +19,16 @@ Each record has six native-endian unsigned 32-bit words. Unused words are zero. 
 
 A whole size flag of one requires a zero size word and selects `WGPU_WHOLE_SIZE`. An explicit size of zero stays zero. Dynamic offsets and ranges beyond 32 bits drain the packet and take the original direct path. The decoder checks the whole packet before dispatch. wgpu still validates the WebGPU operations in their original order.
 
-## Ownership and scope
+## Metal test ownership
 
 This is a trusted host harness with one device and one active pass. Its private registry retains up to 1,024 objects until close. Register only live objects from the fixture's device with their correct types. Each buffer has one role in the fixture. Borrow the writer only between start and end. Flush before calling the original pass directly. Callbacks are synchronous and must not reenter the writer or keep borrowed storage.
 
-The shipping host remains unchanged. Integrating with arbitrary pages requires device and lifetime checks, release and error-scope barriers, and switching safely between passes. The proof does no draw reordering or asynchronous submission.
+## Static Hermes integration
+
+Set `HYLO_GPU_PACKETS=1` when building a phone kit with [kit.sh](../../../bundler/native/hermes/kit.sh). Use that kit for the app build. The switch is compiled into the kit. Kits built without it and older kits use the direct path. After changing a kit or the generated app, collect a new training profile before comparing profile-guided builds.
+
+[The phone installer](../../runtime/hermes/packets.ts) intercepts the six methods on the pinned render pass prototype. The writer fills a reusable array in JavaScript. A full packet, a pass change, a state change such as a scissor rectangle, an error scope, destruction or pass end drains pending commands. Unregistered objects and cross-device bindings use the original WebGPU calls. The game needs no custom interface.
+
+The [native registry](../../runtime/hermes/gpu-packets.h) borrows handles from the host's release tracker. A key combines a one-based 16-bit slot and its nonzero generation. The slot retires before the generation wraps. The writer holds the objects during recording, and release drains the packet before invalidating the key. Native replay validates all keys, kinds and command sizes before issuing calls. Uncaptured errors raised during replay reach listeners in a microtask after the borrowed storage returns. The page thread retains submission and presentation order.
+
+The Metal checks also exercise the phone hooks via a Bun adapter for the six native functions. The test draws adjacent red and green pixels across scissor changes, releases a group explicitly and checks callback timing. The adapter exercises the recording logic without measuring Hermes performance.

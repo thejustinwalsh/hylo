@@ -10,8 +10,8 @@ interface Resource {
 }
 /** A page may index live GPU resources for native packet replay. */
 interface BindingObserver {
-  bind(object: object, handle: Pointer): number;
-  unbind(key: number): void;
+  bind(object: object, handle: Pointer, device?: object): number;
+  unbind(key: number, released?: object): void;
 }
 let observer: BindingObserver | undefined;
 export function observeBindings(next: BindingObserver | undefined): void {
@@ -28,10 +28,10 @@ type Method = (this: unknown, ...args: unknown[]) => unknown;
 const live = new Set<Held>();
 const held = Symbol("held");
 /** Each handle is released once, whoever comes first. */
-const letGo = (object: Held) => {
+const letGo = (object: Held, released?: object) => {
   if (!live.delete(object)) return;
   try {
-    if (object.key) observer?.unbind(object.key);
+    if (object.key) observer?.unbind(object.key, released);
   } finally {
     object.releaseNative();
   }
@@ -47,10 +47,10 @@ function registryOf({ releaseNative }: Held): FinalizationRegistry<Held> {
 }
 
 /** Release `resource` when no script can reach it any more, unless release() comes first. */
-export function releaseWhenUnused<T>(resource: T): T {
+export function releaseWhenUnused<T>(resource: T, device?: object): T {
   const object = resource as Resource & { [held]?: Held };
   const { releaseNative } = object as unknown as Held;
-  const own: Held = { handle: object.handle, releaseNative, key: observer?.bind(object, object.handle) };
+  const own: Held = { handle: object.handle, releaseNative, key: observer?.bind(object, object.handle, device) };
   live.add(own);
   object[held] = own;
   registryOf(own).register(object, own, object);
@@ -96,7 +96,7 @@ export function installObjectRelease(): void {
       const owner = prototype(name as keyof typeof makers);
       const make = owner[method]!;
       owner[method] = function (...args) {
-        return releaseWhenUnused(make.apply(this, args));
+        return releaseWhenUnused(make.apply(this, args), name === "GPUDevice" ? this as object : undefined);
       };
     }
 
@@ -110,7 +110,7 @@ export function installObjectRelease(): void {
     // A surface's texture is not held here. Its context releases it.
     if (!own) return release.call(this);
     registryOf(own).unregister(this as object);
-    letGo(own);
+    letGo(own, this as object);
   };
 
   // destroy() frees the memory. wgpu-bun also released the handle, but a script can

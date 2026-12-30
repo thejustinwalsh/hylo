@@ -43,7 +43,7 @@ export const startPipeline: StartJob = (device, descriptor, compute) => {
         ? globals.GPUComputePipeline
         : globals.GPURenderPipeline) as unknown as new (handle: Pointer) => Pipeline;
       const pipeline = new Class(result);
-      if (!failed) return releaseWhenUnused(pipeline);
+      if (!failed) return releaseWhenUnused(pipeline, device);
       (pipeline as unknown as { release(): void }).release();
     },
   };

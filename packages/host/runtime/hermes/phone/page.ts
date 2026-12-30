@@ -96,13 +96,13 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
   if (!native.page) phone.hylo_phone_open(openingColor(options));
   const style = `<style id="${styleId}"></style>`;
   const text = useVariables(html);
-  installPackets();
   const page = open({
     ...options,
     html: /<head\b[^>]*>/i.test(text)
       ? text.replace(/<head\b[^>]*>/i, (head) => head + style)
       : style + text,
   });
+  installPackets();
   rewriteScripts();
   onEnd(() => {
     document.close();
