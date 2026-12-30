@@ -1,0 +1,7 @@
+function maskJS(out, input, count, cutoff, high, low) {
+  for (let i = 0; i < count; i++) out[i] = input[i] > cutoff ? high : low;
+}
+
+function affineJS(out, input, add, count, scale) {
+  for (let i = 0; i < count; i++) out[i] = input[i] * scale + add[i];
+}
