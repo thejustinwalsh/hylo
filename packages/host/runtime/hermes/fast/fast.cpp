@@ -62,7 +62,7 @@ static struct Report { ~Report() { for (auto &[k, v] : stats) if (v > 2000 || k[
 namespace {
 enum class Kind : uint32_t { Own, Parent, Data, Getter, Undefined };
 
-// Both ways of a lookup fit in one 64-byte line. Keep the complete class
+// Two entries fit in one 64-byte line. Keep the complete class
 // pointer, name and epoch. Wide objects outside the packed range go to the VM.
 constexpr unsigned kIndexBits = 14;
 constexpr unsigned kIndexLimit = 1u << kIndexBits;
@@ -159,20 +159,39 @@ CacheSlot *reserveSlot(Runtime &runtime) {
   return nullptr;
 }
 
-/// Two entries side by side can hold a key.
-inline Entry *places(Cache &cache, const void *clazz, uint32_t name) {
+// Android benefits from independently hashed banks. Elsewhere keep the
+// adjacent pair in one cache line and select the way without a branch.
+#ifdef __ANDROID__
+constexpr bool kSkewedCache = true;
+#else
+constexpr bool kSkewedCache = false;
+#endif
+
+inline Entry &primary(Cache &cache, const void *clazz, uint32_t name) {
 #ifdef HYLO_TEST_FAST_CACHE_COLLISION
   // Exercise eviction as well as collisions in the VM table.
-  return cache.entries;
+  return cache.entries[0];
 #else
   // Mix the aligned class address and symbol into a bucket. A hit still
   // requires the full class pointer and name, even across heap segments.
   const uint32_t key = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(clazz) >> 3) ^ name;
   const uint32_t bits = key * 0x9e3779b9u;
-  return &cache.entries[bits >> 21 << 1];
+  return cache.entries[(bits >> 21) * (kSkewedCache ? 1 : 2)];
 #endif
 }
 static_assert(kSize == 2 << (32 - 21));
+
+/// An eviction moves to an independently indexed second way. Unrelated
+/// properties that share a first slot need not evict one another again.
+inline Entry &alternate(Cache &cache, const void *clazz, uint32_t name) {
+#ifdef HYLO_TEST_FAST_CACHE_COLLISION
+  return cache.entries[kSize / 2];
+#else
+  const uint32_t key = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(clazz) >> 3) + (name << 12);
+  const uint32_t bits = key * 0x85ebca6bu;
+  return cache.entries[(bits >> 21) + kSize / 2];
+#endif
+}
 
 /// Follows a cell through a collection. Null if it died.
 template <typename T>
@@ -229,7 +248,7 @@ bool fill(Cache &cache, Handle<JSObject> self, SymbolID name, bool kept) {
   Runtime &runtime = cache.runtime;
 #ifdef HYLO_STATS
   {
-    Entry &old = *places(cache, self->getClass(runtime), name.unsafeGetRaw());
+    Entry &old = primary(cache, self->getClass(runtime), name.unsafeGetRaw());
     COUNT(!old.epoch ? "place empty" : old.epoch != runtime.getFullParentCacheEpoch() ? "epoch changed" : "place taken");
     const std::string text = runtime.getIdentifierTable().convertSymbolToUTF8(name);
     if (described(runtime, *self)) COUNT(std::string("shared .") + text);
@@ -278,11 +297,17 @@ bool fill(Cache &cache, Handle<JSObject> self, SymbolID name, bool kept) {
   }
   const HiddenClass *clazz = self->getClass(runtime);
   uint64_t epoch = runtime.getFullParentCacheEpoch();
-  Entry *pair = places(cache, clazz, name.unsafeGetRaw());
+  Entry *pair = &primary(cache, clazz, name.unsafeGetRaw());
   if (clazz->getNumProperties() >= kIndexLimit || (holder && desc.slot >= kIndexLimit)) return false;
   if (pair[0].epoch == epoch) {
-    pair[1] = pair[0]; // The older one goes.
-    if (pair[0].hasDictionary) cache.dictionary(pair[1]) = cache.dictionary(pair[0]);
+    if constexpr (kSkewedCache) {
+      Entry &victim = alternate(cache, pair[0].clazz, pair[0].name);
+      victim = pair[0];
+      if (victim.hasDictionary) cache.dictionary(victim) = cache.dictionary(pair[0]);
+    } else {
+      pair[1] = pair[0];
+      if (pair[0].hasDictionary) cache.dictionary(pair[1]) = cache.dictionary(pair[0]);
+    }
   }
   // An own property is in the object at hand, not in the one that filled the entry.
   JSObject *other = holder == *self ? nullptr : holder;
@@ -318,13 +343,18 @@ LLVM_ATTRIBUTE_ALWAYS_INLINE inline bool find(
   Runtime &runtime = cache.runtime;
   auto *object = static_cast<JSObject *>(toPHV(source)->getObject());
   const HiddenClass *clazz = object->getClass(runtime);
-  Entry *pair = places(cache, clazz, name);
-  // A polymorphic site can alternate between ways. Select with a single
-  // offset, then check the full key and guards on the selected entry.
-  const unsigned second = unsigned(pair[0].clazz != clazz) | unsigned(pair[0].name != name);
-  Entry &entry = pair[second];
-  if (entry.clazz != clazz || entry.name != name || entry.epoch != runtime.getFullParentCacheEpoch() ||
-      entry.count != clazz->getNumProperties())
+  Entry *selected = &primary(cache, clazz, name);
+  if constexpr (kSkewedCache) {
+    if (LLVM_UNLIKELY(selected->clazz != clazz || selected->name != name)) {
+      selected = &alternate(cache, clazz, name);
+      if (selected->clazz != clazz || selected->name != name) return false;
+    }
+  } else {
+    selected += unsigned(selected->clazz != clazz) | unsigned(selected->name != name);
+    if (selected->clazz != clazz || selected->name != name) return false;
+  }
+  Entry &entry = *selected;
+  if (entry.epoch != runtime.getFullParentCacheEpoch() || entry.count != clazz->getNumProperties())
     return false;
   if (entry.hasDictionary) {
     const auto &guard = cache.dictionary(entry);
