@@ -73,6 +73,24 @@ globalThis.probe = function (value) {
   sample(wide);
   wide.initial = value;
   sample(wide);
+  // In the forced-collision build, the second lookup displaces the first
+  // dictionary guard. Adding a nearer property keeps the dictionary class.
+  const older = Object.create({ item: value + 1 });
+  const newer = Object.create({ item: value + 2 });
+  for (let i = 0; i < 100; ++i) older["a" + i] = newer["b" + i] = i;
+  const first = Object.create(older), second = Object.create(newer);
+  const pair = [lookup(first), lookup(second), lookup(first), lookup(second)];
+  older.item = value + 3;
+  pair.push(lookup(first), lookup(second));
+  Object.defineProperty(newer, "item", { get() { return this === second ? value + 4 : -1; } });
+  pair.push(lookup(second), lookup(first));
+  result.push(pair);
+  // A large property slot or receiver count must never wrap in a packed entry.
+  const many = { first: -1 };
+  for (let i = 1; i <= 16384; ++i) many["field" + i] = i;
+  many.item = value + 5;
+  const outside = Object.create(Object.create(many));
+  for (let i = 0; i < 3; ++i) result.push(lookup(many), lookup(outside));
   const sparse = [value, 2, 3];
   const far = 1 << 20;
   result.push(index(sparse, 0), index(sparse, far));

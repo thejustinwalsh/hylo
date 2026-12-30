@@ -60,18 +60,29 @@ static struct Report { ~Report() { for (auto &[k, v] : stats) if (v > 2000 || k[
 #endif
 
 namespace {
-enum class Kind : uint8_t { Own, Parent, Data, Getter, Undefined };
+enum class Kind : uint32_t { Own, Parent, Data, Getter, Undefined };
 
+// Both ways of a lookup fit in one 64-byte line. Keep the complete class
+// pointer, name and epoch. Wide objects outside the packed range go to the VM.
+constexpr unsigned kIndexBits = 14;
+constexpr unsigned kIndexLimit = 1u << kIndexBits;
 struct Entry {
-  uint64_t epoch = 0; // 0 is empty. Hermes starts at 1.
-  const HiddenClass *clazz = nullptr;
-  JSObject *holder = nullptr;
-  const HiddenClass *dictionary = nullptr;
-  uint32_t dictionaryCount = 0;
-  uint32_t count = 0;
-  uint32_t name = 0;
-  uint32_t slot = 0;
-  Kind kind = Kind::Undefined;
+  const HiddenClass *clazz;
+  uint32_t name;
+  uint32_t count : kIndexBits;
+  uint32_t slot : kIndexBits;
+  Kind kind : 3;
+  uint32_t hasDictionary : 1;
+  uint64_t epoch; // 0 is empty. Hermes starts at 1.
+  JSObject *holder;
+};
+static_assert(sizeof(Entry) <= 32);
+
+// Only a dictionary on the prototype chain needs another class and count.
+// The corresponding entry owns this weak guard. Copy both on eviction.
+struct DictionaryGuard {
+  const HiddenClass *clazz;
+  uint32_t count;
 };
 
 constexpr uint32_t kSize = 4096;
@@ -85,7 +96,12 @@ struct Cache {
   Runtime &runtime;
   uint64_t generation;
   bool enabled = true;
-  Entry entries[kSize]{};
+  alignas(64) Entry entries[kSize]{};
+  DictionaryGuard dictionaries[kSize]{};
+
+  DictionaryGuard &dictionary(const Entry &entry) {
+    return dictionaries[&entry - entries];
+  }
 };
 
 // A running VM is serialized with its own shutdown. Other VMs can only inspect
@@ -176,8 +192,15 @@ void collected(Cache &cache, WeakRootAcceptor &acceptor) {
     bool stays = entry.kind != Kind::Undefined && entry.epoch == epoch &&
         follow(runtime, acceptor, entry.clazz) == entry.clazz;
     if (stays && entry.holder) stays = (entry.holder = follow(runtime, acceptor, entry.holder));
-    if (stays && entry.dictionary) stays = (entry.dictionary = follow(runtime, acceptor, entry.dictionary));
-    if (!stays) entry = {};
+    if (stays && entry.hasDictionary) {
+      auto &clazz = cache.dictionary(entry).clazz;
+      clazz = follow(runtime, acceptor, clazz);
+      stays = clazz != nullptr;
+    }
+    if (!stays) {
+      if (entry.hasDictionary) cache.dictionary(entry) = {};
+      entry = {};
+    }
   }
 }
 
@@ -256,17 +279,21 @@ bool fill(Cache &cache, Handle<JSObject> self, SymbolID name, bool kept) {
   const HiddenClass *clazz = self->getClass(runtime);
   uint64_t epoch = runtime.getFullParentCacheEpoch();
   Entry *pair = places(cache, clazz, name.unsafeGetRaw());
-  if (pair[0].epoch == epoch) pair[1] = pair[0]; // The older one goes.
-  Entry &entry = pair[0];
+  if (clazz->getNumProperties() >= kIndexLimit || (holder && desc.slot >= kIndexLimit)) return false;
+  if (pair[0].epoch == epoch) {
+    pair[1] = pair[0]; // The older one goes.
+    if (pair[0].hasDictionary) cache.dictionary(pair[1]) = cache.dictionary(pair[0]);
+  }
   // An own property is in the object at hand, not in the one that filled the entry.
   JSObject *other = holder == *self ? nullptr : holder;
-  entry = {epoch, clazz, other, dictionary, dictionary ? dictionary->getNumProperties() : 0,
-           clazz->getNumProperties(), name.unsafeGetRaw(), desc.slot, Kind::Undefined};
-  if (holder)
-    entry.kind = desc.flags.accessor ? Kind::Getter
-        : holder == *self            ? Kind::Own
-        : holder == self->getParent(runtime) ? Kind::Parent
-                                     : Kind::Data;
+  const Kind kind = !holder ? Kind::Undefined
+      : desc.flags.accessor ? Kind::Getter
+      : holder == *self ? Kind::Own
+      : holder == self->getParent(runtime) ? Kind::Parent
+      : Kind::Data;
+  pair[0] = {clazz, name.unsafeGetRaw(), clazz->getNumProperties(), holder ? desc.slot : 0, kind,
+             dictionary != nullptr, epoch, other};
+  if (dictionary) cache.dictionary(pair[0]) = {dictionary, dictionary->getNumProperties()};
   return true;
 }
 
@@ -292,12 +319,17 @@ LLVM_ATTRIBUTE_ALWAYS_INLINE inline bool find(
   auto *object = static_cast<JSObject *>(toPHV(source)->getObject());
   const HiddenClass *clazz = object->getClass(runtime);
   Entry *pair = places(cache, clazz, name);
-  if (pair->clazz != clazz || pair->name != name) ++pair;
-  Entry &entry = *pair;
+  // A polymorphic site can alternate between ways. Select with a single
+  // offset, then check the full key and guards on the selected entry.
+  const unsigned second = unsigned(pair[0].clazz != clazz) | unsigned(pair[0].name != name);
+  Entry &entry = pair[second];
   if (entry.clazz != clazz || entry.name != name || entry.epoch != runtime.getFullParentCacheEpoch() ||
       entry.count != clazz->getNumProperties())
     return false;
-  if (entry.dictionary && entry.dictionary->getNumProperties() != entry.dictionaryCount) return false;
+  if (entry.hasDictionary) {
+    const auto &guard = cache.dictionary(entry);
+    if (guard.clazz->getNumProperties() != guard.count) return false;
+  }
   JSObject *holder = object;
   switch (entry.kind) {
     case Kind::Undefined:
