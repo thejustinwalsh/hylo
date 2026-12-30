@@ -7,18 +7,18 @@
 #import <objc/runtime.h>
 
 static bool fitted, covers, bars;
-static uint32_t around;
-
-void hylo_phone_fit(bool cover, uint32_t color, bool shows_bars) {
-  fitted = true;
-  covers = cover;
-  around = color;
-  bars = shows_bars;
-}
+static UIColor *around;
 
 static UIColor *colored(uint32_t color) {
   return [UIColor colorWithRed:(color >> 16 & 255) / 255. green:(color >> 8 & 255) / 255.
                           blue:(color & 255) / 255. alpha:1];
+}
+
+void hylo_phone_fit(bool cover, uint32_t color, bool shows_bars) {
+  fitted = true;
+  covers = cover;
+  around = colored(color);
+  bars = shows_bars;
 }
 
 @interface HyloOpening : UIViewController
@@ -137,16 +137,24 @@ static void follow_keyboard(SDL_Window *window, void *metal) {
                                                 }];
 }
 
-void hylo_phone_place(SDL_Window *window, void *metal) {
+// The event pump asks for the size in points and pixels every frame. Read the
+// current insets each time, but leave UIKit alone when nothing changed.
+static CGSize place_view(SDL_Window *window, UIWindow *native, void *metal) {
   UIView *view = (__bridge UIView *)metal;
-  UIWindow *native = of(window);
-  if (!fitted || !view.superview) return;
+  UIView *parent = view.superview;
+  if (!fitted || !parent) return place(native).size;
   hide_bars(window, native.rootViewController);
-  native.backgroundColor = view.superview.backgroundColor = colored(around);
+  if (native.backgroundColor != around) native.backgroundColor = around;
+  if (parent.backgroundColor != around) parent.backgroundColor = around;
   opening = nil;
   follow_keyboard(window, metal);
   CGRect frame = CGRectOffset(place(native), 0, -shift(native));
   if (!CGRectEqualToRect(view.frame, frame)) view.frame = frame;
+  return frame.size;
+}
+
+void hylo_phone_place(SDL_Window *window, void *metal) {
+  place_view(window, of(window), metal);
 }
 
 WGPUSurface hylo_phone_surface_again(WGPUInstance instance, SDL_Window *window, void **view) {
@@ -164,10 +172,8 @@ void hylo_phone_draws(bool draws) { (void)draws; }
 bool hylo_phone_size(SDL_Window *window, void *metal, int *width, int *height, bool pixels) {
   UIWindow *native = of(window);
   if (!metal || !native) return pixels ? SDL_GetWindowSizeInPixels(window, width, height) : SDL_GetWindowSize(window, width, height);
-  // The insets change when the phone turns.
-  hylo_phone_place(window, metal);
+  CGSize size = place_view(window, native, metal);
   CGFloat scale = pixels ? native.screen.nativeScale : 1;
-  CGSize size = place(native).size;
   *width = (int)SDL_lround(size.width * scale);
   *height = (int)SDL_lround(size.height * scale);
   return true;

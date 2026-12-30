@@ -13,6 +13,8 @@ import android.os.SystemClock;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.view.DisplayCutout;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.View;
@@ -49,6 +51,17 @@ public class HyloActivity extends SDLActivity {
       super(context);
       // Android draws a ring around the view that has the focus after a key or a gamepad's button.
       setDefaultFocusHighlightEnabled(false);
+    }
+
+    @Override
+    public boolean onTouch(View view, MotionEvent event) {
+      // Deliver moves to SDL without waiting for Android's next UI frame. One request
+      // covers all fingers in this gesture and expires on the final up or cancel.
+      if (event.getActionMasked() == MotionEvent.ACTION_DOWN
+          && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) {
+        requestUnbufferedDispatch(event);
+      }
+      return super.onTouch(view, event);
     }
 
     // The hint belongs to the surface. A replacement after resume needs its own.
