@@ -23,7 +23,7 @@ if [ "$variant" = release ] && [ -z "${HERMES:-}" ]; then
   here="$root/packages/bundler/native/hermes"
   "$here/toolchain.sh" --release "$system"
   export HERMES="$root/.reports/hermes-$(cut -c1-8 "$here/revision")-release"
-  default_release=1
+  default_release=release
 fi
 echo "0;" >"$work/empty.js"
 export HYLO_RUST="${HYLO_RUST:-$root/.reports/rust/$system/libhylo_app_rust.a}"
@@ -49,7 +49,7 @@ pinned=$(cat "$root/packages/bundler/native/hermes/revision")
 install=
 features=
 if [ "$variant" = release ] && [ "$revision" = "$pinned" ] &&
-  engine_matches "$h" "$system" 2>/dev/null &&
+  engine_matches "$h" "$system" "$default_release" 2>/dev/null &&
   ! grep -Eq '^#define HERMESVM_(COMPRESSED_POINTERS|BOXED_DOUBLES)' "$h/$system/libhermesvm-config.h" &&
   ! grep -Eq 'HERMES_ENABLE_DEBUGGER|HERMES_MEMORY_INSTRUMENTATION' "$h/defines"; then
   $cxx $cflags -fno-fast-math -ffp-contract=off -std=c++17 -c "$host/fast/fast.cpp" -o "$new/objects/fast.o"

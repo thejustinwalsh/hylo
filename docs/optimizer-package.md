@@ -77,6 +77,8 @@ For a standalone optimizer integration, `transform(input, { createOracle, passes
 
 ## SIMD float-array loops on Static Hermes
 
+Static Hermes kits with SIMD reserve five read-only global names. Keep `__hyloIsFloatArray`, `__hyloCanUseFloatArray`, `__hyloF32Mask`, `__hyloF64Affine` and `__hyloF64Lerp` free of application bindings.
+
 Mark a top-level loop function with `/** @hyloSimd */` to opt in. The compiler recognizes these forms in modules or strict scripts. Parameter names can vary, and the loop can use `++i` or `i++`. Keep the loop as the function’s only statement.
 
 ```js

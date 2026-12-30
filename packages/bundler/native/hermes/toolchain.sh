@@ -7,7 +7,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
 revision=$(cat "$here/revision")
 out="$root/.reports/hermes-$(cut -c1-8 "$here/revision")"
+profile=
 if [ "${1:-}" = --release ]; then
+  profile=release
   shift
   out="$out-release"
   # Keep the lean, JIT-free VM separate from the profiling build.
@@ -24,7 +26,7 @@ mkdir -p "$TMPDIR"
 missing=
 for target in "$@"; do
   [ "$(git -C "$out/source" rev-parse HEAD 2>/dev/null || true)" = "$revision" ] &&
-    engine_matches "$out" "$target" 2>/dev/null || missing="$missing $target"
+    engine_matches "$out" "$target" "$profile" 2>/dev/null || missing="$missing $target"
 done
 [ -n "$missing" ] || exit 0
 if [ "$(git -C "$source" rev-parse HEAD 2>/dev/null || true)" != "$revision" ]; then

@@ -149,7 +149,7 @@ export function phoneTools(
   const folder = findKit(kitName, machine);
   if (!folder)
     missing.push(
-      `Hylo's files for ${kitName}. Install ${mainPackage}-${kitName}, or in a checkout of Hylo run ` +
+      `Hylo's files for ${kitName}. Set HYLO_KITS to the parent folder or in a Hylo checkout run ` +
         `packages/bundler/native/hermes/kit.sh ${kitName.replace(/-(?=\w+$)/, " ")}.`,
     );
   let compilers: Pick<PhoneTools, "cc" | "cxx" | "strip"> = {};
@@ -234,6 +234,8 @@ export function phoneTools(
         missing.map((each) => "- " + each).join("\n"),
     );
   const about = JSON.parse(readFileSync(join(folder!, "kit.json"), "utf8")) as Omit<Kit, "folder">;
+  if (about.system !== system || about.variant !== (debug ? "dev" : "release"))
+    throw new Error(`Expected ${kitName}, found ${about.system}-${about.variant} in ${folder}.`);
   if ((about.typedFloatArrays === true || about.simd === true) && about.fastPaths !== true)
     throw new Error(`${kitName} needs Static Hermes fast paths for native array kernels.`);
   if (about.fastPaths === true) {

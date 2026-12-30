@@ -264,7 +264,10 @@ export function typedHermesPasses(
               true,
             ),
           );
-          const slot = slotFor(node.getText(file));
+          // Identical function text may have different dispatch requirements.
+          // JSDoc and file-level conflicts can change which variants are emitted.
+          const variant = (realViews ? "\0checked-float" : "") + (lerp ? "\0simd-lerp" : "");
+          const slot = slotFor(node.getText(file) + variant);
           slots.set(node.pos, { key: slot, views, realViews });
           entries.push(f.createExpressionStatement(f.createAssignment(key(slot), entry)));
           recordDecision(artifact, {

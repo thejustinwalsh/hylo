@@ -39,7 +39,7 @@ defines="-DJSI_UNSTABLE -DHERMES_ENABLE_INTL"
 echo "$defines" >"$out/defines"
 rm -f "$out/llvm"
 if [ "${HERMES_LLVM:-0}${HERMES_LTO:-0}" != 00 ]; then
-  "$root/packages/bundler/native/hermes/llvm.sh"
+  "$root/packages/bundler/native/hermes/llvm.sh" "$@"
   [ "${HERMES_LTO:-0}" = 0 ] && echo >"$out/llvm" || echo "-flto=thin" >"$out/llvm"
 fi
 # compilers <target>: CMake's options for them. Without the llvm file they are the system's.
@@ -128,6 +128,13 @@ for target in "$@"; do
   stamp="$out/$target/engine.stamp"
   rm -f "$stamp"
   if [ -n "$before" ] && [ "$before" = "$(git -C "$source" rev-parse --verify HEAD)" ]; then
+    # Only the lean, JIT-free, ThinLTO build can fulfill a default release request.
+    profile=custom
+    if [ "$type" = Release ] && [ "$vm" = hermesvmlean_a ] &&
+      [ "${HERMES_JIT:-0}" = 0 ] && [ "${HERMES_LTO:-0}" = 1 ]; then
+      profile=release
+    fi
+    echo "$profile" >"$out/$target/profile"
     engine_stamp "$out" "$target" >"$stamp.tmp"
     mv "$stamp.tmp" "$stamp"
   fi

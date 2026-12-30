@@ -123,7 +123,10 @@ test.each(fastKitFiles)("an advertised fast-path kit requires %s", (missing) => 
   const kit = join(folder, "android-release");
   mkdirSync(kit);
   const manifest = join(kit, "kit.json");
-  writeFileSync(manifest, JSON.stringify({ variant: "release", fastPaths: true }));
+  writeFileSync(
+    manifest,
+    JSON.stringify({ system: "android", variant: "release", fastPaths: true }),
+  );
   const sdk = "/home/Library/Android/sdk";
   const machine = mac(
     [
@@ -138,6 +141,10 @@ test.each(fastKitFiles)("an advertised fast-path kit requires %s", (missing) => 
   );
   expect(() => phoneTools({ target: "android", debug: false }, machine)).toThrow(
     `Missing ${missing}.`,
+  );
+  writeFileSync(manifest, JSON.stringify({ system: "ios", variant: "release" }));
+  expect(() => phoneTools({ target: "android", debug: false }, machine)).toThrow(
+    "Expected android-release, found ios-release",
   );
 });
 

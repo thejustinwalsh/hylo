@@ -1146,13 +1146,15 @@ There is no Xcode or Gradle project. [phone-app.ts](../../src/phone-app.ts) call
 
 ### Kits
 
+Use an Apple silicon Mac with LLVM 22, the target SDK, and the prebuilt Rust archive from `packages/host/runtime/hermes/rust/build.sh <system>`. Set `HYLO_WGPU_BUN` to the wgpu-bun 29.1.0 folder and `HYLO_BUN` to the Bun executable. Android also needs Java, NDK 28 or newer and the Rust 1.97.1 linker.
+
 With the host prerequisites installed, run `kit.sh android release`, `kit.sh ios release` or `kit.sh ios-sim release`. With `HERMES` unset each command builds the pinned lean VM with ThinLTO and requires a matching compiler and VM stamp. Inspect `kit.json` for the engine revision, `fastPaths`, `typedFloatArrays` and `simd`. Setting `HERMES` explicitly selects a custom engine. Unverified engines use generic operations.
 
 A developer has neither Hermes' sources nor our Rust. [kit.sh](kit.sh) makes a folder with everything of an app but the game: a linked program for bytecode, the objects and libraries to link a game as machine code, the headers for that, and Hermes' compilers. There is one for each system (`ios-sim`, `ios`, `android`) and variant (`release`, `dev`). They belong in packages of their own, so that a project gets only those it asks for. Packed, one is 31 to 41 MB.
 
 |             | iOS release          | Android release   | dev, both      |
 | ----------- | -------------------- | ----------------- | -------------- |
-| The game    | machine code         | bytecode with JIT | bytecode       |
+| The game    | machine code         | bytecode or AOT   | bytecode       |
 | Hermes      | lean: no JS compiler | the same          | with compiler  |
 | Debugger    | no                   | no                | DevTools       |
 | Source maps | beside the app       | the same          | served by Hylo |

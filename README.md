@@ -67,11 +67,11 @@ Design one responsive `store-artwork.html` in the game folder. Run `hylo artwork
 
 ### iPhone, iPad and Android
 
-`hylo build --target ios` and `--target android` are experimental. The games run in the [Hermes](https://github.com/meta/hermes) engine, compiled ahead of time for iOS, and `hylo dev --target ios` or `android` shows changes at once. They were tested in the iOS Simulator and the Android emulator only. No real phone has run them yet.
+`hylo build --target ios` and `--target android` are experimental. The games run in the [Hermes](https://github.com/meta/hermes) engine, compiled ahead of time for iOS, and `hylo dev --target ios` or `android` shows changes at once. Testing includes the iOS Simulator, Android Emulator and a physical arm64 Android phone.
 
-Android release builds use Hermes bytecode with a JIT by default. Use `hylo build path/to/game --target android --aot` to try Static Hermes for the game and its bundled workers. This mode requires Android NDK 28 or newer and takes longer to build. Use `--no-aot` to select bytecode explicitly. Games that include WebAssembly still need the NDK in either mode.
+The pinned mobile release kit disables the JIT. Android builds default to Hermes bytecode. Use `hylo build path/to/game --target android --aot` to try Static Hermes for the game and its bundled workers. This mode requires Android NDK 28 or newer and takes longer to build. Use `--no-aot` to select bytecode explicitly. Games that include WebAssembly still need the NDK in either mode.
 
-Static Hermes builds specialize eligible scalar accumulation loops in application code by default. They check the inputs once before choosing numeric arithmetic or the original JavaScript. Use `--optimize none` to skip source optimizations.
+Static Hermes builds specialize eligible scalar accumulation loops in application code by default. They check the inputs once before choosing numeric arithmetic or the original JavaScript. For checked float views and native ARM64 loops, see [typed loop opt-ins](docs/optimizer-package.md). Use `--optimize none` to skip source optimizations.
 
 Rebuilt iOS and Android release kits for the pinned engine accelerate common property reads, writes, array accesses and calls in the main Static Hermes unit. Code that fails a runtime check uses Hermes’ ordinary operation. Check `fastPaths` in `hylo-build.json` to confirm that the build includes these paths. Older kits, workers and bytecode use ordinary Hermes.
 

@@ -22,7 +22,11 @@ const kernels = `
   }
 `;
 
-function compile(source = kernels, config = { simd: true, typedFloatArrays: true }) {
+function compile(
+  source = kernels,
+  config = { simd: true, typedFloatArrays: true },
+  id = "src/float-kernels.ts",
+) {
   const scripts: string[] = [];
   const plugin = hylo({
     config,
@@ -31,7 +35,7 @@ function compile(source = kernels, config = { simd: true, typedFloatArrays: true
     onTypedScript: (code) => scripts.push(code),
   });
   const hook = plugin.transform as (code: string, id: string) => { code: string } | null;
-  return { result: hook(source, resolve("src/float-kernels.ts")), scripts };
+  return { result: hook(source, resolve(id)), scripts };
 }
 
 function execute(compiled: ReturnType<typeof compile>, intrinsics: Record<string, unknown> = {}) {
@@ -285,6 +289,27 @@ test("keeps a nested loop with a dynamic offset in the ordinary typed implementa
   expect(result).toBeTruthy();
   expect(scripts).toHaveLength(1);
   expect(scripts[0]).not.toContain("__hyloF64Lerp");
+});
+
+test("isolates startup slots for identical kernels with different effective dispatch", () => {
+  const enable = { simd: true, typedFloatArrays: true };
+  const variants = [
+    compile(interpolation.replace(" @hyloSimd", ""), enable, "src/dynamic.ts"),
+    compile(interpolation.replace("@hyloSimd", "@hyloTypedFloat"), enable, "src/branded.ts"),
+    compile(interpolation, enable, "src/simd.ts"),
+    compile(interpolation + "\nconst __hyloF64Lerp = undefined;", enable, "src/conflict.ts"),
+  ];
+  const [dynamic, branded, simd, conflict] = variants.map(({ scripts, result }) => {
+    expect(scripts).toHaveLength(1);
+    const slot = /__hyloNumeric_[a-f0-9]+/.exec(scripts[0]!)?.[0];
+    expect(slot).toBeTruthy();
+    expect(result!.code).toContain(slot!);
+    return slot!;
+  });
+  expect(new Set([dynamic, branded, simd]).size).toBe(3);
+  expect(conflict).toBe(dynamic);
+  expect(variants[1]!.result!.code).toContain("__hyloCanUseFloatArray");
+  expect(variants[2]!.scripts[0]).toContain("__hyloF64Lerp");
 });
 
 test("uses real views in other typed kernels without changing out-of-range reads or store conversion", () => {
