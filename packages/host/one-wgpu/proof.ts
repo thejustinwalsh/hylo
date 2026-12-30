@@ -188,17 +188,21 @@ html,body{margin:0;height:100%}
 body{font:24px monospace;color:#fff}
 #value{position:absolute;top:16px;left:24px;white-space:nowrap}
 #clock{position:absolute;top:16px;right:24px;color:#bdf}
+#meter{position:absolute;top:94px;left:24px;width:100px;height:12px}
 #controls{position:absolute;right:22px;bottom:20px;display:flex;gap:10px}
 #controls b{width:54px;height:54px;border-radius:50%;border:2px solid #8cdef1;
  display:grid;place-items:center;background:linear-gradient(#39708ccc,#1a2848e6);
  box-shadow:0 2px 8px #1238}
+#glow{position:absolute;left:30px;bottom:54px;width:122px;height:56px;filter:blur(2px)}
+#glow b{display:block;width:32px;height:28px;background:#f63;filter:blur(3px)}
 </style></head><body><div id="value"></div><div id="clock"></div>
+<div id="meter"></div><div id="glow"><b></b></div>
 <div id="controls"><b>+</b><b>−</b></div></body></html>`;
 
   type Viewport = { width: number; height: number; scale: number };
-  type State = { value: string; clock: string; top: number; left: number; shadow: string };
+  type State = { value: string; clock: string; top: number; left: number; shadow: string; meter: string };
   const defaultViewport: Viewport = { width: 640, height: 432, scale: 1 };
-  const first: State = { value: "POWER 10", clock: "0:01", top: 16, left: 24, shadow: "none" };
+  const first: State = { value: "POWER 10", clock: "0:01", top: 16, left: 24, shadow: "none", meter: "#4bd" };
   const makeDocument = ({ width, height, scale }: Viewport) =>
     new DomDocument(html, { pixelWidth: width, pixelHeight: height, scale });
   function update(document: InstanceType<typeof DomDocument>, value: State, previous?: State) {
@@ -209,6 +213,8 @@ body{font:24px monospace;color:#fff}
     if (value.top !== previous?.top) score.style.top = `${value.top}px`;
     if (value.left !== previous?.left) score.style.left = `${value.left}px`;
     if (value.shadow !== previous?.shadow) score.style.textShadow = value.shadow;
+    if (value.meter !== previous?.meter)
+      document.querySelector("#meter")!.style.backgroundColor = value.meter;
   }
   function texture({ width, height }: Viewport, retained: boolean) {
     return device.createTexture({
@@ -243,6 +249,8 @@ body{font:24px monospace;color:#fff}
   update(probe, first);
   if (!rawPaint(probe, 0, probeTarget)) throw new Error("Initial probe paint failed");
   const before = await pixels(probeTarget);
+  const glowEdge = (335 * defaultViewport.width + 64) * 4 + 3;
+  if (!before[glowEdge]) throw new Error("Expected lower nested blur outside its opaque fill");
   const marker = [237, 63, 192, 255];
   device.queue.writeTexture(
     { texture: probeTarget, origin: { x: 2, y: defaultViewport.height - 1 } },
@@ -250,8 +258,8 @@ body{font:24px monospace;color:#fff}
     {},
     [1, 1],
   );
-  update(probe, { ...first, value: "POWER 11" }, first);
-  if (!rawPaint(probe, 16, probeTarget)) throw new Error("Changed probe paint failed");
+  update(probe, { ...first, meter: "#a5f" }, first);
+  if (!rawPaint(probe, 16, probeTarget)) throw new Error("Changed fill probe paint failed");
   const after = await pixels(probeTarget);
   const offset = ((defaultViewport.height - 1) * defaultViewport.width + 2) * 4;
   const partial = marker.every((value, index) => after[offset + index] === value);
@@ -271,6 +279,7 @@ body{font:24px monospace;color:#fff}
     replace?: boolean;
   }[] = [
     { name: "initial" },
+    { name: "change-fill", change: { meter: "#fa5" } },
     { name: "text-and-clock", change: { value: "POWER 11", clock: "0:02" } },
     { name: "pause" },
     { name: "before-abandon", change: { value: "POWER 999", top: 96 } },

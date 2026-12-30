@@ -48,6 +48,7 @@ stylo = { path = "../blitz-dom/vendor/stylo" }
 stylo_taffy = { path = "../blitz-dom/vendor/stylo_taffy" }
 vello_common = { path = "../blitz-dom/vendor/vello_common" }
 wgpu = { path = "vendor/wgpu" }
+wgpu-core = { path = "vendor/wgpu-core" }
 wgpu-hal = { path = "vendor/wgpu-hal" }
 
 [profile.release]

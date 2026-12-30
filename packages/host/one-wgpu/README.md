@@ -16,6 +16,7 @@ The platform package has this `libwgpu_native` and no `libhylo_blitz_dom`. With 
 - [fetch.sh](fetch.sh) gets the pinned sources of wgpu and wgpu-native and applies our patches. Nothing of them is committed.
 - [wgpu.patch](wgpu.patch) adds `Device::from_core_shared`. wgpu-native and the wgpu crate are both thin layers over wgpu-core objects that have ids in a shared `Global`. The function makes a `wgpu::Device` from the ids of an existing device. The wrapper frees nothing, and holds a reference to the handle that does.
   `Device::time_passes` makes the passes of the painter write their times to a query set of the page.
+- [wgpu-core.patch](wgpu-core.patch) moves command pool resets off the Android page thread once a submission fence has passed. Each encoder travels with all its command buffers. The worker returns the encoder to the device allocator after reset. It can queue two batches. If the worker is unavailable or busy with a full queue, the submitting thread performs the reset. Resource trackers, mapping and submission callbacks stay on the caller. Queue teardown drains the worker before releasing the device.
 - [wgpu-hal.patch](wgpu-hal.patch) fixes timestamps on Metal. wgpu copies them without waiting for the passes that write them, so the last pass had no end time, or that of an earlier frame.
 - [wgpu-native.patch](wgpu-native.patch) makes the port build with wgpu 30.0.2 from crates.io, and lets Rust code read the ids behind a handle. It also gives timestamps in nanoseconds, as WebGPU says, and not in the GPU's own unit.
 

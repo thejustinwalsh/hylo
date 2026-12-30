@@ -2,6 +2,7 @@
 # Get the pinned sources of wgpu and wgpu-native into vendor/ and apply our patches.
 #   wgpu.patch         wgpu can wrap a device and a texture that wgpu-native made, and
 #                      write the times of its passes to a query set of the page
+#   wgpu-core.patch    recycle completed Vulkan command pools on an Android worker
 #   wgpu-hal.patch     on Metal, timestamps are copied after the passes that write them
 #   wgpu-native.patch  builds with wgpu 30.0.2 from crates.io, keeps the C function
 #                      wgpuDevicePoll of version 29, gives Rust code its ids, and
@@ -16,6 +17,7 @@ bash "$here/../blitz-dom/patch-crates.sh"
 
 wgpu_version=30.0.2
 wgpu_sha256=146fc3d654250e6207921a66c87534c621bc886c70df83dcf466c1d66813810e
+wgpu_core_sha256=ad661da2ee99f208c30090b585284b2ab5b8bf2358ddf2d2215592808ec62f1a
 wgpu_hal_sha256=a57452fe453658e141aafdb09de1028afa498805fab518238ddf372a518813ff
 native_commit=8322fe1a94ad0193c3393d03fd2a2f3c565e320b
 headers_commit=673658bc2bd70ec39fc55ebe6bb0173cf6d0a603
@@ -55,6 +57,7 @@ crate() {
   echo "$stamp" > "$1.stamp"
 }
 crate wgpu "$wgpu_sha256"
+crate wgpu-core "$wgpu_core_sha256"
 crate wgpu-hal "$wgpu_hal_sha256"
 
 stamp="$native_commit $headers_commit $(patch_id wgpu-native)"

@@ -13,6 +13,7 @@ hylo-one-wgpu = { path = "one-wgpu" }
 hylo-audio = { path = "../audio" }
 
 [patch.crates-io]
+wgpu-core = { path = "../../../one-wgpu/vendor/wgpu-core" }
 blitz-dom = { path = "../../../blitz-dom/vendor/blitz-dom" }
 blitz-paint = { path = "../../../blitz-dom/vendor/blitz-paint" }
 parley = { path = "../../../blitz-dom/vendor/parley" }

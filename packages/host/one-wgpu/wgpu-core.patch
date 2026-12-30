@@ -1,0 +1,91 @@
+--- a/src/device/life.rs
++++ b/src/device/life.rs
+@@ -187,6 +187,8 @@
+     /// `LifetimeTracker::triage_submissions`. Lots of methods contribute data
+     /// to particular entries.
+     active: Vec<ActiveSubmission>,
++    #[cfg(all(target_os = "android", feature = "std", send_sync))]
++    recycler: Option<Recycler>,
+
+     /// Buffers the user has asked us to map, and which are not used by any
+     /// queue submission still in flight.
+@@ -203,10 +205,50 @@
+     work_done_closures: SmallVec<[SubmittedWorkDoneClosure; 1]>,
+ }
+
++// Android Vulkan can spend milliseconds resetting pools on the submitting
++// thread. Only closed encoders from fence-complete submissions are eligible.
++// The encoder owns both its pool and every command buffer allocated from it.
++// Its existing Drop resets them together before returning it to the allocator.
++#[cfg(all(target_os = "android", feature = "std", send_sync))]
++struct Recycler {
++    tx: std::sync::mpsc::SyncSender<Vec<crate::command::InnerCommandEncoder>>,
++    worker: std::thread::JoinHandle<()>,
++}
++
++#[cfg(all(target_os = "android", feature = "std", send_sync))]
++impl Recycler {
++    fn new() -> Option<Self> {
++        let (tx, rx) = std::sync::mpsc::sync_channel(2);
++        let worker = std::thread::Builder::new()
++            .name("hylo-retire".into())
++            .spawn(move || {
++                while let Ok(batch) = rx.recv() {
++                    drop(batch);
++                }
++            })
++            .ok()?;
++        Some(Self { tx, worker })
++    }
++}
++
++#[cfg(all(target_os = "android", feature = "std", send_sync))]
++impl Drop for LifetimeTracker {
++    fn drop(&mut self) {
++        // The queue still owns the device. No tracker lock is held during
++        // teardown and the worker only takes the encoder allocator lock.
++        if let Some(Recycler { tx, worker }) = self.recycler.take() {
++            drop(tx);
++            let _ = worker.join();
++        }
++    }
++}
++
+ impl LifetimeTracker {
+     pub fn new() -> Self {
+         Self {
+             active: Vec::new(),
++            #[cfg(all(target_os = "android", feature = "std", send_sync))]
++            recycler: Recycler::new(),
+             ready_to_map: Vec::new(),
+             ready_to_compact: Vec::new(),
+             work_done_closures: SmallVec::new(),
+@@ -338,6 +380,17 @@
+         for a in self.active.drain(..done_count) {
+             self.ready_to_map.extend(a.mapped);
+             self.ready_to_compact.extend(a.compact_read_back);
++            #[cfg(all(target_os = "android", feature = "std", send_sync))]
++            if let Some(recycler) = &self.recycler {
++                if !a.encoders.is_empty() {
++                    // Release trackers, resources and callbacks here. A full or
++                    // disconnected channel drops the unsent batch synchronously.
++                    let batch = a.encoders.into_iter().map(|e| e.inner).collect();
++                    drop(recycler.tx.try_send(batch));
++                }
++                work_done_closures.extend(a.work_done_closures);
++                continue;
++            }
+             for encoder in a.encoders {
+                 // This involves actually decrementing the ref count of all command buffer
+                 // resources, so can be _very_ expensive.
+--- a/src/device/queue.rs
++++ b/src/device/queue.rs
+@@ -341,7 +341,7 @@
+ /// [`CommandBuffer`]: hal::Api::CommandBuffer
+ /// [`wgpu_hal::CommandEncoder`]: hal::CommandEncoder
+ pub(crate) struct EncoderInFlight {
+-    inner: crate::command::InnerCommandEncoder,
++    pub(super) inner: crate::command::InnerCommandEncoder,
+     pub(crate) trackers: Tracker,
+     pub(crate) temp_resources: Vec<TempResource>,
+     /// We only need to keep these resources alive.
