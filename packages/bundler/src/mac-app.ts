@@ -51,6 +51,8 @@ export interface AppOptions {
   };
   /** Settings of the Android app. */
   readonly android?: {
+    /** Preferred frame rate in whole Hz for the game surface on Android 11 and later. */
+    readonly frameRate?: number;
     /**
      * The keystore file to sign with. HYLO_KEYSTORE_PASSWORD has its password, and
      * HYLO_KEY_PASSWORD the key's when it is another one. Without it a release has no signature.

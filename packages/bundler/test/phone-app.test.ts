@@ -381,3 +381,22 @@ test("a desktop app has the licenses of its libraries and of both kinds of packa
   const order = ["Hylo", "SDL", "wgpu", "crates", "host", "game"];
   expect([...text.matchAll(/Copyright (\w+)/g)].map((match) => match[1])).toEqual(order);
 });
+
+test("the Android surface preference is opt-in and cannot inject manifest entries", () => {
+  const app = {
+    id: "com.example.game",
+    label: "Game",
+    version: "1.0",
+    orientation: "any",
+    debug: false,
+    network: false,
+    icon: false,
+  } as const;
+  expect(androidManifest(app)).not.toContain("dev.hylo.frameRate");
+  expect(androidManifest({ ...app, frameRate: 90 })).toContain(
+    '<meta-data android:name="dev.hylo.frameRate" android:value="90" />',
+  );
+  for (const frameRate of [0, 90.1, Infinity, NaN, -1, 1000]) {
+    expect(() => androidManifest({ ...app, frameRate })).toThrow("frameRate");
+  }
+});

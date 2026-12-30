@@ -70,6 +70,8 @@ signature, and no device installs it.
 --target android makes <name>.apk for phones with arm64 and Android 8 or newer. Needs the Android SDK and Java, and
 Android NDK 28 or newer for WebAssembly or --aot. Android uses Hermes bytecode with a JIT by default.
 Use --aot for an experimental Static Hermes release build, or --no-aot to explicitly select bytecode.
+On Android 11 and later --android-frame-rate <Hz> requests a display rate for the game surface. Android
+chooses the actual rate. Omit the option to leave the default unchanged.
 With Android --aot, --pgo-train creates a local training APK and --pgo-use <raw-profile> applies a matching capture.
 Both take the shaders from the recordings in hylo-shaders/. Both need a Mac with Apple silicon.
 For a phone, --app-id, --app-version, --icon, --title, --name, --out, --optimize, --splash and --no-scene-precache work as
@@ -154,6 +156,7 @@ try {
       "no-aot": { type: "boolean" },
       "pgo-train": { type: "boolean" },
       "pgo-use": { type: "string" },
+      "android-frame-rate": { type: "string" },
       target: { type: "string" },
       "container-input": { type: "string", multiple: true },
       dev: { type: "boolean" },
@@ -170,6 +173,13 @@ try {
     },
   });
   const [command, root = ".", ...extra] = positionals;
+  const rate = values["android-frame-rate"];
+  if (rate !== undefined && !values.help) {
+    if (command !== "build" || values.target !== "android")
+      throw new Error("Use --android-frame-rate with hylo build --target android.");
+    if (!/^[1-9][0-9]{0,2}$/.test(rate))
+      throw new Error("--android-frame-rate needs a whole number of Hz from 1 to 999.");
+  }
   const train = values["pgo-train"];
   const profileData = values["pgo-use"];
   if ((train || profileData !== undefined) && command !== "build" && !values.help)
@@ -340,7 +350,12 @@ try {
         },
       }),
       ...(target === "android" &&
-        values.sign !== undefined && { android: { keystore: resolve(values.sign) } }),
+        (values.sign !== undefined || rate !== undefined) && {
+          android: {
+            ...(values.sign !== undefined && { keystore: resolve(values.sign) }),
+            ...(rate !== undefined && { frameRate: Number(rate) }),
+          },
+        }),
     };
     if (optimize !== undefined && optimize !== "none" && optimize !== "game" && optimize !== "all")
       throw new Error(usage);

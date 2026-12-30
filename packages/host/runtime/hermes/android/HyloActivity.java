@@ -2,6 +2,7 @@ package dev.hylo.app;
 
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Rect;
@@ -12,6 +13,7 @@ import android.os.SystemClock;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.view.DisplayCutout;
+import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.ViewTreeObserver;
@@ -47,6 +49,23 @@ public class HyloActivity extends SDLActivity {
       super(context);
       // Android draws a ring around the view that has the focus after a key or a gamepad's button.
       setDefaultFocusHighlightEnabled(false);
+    }
+
+    // The hint belongs to the surface. A replacement after resume needs its own.
+    @Override
+    public void surfaceCreated(SurfaceHolder holder) {
+      super.surfaceCreated(holder);
+      if (Build.VERSION.SDK_INT < 30) return;
+      try {
+        Bundle data = getPackageManager()
+            .getApplicationInfo(getPackageName(), PackageManager.GET_META_DATA).metaData;
+        int rate = data == null ? 0 : data.getInt("dev.hylo.frameRate", 0);
+        if (rate > 0) {
+          holder.getSurface().setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+        }
+      } catch (PackageManager.NameNotFoundException ignored) {
+        // Stay on the system default if the package is no longer available.
+      }
     }
 
     @Override

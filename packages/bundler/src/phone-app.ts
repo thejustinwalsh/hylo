@@ -134,6 +134,7 @@ export const partsOfDev = (program: Buffer): string[] =>
 /** What the build checks before it starts, so that a mistake costs no time. */
 export function checkPhone(options: PhoneOptions): PhoneTools {
   checkPhonePgo(options);
+  if (options.target === "android") checkFrameRate(options.app.android?.frameRate);
   const { target, debug, aot, app, name } = options;
   if (target === "android" && debug && aot)
     throw new Error(
@@ -881,16 +882,27 @@ export function versionCode(version: string): number {
   return Math.max(1, major * 1_000_000 + minor * 1000 + patch);
 }
 
+function checkFrameRate(hz: number | undefined) {
+  if (hz !== undefined && (!Number.isInteger(hz) || hz < 1 || hz > 999))
+    throw new Error("Android frameRate must be a whole number of Hz from 1 to 999.");
+}
+
 export function androidManifest(
   app: Pick<Packing, "id" | "label" | "debug"> & {
     readonly network: boolean;
     readonly version: string;
     readonly orientation: PhoneScripts["orientation"];
+    readonly frameRate?: number;
     readonly icon: boolean;
   },
 ): string {
   const turn = { any: "", portrait: "sensorPortrait", landscape: "sensorLandscape" };
   const orientation = turn[app.orientation];
+  checkFrameRate(app.frameRate);
+  const rate =
+    app.frameRate === undefined
+      ? ""
+      : `    <meta-data android:name="dev.hylo.frameRate" android:value="${app.frameRate}" />\n`;
   // allowNativeHeapPointerTagging: JavaScript holds a native address as a number, and one
   // with a tag in its top byte does not fit.
   // configChanges: the page goes on through these. For others, as a new theme of the system,
@@ -904,7 +916,7 @@ ${app.network ? '  <uses-permission android:name="android.permission.INTERNET" /
   <application android:label="${xml(app.label)}"${app.icon ? ' android:icon="@mipmap/icon"' : ""}
       android:appCategory="game" android:hasCode="true" android:extractNativeLibs="false"
       android:allowNativeHeapPointerTagging="false"${app.debug ? ' android:debuggable="true"' : ""}>
-    <activity android:name="dev.hylo.app.HyloActivity" android:exported="true" android:launchMode="singleTask"
+${rate}    <activity android:name="dev.hylo.app.HyloActivity" android:exported="true" android:launchMode="singleTask"
         android:theme="@style/App"${orientation && ` android:screenOrientation="${orientation}"`}
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|fontWeightAdjustment|locale|layoutDirection|colorMode|touchscreen|mcc|mnc"
         android:stateNotNeeded="true">
@@ -973,6 +985,7 @@ function makeApk(build: Packing): string {
     androidManifest({
       ...build,
       debug: testing,
+      ...(app.android?.frameRate !== undefined && { frameRate: app.android.frameRate }),
       network: build.network,
       version,
       orientation: page.orientation,

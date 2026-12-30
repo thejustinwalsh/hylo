@@ -82,3 +82,26 @@ test.each([
   expect(result.error).toContain(error);
   expect(build).not.toHaveBeenCalled();
 });
+
+test("Android can request a game frame rate with or without a signing key", async () => {
+  for (const sign of [[], ["--sign", "example.jks"]]) {
+    const result = await run("--target", "android", "--android-frame-rate", "120", ...sign);
+    expect(result.status).toBeUndefined();
+    expect(vi.mocked(build).mock.calls.at(-1)![0].app).toMatchObject({
+      android: { frameRate: 120, ...(sign.length && { keystore: resolve("example.jks") }) },
+    });
+  }
+});
+
+test.each([
+  ["ios", "90"],
+  ["android", "0"],
+  ["android", "-1"],
+  ["android", "90.5"],
+  ["android", "NaN"],
+])("rejects the frame rate on %s with value %s", async (target, hz) => {
+  expect((await run("--target", target, "--android-frame-rate", hz)).error).toContain(
+    "--android-frame-rate",
+  );
+  expect(build).not.toHaveBeenCalled();
+});
