@@ -7,7 +7,7 @@ import type { DecisionRecord } from "./decision.ts";
 import type { ModuleGraph } from "./analysis/module-graph.ts";
 import { identityPass } from "./pass.ts";
 import { lower } from "./lower.ts";
-import { emit } from "./emit.ts";
+import { emit, type EmitOutput } from "./emit.ts";
 import { composeSourceMaps } from "./sourcemap.ts";
 import type { P2FactExport, P2RoundFact } from "./p2-facts.ts";
 import { buildP2FactExport } from "./p2-facts.ts";
@@ -39,6 +39,8 @@ export interface TransformOptions {
   readonly strategy?: "single" | "fixpoint";
   /** Maximum fixpoint rounds. Defaults to 3. */
   readonly maxRounds?: number;
+  /** JavaScript by default. TypeScript keeps annotations and returns no source map. */
+  readonly output?: EmitOutput;
   /** Optional P1 executable export for the native P2 compiler path. */
   readonly p2Executable?: P1ExecutableExportOptions;
 }
@@ -106,7 +108,7 @@ function transformRound(
     lowerMs = performance.now() - lowerStart;
     const passes = options.passes ?? [identityPass];
     const emitStart = performance.now();
-    const result = emit(artifact, passes);
+    const result = emit(artifact, passes, options.output);
     emitMs = performance.now() - emitStart;
     code = result.code;
     map = result.map;

@@ -11,7 +11,6 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -26,6 +25,7 @@ import { plist, type AppOptions, type PlistValue } from "./mac-app.ts";
 import { follow, followMap, mapsBy } from "./source-maps.ts";
 import { licensesOf } from "./app-licenses.ts";
 import { NO_NDK, phoneTools, type PhoneTarget, type PhoneTools } from "./phone-tools.ts";
+import { phoneTypedUnit } from "./phone-typed-unit.ts";
 import type { Recording } from "./recordings.ts";
 import { stageWorkers, writeAddresses, writeNetwork } from "./worker-stage.ts";
 import type { Workers } from "./workers.ts";
@@ -261,6 +261,8 @@ export interface PhoneBuild extends PhoneOptions {
   /** Where the finished files go. */
   readonly out: string;
   readonly scripts: ReadonlySet<string>;
+  /** Optional TypeScript source that initializes synchronously before a Static Hermes page. */
+  readonly typedScript?: string;
   readonly workers: Workers;
   readonly splash: string | null;
   readonly recorded: Recording;
@@ -316,6 +318,10 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
   const id = phoneId(target, name, app.id, debug);
   const notes: string[] = [];
   const machineCode = phoneCompiler(build) === "hermes-static";
+  if (build.typedScript !== undefined && !machineCode)
+    throw new Error(
+      "Phone typed startup requires a Static Hermes release build (iOS or Android --aot)",
+    );
   const fastPaths = machineCode && kit.fastPaths === true;
   if (machineCode && !fastPaths)
     notes.push(
@@ -537,7 +543,7 @@ export function buildDevApp(options: {
 
 /** Links the kit's parts with the game's machine code or its WebAssembly. */
 function link(
-  { tools, stage, target }: PhoneBuild,
+  { tools, stage, target, typedScript }: PhoneBuild,
   scripts: string,
   workers: readonly string[],
   wasm: PhoneScripts["wasm"],
@@ -580,12 +586,25 @@ function link(
   const objects: string[] = [];
   const table: string[] = [];
   if (machineCode) {
-    objects.push(
-      compile(
-        unit("app", "app"),
-        fastPaths ? ["-include", join(kit.folder, "include/hylo-fast.h")] : [],
-      ),
-    );
+    const fast = fastPaths ? ["-include", join(kit.folder, "include/hylo-fast.h")] : [];
+    objects.push(compile(unit("app", typedScript === undefined ? "app" : "page"), fast));
+    if (typedScript !== undefined) {
+      try {
+        const [startup, entry] = phoneTypedUnit(
+          scripts,
+          typedScript,
+          workers.length,
+          kit.hermes,
+          (args) => run(join(kit.folder, "bin/shermes"), args),
+        );
+        objects.push(compile(startup, fast), compile(entry));
+      } catch (error) {
+        throw new Error(
+          `Phone typed startup failed with Hermes kit ${kit.hermes}: ${(error as Error).message}`,
+          { cause: error },
+        );
+      }
+    }
     workers.forEach((worker, index) => {
       const source = unit(worker, "worker" + index);
       // Lets terminate() stop a loop.

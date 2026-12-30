@@ -485,7 +485,13 @@ The bundle has no `eval`, `new Function`, dynamic `import()`, `WebAssembly` or `
 
 ### Types
 
-The question was whether Hylo's optimizer can add annotations so that more code lowers to machine code. It can, but only for closed code. The next section tests a whole app, and finds a better way.
+Hylo can add annotations to a closed calculation before the bundler erases types. [Opt in with a `.hermes.ts` module](../../../../docs/optimizer-package.md#typed-functions-on-static-hermes). The optimizer proves that numeric inputs keep every local numeric, adds the missing annotations and emits a checked function in a separate script. A typed parameter can receive a value with the wrong representation from ordinary JS. The script therefore takes `any` inputs and assigns them to checked `number` locals. The page uses a `typeof` guard and retains its original JS implementation.
+
+The startup script uses `-typed -parse-ts` on [7f3a13b8](https://github.com/meta/hermes/commit/7f3a13b8c3437cf65285f60464002834027706fa). On 859a8cef the compiler fails to parse its own typed prelude with `-parse-ts`, so the older kit uses `-typed` with syntax shared by TypeScript and Flow. The rest of the page keeps ordinary JavaScript semantics.
+
+**Mac arm64 measurements.** [Run the loop comparison](experiments/optimizer/typed-loop.sh) with `HERMES` pointing to a built macOS engine at 7f3a13b8. The example updates an accumulator parameter. It falls outside the existing pass for loops with a preceding local accumulator. Across six alternating process pairs, the median of nine timed samples per process after warmup fell from 85.5 to 19.5 ms for 5,000 calls. Every sample returned 5059089332.78125. Explicitly narrowing the three inputs in JS can achieve similar performance on this loop. See [the upstream optimizer report](https://github.com/meta/hermes/issues/2452). Small functions can cost more to dispatch than they save.
+
+A separate rerun of the adapted matrix workload below used 4,680 objects, 120 frames per run and six processes per variant on 7f3a13b8. With Hylo's native fast paths in both variants, median main-thread CPU time per update fell from 4.355 to 2.825 ms. The instruction count fell from 42.755 to 21.145 million. Both produced hash `a16e0543`. This experiment uses manually adapted classes. The automatic scalar pass does not convert those classes. Neither experiment measures game FPS.
 
 [experiments/typed](experiments/typed/run.sh) takes `updateMatrixWorld` and the vector, quaternion and matrix code below it from three.js 0.184, adds types, and compiles it. The TypeScript checker found 96 of 102 types. Six were written by hand. (**measured**, best ms)
 

@@ -18,7 +18,7 @@ export type { OptimizeTarget, TargetOptimization } from "./default-passes.ts";
 export type { Assumptions } from "./analysis/evidence.ts";
 export { lower } from "./lower.ts";
 export { emit } from "./emit.ts";
-export type { EmitResult } from "./emit.ts";
+export type { EmitOutput, EmitResult } from "./emit.ts";
 export { transform } from "./transform.ts";
 export type {
   TransformInput,
@@ -90,3 +90,4 @@ export {
   resolveConfig,
   shouldTransform,
 } from "./config.ts";
+export { selectModulePasses } from "./module-passes.ts";

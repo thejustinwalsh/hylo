@@ -54,6 +54,27 @@ For a loop such as `let total = seed; for (let i = 0; i < count; i++) total += i
 
 The separate Static Hermes backend can accelerate property access, array elements and calls even with `--optimize none`. This happens as the main unit compiles to machine code. The build records `fastPaths: true` in `hylo-build.json` when the release kit supports it. See the [runtime checks and measurements](../packages/bundler/native/hermes/PLAN.md).
 
+## Typed functions on Static Hermes
+
+Mark a single top-level function with `/** @hyloTyped */` in a JavaScript or TypeScript module, or use a file ending in `.hermes.ts` to opt in all eligible functions. The native bundler collects eligible functions before Vite or Bun removes their annotations. This applies to iOS release and Android release with `--aot`. Use `--optimize none` to disable it.
+
+```ts
+// score.js
+/** @hyloTyped */
+function score(count, scale, total) {
+  for (let i = 0; i < count; ++i) total += i * scale;
+  return total;
+}
+```
+
+Call the function as usual. Named declarations can stay private. A scalar kernel uses required numeric parameters and a final numeric return. Parameter and return annotations can be omitted or written as `number`. Supported code includes arithmetic, initialized numeric `const` and `let` locals, updates to mutable locals and simple `for` loops.
+
+TypeScript modules and strict scripts can also annotate array parameters as `Float32Array` or `Float64Array`. In this form the optimizer can type loop counters, bounds, and other values it proves numeric while retaining JavaScript element reads, writes, and arithmetic on values read from the array. Annotations on the arrays select the optimization. Callers can still pass ordinary arrays or proxies with the same property semantics. Functions that call other functions or capture outside values stay in JavaScript.
+
+The compiler collects selected functions in one typed startup unit. The page checks the scalar inputs and the installed function before dispatch, or runs the original body. Debug builds, browser builds and worker VMs can run without the extra unit. Look for `hermes-typed-kernel` in build decisions. Check the [measurement and limitations](../packages/bundler/native/hermes/PLAN.md#types) before opting in a hot path.
+
+For a standalone optimizer integration, `transform(input, { createOracle, passes, output: "typescript" })` prints TypeScript after the passes. This output has no source map. The app bundler separately emits the mapped JavaScript from the original module. Both plugin adapters accept an optional `onTypedScript` callback for hosts that compile the typed script themselves.
+
 ## Bun
 
 ```ts

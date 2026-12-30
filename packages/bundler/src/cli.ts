@@ -41,7 +41,7 @@ On a phone or a simulator, Chrome's DevTools can debug the game: open chrome://i
 hylo build makes a native app folder from a Vite game, for the system that it runs on:
 macOS on arm64, Linux on x64 or arm64, or Windows on x64. The game's files don't change.
 --optimize game runs Hylo's JavaScript passes on the game. all also includes eligible three.js modules.
---optimize none disables these passes. Native runtime defaults currently leave them off.
+--optimize none disables source passes. Static Hermes defaults to numeric loops and eligible @hyloTyped or .hermes.ts functions.
 --shader-seconds is how long the build runs the app to record its shaders. The default is 4, and 0 records none.
 --metallib also compiles the recorded shaders with Xcode's Metal toolchain. This path is not verified yet.
 On macOS the result is an app bundle with an icon and a signature. --no-app makes a plain folder with an executable.

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createStradaOracle } from "@hylo/oracle-strada";
 import { transform } from "../src/transform.ts";
 import { DEFAULT_SIMD_TYPES } from "../src/config.ts";
+import { inlinePass } from "../src/passes/inline.ts";
+import { numericLoopVersioningPass } from "../src/passes/numeric-loop-versioning.ts";
 
 /** Evaluate a self-contained script and return whatever it assigns to globalThis.__r. */
 function evalResult(code: string): unknown {
@@ -37,6 +39,113 @@ function stripSpans(value: unknown): unknown {
 function withoutSpans(statements: readonly unknown[] | undefined): readonly unknown[] | undefined {
   return statements === undefined ? undefined : (stripSpans(statements) as readonly unknown[]);
 }
+
+describe("transform (TypeScript output)", () => {
+  it("preserves the identity input and its existing source positions", () => {
+    const code = "// keep the spacing\n\ninterface Point { x: number }\nconst p: Point = { x: 5 };";
+    const out = transform(
+      { code, fileName: "point.ts" },
+      {
+        createOracle: createStradaOracle,
+        output: "typescript",
+      },
+    );
+    expect(out.code).toBe(code);
+    expect(out.map).toBeUndefined();
+    expect(out.decisions).toEqual([]);
+  });
+
+  it("prints a guarded optimization alongside retained annotations", () => {
+    const fileName = "kernel.ts";
+    const code = [
+      "function kernel(limit: number, scale: number, seed: number): number {",
+      "  let sum: number = seed;",
+      "  for (let i = 0; i < limit; i++) sum += i * scale;",
+      "  return sum;",
+      "}",
+      'globalThis.__r = [kernel(3, 2, 1), kernel("3" as unknown as number, 2, 1)];',
+      "//# sourceMappingURL=original.ts.map",
+    ].join("\n");
+    const out = transform(
+      { code, fileName },
+      {
+        createOracle: createStradaOracle,
+        output: "typescript",
+        passes: [numericLoopVersioningPass],
+      },
+    );
+
+    expect(out.code).toContain("kernel(limit: number, scale: number, seed: number): number");
+    expect(out.code).toContain("let sum: number");
+    expect(out.code).toContain('typeof limit === "number"');
+    expect(out.code).toContain('"3" as unknown as number');
+    expect(out.code).not.toContain("sourceMappingURL");
+    expect(out.map).toBeUndefined();
+    expect(out.decisions).toMatchObject([
+      { optimization: "numeric-loop-versioning", status: "applied", site: { line: 3 } },
+    ]);
+    const js = transform({ code: out.code, fileName }, { createOracle: createStradaOracle });
+    expect(evalResult(js.code)).toEqual([7, 7]);
+    expect(js.map).toBeTypeOf("string");
+  });
+
+  it("carries annotations and pass decisions through a fixpoint", () => {
+    const fileName = "fixpoint.ts";
+    const code = [
+      "function add(a: number, b: number): number { return a + b; }",
+      "function twice(x: number): number { return add(x, x); }",
+      "function f(): number { return twice(3); }",
+      "globalThis.__r = f();",
+    ].join("\n");
+    const out = transform(
+      { code, fileName },
+      {
+        createOracle: createStradaOracle,
+        output: "typescript",
+        passes: [inlinePass],
+        strategy: "fixpoint",
+      },
+    );
+    expect(out.code).toContain("function f(): number");
+    expect(out.code).not.toContain("return twice(3)");
+    expect(out.rounds).toBe(3);
+    expect(
+      out.decisions.some(({ status, planner }) => status === "applied" && planner?.round === 2),
+    ).toBe(true);
+    expect(out.map).toBeUndefined();
+    const js = transform({ code: out.code, fileName }, { createOracle: createStradaOracle });
+    expect(evalResult(js.code)).toBe(6);
+  });
+
+  it("preserves the opaque-scope safety gate", () => {
+    const code = 'const value: number = 5; globalThis.__r = eval("value");';
+    const out = transform(
+      { code, fileName: "opaque.ts" },
+      {
+        createOracle: createStradaOracle,
+        output: "typescript",
+        passes: [inlinePass],
+      },
+    );
+    expect(out.code).toBe(code);
+    expect(out.decisions).toMatchObject([{ optimization: "safety-gate", status: "skipped" }]);
+  });
+
+  it.each([
+    'const hint: string = "//# sourceMappingURL=literal.map";',
+    "const hint: string = 'comment';\n/* No output map here\n//# sourceMappingURL=comment.map*/",
+  ])("preserves source-map lookalikes in strings and block comments", (code) => {
+    const out = transform(
+      { code, fileName: "comment.ts" },
+      {
+        createOracle: createStradaOracle,
+        output: "typescript",
+        passes: [inlinePass],
+      },
+    );
+    expect(out.code.trimEnd()).toBe(code);
+  });
+});
 
 describe("transform (identity pipeline)", () => {
   it("erases types and preserves numeric behavior", () => {

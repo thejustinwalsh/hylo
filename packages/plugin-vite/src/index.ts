@@ -16,10 +16,13 @@ import {
   resolveConfig,
   shouldTransform,
   transform,
+  selectModulePasses,
 } from "@hylo/core";
 import { createStradaOracle } from "@hylo/oracle-strada";
 
 export interface HyloPluginOptions {
+  /** Collect isolated TypeScript startup code for a Static Hermes build. */
+  readonly onTypedScript?: (code: string) => void;
   /** Scope config (include/exclude globs, per-dependency opt-in). Spec 12.4. */
   readonly config?: Partial<HyloConfig>;
   /** The JavaScript optimization pipeline. Pass [] to emit with no optimization. */
@@ -55,9 +58,18 @@ export function hylo(options: HyloPluginOptions = {}): Plugin {
         return null;
       if (!shouldTransform(fileName, config)) return null;
       if (hasIgnoreDirective(code)) return null;
+      const selected = selectModulePasses(
+        { code, fileName },
+        {
+          createOracle: createStradaOracle,
+          config,
+          passes,
+          onTypedScript: options.onTypedScript,
+        },
+      );
       if (
         options.preserveUnchanged &&
-        passes.every((pass) => pass.mayApply?.(code, fileName) === false)
+        selected.every((pass) => pass.mayApply?.(code, fileName) === false)
       )
         return null;
 
@@ -66,7 +78,7 @@ export function hylo(options: HyloPluginOptions = {}): Plugin {
         {
           createOracle: createStradaOracle,
           config,
-          passes,
+          passes: selected,
           ...(options.strategy ? { strategy: options.strategy } : {}),
           ...(options.maxRounds !== undefined ? { maxRounds: options.maxRounds } : {}),
         },

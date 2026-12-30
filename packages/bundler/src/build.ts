@@ -279,6 +279,7 @@ export async function moduleTransform(
 /** Bundles the game's page into `dist` for the app. */
 export type PageBundler = (root: string, dist: string, options: PageOptions) => Promise<void>;
 export interface PageOptions {
+  readonly onTypedScript?: (code: string) => void;
   readonly optimize: Optimize;
   readonly passes?: readonly Pass[];
   /** Change three.js so that it prepares hidden objects. */
@@ -299,7 +300,7 @@ export interface PageOptions {
 const vitePage: PageBundler = async (
   root,
   dist,
-  { optimize, passes, scenes, debug, maps, onDecisions, source, script },
+  { optimize, passes, scenes, debug, maps, onTypedScript, onDecisions, source, script },
 ) => {
   const vite = await loadVite(root);
   // Some configs read the working directory.
@@ -360,6 +361,7 @@ const vitePage: PageBundler = async (
               hylo({
                 config: { dependencies: optimize === "all" ? ["three"] : [] },
                 ...(passes && { passes, preserveUnchanged: true }),
+                ...(onTypedScript && { onTypedScript }),
                 onDecisions,
               }),
             ]),
@@ -420,6 +422,7 @@ export async function buildPage(
   wanted: readonly string[] = [],
   /** Whether the build has the game's address on the web. */
   hasAddress = false,
+  onTypedScript?: (code: string) => void,
 ): Promise<
   Pick<BuildResult, "dynamic" | "gaps" | "optimizations" | "fonts" | "workers" | "preloaded"> & {
     /** The page's own scripts, which go into the executable. */
@@ -441,6 +444,7 @@ export async function buildPage(
   await bundle(root, dist, {
     optimize,
     ...(passes?.length && { passes }),
+    ...(onTypedScript && optimize !== "none" && { onTypedScript }),
     scenes,
     debug,
     maps,
@@ -597,10 +601,12 @@ async function buildForPhone(
   const stage = mkdtempSync(out + ".tmp-");
   try {
     const dist = join(stage, "dist");
+    const compiler = phoneCompiler(phone);
+    const typed = new Set<string>();
     const { scripts, ...page } = await buildPage(
       root,
       dist,
-      options.optimize ?? targetPasses[phoneCompiler(phone)],
+      options.optimize ?? targetPasses[compiler],
       options.precacheScenes ?? true,
       bundle,
       !!options.debug,
@@ -608,6 +614,7 @@ async function buildForPhone(
       true,
       options.preload,
       options.webAddress !== undefined,
+      compiler === "hermes-static" ? (code) => typed.add(code) : undefined,
     );
     const made = join(stage, "app");
     const result = buildPhone({
@@ -617,6 +624,7 @@ async function buildForPhone(
       stage,
       out: made,
       scripts,
+      ...(typed.size && { typedScript: [...typed].sort().join("\n") }),
       splash,
       workers: page.workers,
       recorded: recording,

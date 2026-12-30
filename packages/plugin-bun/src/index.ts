@@ -14,6 +14,7 @@ import {
   isDeclarationInput,
   hasIgnoreDirective,
   resolveConfig,
+  selectModulePasses,
   shouldTransform,
   transform,
 } from "@hylo/core";
@@ -22,6 +23,8 @@ import { createStradaOracle } from "@hylo/oracle-strada";
 const FILTER = /\.m?[jt]s$/;
 
 export interface HyloBunOptions {
+  /** Collect isolated TypeScript startup code for a Static Hermes build. */
+  readonly onTypedScript?: (code: string) => void;
   /** Scope config (include/exclude globs, per-dependency opt-in). Spec 12.4. */
   readonly config?: Partial<HyloConfig>;
   /** The JavaScript optimization pipeline. Pass [] to emit with no optimization. */
@@ -61,21 +64,25 @@ export function hyloBun(options: HyloBunOptions = {}): BunPlugin {
               ? await input.text()
               : new TextDecoder().decode(input);
         if (hasIgnoreDirective(code)) return;
+        const source = { code, fileName: args.path };
+        const selected = selectModulePasses(source, {
+          createOracle: createStradaOracle,
+          config,
+          passes,
+          onTypedScript: options.onTypedScript,
+        });
         if (
           options.preserveUnchanged &&
-          passes.every((pass) => pass.mayApply?.(code, args.path) === false)
+          selected.every((pass) => pass.mayApply?.(code, args.path) === false)
         )
           return;
-        const result = transform(
-          { code, fileName: args.path },
-          {
-            createOracle: createStradaOracle,
-            config,
-            passes,
-            ...(options.strategy ? { strategy: options.strategy } : {}),
-            ...(options.maxRounds !== undefined ? { maxRounds: options.maxRounds } : {}),
-          },
-        );
+        const result = transform(source, {
+          createOracle: createStradaOracle,
+          config,
+          passes: selected,
+          ...(options.strategy ? { strategy: options.strategy } : {}),
+          ...(options.maxRounds !== undefined ? { maxRounds: options.maxRounds } : {}),
+        });
         if (options.onDecisions && result.decisions.length > 0) {
           options.onDecisions(args.path, result.decisions);
         }

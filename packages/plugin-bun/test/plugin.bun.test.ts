@@ -140,6 +140,65 @@ describe("Bun adapter", () => {
     expect(transformed).toEqual([reader]);
     expect(run(await result.outputs[0]!.text())).toBe("plain text\n");
   });
+
+  it("collects a typed sidecar and bundles guarded dispatch with its JavaScript fallback", async () => {
+    const kernel = "scale.hermes.ts";
+    const typedScripts: string[] = [];
+    const bundle = await Bun.build({
+      entrypoints: [kernel],
+      files: {
+        [kernel]: [
+          "export function scale(value: number, by: number): number { return value * by; }",
+          'console.log(scale(6, 7), scale("6" as unknown as number, 7));',
+        ].join("\n"),
+      },
+      target: "node",
+      plugins: [
+        hyloBun({
+          passes: [],
+          preserveUnchanged: true,
+          onTypedScript: (code) => typedScripts.push(code),
+        }),
+      ],
+    });
+    expect(bundle.success).toBe(true);
+    expect(typedScripts).toHaveLength(1);
+    expect(typedScripts[0]).toContain("let value: number");
+    const slot = /globalThis\["([^"\n]+)"\]/.exec(typedScripts[0]!)?.[1];
+    expect(slot).toBeDefined();
+
+    const code = await bundle.outputs[0]!.text();
+    expect(run(code)).toBe("42 42\n");
+    const register = `globalThis[${JSON.stringify(slot)}] = (value, by) => { console.log("typed"); return value * by; };\n`;
+    expect(run(register + code)).toBe("typed\n42 42\n");
+  });
+
+  it("keeps ignored, excluded and unmarked modules out of typed sidecars", async () => {
+    const valid = "export function square(n: number): number { return n * n; }";
+    const typedScripts: string[] = [];
+    const bundle = await Bun.build({
+      entrypoints: ["ignored.hermes.ts", "excluded.hermes.ts", "unmarked.ts"],
+      files: {
+        "ignored.hermes.ts": "// @hylo-ignore\n" + valid,
+        "excluded.hermes.ts": valid,
+        "unmarked.ts": valid,
+      },
+      target: "node",
+      plugins: [
+        hyloBun({
+          config: { exclude: ["**/excluded.hermes.ts"] },
+          passes: [],
+          preserveUnchanged: true,
+          onTypedScript: (code) => typedScripts.push(code),
+        }),
+      ],
+    });
+    expect(bundle.success).toBe(true);
+    expect(typedScripts).toEqual([]);
+    for (const output of bundle.outputs) {
+      expect(run((await output.text()) + "\nconsole.log(square(3));")).toBe("9\n");
+    }
+  });
 });
 
 it("lets Bun load arbitrary-extension declaration names instead of returning empty code", async () => {

@@ -93,7 +93,12 @@ function distinctProfiles() {
 async function selection(overrides: Omit<BuildOptions, "root">) {
   const bundle = vi.fn<PageBundler>().mockRejectedValue(stop);
   await expect(build({ ...options, ...overrides }, bundle)).rejects.toBe(stop);
-  const { optimize, passes } = bundle.mock.calls[0]![2];
+  const { optimize, passes, onTypedScript } = bundle.mock.calls[0]![2];
+  const typed =
+    optimize !== "none" &&
+    !overrides.debug &&
+    (overrides.target === "ios" || (overrides.target === "android" && overrides.aot === true));
+  expect(typeof onTypedScript).toBe(typed ? "function" : "undefined");
   return { optimize, passes };
 }
 
