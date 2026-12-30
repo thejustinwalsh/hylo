@@ -233,7 +233,7 @@ export const pages = [
     researchTitle: "Bundler features",
     finding: "What an app can use",
     facts: [
-      "On desktop, Bun runs the game. On mobile, Hermes runs it with ahead-of-time compilation on iOS and bytecode on Android. μBrowser supplies browser APIs, wgpu connects WebGPU to the platform, and Blitz paints HTML and CSS above the game.",
+      "Bun runs desktop games. Static Hermes compiles iOS games ahead of time. Android supports both Hermes bytecode and ahead-of-time builds. μBrowser supplies browser APIs, wgpu connects WebGPU to the platform, and Blitz paints HTML and CSS above the game.",
       "Use one WebGPU device and one presenting canvas per window. For extra views, render into textures and composite them on the same canvas. WebGL games need a WebGPU renderer.",
       "The bundled three.js prepares hidden objects after a render. Record scenes that change materials later so the app can prepare those pipelines too.",
     ],

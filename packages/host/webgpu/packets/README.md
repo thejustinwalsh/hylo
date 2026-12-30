@@ -32,3 +32,18 @@ Set `HYLO_GPU_PACKETS=1` when building a phone kit with [kit.sh](../../../bundle
 The [native registry](../../runtime/hermes/gpu-packets.h) borrows handles from the host's release tracker. A key combines a one-based 16-bit slot and its nonzero generation. The slot retires before the generation wraps. The writer holds the objects during recording, and release drains the packet before invalidating the key. Native replay validates all keys, kinds and command sizes before issuing calls. Uncaptured errors raised during replay reach listeners in a microtask after the borrowed storage returns. The page thread retains submission and presentation order.
 
 The Metal checks also exercise the phone hooks via a Bun adapter for the six native functions. The test draws adjacent red and green pixels across scissor changes, releases a group explicitly and checks callback timing. The adapter exercises the recording logic without measuring Hermes performance.
+
+## Measuring Android presentation
+
+A physical Moto G ran a WebGPU workload with a 90 Hz display and an arm64 release build. A separate trace counted 1,482,496 commands across the six methods and 13,289 replay calls. The ratio measures only these commands. Registration, other WebGPU calls and the GPU workload still contribute to each frame.
+
+The profile-guided comparison used the initial Hermes integration at `21481e08`. The training and optimized builds generated identical application C. Both variants used the same profiled application objects, with SIMD, fast paths and link-time optimization enabled. The native shim selected direct calls or packets. Each run held the same input and counted distinct SurfaceFlinger presentation timestamps over 65 seconds after a two-second lead-in.
+
+| Run order | Presented FPS | 95th percentile interval | 99th percentile interval |
+| --- | ---: | ---: | ---: |
+| Direct | 77.46 | 22.23 ms | 22.38 ms |
+| Packets | 75.36 | 22.23 ms | 22.52 ms |
+| Packets | 76.76 | 22.23 ms | 22.48 ms |
+| Direct | 75.73 | 22.23 ms | 22.47 ms |
+
+The difference changed sign between pairs. This sample supports keeping direct calls as the default. Recheck with the current kit and a new profile before choosing a path for a different build. Presentation timestamps measure buffer delivery. Measuring input latency requires separate input timestamps.
