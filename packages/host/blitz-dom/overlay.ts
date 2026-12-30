@@ -109,6 +109,15 @@ interface Layer {
   backdrop?: Backdrop;
 }
 
+interface CanvasFrame {
+  /** A scaled canvas. When absent the page already drew straight to the target. */
+  from?: GPUTexture;
+  /** Preserve a direct draw for subsequent document-only frames. */
+  keep?: GPUTexture;
+  box?: CanvasBox;
+  background: () => GPUColorDict;
+}
+
 interface Step {
   pipeline: GPURenderPipeline;
   group: GPUBindGroup;
@@ -131,6 +140,7 @@ export class Overlay {
   #stretch?: {
     pipeline: GPURenderPipeline;
     part: GPUBuffer;
+    region?: { x: number; y: number; w: number; h: number };
     from?: GPUTexture;
     sharp?: boolean;
     group?: GPUBindGroup;
@@ -190,18 +200,24 @@ export class Overlay {
     });
   }
 
-  /** Copy a texture that has the COPY_SRC usage to one of the same size. */
-  copy(from: GPUTexture, to: GPUTexture): void {
-    const encoder = this.#device.createCommandEncoder();
-    encoder.copyTextureToTexture({ texture: from }, { texture: to }, [from.width, from.height]);
-    this.#device.queue.submit([encoder.finish()]);
+  #drawLayer(pass: GPURenderPassEncoder, page: NonNullable<Layer["page"]>): void {
+    pass.setPipeline(this.#pipeline);
+    pass.setBindGroup(0, page.group);
+    pass.setVertexBuffer(0, page.areas);
+    pass.draw(4, page.count);
   }
 
-  /**
-   * Draw `from`, which needs the TEXTURE_BINDING usage, over `to` or in a box of it. The rest
-   * gets the color `clear`.
-   */
-  stretch(from: GPUTexture, to: GPUTexture, box?: CanvasBox, clear?: () => GPUColorDict): void {
+  /** Scale the canvas and blend the first unfiltered layer in the same render
+   * pass. A backdrop needs the completed canvas before it can sample it. */
+  #drawCanvas(
+    encoder: GPUCommandEncoder,
+    view: GPUTextureView,
+    to: GPUTexture,
+    from: GPUTexture,
+    box: CanvasBox | undefined,
+    background: () => GPUColorDict,
+    page?: Layer["page"],
+  ): void {
     const device = this.#device;
     const own = (this.#stretch ??= {
       pipeline: this.#makePipeline(stretch, this.#format),
@@ -224,31 +240,25 @@ export class Overlay {
         ],
       });
     }
-    const [width, height] = box ? [box.right - box.left, box.bottom - box.top] : [to.width, to.height];
-    const { picture } = box ?? {};
-    device.queue.writeBuffer(
-      own.part,
-      0,
-      new Float32Array(
-        picture
-          ? [
-              (box!.left - picture.left) / picture.width,
-              (box!.top - picture.top) / picture.height,
-              width / picture.width,
-              height / picture.height,
-            ]
-          : [0, 0, 1, 1],
-      ),
-    );
-    const encoder = device.createCommandEncoder();
+    const width = box ? box.right - box.left : to.width;
+    const height = box ? box.bottom - box.top : to.height;
+    const x = box ? (box.left - box.picture.left) / box.picture.width : 0;
+    const y = box ? (box.top - box.picture.top) / box.picture.height : 0;
+    const w = box ? width / box.picture.width : 1;
+    const h = box ? height / box.picture.height : 1;
+    const region = own.region;
+    if (!region || region.x !== x || region.y !== y || region.w !== w || region.h !== h) {
+      device.queue.writeBuffer(own.part, 0, new Float32Array([x, y, w, h]));
+      own.region = { x, y, w, h };
+    }
     const pass = encoder.beginRenderPass({
-      label: "canvas to window",
+      label: page ? "canvas and HTML" : "canvas to window",
       colorAttachments: [
         {
-          view: to.createView(),
+          view,
           loadOp: "clear",
           storeOp: "store",
-          ...(box && clear && { clearValue: clear() }),
+          ...(box && { clearValue: background() }),
         },
       ],
     });
@@ -258,9 +268,10 @@ export class Overlay {
       pass.setBindGroup(0, own.group!);
       if (box) pass.setViewport(box.left, box.top, width, height, 0, 1);
       pass.draw(3);
+      if (box && page) pass.setViewport(0, 0, to.width, to.height, 0, 1);
     }
+    if (page) this.#drawLayer(pass, page);
     pass.end();
-    device.queue.submit([encoder.finish()]);
   }
 
   /**
@@ -274,6 +285,7 @@ export class Overlay {
     clear?: boolean | GPUColorDict,
     /** What `document.paint` gave, when the caller has painted it. */
     layers?: number,
+    canvas?: CanvasFrame,
   ): boolean {
     const { width, height } = target;
     const device = this.#device;
@@ -322,7 +334,16 @@ export class Overlay {
     const encoder = device.createCommandEncoder();
     const picture = target as unknown as GPUTexture;
     const view = picture.createView();
-    for (let i = 0; i < this.#count; i++) {
+    if (canvas?.keep)
+      encoder.copyTextureToTexture({ texture: picture }, { texture: canvas.keep }, [width, height]);
+    let first = 0;
+    if (canvas?.from) {
+      const layer = this.#layers[0];
+      const page = layer && !layer.backdrop ? layer.page : undefined;
+      this.#drawCanvas(encoder, view, picture, canvas.from, canvas.box, canvas.background, page);
+      if (page) first = 1;
+    }
+    for (let i = first; i < this.#count; i++) {
       const { page, backdrop } = this.#layers[i]!;
       const filtered = backdrop && this.#filter(encoder, picture, backdrop, i);
       if (!filtered && !page && !(clear && !i)) continue;
@@ -341,12 +362,7 @@ export class Overlay {
         pass.draw(3);
         pass.setScissorRect(0, 0, target.width, target.height);
       }
-      if (page) {
-        pass.setPipeline(this.#pipeline);
-        pass.setBindGroup(0, page.group);
-        pass.setVertexBuffer(0, page.areas);
-        pass.draw(4, page.count);
-      }
+      if (page) this.#drawLayer(pass, page);
       pass.end();
     }
     device.queue.submit([encoder.finish()]);

@@ -1,6 +1,6 @@
 // Where the picture of the page's canvas goes in the window.
 import type { DomElement } from "./dom.ts";
-import { around, getComputedStyle } from "./dom.ts";
+import { around } from "./dom.ts";
 
 /** In pixels of the window. The picture can reach out of the box, which then cuts it. */
 export interface CanvasBox {
@@ -30,18 +30,20 @@ export function canvasBox(
   window: { width: number; height: number },
   scale: number,
 ): CanvasBox | undefined {
-  const style = getComputedStyle(canvas) as unknown as Record<string, string | undefined>;
-  const size = (name: string) => (parseFloat(style[name] ?? "") || 0) * scale;
+  // Read the current properties directly without allocating a style proxy on
+  // every repaint. A change elsewhere in the page can still move this canvas.
+  const style = (name: string) => canvas.ownerDocument.computed(canvas, name);
+  const size = (name: string) => (parseFloat(style(name)) || 0) * scale;
   // The sizes in the style are without transforms, which move the finished picture below.
   const { box: outer, matrix } = canvas.place();
   // The content box. Its edges are on whole pixels, as those of its hole in the document.
-  const left = Math.round(outer.x * scale + size("borderLeftWidth") + size("paddingLeft"));
-  const top = Math.round(outer.y * scale + size("borderTopWidth") + size("paddingTop"));
-  const right = Math.round((outer.x + outer.width) * scale - size("borderRightWidth") - size("paddingRight"));
-  const bottom = Math.round((outer.y + outer.height) * scale - size("borderBottomWidth") - size("paddingBottom"));
+  const left = Math.round(outer.x * scale + size("border-left-width") + size("padding-left"));
+  const top = Math.round(outer.y * scale + size("border-top-width") + size("padding-top"));
+  const right = Math.round((outer.x + outer.width) * scale - size("border-right-width") - size("padding-right"));
+  const bottom = Math.round((outer.y + outer.height) * scale - size("border-bottom-width") - size("padding-bottom"));
   const [across, down] = [Math.max(right - left, 0), Math.max(bottom - top, 0)];
   let [width, height] = [across, down];
-  const fit = style.objectFit ?? "fill";
+  const fit = style("object-fit") || "fill";
   if (fit !== "fill" && canvas.width && canvas.height) {
     const [x, y] = [across / canvas.width, down / canvas.height];
     const zoom = {
@@ -52,7 +54,7 @@ export function canvasBox(
     }[fit];
     if (zoom) [width, height] = [canvas.width * zoom, canvas.height * zoom];
   }
-  const [atX, atY] = (style.objectPosition ?? "50% 50%").split(" ");
+  const [atX, atY] = width === across && height === down ? [] : style("object-position").split(" ");
   const picture = {
     left: left + (width === across ? 0 : offset(atX, across - width, scale)),
     top: top + (height === down ? 0 : offset(atY, down - height, scale)),
@@ -79,7 +81,7 @@ export function canvasBox(
     right: Math.min(Math.round(shown.left + shown.width), window.width),
     bottom: Math.min(Math.round(shown.top + shown.height), window.height),
     picture: moved,
-    sharp: /pixelated|crisp-edges/.test(style.imageRendering ?? ""),
+    sharp: /pixelated|crisp-edges/.test(style("image-rendering")),
   };
   const [x, y] = [Math.round(picture.left) - left, Math.round(picture.top) - top];
   const hole = {

@@ -221,6 +221,7 @@ export class DomNode {
     this.ownerDocument.leaves(child);
     if (observers.size) child.detached();
     native.dom_insert(this.ownerDocument.pointer, this.handle, child.handle, anchor?.handle ?? 0);
+    if (!(child instanceof DomText)) this.ownerDocument.controlsInserted();
     this.ownerDocument.keepCutouts(child);
     this.ownerDocument.settle(child, true);
     for (const observer of [...observers])
@@ -1058,9 +1059,10 @@ export class DomElement extends DomNode {
     return null;
   }
   set innerHTML(html: string) {
-    this.replaced(() =>
-      native.dom_set_inner_html(this.ownerDocument.pointer, this.handle, ...text(html)),
-    );
+    this.replaced(() => {
+      native.dom_set_inner_html(this.ownerDocument.pointer, this.handle, ...text(html));
+      this.ownerDocument.controlsInserted();
+    });
   }
 
   querySelector(selector: string) {
@@ -2624,6 +2626,12 @@ export class DomDocument {
     native.dom_resize(this.pointer, pixelWidth, pixelHeight, scale, this.dark);
     this.mediaQueries.check();
   }
+  // Remember absence only. Text updates, attributes and removals cannot create
+  // a meter or select. Inserting a subtree or parsing HTML can introduce either.
+  #checkControls = true;
+  controlsInserted(): void {
+    this.#checkControls = true;
+  }
   /** Record a candidate scene without delivering downloads or running page code.
    * Always validate with paint() at the same frame time before consuming layers. */
   preparePaint(time: number): number {
@@ -2635,7 +2643,7 @@ export class DomDocument {
    * something of the page is behind it.
    */
   paint(time: number): number {
-    markControls(this);
+    if (this.#checkControls) this.#checkControls = markControls(this);
     const layers = native.dom_paint(this.pointer, time);
     for (;;) {
       const url = this.read((len) => native.dom_download(this.pointer, this.#download, len));

@@ -40,6 +40,8 @@ Blitz has no top layer. An open modal `<dialog>` gets a `z-index` above the page
 
 With [one wgpu](../one-wgpu/README.md), the page can prepare a single retained layer when an animation callback first asks for the canvas texture. A worker can replay an image-free patch while the game records its draws. The page thread still delivers resize observers before presentation and submits the patch and its copy to the retained texture together. A late DOM write, resize or decoded image invalidates the recording. Both passes sample CSS animations at the same time.
 
+When the game uses a lower resolution than the window, the host scales the canvas and blends the first unfiltered layer in the same render pass. Its GPU timing label is `canvas and HTML`. A backdrop filter still samples the completed picture in a separate pass. When a page has no meters or selects, text and attribute updates skip the search for those controls. Inserting a subtree or setting `innerHTML` enables the search again.
+
 When present, the report's `overlap.recorded` counts early recordings, including startup frames. `overlap.replaced` counts those for which the final paint recorded again. Neither count measures worker time. The `frame` part of `suite.ts` reads the final pixels back to check writes before and after texture acquisition and from a resize observer.
 
 ## Frame and GPU times

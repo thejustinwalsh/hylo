@@ -38,19 +38,22 @@ export function resetChoice(select: DomElement): void {
   select.removeAttribute(none);
 }
 /** Mark what CSS cannot tell: the options that closed selects show, and the levels of meters. */
-export function markControls(document: DomDocument): void {
-  for (const meter of document.query("meter")) {
+export function markControls(document: DomDocument): boolean {
+  const meters = document.query("meter");
+  const selects = document.query("select");
+  for (const meter of meters) {
     const { level } = meterOf(meter);
     if (level === 1) meter.removeAttribute("hylo-level");
     else if (meter.getAttribute("hylo-level") !== String(level)) meter.setAttribute("hylo-level", level);
   }
-  for (const select of document.query("select")) {
+  for (const select of selects) {
     const chosen = chosenOf(select);
     const shown = select.querySelector("option[hylo-shown]");
     if (shown === chosen) continue;
     shown?.removeAttribute("hylo-shown");
     chosen?.setAttribute("hylo-shown", "");
   }
+  return !!(meters.length || selects.length);
 }
 
 /** Browsers have this as a global constructor. */

@@ -2,13 +2,47 @@
 import assert from "node:assert/strict";
 import "../webgpu/wgpu-source.ts";
 import { readTexture } from "../webgpu/binding.ts";
+import { DomDocument } from "./dom.ts";
 import { withBaseStyles } from "./inline-page.ts";
 import { joinWindow, openPage } from "./page.ts";
 import { quit } from "./quit.ts";
 import type { Recorder } from "./record.ts";
 
+// A HUD can go many frames without controls before a menu appears. Check both
+// insertion paths and updates to controls that have already been found.
+{
+  const doc = new DomDocument("<!doctype html><main></main>", {
+    pixelWidth: 320,
+    pixelHeight: 240,
+    scale: 1,
+  });
+  const menu = doc.querySelector("main")!;
+  doc.paint(0);
+  menu.textContent = "42";
+  doc.paint(16);
+  menu.innerHTML = '<meter min="0" max="10" low="3" high="7" value="8"></meter>';
+  doc.paint(32);
+  const meter = menu.querySelector("meter")!;
+  assert.equal(meter.getAttribute("hylo-level"), "2");
+  meter.setAttribute("value", "5");
+  doc.paint(48);
+  assert.equal(meter.getAttribute("hylo-level"), null);
+  const row = doc.createElement("div");
+  row.innerHTML = "<select><option>A</option><option>B</option></select>";
+  meter.remove();
+  doc.paint(64);
+  menu.append(row);
+  doc.paint(80);
+  const [a, b] = row.querySelectorAll("option");
+  assert.ok(a!.hasAttribute("hylo-shown"));
+  b!.setAttribute("selected", "");
+  doc.paint(96);
+  assert.ok(!a!.hasAttribute("hylo-shown") && b!.hasAttribute("hylo-shown"));
+  doc.close();
+}
+
 const html = withBaseStyles(`<!doctype html><style>
-html, body { margin: 0 }
+html, body { margin: 0; background: black }
 canvas { position: absolute; inset: 0; width: 100vw; height: 100vh }
 div { position: absolute; left: 0; width: 16px; height: 32px; background: white }
 #pulse { top: 0 }
@@ -19,6 +53,7 @@ div { position: absolute; left: 0; width: 16px; height: 32px; background: white 
 
 let frame = -1;
 let samples = 0;
+const inset = () => samples >= 2 && samples < 6;
 let done: () => void;
 let picture: ReturnType<typeof readTexture>;
 const recorder: Pick<Recorder, "capture" | "settle" | "finish"> = {
@@ -32,6 +67,9 @@ const recorder: Pick<Recorder, "capture" | "settle" | "finish"> = {
     const expected = frame % 4 < 2 ? 255 : 0;
     assert.equal(pixel(64), expected, "write after acquisition");
     assert.equal(pixel(112), expected, "observer write before presentation");
+    const y = Math.round(144 * devicePixelRatio);
+    const x = Math.round(32 * devicePixelRatio);
+    assert.equal(pixels[4 * (y * width + x) + 1], inset() ? 0 : 255, "canvas viewport");
     if (++samples === 8) done();
   },
   async finish() {},
@@ -57,7 +95,8 @@ const report = await page.run([
     const adapter = await navigator.gpu.requestAdapter();
     assert.ok(adapter);
     const device = await adapter.requestDevice();
-    const context = document.querySelector("canvas")!.getContext("webgpu")!;
+    const canvas = document.querySelector("canvas")!;
+    const context = canvas.getContext("webgpu")!;
     context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
     const pulse = document.getElementById("pulse")!;
     const marker = document.getElementById("marker")!;
@@ -71,6 +110,9 @@ const report = await page.run([
     const draw = () => {
       frame++;
       drawing = true;
+      // The canvas sometimes leaves the HUD outside its viewport. The HUD
+      // must still draw across the whole window after the canvas and before capture.
+      if (samples === 2 || samples === 6) canvas.style.left = inset() ? "96px" : "0";
       pulse.style.width = frame % 2 ? "72px" : "16px";
       const view = context.getCurrentTexture().createView();
       // Every other frame can reuse the early recording without any changes.

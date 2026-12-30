@@ -625,6 +625,7 @@ export function openPage(options: PageOptions) {
       overlap.recorded++;
       if (updated) overlap.replaced++;
     }
+    let from: GPUTexture | undefined;
     if (!direct && spare) {
       const { pixelWidth, pixelHeight } = host.metrics;
       const fits = !box && spare.width === pixelWidth && spare.height === pixelHeight;
@@ -634,16 +635,15 @@ export function openPage(options: PageOptions) {
           pixelWidth,
           pixelHeight,
         )) as unknown as Target;
-      if (drawable || !fits) 
-        overlay.stretch(spare, texture as unknown as GPUTexture, box, background);
+      if (drawable || !fits) from = spare;
     }
     if (direct) {
       kept = textureOf(kept, texture.width, texture.height);
-      overlay.copy(texture as unknown as GPUTexture, kept);
       // The page drew over the whole window before its canvas got another box.
-      if (box) overlay.stretch(kept, texture as unknown as GPUTexture, box, background);
+      if (box) from = kept;
     }
-    if (overlay.draw(document, start, texture, false, layers)) frames.painted++;
+    const canvas = { from, keep: direct ? kept : undefined, box, background };
+    if (overlay.draw(document, start, texture, false, layers, canvas)) frames.painted++;
     frames.paint += performance.now() - start;
     recorder?.capture(host.device!, texture);
     if (drawable) host.context.presentFrame();
@@ -676,8 +676,8 @@ export function openPage(options: PageOptions) {
     }
     texture ??= (composed = textureOf(composed, pixelWidth, pixelHeight)) as unknown as typeof texture;
     const picture = own ? undefined : direct ? kept : spare;
-    if (picture) overlay.stretch(picture, texture as unknown as GPUTexture, box, background);
-    const changed = overlay.draw(document, start, texture!, !picture && pageColor(document), layers);
+    const canvas = picture && { from: picture, box, background };
+    const changed = overlay.draw(document, start, texture!, !picture && pageColor(document), layers, canvas);
     if (changed) frames.painted++;
     frames.paint += performance.now() - start;
     recorder?.capture(device, texture!);
