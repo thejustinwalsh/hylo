@@ -227,8 +227,18 @@ export function start(): void {
     "lostpointercapture touchstart touchmove touchend touchcancel mousemove mousedown mouseup click dblclick " +
     "input change focusin focusout";
   for (const type of types.split(" ")) window.addEventListener(type, log);
-  for (const id of ["tap", "inner", "drag", "list", "quiet", "claimed", "free", "other", "pan"])
+  for (const id of ["tap", "drag", "list", "quiet", "claimed", "free", "other", "pan"])
     for (const type of ["pointerenter", "pointerleave"]) $(id).addEventListener(type, log);
+  // Decide who hears a non-bubbling event at dispatch, not when the finger hit.
+  const inner = $("inner");
+  $("tap").addEventListener("pointerenter", () => {
+    inner.addEventListener("pointerenter", log, { once: true });
+  });
+  inner.onpointerleave = log;
+  inner.addEventListener("touchstart", (event) => {
+    const lists = [event.touches, event.targetTouches, event.changedTouches];
+    lines.push("positions " + lists.map((list) => Math.round(list[0]!.clientX)).join(" "));
+  });
   $("quiet").addEventListener("pointerdown", (event) => event.preventDefault());
   $("claimed").addEventListener("touchstart", (event) => event.preventDefault(), {
     passive: false,

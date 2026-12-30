@@ -134,6 +134,7 @@ function firePointer(
     cancelable?: boolean;
   } = {},
 ): boolean {
+  if (options.bubbles === false && !target.listens(type)) return true;
   const fields: Fields = {
     ...place(contact, target),
     pointerId: contact.id,
@@ -169,8 +170,16 @@ function fireTouch(
   down: boolean,
   target = changed[0]!.target,
 ): boolean {
+  // All three lists describe the same instant. Read each finger's position
+  // once per event, before the page has a chance to move its target.
+  const positions = new Map<Contact, Fields>();
+  const position = (contact: Contact) => {
+    let at = positions.get(contact);
+    if (!at) positions.set(contact, (at = place(contact, contact.target)));
+    return at;
+  };
   const touch = (contact: Contact) => ({
-    ...place(contact, contact.target),
+    ...position(contact),
     identifier: contact.identifier,
     target: contact.target,
     radiusX: 1,
@@ -564,6 +573,7 @@ export function cancelTouches(): void {
 export function openTouches(document: DomDocument, window: Target): void {
   page = { document: document as DomDocument & Target, window };
   guard();
+  document.answersPointer = (type) => !!gate && asked.test(type);
   const find = (id: number) => [...contacts.values()].find((contact) => contact.id === id);
   Object.assign(DomElement.prototype, {
     setPointerCapture(this: DomElement, id: number) {

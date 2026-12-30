@@ -368,6 +368,10 @@ export class DomNode {
     const group = this.#listeners.get(type);
     if (group?.delete(listener) && !group.size) this.#listeners.delete(type);
   }
+  /** A non-bubbling event only reaches this node. Leave property getters to invoke(). */
+  listens(type: string): boolean {
+    return this.#listeners.has(type) || "on" + type in this;
+  }
   /** Run this node's own listeners. */
   invoke(event: DomEvent, stopped = () => false): void {
     event.currentTarget = this;
@@ -1531,6 +1535,8 @@ export class DomDocument {
   readonly root: DomNode;
   /** Pass an event on to the listeners of the document and the window. */
   bubble: (event: DomEvent) => void = () => {};
+  /** A phone answers some of Blitz's events itself and sends its own to the page. */
+  answersPointer?: (type: string) => boolean;
   /** The player's input that Blitz is handling. */
   #input: object = {};
   #clicks = { count: 0, time: 0, x: 0, y: 0 };
@@ -1758,6 +1764,9 @@ export class DomDocument {
       relatedTarget: /^(pointer|mouse)(over|out|enter|leave)$/.test(type) ? this.wrap(other) : null,
       ...(/^(drag|drop)/.test(type) && { dataTransfer: this.transfer }),
     };
+    // Constructing the event reads offsetX and offsetY. Avoid a layout for each
+    // element of the hit path when the phone will use only the event type.
+    if (this.answersPointer?.(type)) return fields;
     Object.defineProperties(fields, {
       offsetX: { enumerable: true, get: () => local().x - target.clientLeft },
       offsetY: { enumerable: true, get: () => local().y - target.clientTop },
