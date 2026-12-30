@@ -427,7 +427,7 @@ mod tests {
                     assert!(d.paint_width < SIDE && d.paint_height < SIDE);
                     assert!(d.copy_width < d.paint_width && d.copy_height < d.paint_height);
                     assert!(actual != expected);
-                    let clipped = damage::clipped(&current.scene, d);
+                    let clipped = damage::clipped(&current.scene, d, &mut glyphs);
                     patch.resize(d.paint_width, d.paint_height);
                     let mut pixels = vec![0; (d.paint_width * d.paint_height * 4) as usize];
                     patch.render(&clipped, &mut pixels).unwrap();
@@ -445,6 +445,68 @@ mod tests {
                     actual.copy_from_slice(&expected);
                 }
                 previous = Some(current);
+            }
+            unsafe { crate::dom_free(dom) };
+        }
+    }
+
+    #[test]
+    fn changing_a_lower_control_and_its_shadows_preserves_the_full_page() {
+        use crate::{backdrop::Layer, cover::GlyphCache, damage};
+
+        let markup = br#"<!doctype html><style>
+            body { margin:0; color:white; font:16px monospace }
+            div { position:absolute; width:48px; height:48px; border-radius:50% }
+            #other { left:8px; top:8px; background:#357 }
+            #under { right:36px; bottom:30px; background:#087; filter:blur(2px) }
+            #target { right:6px; bottom:8px; background:linear-gradient(#fc4,#ea2);
+                      box-shadow:inset 0 1px 1px white,0 3px 5px #17365480 }
+            #target.on { background:white; box-shadow:0 0 12px #ffca2399; opacity:.92 }
+            </style><div id="other">Top</div><div id="under"></div><div id="target">A</div>"#;
+        let mut reference = Renderer::new(SIDE, SIDE);
+        let mut sparse = Renderer::new(SIDE, SIDE);
+        let mut expected = vec![0; (SIDE * SIDE * 4) as usize];
+        let mut actual = expected.clone();
+        let mut pixels = expected.clone();
+        for scale in [1.5, 2.] {
+            let dom = unsafe {
+                crate::dom_new(markup.as_ptr(), markup.len(), [].as_ptr(), 0, SIDE, SIDE, scale)
+            };
+            assert!(!dom.is_null());
+            let field = unsafe { crate::dom_by_id(dom, b"target".as_ptr(), 6) };
+            let mut last: Option<Layer> = None;
+            for (i, name) in ["", "on", ""].into_iter().enumerate() {
+                let current = unsafe {
+                    crate::dom_set_attribute(
+                        dom,
+                        field,
+                        b"class".as_ptr(),
+                        5,
+                        name.as_ptr(),
+                        name.len(),
+                    );
+                    assert_eq!(crate::dom_paint(dom, i as f64 * 16.), 1);
+                    let layer = &(&(*dom).layers)[0];
+                    Layer { scene: layer.scene.clone(), backdrop: None, areas: Vec::new() }
+                };
+                reference.render(&current.scene, &mut expected).unwrap();
+                if let Some(old) = &last {
+                    let d = damage::lower(old, &current, (SIDE, SIDE)).unwrap();
+                    assert!(d.x > 0 && d.y > 0);
+                    assert!(actual != expected);
+                    let clipped = damage::clipped(&current.scene, d, &mut GlyphCache::default());
+                    assert!(clipped.commands.len() < current.scene.commands.len());
+                    sparse.render(&clipped, &mut pixels).unwrap();
+                    for y in d.y..d.y + d.copy_height {
+                        let start = ((y * SIDE + d.x) * 4) as usize;
+                        let end = start + (d.copy_width * 4) as usize;
+                        actual[start..end].copy_from_slice(&pixels[start..end]);
+                    }
+                    assert!(actual == expected, "mismatch at {scale}x, frame {i}: {d:?}");
+                } else {
+                    actual.copy_from_slice(&expected);
+                }
+                last = Some(current);
             }
             unsafe { crate::dom_free(dom) };
         }

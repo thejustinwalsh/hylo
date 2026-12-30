@@ -1,6 +1,9 @@
-//! Finds a bounded top-left region to repaint when a layer changes.
+//! Finds bounded regions to repaint when a layer changes.
 
-use crate::{backdrop::Layer, cover::GlyphCache};
+use crate::{
+    backdrop::Layer,
+    cover::{Cover, GlyphCache},
+};
 use anyrender::{
     Paint,
     filters::{EdgeMode, FilterEffect},
@@ -11,9 +14,13 @@ use peniko::{
     kurbo::{Affine, Rect, Shape, Size},
 };
 
-/// Repaint from the original top-left corner and copy only the damaged rectangle.
+/// Retain the original pixel grid for glyph snapping, gradients and filter sampling.
+/// A compact change far from the origin uses a sparse replay into a full-size
+/// scratch target, copying only the affected rectangle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Damage {
+    pub(crate) x: u32,
+    pub(crate) y: u32,
     pub(crate) copy_width: u32,
     pub(crate) copy_height: u32,
     pub(crate) paint_width: u32,
@@ -259,6 +266,8 @@ pub(crate) fn between(
     let paint_width = (paint.width.ceil() as u32).next_multiple_of(WIDTH_STEP).min(width);
     let paint_height = (paint.height.ceil() as u32).next_multiple_of(TILE);
     (paint_height <= height - height / 4).then_some(Damage {
+        x: 0,
+        y: 0,
         copy_width,
         copy_height,
         paint_width,
@@ -266,20 +275,145 @@ pub(crate) fn between(
     })
 }
 
+/// A lower control can replace a gradient and several shadows with a different
+/// number of commands. The changed spans must be self-contained at the
+/// root, so neither can clip, filter or mask any common commands.
+pub(crate) fn lower(old: &Layer, new: &Layer, (width, height): (u32, u32)) -> Option<Damage> {
+    let (a, b) = (&old.scene.commands, &new.scene.commands);
+    if old.backdrop.is_some()
+        || new.backdrop.is_some()
+        || old.scene.tolerance != new.scene.tolerance
+        || a.len().max(b.len()) > MAX_COMMANDS
+        || width > u16::MAX.into()
+        || height > u16::MAX.into()
+        || width < TILE * 4
+        || height < TILE * 4
+    {
+        return None;
+    }
+    // Never split a group. For example the same PopLayer may close a
+    // different clip after a new shadow was inserted.
+    fn common<'a>(
+        pairs: impl Iterator<
+            Item = (
+                &'a anyrender::recording::RenderCommand,
+                &'a anyrender::recording::RenderCommand,
+            ),
+        >,
+    ) -> usize {
+        let (mut depth, mut count) = (0i32, 0);
+        for (index, (left, right)) in pairs.enumerate() {
+            if left != right {
+                break;
+            }
+            match left {
+                PushLayer(_) | PushClipLayer(_) | PushMaskLayer(_) => depth += 1,
+                PopLayer => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                count = index + 1
+            }
+        }
+        count
+    }
+    let start = common(a.iter().zip(b));
+    let (before, after) = (&a[start..], &b[start..]);
+    let end = common(before.iter().rev().zip(after.iter().rev()));
+    let diff = &before[..before.len() - end];
+    let replacement = &after[..after.len() - end];
+    if diff.len().max(replacement.len()) > 32 {
+        return None;
+    }
+    let mut depth = 0usize;
+    // Use the same device-space bounds as the compositor, including
+    // stroke joins, glyph overhang and the support of an outer shadow.
+    let page = Rect::new(0., 0., width.into(), height.into());
+    let mut rect: Option<Rect> = None;
+    for commands in [diff, replacement] {
+        let mut cover = Cover::new(page);
+        for command in commands {
+            match command {
+                PushLayer(layer)
+                    if layer.filter.is_none()
+                        && layer.backdrop_filter.is_none()
+                        && layer.blend == BlendMode::default()
+                        && layer.alpha.is_finite()
+                        && bounded_transform(layer.transform) =>
+                {
+                    depth += 1
+                }
+                PushClipLayer(clip) if bounded_transform(clip.transform) => depth += 1,
+                PopLayer => depth = depth.checked_sub(1)?,
+                Fill(f) if independent(&f.brush) && bounded_transform(f.transform) => {}
+                Stroke(s) if independent(&s.brush) && bounded_transform(s.transform) => {}
+                GlyphRun(g) if independent(&g.brush) && bounded_transform(g.transform) => {}
+                BoxShadow(s)
+                    if s.std_dev.is_finite()
+                        && s.spread.is_finite()
+                        && bounded_transform(s.transform) => {}
+                _ => return None,
+            }
+            if let Some(bounds) = cover.next(command) {
+                rect = Some(rect.map_or(bounds, |area| area.union(bounds)));
+            }
+        }
+        if depth != 0 {
+            return None;
+        }
+    }
+    let rect = rect?.inflate(4., 4.).intersect(page);
+    if rect.is_zero_area() || rect.y0 < f64::from(height / 2) {
+        return None;
+    }
+    let x = rect.x0 as u32 / TILE * TILE;
+    let y = rect.y0 as u32 / TILE * TILE;
+    let copy_width = (rect.x1.ceil() as u32).next_multiple_of(TILE).min(width) - x;
+    let copy_height = (rect.y1.ceil() as u32).next_multiple_of(TILE).min(height) - y;
+    (copy_width * copy_height <= width * height / 4).then_some(Damage {
+        x,
+        y,
+        copy_width,
+        copy_height,
+        paint_width: width,
+        paint_height: height,
+    })
+}
+
+fn shadow_bounds(s: &anyrender::recording::BoxShadowCommand) -> Rect {
+    let geometry =
+        anyrender::BoxShadowGeometry::new(&s.box_shape, s.offset, s.spread, s.std_dev, s.kind);
+    if geometry.std_dev == 0. {
+        geometry.unblurred_path().bounding_box()
+    } else {
+        geometry.area.bounding_box()
+    }
+}
+
 /// Replay only commands which could feed the scratch target. Do not cull
 /// individual inputs to a filter, a mask or a non-trivial blend. Whole clips
 /// and ordinary source-over groups can be skipped when their output is outside
-/// the target. The damage check above already validated the layer stack.
-pub(crate) fn clipped(scene: &anyrender::Scene, damage: Damage) -> anyrender::Scene {
+/// the target. A lower update keeps the original target dimensions.
+pub(crate) fn clipped(
+    scene: &anyrender::Scene,
+    damage: Damage,
+    glyphs: &mut GlyphCache,
+) -> anyrender::Scene {
     let mut result = anyrender::Scene::with_tolerance(scene.tolerance);
     let mut skip = 0usize;
     let mut keep = 0usize;
+    let sparse = damage.y != 0;
+    let left = f64::from(damage.x) - 8.;
+    let top = f64::from(damage.y) - 8.;
+    let right = if sparse { damage.x + damage.copy_width } else { damage.paint_width };
+    let bottom = if sparse { damage.y + damage.copy_height } else { damage.paint_height };
     let outside = |transform: Affine, rect: Rect| {
         let bounds = transform.transform_rect_bbox(rect);
         bounded_transform(transform)
             && bounded_rect(bounds)
-            && (bounds.x0 > f64::from(damage.paint_width) + 8.
-                || bounds.y0 > f64::from(damage.paint_height) + 8.)
+            && (bounds.x0 > f64::from(right) + 8.
+                || bounds.y0 > f64::from(bottom) + 8.
+                || (sparse && (bounds.x1 < left || bounds.y1 < top)))
     };
     for command in &scene.commands {
         let push = matches!(command, PushLayer(_) | PushClipLayer(_) | PushMaskLayer(_));
@@ -303,26 +437,19 @@ pub(crate) fn clipped(scene: &anyrender::Scene, damage: Damage) -> anyrender::Sc
             match command {
                 PushMaskLayer(_) => keep = 1,
                 PushLayer(g) if g.blend != BlendMode::default() => keep = 1,
+                PushLayer(g) if sparse && g.filter.is_some() => keep = 1,
                 PushLayer(g) if outside(g.transform, g.clip.bounding_box()) => skip = 1,
                 PushLayer(g) if g.filter.is_some() => keep = 1,
                 PushClipLayer(g) if outside(g.transform, g.clip.bounding_box()) => skip = 1,
                 Fill(fill) if outside(fill.transform, fill.shape.bounding_box()) => continue,
-                BoxShadow(s) => {
-                    let geometry = anyrender::BoxShadowGeometry::new(
-                        &s.box_shape,
-                        s.offset,
-                        s.spread,
-                        s.std_dev,
-                        s.kind,
-                    );
-                    let bounds = if geometry.std_dev == 0. {
-                        geometry.unblurred_path().bounding_box()
-                    } else {
-                        geometry.area.bounding_box()
-                    };
-                    if outside(s.transform, bounds) {
-                        continue;
-                    }
+                BoxShadow(s) if outside(s.transform, shadow_bounds(s)) => continue,
+                GlyphRun(run)
+                    if sparse
+                        && glyphs
+                            .extent(run)
+                            .is_some_and(|max| max.width < left || max.height < top) =>
+                {
+                    continue;
                 }
                 _ => {}
             }
@@ -415,8 +542,14 @@ mod tests {
         let old = layer(|scene| ink(scene, &font, Some(66.)));
         let higher = layer(|scene| ink(scene, &font, Some(10.)));
         let empty = layer(|scene| ink(scene, &font, None));
-        let expected =
-            Some(Damage { copy_width: 32, paint_width: 256, copy_height: 80, paint_height: 96 });
+        let expected = Some(Damage {
+            x: 0,
+            y: 0,
+            copy_width: 32,
+            paint_width: 256,
+            copy_height: 80,
+            paint_height: 96,
+        });
         assert_eq!(between(&old, &higher, PAGE), expected);
         assert_eq!(between(&higher, &old, PAGE), expected);
         assert_eq!(between(&old, &empty, PAGE), expected);
@@ -438,8 +571,14 @@ mod tests {
                 );
             })
         };
-        let moved =
-            Some(Damage { copy_width: 96, paint_width: 256, copy_height: 96, paint_height: 112 });
+        let moved = Some(Damage {
+            x: 0,
+            y: 0,
+            copy_width: 96,
+            paint_width: 256,
+            copy_height: 96,
+            paint_height: 112,
+        });
         assert_eq!(between(&make(72.), &make(24.), PAGE), moved);
         assert_eq!(between(&make(24.), &make(72.), PAGE), moved);
         assert_eq!(between(&make(24.), &make(256.), PAGE), None);
@@ -528,7 +667,15 @@ mod tests {
         assert_eq!(
             clipped(
                 &scene,
-                Damage { copy_width: 32, paint_width: 256, copy_height: 64, paint_height: 144 }
+                Damage {
+                    x: 0,
+                    y: 0,
+                    copy_width: 32,
+                    paint_width: 256,
+                    copy_height: 64,
+                    paint_height: 144
+                },
+                &mut GlyphCache::default(),
             ),
             first
         );
@@ -551,7 +698,14 @@ mod tests {
         let d = between(&make(66.), &make(10.), PAGE).unwrap();
         assert_eq!(
             d,
-            Damage { copy_width: 32, paint_width: 256, copy_height: 80, paint_height: 224 }
+            Damage {
+                x: 0,
+                y: 0,
+                copy_width: 32,
+                paint_width: 256,
+                copy_height: 80,
+                paint_height: 224
+            }
         );
     }
 
@@ -572,7 +726,14 @@ mod tests {
         let d = between(&make(66.), &make(10.), PAGE).unwrap();
         assert_eq!(
             d,
-            Damage { copy_width: 32, paint_width: 256, copy_height: 80, paint_height: 96 }
+            Damage {
+                x: 0,
+                y: 0,
+                copy_width: 32,
+                paint_width: 256,
+                copy_height: 80,
+                paint_height: 96
+            }
         );
     }
 
@@ -608,8 +769,58 @@ mod tests {
         let (old, new) = (make(68.), make(48.));
         assert_eq!(
             between(&old, &new, PAGE),
-            Some(Damage { copy_width: 64, paint_width: 256, copy_height: 96, paint_height: 160 }),
+            Some(Damage {
+                x: 0,
+                y: 0,
+                copy_width: 64,
+                paint_width: 256,
+                copy_height: 96,
+                paint_height: 160
+            }),
         );
+    }
+
+    #[test]
+    fn lower_replays_only_the_local_change_and_falls_back_for_shared_effects() {
+        let paint = |scene: &mut Scene, x, y| {
+            scene.fill(
+                Fill::NonZero,
+                Affine::IDENTITY,
+                Color::WHITE,
+                None,
+                &Rect::new(x, y, x + 24., y + 26.),
+                AntiAliasing::Enabled,
+            );
+        };
+        let blank = layer(|_| {});
+        // Insertion and removal must include pixels at the odd viewport edge.
+        let corner = layer(|scene| paint(scene, 620., 495.));
+        for (from, to) in [(&blank, &corner), (&corner, &blank)] {
+            let region = lower(from, to, (639, 511)).unwrap();
+            assert_eq!((region.x, region.y), (608, 480));
+            assert_eq!((region.copy_width, region.copy_height), (31, 31));
+            assert_eq!((region.paint_width, region.paint_height), (639, 511));
+        }
+        let mixed = layer(|scene| {
+            paint(scene, 12., 8.);
+            paint(scene, 600., 440.);
+        });
+        assert_eq!(lower(&blank, &mixed, PAGE), None);
+        let mask = layer(|scene| {
+            let bounds = Rect::new(500., 411., 600., 490.);
+            scene.push_mask_layer(Fill::NonZero, MaskMode::Alpha, Affine::IDENTITY, &bounds);
+            paint(scene, 510., 420.);
+            scene.pop_layer();
+        });
+        assert_eq!(lower(&blank, &mask, PAGE), None);
+        let filtered = |x| {
+            layer(|scene| {
+                shadow(scene, Rect::new(480., 400., 600., 460.), FilterEffect::blur(2.));
+                paint(scene, x, 410.);
+                scene.pop_layer();
+            })
+        };
+        assert_eq!(lower(&filtered(510.), &filtered(517.), PAGE), None);
     }
 
     #[test]

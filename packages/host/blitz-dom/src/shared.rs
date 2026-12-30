@@ -96,8 +96,9 @@ impl Shared {
         }
         self.damage = net
             .catch(|| {
-                let region = damage::between(before, layer, size, &mut self.glyphs)?;
-                Some((region, damage::clipped(&layer.scene, region)))
+                let region = damage::between(before, layer, size, &mut self.glyphs)
+                    .or_else(|| damage::lower(before, layer, size))?;
+                Some((region, damage::clipped(&layer.scene, region, &mut self.glyphs)))
             })
             .flatten();
         // For a complete paint, transferring all commands and waiting for
@@ -276,9 +277,14 @@ pub unsafe extern "C" fn dom_layer_texture(
                 // submission. A failed render never encodes or submits the copy.
                 painter
                     .paint_patch(&view, scene, prepared, |encoder| {
+                        let mut from = temp.as_image_copy();
+                        let mut to = target.as_image_copy();
+                        from.origin.x = damage.x;
+                        from.origin.y = damage.y;
+                        to.origin = from.origin;
                         encoder.copy_texture_to_texture(
-                            temp.as_image_copy(),
-                            target.as_image_copy(),
+                            from,
+                            to,
                             Extent3d {
                                 width: damage.copy_width,
                                 height: damage.copy_height,
