@@ -6,10 +6,10 @@ Times are the best of many runs. Medians were up to four times higher, so compar
 
 ## Recommendation
 
-1. **iOS: use Hermes.** Compile the game ahead of time with Static Hermes, without types. The chain works: a program compiled from TypeScript opened the host's own window in the iOS Simulator and cleared it through wgpu-native.
+1. **iOS: use Hermes.** Compile the game ahead of time with Static Hermes. Keep ordinary JavaScript dynamic and compile eligible numeric loops as typed startup functions. The chain works: a program compiled from TypeScript opened the host's own window in the iOS Simulator and cleared it through wgpu-native.
 2. **Android: also use Hermes.** (**decided**, December 24, 2026) Bun 1.5 runs on Android and is about six times faster there, but it ships only as an executable, and an Android app needs a library that its Java process loads. One runtime for both phones also means one set of missing APIs to fill. The presets below still let a build use Bun if it ships a library one day.
 3. **Keep one host, built from μBrowser presets.** A preset fills μBrowser's contract for one runtime or one system. The build target picks the presets. The game, its config and the shared host do not change.
-4. **Compile all code to machine code, and make it faster with checked shortcuts, not with types.** The goal is **decided**: static code wherever possible, and the dynamic runtime for the rest. The method is my proposal. Two steps do it for unmodified three.js: a header with fast paths for every property, element and call, and a generator that turns numeric methods into C. The world matrices take half the time, and a whole frame about a fifth less. Types stay for the C bindings.
+4. **Compile to machine code with checked fast paths and typed numeric loops.** The goal is **decided**: static code wherever possible, and the dynamic runtime for the rest. The method is my proposal. Two steps do it for unmodified three.js: a header with fast paths for every property, element and call, and a generator that turns numeric methods into C. The world matrices take half the time, and a whole frame about a fifth less. Typed startup units can also specialize numeric loops.
 5. **Generate the Xcode and Gradle projects** from the options that `native()` and `hylo build` already have. Do not add a config file.
 
 The Hermes preset and most of the browser APIs exist now, in [packages/host/runtime/hermes](../../../host/runtime/hermes) (question 5). With them match-3d plays in Hermes with its real HTML layer, on macOS, in an app on an Android emulator and in an app in the iOS Simulator. Web Audio works there too. No real phone has run it.
@@ -243,7 +243,7 @@ The garbage collector, the glue and Hermes itself are no longer worth a project 
 
 ### Which Hermes
 
-**Use Meta's branch `static_h` of December 24, 2026.** [toolchain.sh](toolchain.sh) builds the pinned commit with [build-engine.sh](build-engine.sh). The tables above and in question 2 are from the older pin, a commit of September.
+**The mobile kits use [the pinned Hermes fork](https://github.com/thejustinwalsh/hermes/commit/479f7dcf17513c1584db1c1f5a913460bf682ae0).** It builds on Meta's `static_h` at `7f3a13b8` with TypeScript tuple and assertion support, checked Float32Array and Float64Array access, and direct native element helpers. Rebuild the compiler, VM and kit together. The private builtins change the bytecode version. Earlier mobile measurements used the December 24 pin unless otherwise noted. [toolchain.sh](toolchain.sh) builds the pinned commit with [build-engine.sh](build-engine.sh). The tables above and in question 2 are from the older pin, a commit of September.
 
 <a id="old-test"></a>**Numbers from the old test.** Until December 26 the test of the 900 frames ([game.ts](../../../host/runtime/hermes/test/game.ts)) made a checksum of three pictures during the play, with a `for...of` over all their bytes. Hermes makes an object for each step of that, so the checksum made about 50 million objects, 29% of the program's instructions in static code, and work for the collector in the frames after it. Now the checksum runs after the last frame, by index. The comparisons that a choice rests on were measured again: machine code, the JIT and bytecode here, the optimizer, link-time optimization and `gpu-queue.c`. None of the choices changed. A table marked "old test" is good for its order of the rows, not for a difference of a few percent.
 
@@ -1145,6 +1145,8 @@ There are no cookies, no cache and no CORS: the page is the app's own, as on the
 There is no Xcode or Gradle project. [phone-app.ts](../../src/phone-app.ts) calls Apple's and Android's own tools directly (`actool`, `codesign`, `aapt2`, `apksigner`), because all that changes from game to game is a script, its files, an icon and one property list or manifest. That needs no project to look after, and a build of a small page takes seconds. A game that needs a system extension, such as a widget, has no place for it yet.
 
 ### Kits
+
+With the host prerequisites installed, run `kit.sh android release`, `kit.sh ios release` or `kit.sh ios-sim release`. With `HERMES` unset each command builds the pinned lean VM with ThinLTO and requires a matching compiler and VM stamp. Inspect `kit.json` for the engine revision, `fastPaths`, `typedFloatArrays` and `simd`. Setting `HERMES` explicitly selects a custom engine. Unverified engines use generic operations.
 
 A developer has neither Hermes' sources nor our Rust. [kit.sh](kit.sh) makes a folder with everything of an app but the game: a linked program for bytecode, the objects and libraries to link a game as machine code, the headers for that, and Hermes' compilers. There is one for each system (`ios-sim`, `ios`, `android`) and variant (`release`, `dev`). They belong in packages of their own, so that a project gets only those it asks for. Packed, one is 31 to 41 MB.
 

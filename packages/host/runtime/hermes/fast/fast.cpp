@@ -30,6 +30,7 @@
 
 #define HYLO_FAST_IMPLEMENTATION
 #include "fast.h"
+#include "float-kernels.h"
 
 #include <atomic>
 #include <cmath>
@@ -144,11 +145,18 @@ CacheSlot *reserveSlot(Runtime &runtime) {
 
 /// Two entries side by side can hold a key.
 inline Entry *places(Cache &cache, const void *clazz, uint32_t name) {
-  uint64_t bits = (reinterpret_cast<uintptr_t>(clazz) >> 3) * 0x9e3779b97f4a7c15u;
-  bits += name * 0x165667b19e3779f9u;
-  return &cache.entries[bits >> 53 << 1];
+#ifdef HYLO_TEST_FAST_CACHE_COLLISION
+  // Exercise eviction as well as collisions in the VM table.
+  return cache.entries;
+#else
+  // Mix the aligned class address and symbol into a bucket. A hit still
+  // requires the full class pointer and name, even across heap segments.
+  const uint32_t key = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(clazz) >> 3) ^ name;
+  const uint32_t bits = key * 0x9e3779b9u;
+  return &cache.entries[bits >> 21 << 1];
+#endif
 }
-static_assert(kSize == 2 << (64 - 53));
+static_assert(kSize == 2 << (32 - 21));
 
 /// Follows a cell through a collection. Null if it died.
 template <typename T>
@@ -179,6 +187,19 @@ inline bool described(Runtime &runtime, JSObject *object) {
   return !flags.proxyObject && !flags.hostObject && !flags.lazyObject && !flags.dictionaryNoCacheMode;
 }
 
+// Newer Hermes versions give all canonical numeric strings special lookup
+// rules on typed-array prototype chains. Older versions only expose array indices.
+template <typename Table>
+auto indexedName(const Table &table, SymbolID name, int)
+    -> decltype(table.symbolIsNumericString(name)) {
+  return table.symbolIsNumericString(name);
+}
+
+template <typename Table>
+bool indexedName(const Table &table, SymbolID name, long) {
+  return !!table.symbolToArrayIndex(name);
+}
+
 /// Looks the property up, and fills an entry if the answer can be kept. `kept` says
 /// that the name is a compiled unit's.
 bool fill(Cache &cache, Handle<JSObject> self, SymbolID name, bool kept) {
@@ -194,7 +215,7 @@ bool fill(Cache &cache, Handle<JSObject> self, SymbolID name, bool kept) {
   }
 #endif
   // Indexed and exotic computed properties have their own lookup rules.
-  if (!described(runtime, *self) || runtime.getIdentifierTable().symbolToArrayIndex(name)) return false;
+  if (!described(runtime, *self) || indexedName(runtime.getIdentifierTable(), name, 0)) return false;
   NamedPropertyDescriptor desc{};
   JSObject *holder = JSObject::getNamedDescriptorUnsafe(self, runtime, name, desc);
   if (!holder && !kept) return false;
@@ -215,6 +236,10 @@ bool fill(Cache &cache, Handle<JSObject> self, SymbolID name, bool kept) {
     struct : Locals { PinnedValue<JSObject> object, holder; } lv;
     LocalsRAII locals{runtime, &lv};
     lv.holder = holder;
+    // A dictionary can change its prototype without changing its class
+    // or property count. Track the receiver as well as the chain so that
+    // setPrototypeOf invalidates inherited and absent entries.
+    if (self->getClass(runtime)->isDictionary()) JSObject::setCachedUsingEpoch(self, runtime);
     for (lv.object = self->getParent(runtime); lv.object.get(); lv.object = lv.object->getParent(runtime)) {
       JSObject::setCachedUsingEpoch(lv.object, runtime);
       if (lv.object.get() == lv.holder.get()) break;
@@ -260,7 +285,7 @@ SHLegacyValue call(Runtime &runtime, Callable *getter, const SHLegacyValue *rece
 }
 
 /// Answers from the cache. False if it has no answer.
-inline bool find(
+LLVM_ATTRIBUTE_ALWAYS_INLINE inline bool find(
     Cache &cache, const SHLegacyValue *source, uint32_t name, SHReadPropertyCacheEntry *site,
     SHLegacyValue &value) {
   Runtime &runtime = cache.runtime;
@@ -290,10 +315,21 @@ inline bool find(
       if (site && entry.slot <= ReadPropertyCacheEntry::kMaxSlot) {
         // The next object of this class takes the inline path.
         site->clazz = reinterpret_cast<SHJSObject *>(object)->clazz;
+        site->negMatchClazz = 0;
         site->_slot16 = entry.slot;
       }
       break;
     case Kind::Parent:
+      holder = entry.holder;
+      if (site && entry.slot <= ReadPropertyCacheEntry::kMaxSlot &&
+          !clazz->isDictionary() && !holder->getClass(runtime)->isDictionaryNoCache()) {
+        // Match Hermes' immediate-prototype cache. A dictionary receiver
+        // could gain a shadowing own property or change its prototype in place.
+        site->negMatchClazz = reinterpret_cast<const SHJSObject *>(object)->clazz;
+        site->clazz = reinterpret_cast<const SHJSObject *>(holder)->clazz;
+        site->_slot16 = entry.slot;
+      }
+      break;
     case Kind::Data:
       holder = entry.holder;
       break;
@@ -336,15 +372,34 @@ extern "C" bool hylo_put_float_element(
   return true;
 }
 
+// Keep cache misses out of the common path. Filling may traverse the
+// prototype chain and change its classes, so recheck the entry afterwards.
+static LLVM_ATTRIBUTE_NOINLINE SHLegacyValue getMiss(
+    SHRuntime *shr, const SHLegacyValue *source, SHSymbolID name, SHReadPropertyCacheEntry *site, Cache &cache) {
+  SHLegacyValue value;
+  if (fill(cache, Handle<JSObject>::vmcast(toPHV(source)), SymbolID::unsafeCreate(name), true) &&
+      find(cache, source, name, site, value))
+    return value;
+  return _sh_ljs_get_by_id_rjs(shr, source, name, site);
+}
+
 extern "C" SHLegacyValue hylo_get(
     SHRuntime *shr, const SHLegacyValue *source, SHSymbolID name, SHReadPropertyCacheEntry *site) {
   if (LLVM_LIKELY(_sh_ljs_is_object(*source))) {
     Runtime &runtime = getRuntime(shr);
+    if (site && site->negMatchClazz == reinterpret_cast<const SHJSObject *>(_sh_ljs_get_pointer(*source))->clazz) {
+      // The receiver has no such own property. Recheck its current immediate
+      // parent and parent class before using the cached data slot.
+      auto *object = vmcast<JSObject>(*toPHV(source));
+      if (auto *parent = object->getParent(runtime)) {
+        if (LLVM_LIKELY(site->clazz == reinterpret_cast<const SHJSObject *>(parent)->clazz))
+          return JSObject::getNamedSlotValueUnsafe(parent, runtime, site->_slot16).unboxToHV(runtime);
+      }
+    }
     if (Cache *cache = cacheFor(runtime)) {
       SHLegacyValue value;
       if (LLVM_LIKELY(find(*cache, source, name, site, value))) return value;
-      bool filled = fill(*cache, Handle<JSObject>::vmcast(toPHV(source)), SymbolID::unsafeCreate(name), true);
-      if (filled && find(*cache, source, name, site, value)) return value;
+      return getMiss(shr, source, name, site, *cache);
     }
   }
   return _sh_ljs_get_by_id_rjs(shr, source, name, site);
@@ -377,9 +432,11 @@ extern "C" void hylo_look(SHRuntime *shr, SHLegacyValue *source, SHSymbolID name
   LocalsRAII locals{runtime, &lv};
   lv.self = vmcast<JSObject>(*toPHV(source));
   Handle<JSObject> self{lv.self};
-  if (!described(runtime, *self) || self->getClass(runtime)->isDictionary()) return;
+  const auto symbol = SymbolID::unsafeCreate(name);
+  if (!described(runtime, *self) || self->getClass(runtime)->isDictionary() ||
+      indexedName(runtime.getIdentifierTable(), symbol, 0)) return;
   NamedPropertyDescriptor desc;
-  JSObject *holder = JSObject::getNamedDescriptorUnsafe(self, runtime, SymbolID::unsafeCreate(name), desc);
+  JSObject *holder = JSObject::getNamedDescriptorUnsafe(self, runtime, symbol, desc);
   if (holder != *self || desc.flags.accessor || desc.flags.internalSetter || (write && !desc.flags.writable)) return;
   site->clazz = reinterpret_cast<SHJSObject *>(*self)->clazz;
   site->slot = desc.slot;
@@ -418,6 +475,7 @@ extern "C" void hylo_fast_install(void *vm) {
     }
   }
 #endif
+  installFloatKernels(runtime);
   auto cache = std::shared_ptr<Cache>(new Cache{runtime, generation.fetch_add(1, std::memory_order_relaxed)});
   CacheSlot *slot = reserveSlot(runtime);
   if (!slot) return;

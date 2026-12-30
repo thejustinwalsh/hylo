@@ -14,7 +14,8 @@ extern "C" void hylo_fast_install(void *);
 extern "C" uint64_t hylo_fast_generation(SHRuntime *);
 
 struct Run {
-  std::unique_ptr<facebook::hermes::HermesRuntime> runtime = facebook::hermes::makeHermesRuntime();
+  std::unique_ptr<facebook::hermes::HermesRuntime> runtime = facebook::hermes::makeHermesRuntime(
+      ::hermes::vm::RuntimeConfig::Builder().withEnableHermesInternalTestMethods(true).build());
   facebook::hermes::IHermes *engine = jsi::castInterface<facebook::hermes::IHermes>(runtime.get());
   auto *vm() const {
     return static_cast<::hermes::vm::Runtime *>(engine->getVMRuntimeUnsafe());
@@ -25,6 +26,12 @@ struct Run {
   explicit Run(Unit unit, bool install) {
     if (install) hylo_fast_install(vm());
     engine->evaluateSHUnit(unit);
+#if defined(__aarch64__)
+    if (install) {
+      auto check = runtime->global().getPropertyAsFunction(*runtime, "checkFloatKernels");
+      if (!check.call(*runtime).getBool()) throw std::runtime_error("Float kernel parity differed");
+    }
+#endif
   }
   std::string sample(int value) {
     auto probe = runtime->global().getPropertyAsFunction(*runtime, "probe");

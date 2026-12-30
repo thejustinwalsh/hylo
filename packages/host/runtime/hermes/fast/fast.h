@@ -53,6 +53,7 @@ static inline SHLegacyValue *hylo_element(SHRuntime *shr, SHLegacyValue array, u
   HyloArray *cell = (HyloArray *)_sh_ljs_get_pointer(array);
   if (SH_UNLIKELY(hylo_kind(cell) != HYLO_KIND_JSArray)) return 0;
   index -= cell->begin;
+  // A sparse ArrayImpl has a zero dense count and never decodes as dense storage.
   if (SH_UNLIKELY(index >= cell->count)) return 0;
   SHCompressedPointer pointer = {.raw = cell->storage};
   SHLegacyValue *place = &((SHArrayStorageSmall *)_sh_cp_decode_non_null(shr, pointer))->storage[index];
@@ -60,8 +61,12 @@ static inline SHLegacyValue *hylo_element(SHRuntime *shr, SHLegacyValue array, u
 }
 
 /// Whether an array's elements can be written: it is not frozen, and has none that
-/// are properties, as Object.defineProperty makes them. These are bits of ClassFlags.
-enum { HYLO_INDEX_LIKE = 1 << 2, HYLO_FROZEN = 1 << 7 };
+/// are properties, as Object.defineProperty makes them. The wider ClassFlags
+/// layout moved frozen. hylo_fast_install checks both masks against the VM.
+enum {
+  HYLO_INDEX_LIKE = 1 << 2,
+  HYLO_FROZEN = 1 << (sizeof(((SHHiddenClass *)0)->flags) == sizeof(uint32_t) ? 6 : 7),
+};
 static inline bool hylo_plain(SHRuntime *shr, SHLegacyValue array) {
   SHCompressedPointer clazz = {.raw = ((SHJSObject *)_sh_ljs_get_pointer(array))->clazz};
   return !(((SHHiddenClass *)_sh_cp_decode_non_null(shr, clazz))->flags & (HYLO_INDEX_LIKE | HYLO_FROZEN));

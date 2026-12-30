@@ -18,7 +18,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 apk="$to/apk/$1"
 libraries="$apk/lib/arm64-v8a"
 mkdir -p "$apk/assets" "$libraries"
-"$here/../android/compile.sh" "${HERMES:-$root/.reports/hermes-859a8cef}/source" "$gpu/sdl/classes.jar" "$to/java" \
+"$here/../android/compile.sh" "${HERMES:-$root/.reports/hermes-$(cut -c1-8 "$root/packages/bundler/native/hermes/revision")}/source" "$gpu/sdl/classes.jar" "$to/java" \
   "$here/android/TestActivity.java"
 cp "$to/java/classes.dex" "$apk/"
 strip=$(ls -d "$sdk"/ndk/28.*/toolchains/llvm/prebuilt/*/bin/llvm-strip | head -1)

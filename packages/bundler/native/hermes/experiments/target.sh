@@ -2,7 +2,7 @@
 # the flags and the libraries. $h is the Hermes of toolchain.sh, or HERMES, another one of build-engine.sh.
 root=$(cd "$(dirname "$0")/../../../../../.." && pwd)
 hermes_folder="$root/packages/bundler/native/hermes"
-h="${HERMES:-$root/.reports/hermes-859a8cef}"
+h="${HERMES:-$root/.reports/hermes-$(cut -c1-8 "$hermes_folder/revision")}"
 case "$h" in /*) ;; *) h="$root/$h" ;; esac
 export TMPDIR="$root/.reports/tmp"
 mkdir -p "$TMPDIR"

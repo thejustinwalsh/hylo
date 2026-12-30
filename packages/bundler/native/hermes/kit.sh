@@ -17,6 +17,14 @@ host="$root/packages/host/runtime/hermes"
 work="$root/.reports/kits/build/$system-$variant"
 case $variant in release | dev) ;; *) echo "release or dev, not $variant" >&2; exit 1 ;; esac
 mkdir -p "$work"
+# A release kit without an explicit engine always uses the pinned mobile build.
+default_release=
+if [ "$variant" = release ] && [ -z "${HERMES:-}" ]; then
+  here="$root/packages/bundler/native/hermes"
+  "$here/toolchain.sh" --release "$system"
+  export HERMES="$root/.reports/hermes-$(cut -c1-8 "$here/revision")-release"
+  default_release=1
+fi
 echo "0;" >"$work/empty.js"
 export HYLO_RUST="${HYLO_RUST:-$root/.reports/rust/$system/libhylo_app_rust.a}"
 export HYLO_APPS="$work" HYLO_KIT=1 HYLO_BYTECODE=1
@@ -44,10 +52,13 @@ if [ "$variant" = release ] && [ "$revision" = "$pinned" ] &&
   engine_matches "$h" "$system" 2>/dev/null &&
   ! grep -Eq '^#define HERMESVM_(COMPRESSED_POINTERS|BOXED_DOUBLES)' "$h/$system/libhermesvm-config.h" &&
   ! grep -Eq 'HERMES_ENABLE_DEBUGGER|HERMES_MEMORY_INSTRUMENTATION' "$h/defines"; then
-  $cxx $cflags -std=c++17 -c "$host/fast/fast.cpp" -o "$new/objects/fast.o"
+  $cxx $cflags -fno-fast-math -ffp-contract=off -std=c++17 -c "$host/fast/fast.cpp" -o "$new/objects/fast.o"
   cp "$host/fast/fast.h" "$new/include/hylo-fast.h"
   install=-DHYLO_INSTALL=hylo_fast_install
-  features='"fastPaths": true,'
+  features='"fastPaths": true, "typedFloatArrays": true, "simd": true,'
+elif [ -n "$default_release" ]; then
+  echo "The pinned release engine failed the fast-path compatibility checks." >&2
+  exit 1
 elif [ "$variant" = release ]; then
   echo "Using standard Static Hermes operations for this custom VM build." >&2
 fi
