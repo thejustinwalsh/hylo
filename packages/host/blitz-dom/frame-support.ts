@@ -43,7 +43,8 @@ const page = openPage({
   drawing: () => undefined,
   offscreen: true,
   stopOnError: true,
-  seconds: 10,
+  // Finish after eight readbacks, including on software adapters. The suite's
+  // child-process timeout bounds a stalled renderer.
   play: () =>
     new Promise<void>((resolve) => {
       done = resolve;
