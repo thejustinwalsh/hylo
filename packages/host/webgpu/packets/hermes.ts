@@ -121,13 +121,31 @@ pass.setIndexBuffer(index, "uint32");
 pass.setBindGroup(0, red);
 assert.equal(packets.length, 0);
 pass.setScissorRect(0, 0, 1, 1);
-pass.draw(3);
+// This draw must observe red even though the bind itself takes the direct path.
+function* drawing(): Generator<number> {
+  pass.draw(3);
+}
+pass.setBindGroup(0, green, drawing());
+assert.deepEqual(packets, [[1, 3, 4, 2], [5]]);
 pass.setScissorRect(1, 0, 1, 1);
-(red as unknown as { release(): void }).release();
+function* releasing(): Generator<number> {
+  (red as unknown as { release(): void }).release();
+}
+assert.throws(() => pass.setBindGroup(0, red, releasing()), /released GPU resource/);
 assert.throws(() => pass.setBindGroup(0, red), /released GPU resource/);
 pass.setBindGroup(0, green);
 pass.drawIndexed(3, 1, 0, -1);
-pass.end();
+function* ending(): Generator<number> {
+  pass.end();
+}
+const ended = /render pass has ended/;
+assert.throws(() => pass.setBindGroup(0, green, ending()), ended);
+assert.throws(() => pass.draw(3), ended);
+assert.throws(() => pass.setBindGroup(0, green, []), ended);
+assert.throws(() => pass.setViewport(0, 0, 1, 1, 0, 1), ended);
+assert.throws(() => pass.setScissorRect(0, 0, 1, 1), ended);
+assert.throws(() => pass.setBlendConstant([1, 0, 0, 1]), ended);
+assert.throws(() => pass.end(), ended);
 assert.deepEqual(packets, [[1, 3, 4, 2], [5], [2, 6]]);
 command.copyTextureToBuffer({ texture: target }, { buffer: read, bytesPerRow: 256 }, [2, 1]);
 device.queue.submit([command.finish()]);

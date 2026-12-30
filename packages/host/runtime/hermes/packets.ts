@@ -17,7 +17,9 @@ export function installPackets() {
   installed = true;
   const keys = new Uint32Array(CAPACITY);
   const live = new WeakMap<object, { key: number; device: object }>();
-  const owners = new WeakMap<object, object>();
+  // wgpu-bun releases a pass at end() but leaves its handle set. A null
+  // owner marks that handle unusable, including during callbacks from end().
+  const owners = new WeakMap<object, object | null>();
   let device: object | undefined;
   let playing = false;
   const proto = types.GPURenderPassEncoder!.prototype;
@@ -108,11 +110,17 @@ export function installPackets() {
       }
     },
   });
+  function openOwner(pass: Pass) {
+    const owner = owners.get(pass);
+    if (owner === null) throw new TypeError("The render pass has ended");
+    return owner;
+  }
   function select(pass: Pass) {
     if (current !== pass) {
+      const owner = openOwner(pass);
       flush();
       current = pass;
-      device = owners.get(pass);
+      device = owner;
     }
     return writer;
   }
@@ -130,6 +138,12 @@ export function installPackets() {
       first?: number,
       length?: number,
     ) {
+      // Iterating or coercing offsets can draw, release the group or end the
+      // pass. Do that before selecting the pass and validating its resources.
+      if (offsets != null) {
+        openOwner(this);
+        offsets = Uint32Array.from(offsets);
+      }
       select(this).setBindGroup(slot, group, offsets, first, length);
     },
     setVertexBuffer(
@@ -170,6 +184,7 @@ export function installPackets() {
       const call = owner[method];
       if (!call) continue;
       owner[method] = function (...args) {
+        if (owner === proto) openOwner(this);
         flush();
         return call.apply(this, args);
       };
@@ -193,6 +208,8 @@ export function installPackets() {
     return pass;
   };
   proto.end = function () {
+    openOwner(this);
+    owners.set(this, null);
     try {
       flush();
     } finally {

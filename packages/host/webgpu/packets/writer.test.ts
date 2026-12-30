@@ -179,3 +179,27 @@ test("an exception during replay releases borrowed resources without replaying t
   writer.end();
   expect(count).toBe(2);
 });
+
+test("invalid slots cannot bypass released resource checks on the slow path", () => {
+  const { events, slow } = capture();
+  const released = {};
+  const writer = new RenderPassWriter(
+    () => events.push(["packet"]),
+    slow,
+    (value) => {
+      if (value === released) throw new TypeError("released");
+      return true;
+    }
+  );
+  writer.draw(3);
+  expect(() => writer.setBindGroup(-1, released, [])).toThrow("released");
+  expect(() => writer.setVertexBuffer(2 ** 32, released)).toThrow("released");
+  expect(events).toEqual([]);
+  writer.setBindGroup(-1, null);
+  writer.setVertexBuffer(2 ** 32, null);
+  expect(events).toEqual([
+    ["packet"],
+    ["bind", -1, null, undefined],
+    ["vertex", 2 ** 32, null, 0, undefined],
+  ]);
+});

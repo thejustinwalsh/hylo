@@ -94,8 +94,8 @@ export class RenderPassWriter implements SlowPass {
     length?: number
   ) {
     if (
-      u32(slot) &&
       (group === null || this.accepts(group)) &&
+      u32(slot) &&
       offsets === undefined &&
       start === undefined &&
       length === undefined
@@ -107,7 +107,7 @@ export class RenderPassWriter implements SlowPass {
   }
 
   setVertexBuffer(slot: number, buffer: object | null, offset = 0, size?: number) {
-    if (u32(slot) && (buffer === null || this.accepts(buffer)) && range(offset, size))
+    if ((buffer === null || this.accepts(buffer)) && u32(slot) && range(offset, size))
       return this.write(3, this.id(buffer), slot, offset, size ?? 0, size === undefined ? 1 : 0);
     this.flush();
     this.slow.setVertexBuffer(slot, buffer, offset, size);
