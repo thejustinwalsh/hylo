@@ -7,7 +7,7 @@ use crate::{
 use anyrender::{
     Paint,
     filters::{EdgeMode, FilterEffect},
-    recording::{LayerCommand, RenderCommand::*},
+    recording::{LayerCommand, RenderCommand, RenderCommand::*},
 };
 use peniko::{
     BlendMode,
@@ -43,6 +43,7 @@ struct Blur {
 }
 
 struct Replay {
+    start: usize,
     clip: Rect,
     padding: Size,
 }
@@ -150,7 +151,7 @@ pub(crate) fn between(
     let mut replays: Vec<Replay> = Vec::new();
     let mut extent = Size::ZERO;
     let mut glyph_budget = MAX_GLYPHS;
-    for (before, after) in previous.iter().zip(current) {
+    for (index, (before, after)) in previous.iter().zip(current).enumerate() {
         let parent: Scope = scopes.last().copied().unwrap_or_default();
         match (before, after) {
             (PushLayer(a), PushLayer(b))
@@ -180,7 +181,7 @@ pub(crate) fn between(
                 blurs += 1;
                 let reach = parent.padding + now.support;
                 let root_blur = parent.root_blur.unwrap_or_else(|| {
-                    replays.push(Replay { clip: now.clip, padding: Size::ZERO });
+                    replays.push(Replay { start: index, clip: now.clip, padding: Size::ZERO });
                     replays.len() - 1
                 });
                 replays[root_blur].padding = replays[root_blur].padding.max(reach);
@@ -259,6 +260,9 @@ pub(crate) fn between(
     // Keeping the origin fixed preserves glyph snapping and the blur sample grid.
     for replay in replays {
         if replay.clip.x0 <= guard.width && replay.clip.y0 <= guard.height {
+            if distant_filter(&current[replay.start..], guard) {
+                continue;
+            }
             let source = guard.min(edge(replay.clip) + tile);
             paint = paint.max(source + replay.padding);
         }
@@ -390,6 +394,58 @@ fn shadow_bounds(s: &anyrender::recording::BoxShadowCommand) -> Rect {
     }
 }
 
+/// A filter may use the whole page as its clip even for a small icon.
+/// A supported blur cannot color the patch if all its inputs are farther
+/// away than its sampling radius. Ignore clips on the inputs and accumulate
+/// even sibling radii, so a loose bound can only keep unnecessary work.
+fn distant_filter(commands: &[RenderCommand], guard: Size) -> bool {
+    let Some(PushLayer(layer)) = commands.first() else {
+        return false;
+    };
+    let Some(root) = blur(layer) else {
+        return false;
+    };
+    if root.clip.y1 <= guard.height + root.support.height {
+        return false;
+    }
+    let mut reach = root.support;
+    let mut depth = 1;
+    let mut bounds: Option<Rect> = None;
+    let mut cover = Cover::new(Rect::new(-32768., -32768., 32768., 32768.));
+    for command in commands.iter().skip(1).take(64) {
+        match command {
+            PushLayer(group)
+                if group.blend == BlendMode::default() && group.backdrop_filter.is_none() =>
+            {
+                if group.filter.is_some() {
+                    let Some(inner) = blur(group) else {
+                        return false;
+                    };
+                    reach += inner.support;
+                }
+                depth += 1;
+            }
+            PushClipLayer(_) => depth += 1,
+            PopLayer => {
+                depth -= 1;
+                if depth == 0 {
+                    let limit = guard + reach;
+                    return bounds
+                        .is_some_and(|area| area.x0 > limit.width || area.y0 > limit.height);
+                }
+            }
+            Fill(_) | Stroke(_) | GlyphRun(_) => {
+                let Some(area) = cover.next(command) else {
+                    return false;
+                };
+                bounds = Some(bounds.map_or(area, |old| old.union(area)));
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// Replay only commands which could feed the scratch target. Do not cull
 /// individual inputs to a filter, a mask or a non-trivial blend. Whole clips
 /// and ordinary source-over groups can be skipped when their output is outside
@@ -405,8 +461,9 @@ pub(crate) fn clipped(
     let sparse = damage.y != 0;
     let left = f64::from(damage.x) - 8.;
     let top = f64::from(damage.y) - 8.;
-    let right = if sparse { damage.x + damage.copy_width } else { damage.paint_width };
-    let bottom = if sparse { damage.y + damage.copy_height } else { damage.paint_height };
+    let right = damage.x + damage.copy_width;
+    let bottom = damage.y + damage.copy_height;
+    let guard = Size::new(f64::from(right + TILE), f64::from(bottom + TILE));
     let outside = |transform: Affine, rect: Rect| {
         let bounds = transform.transform_rect_bbox(rect);
         bounded_transform(transform)
@@ -415,7 +472,7 @@ pub(crate) fn clipped(
                 || bounds.y0 > f64::from(bottom) + 8.
                 || (sparse && (bounds.x1 < left || bounds.y1 < top)))
     };
-    for command in &scene.commands {
+    for (index, command) in scene.commands.iter().enumerate() {
         let push = matches!(command, PushLayer(_) | PushClipLayer(_) | PushMaskLayer(_));
         if skip > 0 {
             if push {
@@ -439,7 +496,13 @@ pub(crate) fn clipped(
                 PushLayer(g) if g.blend != BlendMode::default() => keep = 1,
                 PushLayer(g) if sparse && g.filter.is_some() => keep = 1,
                 PushLayer(g) if outside(g.transform, g.clip.bounding_box()) => skip = 1,
-                PushLayer(g) if g.filter.is_some() => keep = 1,
+                PushLayer(g) if g.filter.is_some() => {
+                    if distant_filter(&scene.commands[index..], guard) {
+                        skip = 1;
+                    } else {
+                        keep = 1;
+                    }
+                }
                 PushClipLayer(g) if outside(g.transform, g.clip.bounding_box()) => skip = 1,
                 Fill(fill) if outside(fill.transform, fill.shape.bounding_box()) => continue,
                 BoxShadow(s) if outside(s.transform, shadow_bounds(s)) => continue,
@@ -679,6 +742,38 @@ mod tests {
             ),
             first
         );
+    }
+
+    #[test]
+    fn large_filters_need_padding_only_when_their_inputs_can_reach_the_copy() {
+        let face = font();
+        let make = |baseline, y| {
+            layer(|scene| {
+                ink(scene, &face, Some(baseline));
+                let page = Rect::new(0., 0., 640., 512.);
+                shadow(scene, page, FilterEffect::blur(2.));
+                shadow(scene, page, FilterEffect::blur(3.));
+                scene.fill(
+                    Fill::NonZero,
+                    Affine::translate((0., y)),
+                    Color::WHITE,
+                    None,
+                    &Rect::new(4., 8., 12., 16.),
+                    AntiAliasing::Enabled,
+                );
+                scene.pop_layer();
+                scene.pop_layer();
+            })
+        };
+        let check = |y| {
+            let new = make(10., y);
+            let d = between(&make(66., y), &new, PAGE).unwrap();
+            let replay = clipped(&new.scene, d, &mut GlyphCache::default());
+            (d.paint_height, replay.commands.len())
+        };
+        // A source within the two accumulated radii keeps both filters.
+        assert_eq!(check(200.), (224, 6));
+        assert_eq!(check(390.), (96, 1));
     }
 
     #[test]
