@@ -39,7 +39,16 @@ export class RenderPassWriter implements SlowPass {
   private readonly resources: object[] = [];
   private used = 0;
 
-  constructor(private readonly emit: FlushPacket, private readonly slow: SlowPass) {}
+  constructor(
+    private readonly emit: FlushPacket,
+    private readonly slow: SlowPass,
+    // A host with a registry can fill a parallel list of resource keys here.
+    private readonly bind?: (value: object, position: number) => boolean,
+  ) {}
+
+  private accepts(value: object) {
+    return resource(value) && (!this.bind || this.bind(value, this.resources.length));
+  }
 
   flush() {
     if (!this.used) return;
@@ -72,7 +81,7 @@ export class RenderPassWriter implements SlowPass {
   }
 
   setPipeline(pipeline: object) {
-    if (resource(pipeline)) return this.write(1, this.id(pipeline));
+    if (this.accepts(pipeline)) return this.write(1, this.id(pipeline));
     this.flush();
     this.slow.setPipeline(pipeline);
   }
@@ -86,7 +95,7 @@ export class RenderPassWriter implements SlowPass {
   ) {
     if (
       u32(slot) &&
-      (group === null || resource(group)) &&
+      (group === null || this.accepts(group)) &&
       offsets === undefined &&
       start === undefined &&
       length === undefined
@@ -98,14 +107,14 @@ export class RenderPassWriter implements SlowPass {
   }
 
   setVertexBuffer(slot: number, buffer: object | null, offset = 0, size?: number) {
-    if (u32(slot) && (buffer === null || resource(buffer)) && range(offset, size))
+    if (u32(slot) && (buffer === null || this.accepts(buffer)) && range(offset, size))
       return this.write(3, this.id(buffer), slot, offset, size ?? 0, size === undefined ? 1 : 0);
     this.flush();
     this.slow.setVertexBuffer(slot, buffer, offset, size);
   }
 
   setIndexBuffer(buffer: object, format: Format, offset = 0, size?: number) {
-    if (resource(buffer) && (format === "uint16" || format === "uint32") && range(offset, size))
+    if (this.accepts(buffer) && (format === "uint16" || format === "uint32") && range(offset, size))
       return this.write(
         4,
         this.id(buffer),

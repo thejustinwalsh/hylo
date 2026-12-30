@@ -1,4 +1,4 @@
-#include "replay.h"
+#include "../../runtime/hermes/gpu-packets.h"
 #include <assert.h>
 #include <stdio.h>
 static int tokens[5];
@@ -42,9 +42,55 @@ int proof(const uint32_t *words, size_t length) {
   bool ok = replay((void *)tokens, words, length, resources, 4);
   return ok ? (int)cursor : -(int)cursor - 1;
 }
+static void registry_checks(const uint32_t *words) {
+  PacketRegistry *registry = hylo_packets_open();
+  assert(registry);
+  WGPURenderPassEncoder pass = (void *)tokens;
+  uint32_t keys[4];
+  for (int i = 0; i < 4; ++i) {
+    keys[i] = hylo_packets_bind(registry, i < 3 ? i + 1 : Vertex, resources[i].object);
+    assert(keys[i]);
+  }
+  cursor = 0;
+  assert(hylo_packets_play(registry, pass, words, 36, keys, 4));
+  assert(cursor == 6);
+  cursor = 0;
+  assert(!hylo_packets_play(registry, pass, words, 36, keys, 3));
+  assert(!hylo_packets_play(registry, pass, words, 36, keys, 5));
+  assert(!hylo_packets_play(registry, pass, words, 36, NULL, 4));
+  uint32_t pipeline = keys[0];
+  keys[0] = keys[1];
+  assert(!hylo_packets_play(registry, pass, words, 36, keys, 4));
+  keys[0] = pipeline;
+  hylo_packets_unbind(registry, pipeline);
+  uint32_t next = hylo_packets_bind(registry, Pipeline, resources[0].object);
+  assert(next && next != pipeline && (next & PACKET_MASK) == (pipeline & PACKET_MASK));
+  assert(!hylo_packets_play(registry, pass, words, 36, keys, 4));
+  assert(cursor == 0);
+  // A delayed release cannot retire the newer occupant of the slot.
+  hylo_packets_unbind(registry, pipeline);
+  keys[0] = next;
+  assert(hylo_packets_play(registry, pass, words, 36, keys, 4));
+  assert(cursor == 6);
+  // Retire a slot at the generation limit rather than wrapping to an old key.
+  for (unsigned i = 2; i <= PACKET_MASK; i++) {
+    hylo_packets_unbind(registry, next);
+    next = hylo_packets_bind(registry, Pipeline, resources[0].object);
+    assert(next && next != pipeline);
+  }
+  assert((next & PACKET_MASK) != (pipeline & PACKET_MASK));
+  for (int i = 0; i < 512; i++)
+    assert(hylo_packets_bind(registry, Vertex, tokens + 3));
+  keys[0] = next;
+  cursor = 0;
+  assert(hylo_packets_play(registry, pass, words, 36, keys, 4));
+  assert(cursor == 6);
+  hylo_packets_close(registry);
+}
 int main(void) {
   uint32_t words[36];
   assert(fread(words, sizeof words, 1, stdin) == 1);
+  registry_checks(words);
   assert(proof(words, 36) == 6);
   assert(proof(words, 35) == -1);
   assert(proof(words, Width * (Limit + 1)) == -1);

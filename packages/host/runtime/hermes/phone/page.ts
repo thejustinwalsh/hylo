@@ -6,6 +6,7 @@ import { CSSStyleDeclaration } from "../../../blitz-dom/style-declaration.ts";
 import { CssSheet } from "../../../blitz-dom/style-sheets.ts";
 import { on, phone, safeArea } from "./app.ts";
 import { native, onEnd } from "../native.ts";
+import { installPackets } from "../packets.ts";
 import { releaseAllObjects } from "../../../webgpu/release-objects.ts";
 import { endHost, nativeWindow } from "./host.ts";
 import { openKeyboard } from "./keyboard.ts";
@@ -95,6 +96,7 @@ export function openPage(options: PhonePageOptions): ReturnType<typeof open> {
   if (!native.page) phone.hylo_phone_open(openingColor(options));
   const style = `<style id="${styleId}"></style>`;
   const text = useVariables(html);
+  installPackets();
   const page = open({
     ...options,
     html: /<head\b[^>]*>/i.test(text)

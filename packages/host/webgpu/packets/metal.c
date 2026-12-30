@@ -1,6 +1,6 @@
 // The host registers its own live resources once for this benchmark.
 // Commands and their index list never contain native addresses.
-#include "replay.h"
+#include "../../runtime/hermes/gpu-packets.h"
 #include <stdlib.h>
 enum { Slots = 1024 };
 typedef struct {

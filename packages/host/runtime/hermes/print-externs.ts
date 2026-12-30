@@ -8,7 +8,7 @@ import { domSymbols, sharedSymbols } from "../../blitz-dom/dom-symbols.ts";
 import { audioSymbols } from "./audio/symbols.ts";
 import { phoneSymbols } from "./phone/symbols.ts";
 import { externs } from "./externs.ts";
-import { shimSymbols } from "./wgpu-shim-symbols.ts";
+import { packetSymbols, shimSymbols } from "./wgpu-shim-symbols.ts";
 
 const [wgpuFolder, output, more] = process.argv.slice(2) as [string, string, string?];
 const wgpu = await import(join(wgpuFolder, "src/ffi/symbols.ts"));
@@ -19,6 +19,7 @@ const { script, header } = externs([
   wgpu.SYMBOLS,
   wgpu.WGPU_NATIVE_ONLY_SYMBOLS,
   shimSymbols,
+  packetSymbols,
   audioSymbols,
   ...(process.env.HYLO_ONE_WGPU ? [sharedSymbols] : []),
   ...(process.env.HYLO_PHONE ? [phoneSymbols] : []),

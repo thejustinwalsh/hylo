@@ -8,7 +8,17 @@ interface Resource {
   readonly handle: Pointer;
   release(): void;
 }
+/** A page may index live GPU resources for native packet replay. */
+interface BindingObserver {
+  bind(object: object, handle: Pointer): number;
+  unbind(key: number): void;
+}
+let observer: BindingObserver | undefined;
+export function observeBindings(next: BindingObserver | undefined): void {
+  observer = next;
+}
 interface Held {
+  readonly key?: number;
   readonly handle: Pointer;
   /** wgpu-bun's own call for this class. It reads only the handle. */
   readonly releaseNative: (this: { handle: Pointer }) => void;
@@ -19,7 +29,12 @@ const live = new Set<Held>();
 const held = Symbol("held");
 /** Each handle is released once, whoever comes first. */
 const letGo = (object: Held) => {
-  if (live.delete(object)) object.releaseNative();
+  if (!live.delete(object)) return;
+  try {
+    if (object.key) observer?.unbind(object.key);
+  } finally {
+    object.releaseNative();
+  }
 };
 // They run between two tasks, on the thread that uses the device. Each class has its own:
 // unregister() goes through a whole registry in Hermes, and each frame's command buffers
@@ -35,7 +50,7 @@ function registryOf({ releaseNative }: Held): FinalizationRegistry<Held> {
 export function releaseWhenUnused<T>(resource: T): T {
   const object = resource as Resource & { [held]?: Held };
   const { releaseNative } = object as unknown as Held;
-  const own: Held = { handle: object.handle, releaseNative };
+  const own: Held = { handle: object.handle, releaseNative, key: observer?.bind(object, object.handle) };
   live.add(own);
   object[held] = own;
   registryOf(own).register(object, own, object);

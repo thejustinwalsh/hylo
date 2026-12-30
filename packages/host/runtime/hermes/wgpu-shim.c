@@ -6,6 +6,7 @@
 #include <string.h>
 #include <webgpu.h>
 #include "gpu-queue.h"
+#include "gpu-packets.h"
 
 void hylo_buffer_map(WGPUBuffer);
 

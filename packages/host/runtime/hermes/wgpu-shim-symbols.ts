@@ -19,3 +19,13 @@ export const shimSymbols: Table = {
   wgpu_bun_shim_set_callback: { args: ["u32", "ptr"], returns: "i32" },
   wgpu_bun_shim_trampoline: { args: ["u32"], returns: "ptr" },
 };
+
+// Private render pass operations available in kits with the packet transport.
+export const packetSymbols: Table = {
+  hylo_packets_enabled: { args: [], returns: "u32" },
+  hylo_packets_open: { args: [], returns: "ptr" },
+  hylo_packets_close: { args: ["ptr"], returns: "void" },
+  hylo_packets_bind: { args: ["ptr", "u32", "ptr"], returns: "u32" },
+  hylo_packets_unbind: { args: ["ptr", "u32"], returns: "void" },
+  hylo_packets_play: { args: ["ptr", "ptr", "ptr", "u32", "ptr", "u32"], returns: "i32" },
+};

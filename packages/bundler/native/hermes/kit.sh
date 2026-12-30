@@ -29,6 +29,7 @@ echo "0;" >"$work/empty.js"
 export HYLO_RUST="${HYLO_RUST:-$root/.reports/rust/$system/libhylo_app_rust.a}"
 export HYLO_APPS="$work" HYLO_KIT=1 HYLO_BYTECODE=1
 [ "$variant" = release ] && export HYLO_TEST_FLAGS= || export HYLO_TEST_FLAGS=-DHYLO_DEV
+if [ "${HYLO_GPU_PACKETS:-}" = 1 ]; then export HYLO_TEST_FLAGS="$HYLO_TEST_FLAGS -DHYLO_GPU_PACKETS"; fi
 "$host/test/app.sh" "$system" HyloApp "$work/empty.js"
 . "$host/test/target.sh"
 target "$system"
