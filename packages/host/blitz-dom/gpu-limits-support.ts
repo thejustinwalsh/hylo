@@ -12,6 +12,7 @@ const page = openPage({
   title: "WebGPU limits",
   html,
   baseUrl: import.meta.url,
+  drawing: () => undefined,
   offscreen: true,
   seconds: 0,
   stopOnError: true,
