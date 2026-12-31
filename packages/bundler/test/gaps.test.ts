@@ -83,6 +83,29 @@ navigator.share({ text: "a" });`;
   ).toEqual(["1:18 <select> as a list"]);
 });
 
+it("locates literal 2D contexts and groups their native display warning", () => {
+  const code = [
+    'c.getContext("2d", { alpha: true });',
+    "c?.getContext('2d');",
+    'c["getContext"]?.(`2d`);',
+    'c?.[`getContext`]?.(("2d" as const));',
+    'c.getContext("webgpu"); c.getContext(kind); c[key]("2d");',
+    `const sample = "c.getContext('2d')"; // c.getContext("2d")`,
+    "type Probe = { getContext(type: '2d'): unknown };",
+  ].join("\n");
+  const gaps = scriptGaps(code, "card.ts");
+  expect(found(gaps)).toEqual([
+    "1:14 Canvas 2D",
+    "2:15 Canvas 2D",
+    "3:19 Canvas 2D",
+    "4:22 Canvas 2D",
+  ]);
+  expect(describeGaps(gaps)).toEqual([
+    "warning: Canvas 2D: Hylo bakes 2D drawings for textures. Visible 2D canvases stay blank. " +
+      "Use inline SVG, an image or WebGPU for UI. (card.ts:1:14, card.ts:2:15, card.ts:3:19 and 1 more)",
+  ]);
+});
+
 it("leaves names that the script declares or tests for", () => {
   const code = `import { Notification } from "./toasts.ts";
 new Notification(1);

@@ -127,6 +127,27 @@ function isCondition(node: ts.Node): boolean {
   );
 }
 
+/** Unwrap syntax that leaves a method or its argument unchanged. */
+function expression(node: ts.Expression): ts.Expression {
+  while (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isTypeAssertionExpression(node) ||
+    ts.isNonNullExpression(node)
+  )
+    node = node.expression;
+  return node;
+}
+
+function methodName(callee: ts.Expression): string | undefined {
+  const method = expression(callee);
+  if (ts.isPropertyAccessExpression(method)) return method.name.text;
+  if (!ts.isElementAccessExpression(method)) return;
+  const key = expression(method.argumentExpression);
+  if (ts.isStringLiteralLike(key)) return key.text;
+}
+
 /** Gaps of a script. A name that the script declares or tests for is not reported. */
 export function scriptGaps(code: string, place: Place | string): Gap[] {
   const start = typeof place === "string" ? { file: place, line: 1, column: 1 } : place;
@@ -208,19 +229,25 @@ export function scriptGaps(code: string, place: Place | string): Gap[] {
         if (own === "WebGLRenderer") report(node.name, "", own, webgl);
       }
     }
-    if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      node.arguments[0] &&
-      ts.isStringLiteralLike(node.arguments[0])
-    ) {
-      const method = node.expression.name.text;
-      const [{ text }] = node.arguments as unknown as [ts.StringLiteralLike];
-      if (method === "getContext" && /^(experimental-)?webgl2?$/.test(text))
-        report(node.arguments[0], "", `a ${text} context`, webgl);
-      if (method === "createElement") {
-        const gap = elementGap(text.toLowerCase(), () => undefined);
-        if (gap) report(node.arguments[0], "", ...gap);
+    if (ts.isCallExpression(node) && node.arguments[0]) {
+      const first = expression(node.arguments[0]);
+      if (ts.isStringLiteralLike(first)) {
+        const method = methodName(node.expression);
+        const { text } = first;
+        if (method === "getContext") {
+          if (/^(experimental-)?webgl2?$/.test(text)) report(first, "", `a ${text} context`, webgl);
+          if (text === "2d")
+            report(
+              first,
+              "",
+              "Canvas 2D",
+              "Hylo bakes 2D drawings for textures. Visible 2D canvases stay blank. Use inline SVG, an image or WebGPU for UI.",
+            );
+        }
+        if (method === "createElement") {
+          const gap = elementGap(text.toLowerCase(), () => undefined);
+          if (gap) report(first, "", ...gap);
+        }
       }
     }
     if (

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { check } from "../src/gaps.ts";
 import { DevGaps } from "../src/dev-gaps.ts";
 
 let root: string;
@@ -41,6 +42,19 @@ test("describes the page and each file that Vite serves, together", () => {
   expect(page).toContain("<video>");
   expect(share).toContain("(a.ts:1:1, b.ts:1:1)");
   expect(rest).toEqual([]);
+});
+
+test("check and the dev server agree on the 2D canvas limitation", () => {
+  write("index.html", "");
+  const file = write("card.ts", "canvas.getContext?.('2d');");
+  const warnings = check(root);
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0]).toContain("Canvas 2D");
+  const all = open(true);
+  all.served(file);
+  expect(news()).toEqual(warnings);
+  all.served(file);
+  expect(news()).toEqual([]);
 });
 
 test("a change prints only what is new in the file", () => {
