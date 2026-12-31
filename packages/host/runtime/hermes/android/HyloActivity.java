@@ -3,18 +3,23 @@ package dev.hylo.app;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Process;
 import android.os.SystemClock;
 import android.system.ErrnoException;
 import android.system.Os;
+import android.util.TypedValue;
 import android.view.DisplayCutout;
 import android.view.InputDevice;
 import android.view.MotionEvent;
+import android.view.PixelCopy;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.View;
@@ -22,6 +27,7 @@ import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.ImageView;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.libsdl.app.SDLActivity;
@@ -44,6 +50,101 @@ public class HyloActivity extends SDLActivity {
   private volatile int[] visible;
   private final Object drawing = new Object();
   private boolean draws;
+  private Launch launch;
+
+  // SDL needs layout and pre-draw to start the app. Keep Android's launch view
+  // above it instead of withholding pre-draw. The surface exists well before
+  // Vulkan queues its first buffer, so setDraws(true) alone is too early.
+  private final class Launch {
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final Bitmap sample = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888);
+    private final int[] pixels = new int[64];
+    private final FirstPicture first = new FirstPicture();
+    private Runnable remove;
+
+    void show() {
+      if (Build.VERSION.SDK_INT >= 31) {
+        getSplashScreen().setOnExitAnimationListener(view -> {
+          getSplashScreen().clearOnExitAnimationListener();
+          if (launch == this) remove = view::remove;
+          else view.remove();
+        });
+      } else {
+        // Before Android 12 only the themed window background is automatic.
+        ImageView cover = new ImageView(HyloActivity.this);
+        TypedValue background = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.windowBackground, background, true);
+        cover.setBackgroundResource(background.resourceId);
+        cover.setScaleType(ImageView.ScaleType.CENTER);
+        cover.setImageResource(getApplicationInfo().icon);
+        mLayout.addView(cover, -1, -1);
+        remove = () -> mLayout.removeView(cover);
+      }
+      // A broken app or driver must not leave an opaque view over an error.
+      ui.postDelayed(HyloActivity.this::finishLaunch, 10000);
+    }
+
+    void check() {
+      if (launch != this) return;
+      Surface surface = mSurface.getHolder().getSurface();
+      if (!surface.isValid()) {
+        finishLaunch();
+        return;
+      }
+      try {
+        // Copy SDL's buffer, never the window containing our own launch view.
+        // Only one tiny read can be outstanding, and only during startup.
+        PixelCopy.request(surface, sample, result -> {
+          if (launch != this) return;
+          if (result == PixelCopy.SUCCESS) sample.getPixels(pixels, 0, 8, 0, 0, 8, 8);
+          if (first.ready(result, pixels, SystemClock.uptimeMillis())) finishLaunch();
+          else ui.postDelayed(this::check, 24);
+        }, ui);
+      } catch (IllegalArgumentException lost) {
+        finishLaunch();
+      }
+    }
+
+    void close() {
+      ui.removeCallbacksAndMessages(null);
+      // A transferred system splash can arrive after the page. Its listener
+      // must still remove that late view. onDestroy handles absent splashes.
+      if (remove != null) remove.run();
+    }
+  }
+
+  // Some drivers queue an all-black clear first. Let real black scenes open
+  // too, even when the app deliberately presents just one static picture.
+  static final class FirstPicture {
+    private long blackUntil = -1;
+
+    boolean ready(int result, int[] pixels, long now) {
+      if (result == PixelCopy.ERROR_SOURCE_NO_DATA || result == PixelCopy.ERROR_TIMEOUT) return false;
+      if (result != PixelCopy.SUCCESS) return true;
+      for (int pixel : pixels) if ((pixel & 0xffffff) != 0) return true;
+      if (blackUntil < 0) blackUntil = now + 150;
+      return now >= blackUntil;
+    }
+  }
+
+  private void finishLaunch() {
+    Launch pending = launch;
+    launch = null;
+    if (pending != null) pending.close();
+  }
+
+  @Override
+  protected void onPause() {
+    finishLaunch();
+    super.onPause();
+  }
+
+  @Override
+  protected void onDestroy() {
+    finishLaunch();
+    if (Build.VERSION.SDK_INT >= 31) getSplashScreen().clearOnExitAnimationListener();
+    super.onDestroy();
+  }
 
   /** The view that waits for the last frame before the system takes its window. */
   private class PageSurface extends SDLSurface {
@@ -83,6 +184,7 @@ public class HyloActivity extends SDLActivity {
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
+      finishLaunch();
       mNextNativeState = NativeState.PAUSED;
       handleNativeState();
       long end = SystemClock.uptimeMillis() + 1000;
@@ -152,6 +254,10 @@ public class HyloActivity extends SDLActivity {
       draws = now;
       drawing.notifyAll();
     }
+    runOnUiThread(() -> {
+      if (!now) finishLaunch();
+      else if (launch != null) launch.check();
+    });
   }
 
   @Override
@@ -167,6 +273,8 @@ public class HyloActivity extends SDLActivity {
     }
     super.onCreate(state);
     if (mLayout == null) return;
+    launch = new Launch();
+    launch.show();
     if (Build.VERSION.SDK_INT >= 28) {
       // The page or its colour goes beside the cutout, and not the system's black.
       WindowManager.LayoutParams window = getWindow().getAttributes();

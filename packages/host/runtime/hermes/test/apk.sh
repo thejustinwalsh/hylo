@@ -20,6 +20,10 @@ libraries="$apk/lib/arm64-v8a"
 mkdir -p "$apk/assets" "$libraries"
 "$here/../android/compile.sh" "${HERMES:-$root/.reports/hermes-$(cut -c1-8 "$root/packages/bundler/native/hermes/revision")}/source" "$gpu/sdl/classes.jar" "$to/java" \
   "$here/android/TestActivity.java"
+# Run on the host JVM. Keep the assertions out of the test application's DEX.
+classes="$to/java/classes:$platform:$gpu/sdl/classes.jar"
+javac --release 11 -cp "$classes" -d "$to/java/check" "$here/android/FirstPictureTest.java"
+java -ea -cp "$classes:$to/java/check" dev.hylo.app.FirstPictureTest
 cp "$to/java/classes.dex" "$apk/"
 strip=$(ls -d "$sdk"/ndk/28.*/toolchains/llvm/prebuilt/*/bin/llvm-strip | head -1)
 "$strip" -o "$libraries/libmain.so" "$to/lib$1.so"

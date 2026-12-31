@@ -11,7 +11,11 @@ const { html, title, seconds, shot } = JSON.parse(await Bun.stdin.text()) as {
   shot?: { file: string; progress: number };
 };
 const host = createHost({ title, width: 1280, height: 800, offscreen: !!shot, hidden: true });
-Object.assign(globalThis, { GPUTextureUsage: host.globals.GPUTextureUsage });
+const gpu = host.globals as typeof host.globals & Record<string, unknown>;
+Object.assign(globalThis, {
+  GPUTextureUsage: gpu.GPUTextureUsage,
+  GPUBufferUsage: gpu.GPUBufferUsage,
+});
 let saved = false;
 const splash = await openSplash(host, {
   html,

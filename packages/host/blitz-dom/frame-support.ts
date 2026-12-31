@@ -7,6 +7,24 @@ import { withBaseStyles } from "./inline-page.ts";
 import { joinWindow, openPage } from "./page.ts";
 import { quit } from "./quit.ts";
 import type { Recorder } from "./record.ts";
+import { updateSplash } from "./splash.ts";
+
+// The loading bar reads the CSS variable on the root. Check its actual width
+// at two points so neither a missing variable nor a stale style can pass.
+{
+  const doc = new DomDocument(
+    '<style>body { margin: 0 } div { height: 4px; width: calc(var(--progress) * 100%) }</style><div></div>',
+    { pixelWidth: 320, pixelHeight: 240, scale: 1 },
+  );
+  const bar = doc.querySelector("div")!;
+  updateSplash(doc, "Game", 0.25, false);
+  doc.paint(0);
+  assert.equal(bar.getBoundingClientRect().width, 80);
+  updateSplash(doc, "Game", 0.75, false);
+  doc.paint(16);
+  assert.equal(bar.getBoundingClientRect().width, 240);
+  doc.close();
+}
 
 // A HUD can go many frames without controls before a menu appears. Check both
 // insertion paths and updates to controls that have already been found.

@@ -37,7 +37,8 @@ export function updateSplash(
   ready: boolean,
 ) {
   const root = document.documentElement as DomElement;
-  root.style["--progress"] = progress.toFixed(3);
+  const style = root.style as unknown as CSSStyleDeclaration;
+  style.setProperty("--progress", progress.toFixed(3));
   root.setAttribute("data-state", ready ? "ready" : "loading");
   for (const element of document.querySelectorAll("[data-progress]"))
     (element as DomElement).textContent = Math.floor(progress * 100) + "%";
