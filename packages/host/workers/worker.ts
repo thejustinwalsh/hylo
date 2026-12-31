@@ -1,6 +1,8 @@
 // The page's `Worker` over the engine's, which is a thread with its own heap. That one
 // differs from a browser's in what it finds, and in what it does after an error.
 // scope.ts is the other side. A build and the dev host say where the code is.
+import { serviceOf } from "../blitz-dom/cache-api.ts";
+import { serveCache } from "./cache.ts";
 import { NativeWorker, prepare, sharesMemory } from "./platform.ts";
 import { inApp } from "./web-address.ts";
 
@@ -9,6 +11,8 @@ export interface WorkerStart {
   readonly href: string;
   readonly name: string;
   readonly type: string;
+  /** A private marker for the cache, only where the page has one. */
+  readonly cache?: string;
   /** The page's address, for the files of the app. */
   readonly base: string;
 }
@@ -61,7 +65,9 @@ export function installWorkers(files: WorkerFiles): void {
       } catch {
         throw new DOMException(`"${script}" is not an address`, "SyntaxError");
       }
+      const service = serviceOf(globalThis.caches);
       const start: WorkerStart = {
+        ...(service && { cache: crypto.randomUUID() }),
         href,
         name: String(options?.name ?? ""),
         type,
@@ -72,6 +78,11 @@ export function installWorkers(files: WorkerFiles): void {
         throw new DOMException("The worker is not part of the app.", "NetworkError");
       super(module ?? href, { workerData: start } as WorkerOptions);
       super.addEventListener("message", (event) => {
+        if (service && start.cache && event.data?.[start.cache]) {
+          event.stopImmediatePropagation();
+          void serveCache(service, event.data[start.cache]);
+          return;
+        }
         const fault = (event.data as Record<string, WorkerFault> | null)?.[FAULT];
         if (!fault) return;
         event.stopImmediatePropagation();

@@ -2,10 +2,9 @@
 // slots are reusable because the phone filesystem can truncate a file but cannot unlink it.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { refusal } from "../workers/allowed-hosts.ts";
-import { readResource } from "./file-cache.ts";
+import { cacheApi, maxResponse, validType } from "./cache-api.ts";
 
-const limits = { entries: 128, bytes: 48 * 1024 ** 2, resource: 24 * 1024 ** 2 };
+const limits = { entries: 128, bytes: 48 * 1024 ** 2, resource: maxResponse };
 interface Entry {
   key: string;
   slot: number;
@@ -20,30 +19,6 @@ async function sha256(data: Uint8Array<ArrayBuffer> | string): Promise<string> {
   return Array.from(new Uint8Array(sum), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-type Input = Request | URL | string;
-function address(input: Input, base: string): string | undefined {
-  const request = input instanceof Request ? input : undefined;
-  if (
-    request &&
-    (request.method !== "GET" ||
-      request.credentials !== "omit" ||
-      request.cache === "no-store" ||
-      !request.headers.keys().next().done)
-  )
-    return;
-  try {
-    const url = new URL(request ? request.url : String(input), base);
-    if (!/^https?:$/.test(url.protocol) || url.username || url.password || refusal(url)) return;
-    url.hash = "";
-    return url.href;
-  } catch {
-    // Invalid addresses can contain credentials. Never repeat them in an error.
-    return;
-  }
-}
-
-const validType = (type: unknown) =>
-  type === null || (typeof type === "string" && /^[\x20-\x7e]{0,512}$/.test(type));
 const sum = (text: unknown) => typeof text === "string" && /^[a-f0-9]{64}$/.test(text);
 const empty = new Uint8Array();
 
@@ -150,60 +125,26 @@ export function openCacheStorage(folder: string, base: string, limit = limits) {
     return true;
   }
 
-  return {
-    async open(name: string) {
+  return cacheApi(
+    base,
+    async (call) => {
       // Neither the URL (including its query), the cache name nor request headers go on disk.
-      const cache = String(name);
-      const keyOf = (url: string) => sha256(JSON.stringify([origin, cache, url]));
-      return {
-        async match(input: Input): Promise<Response | undefined> {
-          const url = address(input, base);
-          if (!url) return;
-          try {
-            const key = await keyOf(url);
-            return await transaction(async () => {
-              const entry = (await read()).find((item) => item.key === key);
-              if (!entry) return;
-              const bytes = readFileSync(path(entry.slot)) as Uint8Array<ArrayBuffer>;
-              if (entry.size !== bytes.length || entry.digest !== (await sha256(bytes))) return;
-              return new Response(bytes, {
-                headers: entry.type === null ? {} : { "content-type": entry.type },
-              });
-            });
-          } catch {
-            // The system can evict any of these files at any time.
-            return;
-          }
-        },
-        async put(input: Input, response: Response): Promise<void> {
-          const url = address(input, base);
-          if (!url) throw new TypeError("Cache.put needs a public HTTP(S) GET");
-          const { headers } = response;
-          const type = headers.get("content-type");
-          if (
-            response.status !== 200 ||
-            response.bodyUsed ||
-            response.body?.locked ||
-            !validType(type) ||
-            headers.has("set-cookie") ||
-            headers.has("vary") ||
-            headers.has("content-range") ||
-            /(?:^|,)\s*(?:private|no-store)\b/i.test(headers.get("cache-control") ?? "") ||
-            (response.url && !address(response.url, base))
-          )
-            throw new TypeError("Cache.put needs a public, complete and unread response");
-          const bytes = await readResource(response, Math.min(limit.resource, limit.bytes));
-          const key = await keyOf(url);
-          const digest = await sha256(bytes);
-          await transaction(() => change(key, { bytes, type, digest }));
-        },
-        async delete(input: Input): Promise<boolean> {
-          const url = address(input, base);
-          if (!url) return false;
-          const key = await keyOf(url);
-          return transaction(() => change(key));
-        },
-      };
+      const key = await sha256(JSON.stringify([origin, call.name, call.url]));
+      if (call.method === "delete") return transaction(() => change(key));
+      if (call.method === "put") {
+        const { bytes, type } = call.body;
+        const digest = await sha256(bytes);
+        await transaction(() => change(key, { bytes, type, digest }));
+        return;
+      }
+      return transaction(async () => {
+        const entry = (await read()).find((item) => item.key === key);
+        if (!entry) return;
+        const bytes = readFileSync(path(entry.slot)) as Uint8Array<ArrayBuffer>;
+        if (entry.size !== bytes.length || entry.digest !== (await sha256(bytes))) return;
+        return { bytes, type: entry.type };
+      });
     },
-  };
+    Math.min(limit.resource, limit.bytes),
+  );
 }

@@ -3,6 +3,7 @@
 import "./embind.ts";
 import { EventSource } from "../webgpu/event-source.ts";
 import { ProgressEvent } from "../webgpu/progress-event.ts";
+import { workerCache } from "./cache.ts";
 import { builtins } from "./builtins.ts";
 import { offscreen } from "../blitz-dom/offscreen.ts";
 import { ImageBitmap, ImageData } from "../blitz-dom/bitmaps.ts";
@@ -92,6 +93,7 @@ const address = <T>(input: T): T | string => {
 };
 const apis = {
   name: start.name,
+  ...(start.cache && { caches: workerCache(location.href, start.cache) }),
   location,
   ...(webPage() && { origin: location.origin, hyloFiles: start.href }),
   close,

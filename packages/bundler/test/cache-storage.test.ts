@@ -8,9 +8,12 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { cacheFolder } from "../../host/blitz-dom/browser-state.ts";
+import { serviceOf } from "../../host/blitz-dom/cache-api.ts";
+import { serveCache, workerCache } from "../../host/workers/cache.ts";
 import { openCacheStorage } from "../../host/blitz-dom/cache-storage.ts";
 import { allowHosts } from "../../host/workers/allowed-hosts.ts";
 import { scriptGaps } from "../src/gaps.ts";
@@ -24,6 +27,7 @@ beforeEach(() => {
   disk = join(folder, "responses-v1");
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   allowHosts(undefined);
   rmSync(folder, { recursive: true, force: true });
 });
@@ -191,4 +195,72 @@ it("warns about missing Cache Storage methods but accepts the named-cache API", 
       "app.ts",
     ).map((gap) => gap.feature),
   ).toEqual(["caches.keys"]);
+});
+
+it("serializes page, worker and nested worker writes and keeps reply ports private", async () => {
+  const page = openCacheStorage(folder, base, { entries: 3, bytes: 9, resource: 5 });
+  const worker = workerCache(base + "workers/first.js", "first");
+  const child = workerCache(base + "workers/second.js", "second");
+  const calls: string[] = [];
+  vi.stubGlobal("postMessage", (message: object, transfer: Transferable[]) => {
+    const [marker, packet] = Object.entries(structuredClone(message, { transfer }))[0]!;
+    calls.push(marker);
+    void serveCache(serviceOf(marker === "first" ? page : worker)!, packet);
+  });
+  const [a, b, c] = await Promise.all([page.open("art"), worker.open("art"), child.open("art")]);
+  await Promise.all([
+    a.put("workers/a", new Response("abc")),
+    b.put("b", new Response("def")),
+    c.put(
+      "c",
+      new Response(new Uint8Array([0, 255, 3]), { headers: { "content-type": "image/png" } }),
+    ),
+  ]);
+  expect(size()).toBe(9);
+  const hit = await a.match("workers/c");
+  expect(hit?.headers.get("content-type")).toBe("image/png");
+  expect(new Uint8Array(await hit!.arrayBuffer())).toEqual(new Uint8Array([0, 255, 3]));
+  expect(await (await c.match("a"))?.text()).toBe("abc");
+  expect(await (await c.match("b"))?.text()).toBe("def");
+  expect(await b.delete("a")).toBe(true);
+  expect(await a.match("workers/a")).toBeUndefined();
+  await expect(c.put("big", new Response("123456"))).rejects.toThrow("unavailable");
+  expect(size()).toBe(6);
+  expect(calls).toContain("second");
+  expect(calls).toContain("first");
+});
+
+it("applies page policy even to malformed requests from a worker", async () => {
+  const storage = openCacheStorage(folder, base);
+  const exchange = serviceOf(storage)!;
+  allowHosts(["example.test"]);
+  for (const url of ["https://other.test/a", "https://user:password@example.test/", "../local"]) {
+    await expect(exchange({ name: "art", method: "match", url })).rejects.toThrow("Invalid cache");
+  }
+  await expect(
+    exchange({
+      name: "art",
+      url: base,
+      method: "put",
+      body: { bytes: new Uint8Array(3), type: "image/png\r\nX-Header: test" },
+    }),
+  ).rejects.toThrow("Invalid cache");
+  expect(readdirSync(folder)).toEqual([]);
+});
+
+it("uses the app's platform cache folder across desktop, Steam and Android", () => {
+  const id = "dev.example.app";
+  const env = { XDG_CACHE_HOME: join(folder, "xdg"), LOCALAPPDATA: join(folder, "local") };
+  for (const platform of ["linux", "android", "win32", "darwin"]) {
+    vi.stubGlobal("process", { platform, env });
+    const actual = cacheFolder(id);
+    vi.unstubAllGlobals();
+    expect(actual).toBe(
+      platform === "darwin"
+        ? join(homedir(), "Library/Caches", id)
+        : platform === "win32"
+          ? join(env.LOCALAPPDATA, id, "Cache")
+          : join(env.XDG_CACHE_HOME, id),
+    );
+  }
 });

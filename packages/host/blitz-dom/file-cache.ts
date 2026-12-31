@@ -3,6 +3,7 @@
 // which a later one can take: a phone app has no function that deletes a file.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { readResource, ResourceTooLarge } from "./response-body.ts";
 import { refusal } from "../workers/allowed-hosts.ts";
 
 interface Entry {
@@ -24,44 +25,6 @@ const RESOURCE_LIMIT = 64 * 1024 * 1024;
 /** The time before the second and last try after a connection failed. */
 const RETRY = 1000;
 const YEAR = 365 * 86_400_000;
-
-class ResourceTooLarge extends RangeError {}
-
-/** Count bytes after HTTP decoding as they arrive. The cache has a separate storage budget. */
-export async function readResource(response: Response, limit: number): Promise<Bytes> {
-  const reader = response.body?.getReader();
-  let bytes = new Uint8Array(0);
-  if (!reader) return bytes;
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return bytes.subarray(0, size);
-      if (!(value instanceof Uint8Array)) {
-        const error = new TypeError("The response must contain byte chunks");
-        void reader.cancel(error).catch(() => {});
-        throw error;
-      }
-      const needed = size + value.byteLength;
-      if (needed > limit) {
-        const error = new ResourceTooLarge(
-          `The response exceeds the ${limit}-byte download limit.`,
-        );
-        void reader.cancel(error).catch(() => {});
-        throw error;
-      }
-      if (needed > bytes.byteLength) {
-        const grown = new Uint8Array(Math.min(limit, Math.max(needed, bytes.byteLength * 2)));
-        grown.set(bytes);
-        bytes = grown;
-      }
-      bytes.set(value, size);
-      size = needed;
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
 
 /** How long the headers of a response allow its use, in milliseconds, or null for not at all. */
 export function lifetime(headers: Headers, now: number): number | null {
