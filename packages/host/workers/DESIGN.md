@@ -1,6 +1,6 @@
 # Web Workers in native apps
 
-A game that starts a `Worker` in a browser does the same in a Hylo app. Its source and its web build do not change. The build takes over the workers and gives each engine what it needs. The Vite plugin, the Bun plugin and `hylo build` share all of this.
+Use a dedicated worker with a file URL the bundler can resolve. The Vite plugin, the Bun plugin and `hylo build` package these scripts with the app.
 
 |                                      | Desktop (Bun)          | Hermes                                                  |
 | ------------------------------------ | ---------------------- | ------------------------------------------------------- |
@@ -10,7 +10,57 @@ A game that starts a `Worker` in a browser does the same in a Hylo app. Its sour
 | SharedArrayBuffer and Atomics        | Yes                    | No, `typeof SharedArrayBuffer` is `"undefined"`         |
 | Worker from text the build knows     | Compiled               | Compiled                                                |
 | Worker from text it does not know    | Bun's interpreter, 9 MB more | Refused: a build warning and an `error` event     |
-| State                                | In `hylo build`        | Runs in apps for the iOS Simulator and the Android emulator. `hylo build` does not make those yet |
+| Build targets                        | macOS, Windows, Linux and Steam | iOS and Android                           |
+| Offscreen pixels in a worker          | `2d` subset and `bitmaprenderer` | Same                                     |
+| WebGPU in a worker                    | Unavailable            | Unavailable                                            |
+
+## Startup check
+
+Use two files. Run this check once from the page. It transfers a fresh canvas to a worker and reads one pixel back. A missing API, startup error or timeout returns `false` so the page can select a fallback. The check leaves the page’s device and canvas untouched.
+
+```js
+// main.js
+async function checkWorkerPixels() {
+  let worker, timer;
+  try {
+    const canvas = new OffscreenCanvas(1, 1);
+    worker = new Worker(new URL("./pixel-worker.js", import.meta.url), { type: "module" });
+    return await new Promise((resolve) => {
+      const fail = () => resolve(false);
+      timer = setTimeout(fail, 5000);
+      worker.onerror = (event) => {
+        event.preventDefault();
+        fail();
+      };
+      worker.onmessageerror = fail;
+      worker.onmessage = ({ data }) => resolve(data === "255,128,64,255");
+      worker.postMessage(canvas, [canvas]);
+    });
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+    worker?.terminate();
+  }
+}
+
+checkWorkerPixels().then((ok) => console.log(ok ? "Worker pixels ready" : "Use a static image"));
+```
+
+```js
+// pixel-worker.js
+self.onmessage = ({ data: canvas }) => {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return self.postMessage(null);
+  ctx.fillStyle = "#ff8040";
+  ctx.fillRect(0, 0, 1, 1);
+  self.postMessage(Array.from(ctx.getImageData(0, 0, 1, 1).data).join(","));
+};
+```
+
+`hylo check` flags literal `getContext("2d")` calls for review, including this offscreen pixel operation. A visible DOM Canvas 2D surface stays blank. Use SVG, an image or the page’s WebGPU canvas for display. See the [supported pixel operations](#offscreen-pixels-on-both-engines) before relying on other 2D methods.
+
+Check `typeof globalThis.caches?.open === "function"` separately. When available, dedicated workers can open the same named cache as the page. Use `match`, `put` and `delete` with public URLs. The page serializes disk access, including requests from nested workers. Plan for eviction and failed writes. See [response limits and eligibility](../blitz-dom/README.md#limits).
 
 ## The choice
 
@@ -91,7 +141,7 @@ A 16 MB buffer keeps its address over 10,000 trips, and memory does not grow.
 ## Tests
 
 - `bun packages/host/workers/test/bench.ts <transfer | stress | property>` on Bun, and [hermes/test/build.sh](hermes/test/build.sh) for the same files on Hermes. The property tests send random values and move ports in random orders.
-- `node packages/bundler/verify-workers.ts` starts a worker in 21 ways, and runs DRACOLoader and KTX2Loader. It compares every line with Chrome. `hermes` is one of its targets.
+- `node packages/bundler/verify-workers.ts app no-aot` compares Bun AOT and JIT with Chrome. Use `hermes` for Static Hermes or `WORKERS=bytecode node packages/bundler/verify-workers.ts hermes` for bytecode workers. The Hermes comparison excludes runtime script text, dynamic `importScripts` and shared memory. The `loaders` target runs DRACOLoader and, with `HYLO_KTX2` set to a texture file, KTX2Loader.
 - `bun packages/host/workers/test/wpt.ts` runs the [Web Platform Tests](https://github.com/web-platform-tests/wpt) in [wpt.txt](test/wpt.txt) beside Chrome. `HYLO_RUNNER` is another program. Hermes' needs a script that puts the three arguments in `WPT`, as a JSON list.
 
 | Web Platform Tests that pass                       | Chrome | Bun   | Hermes |
@@ -103,7 +153,7 @@ A 16 MB buffer keeps its address over 10,000 trips, and memory does not grow.
 
 In all, Hermes passed 1,161 of 1,510 in the latest run, and 1,143 in the one of this table.
 
-What failed on both in that run: canvas objects and streams in a message, the `cause` of errors, `SharedWorker`, `setTimeout` with a string, and interfaces that Hylo does not have, such as IndexedDB and XMLHttpRequest. On Hermes also: resizable buffers, `performance.mark`, and tests that need the source text of a function, which Hermes does not keep.
+That earlier run predates offscreen canvas transfer. Other failures on both engines included streams in a message, the `cause` of errors, `SharedWorker`, `setTimeout` with a string, and interfaces that Hylo does not have, such as IndexedDB and XMLHttpRequest. On Hermes also: resizable buffers, `performance.mark`, and tests that need the source text of a function, which Hermes does not keep.
 
 ## In a Hermes app
 
@@ -111,7 +161,7 @@ What failed on both in that run: canvas objects and streams in a message, the `c
 
 1. The engine has `JSI_UNSTABLE`, for the clone with a transfer list. [build-engine.sh](../../bundler/native/hermes/build-engine.sh) sets it.
 2. [workers.cpp](hermes/workers.cpp) takes the place of native.cpp in the link. An app without workers does not have it. Every thread sets up its runtime with the same `Preset`: the web APIs, WebAssembly, and its own table of native callbacks.
-3. For each worker: `bundle.ts` with `/platform.ts=` and `/report.ts=` replaced, a call of `hyloWorkerReady` at the end of the bundle, `shermes`, and then `polls.awk`. [stage.ts](hermes/stage.ts) finds the workers.
+3. [stage.ts](hermes/stage.ts) prepares the worker entries. The runner bundles each entry with the Hermes platform, calls `hyloWorkerReady` after initialization and compiles with `shermes` plus `polls.awk` or with `hermesc` for bytecode.
 4. `wasm-build.ts` compiles the page's WebAssembly files. A worker finds the machine code by the hash of the bytes that it gets, so three.js's loaders need no change.
 
 [phone.sh](hermes/test/phone.sh) builds an app that draws while workers run. Three loads by three.js's own loaders, in ms from the call to the result, with the start of a worker in each (**measured**, December 2026, the later runs of six, load average 2 to 4). The results are the same as Chrome's in every column.
@@ -160,9 +210,6 @@ self.onmessage = ({ data: { canvas } }) => {
 
 The CPU-backed `2d` subset supports `createImageData`, `getImageData`, `putImageData`, `clearRect`, `fillRect`, and `drawImage` from a bitmap or another offscreen canvas. It uses integer rectangles, source-over blending, `globalAlpha`, hex and numeric RGB colors, and a small set of common named colors. Text, paths, transforms and blob encoding are unavailable. These contexts have no window surface. A worker has no GPU device and returns `null` for WebGL or WebGPU. The page can also use a [texture-backed WebGPU context](../blitz-dom/README.md) on its existing device. Read GPU pixels with `await createImageBitmap(canvas)` before sending them to a worker. Synchronous GPU readback and transferring control of the window remain unavailable.
 
-## Later: WebGPU in a worker
+## Why WebGPU stays on the page
 
-- **WebGPU without a canvas** comes first: compute, or rendering to a texture that is read back. wgpu can be used from any thread. The worker loads the same binding and makes its own adapter and device, because a `GPUDevice` cannot be transferred in a browser either. On Hermes it needs item 5 above.
-- **`transferControlToOffscreen()`** moves the right to draw. The window and its surface stay with the page's thread, and the worker gets the surface's handle through the transfer list, configures it with its own device, and presents.
-- **`requestAnimationFrame` in the worker** follows the window. The page's loop signals each frame to the worker's queue, and drops the signal if the last one is still there, so a slow worker never fills the queue.
-- **The page above the canvas** is the hard part. Today one thread draws the game and then the HTML over it. With the canvas in a worker they must meet: either the page's thread composes the worker's last finished texture, which costs a frame of delay at most, or a page without HTML gives the surface away. Metal and Vulkan can share a texture between two wgpu devices only through platform code, so the first version should be the second one.
+The page owns the device, pending queue writes and native callbacks. A worker has a separate JavaScript runtime. Sharing a raw device handle would let a worker race the page’s queue or deliver a callback to the wrong runtime. Keep GPU work on the page and send pixels or typed arrays from workers. A native worker cannot take over the window with `transferControlToOffscreen()`.

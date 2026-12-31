@@ -45,6 +45,12 @@ The [package guide](docs/optimizer-package.md) contains the Bun, Vite and direct
 
 The native compiler is experimental and has documented wrong results and crashes. Its checked CLI compares a single integer result with Node. The [native guide](native/README.md#known-wrong-results-and-crashes) records known failures. Shader baking supports a subset of fragment graphs. μBrowser relies on the host for rendering and other platform services.
 
+### Native graphics and workers
+
+Use one visible WebGPU canvas and one device. Put HUD elements in HTML, inline SVG or images. Hylo can bake DOM Canvas 2D drawings into textures at build time, but a visible 2D canvas stays blank. For extra render passes, use textures or a standalone WebGPU `OffscreenCanvas` on the page device.
+
+Desktop Bun and mobile Hermes run dedicated workers. Workers can draw offscreen pixels, transfer bitmaps to the page and share the page’s public response cache when available. The [startup check and worker guide](packages/host/workers/DESIGN.md#startup-check) show how to verify the pixel path and choose a fallback.
+
 ### Steam Deck and Linux
 
 `hylo build --target steam` builds a native x64 game in Valve’s pinned Steam Linux Runtime 4 SDK. It uses the Steam native library package and Bun’s JIT by default. The generic `linux-x64` and `linux-arm64` targets use native libraries built against a separate Debian baseline.
