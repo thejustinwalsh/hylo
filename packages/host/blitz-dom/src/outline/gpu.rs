@@ -24,6 +24,7 @@ pub(super) struct Batch {
     paints: usize,
     draws: usize,
     labels: usize,
+    transformed: usize,
     paths: usize,
     baked: usize,
 }
@@ -117,6 +118,7 @@ impl Batch {
             paints: 0,
             draws: 0,
             labels: 0,
+            transformed: 0,
             paths: 0,
             baked: 0,
         })
@@ -138,8 +140,8 @@ impl Batch {
             && (self.paints <= 5 || self.paints % 60 == 0)
         {
             log(&format!(
-                "paints={} draws={} glyphs={} paths={} baked={}",
-                self.paints, self.draws, self.labels, self.paths, self.baked
+                "paints={} draws={} glyphs={} paths={} baked={} transformed={}",
+                self.paints, self.draws, self.labels, self.paths, self.baked, self.transformed
             ));
         }
     }
@@ -154,10 +156,6 @@ impl Batch {
         h: u32,
     ) {
         let atlas = &mut self.atlas;
-        let count = plan.items.iter().map(|it| it.curves.len()).sum::<usize>();
-        if atlas.curves + count > MAX_CURVES || atlas.ids.len() + plan.items.len() > IDS {
-            *atlas = Atlas::default();
-        }
         let base = atlas.curves;
         let start = atlas.ids.len();
         let mut curves = Vec::new();
@@ -194,6 +192,15 @@ impl Batch {
             } else {
                 let id = atlas.ids.len() as u32;
                 let n = it.curves.len();
+                // Count only cache misses. A long paragraph can reference
+                // every cached curve many times without needing new space.
+                // Nothing is submitted yet. Plan bounds the whole batch to
+                // one empty atlas, so at most one restart is possible.
+                if atlas.curves + n > MAX_CURVES || atlas.ids.len() == IDS {
+                    debug_assert!(start > 0);
+                    *atlas = Atlas::default();
+                    return self.encode(plan, queue, encoder, view, w, h);
+                }
                 let mut b = [
                     f32::INFINITY,
                     f32::INFINITY,
@@ -269,6 +276,7 @@ impl Batch {
         pass.draw(0..6, 0..plan.items.len() as u32);
         self.draws += 1;
         self.labels += plan.labels;
+        self.transformed += plan.transformed;
         self.paths += plan.paths;
     }
 }

@@ -1,7 +1,7 @@
 // Finds the native files of this system in the installed packages.
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { platformOf, platformPackageName, type NativePlatform, type System } from "./platforms.ts";
 
 export function currentSystem(): System {
@@ -43,7 +43,11 @@ export function librariesIn(folder: string, platform: NativePlatform): NativePla
  * is the package.json of the main package, which lists a package per platform
  * as an optional dependency.
  */
-export function findNativeFiles(manifest: string, system: System = currentSystem()): NativeFiles {
+export function findNativeFiles(
+  manifest: string,
+  system: System = currentSystem(),
+  kits = process.env.HYLO_KITS,
+): NativeFiles {
   const platform = platformOf(system);
   const { name, optionalDependencies = {} } = JSON.parse(readFileSync(manifest, "utf8")) as {
     name: string;
@@ -66,11 +70,15 @@ export function findNativeFiles(manifest: string, system: System = currentSystem
   };
   const own = folder(wanted);
   const fromPlatform = createRequire(join(own, "package.json"));
-  const libraries = librariesIn(join(own, "lib"), platform);
+  // Keep the pinned runtime, shim and audio binding from the platform package.
+  // A mobile-only kit root need not supply a desktop renderer.
+  const override = kits && isAbsolute(kits) ? join(kits, platform.key, "lib") : undefined;
+  const lib = override && existsSync(override) ? override : join(own, "lib");
+  const libraries = librariesIn(lib, platform);
   const wgpu = join(folder(platform.wgpu, fromPlatform), "lib");
   const files: NativeFiles = {
     platform: libraries === platform.libraries ? platform : { ...platform, libraries },
-    libraries: join(own, "lib"),
+    libraries: lib,
     wgpu,
     shim: join(platform.rebuilt ? join(own, "lib") : wgpu, platform.wgpuLibraries.shim),
     ...(platform.rebuilt && { audio: join(own, "lib", platform.audio) }),

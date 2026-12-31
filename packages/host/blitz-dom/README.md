@@ -80,9 +80,13 @@ Start Chrome with `--enable-webgpu-developer-features`, or turn on `chrome://fla
 
 ## Optional GPU outline pass
 
-The default build paints the complete scene with Vello. An experimental source build can supply a trusted quadratic outline shader through `HYLO_OUTLINE_WGSL` at Rust compile time. The value is WGSL source. No shader ships in this repository for this pass. A custom build embeds the supplied shader, so keep its binaries and Cargo artifacts in the appropriate local build directory. Set `HYLO_RUST_OUT` to a separate directory when building a custom phone archive.
+The default build paints the complete scene with Vello. A custom source build can supply a trusted quadratic outline shader through `HYLO_OUTLINE_WGSL` at Rust compile time. The value is WGSL source. No shader ships in this repository for this pass. A custom build embeds the supplied shader, so keep its binaries and Cargo artifacts in the appropriate local build directory. Set `HYLO_RUST_OUT` to a separate directory when building a custom phone archive.
 
 Blitz still owns shaping, layout, hit testing and damage. The adapter in [src/outline](src/outline/mod.rs) uses the positioned glyphs from the paint recording and converts solid paths to quadratics. A reverse traversal keeps an overlapping later command in front. Unsupported runs, masks, effects, intersecting clips, dashed strokes and complex geometry retain the existing paint path. On the shared device the host records the outline pass before copying a dirty region. It issues at most one instanced draw per painted layer.
+
+With an outline shader installed, eligible solid paths and text at 16 physical pixels per em or larger use the GPU pass. The smaller scale of the painted transform determines the cutoff, including device scale and zoom. Smaller text stays on Vello for stable strokes at fractional positions. Set `HYLO_OUTLINE_ALL_SIZES=1` at compile time only for comparisons. Rotated text keeps its fractional origin. Simple SVG groups can use the pass when clipping and paint order are preserved.
+
+To use a local desktop renderer, build its libraries into `$HYLO_KITS/<platform>/lib` with an absolute kit root and a platform key such as `darwin-arm64`. The bundler still takes Bun, the shim and audio from the installed packages. A missing platform folder uses the installed renderer. An incomplete library directory fails validation.
 
 The device contract in [gpu.rs](src/outline/gpu.rs) uses four storage bindings in group zero. Bindings 0 through 2 hold quadratic points, sixteen band lists per outline and two four-float records per outline. Binding 3 supplies either the list of outlines to index or the projection and instances. Supply one compute, one vertex and one fragment entry point. The compute stage indexes one outline per workgroup. The draw stage emits six vertices per instance and blends premultiplied RGBA over the layer. Normal builds allocate no outline buffers.
 

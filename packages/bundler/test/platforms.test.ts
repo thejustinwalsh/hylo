@@ -127,6 +127,25 @@ describe("findNativeFiles", () => {
     expect(files.bun).toBe(join(own, "node_modules/@oven/bun-linux-x64/bin/bun"));
   });
 
+  it("uses a matching desktop renderer kit without replacing the runtime", () => {
+    const mac = { platform: "darwin", arch: "arm64" };
+    const platform = platformOf(mac);
+    const { manifest, root } = install(platform);
+    const kits = join(root, "kits");
+    const stock = findNativeFiles(manifest, mac, kits);
+    const lib = join(kits, platform.key, "lib");
+    mkdirSync(lib, { recursive: true });
+    writeFileSync(join(lib, platform.wgpuLibraries.native), "");
+    expect(() => findNativeFiles(manifest, mac, kits)).toThrow(/is missing/);
+    for (const file of [platform.libraries.window, platform.libraries.sdl])
+      writeFileSync(join(lib, file), "");
+    const files = findNativeFiles(manifest, mac, kits);
+    expect(files.libraries).toBe(lib);
+    expect(files.platform.libraries.dom).toBe(platform.wgpuLibraries.native);
+    expect(files.shim).toBe(stock.shim);
+    expect(files.bun).toBe(stock.bun);
+  });
+
   it("uses the wgpu-native of the platform package for Blitz too, when it has one", () => {
     const { manifest, own } = install(linux, { skip: ["libhylo_blitz_dom"] });
     expect(() => findNativeFiles(manifest, system)).toThrow(/libhylo_blitz_dom\.so is missing/);

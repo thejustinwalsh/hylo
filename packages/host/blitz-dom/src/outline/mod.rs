@@ -57,6 +57,7 @@ struct Plan {
     text: text::Text,
     items: Vec<Item>,
     labels: usize,
+    transformed: usize,
     paths: usize,
 }
 
@@ -65,7 +66,7 @@ pub(crate) struct Outline {
     gpu: gpu::Batch,
 }
 
-// A rectangle may be in either winding order. Curved, rotated or
+// A rectangle may be in either winding order. Curved or
 // self-intersecting clips stay in the original compositor.
 fn rectangle(path: &BezPath, transform: Affine) -> Option<Rect> {
     use peniko::kurbo::PathEl::*;
@@ -83,33 +84,102 @@ fn rectangle(path: &BezPath, transform: Affine) -> Option<Rect> {
         .then(|| Rect::from_points(a, c))
 }
 
-fn scopes(scene: &Scene, page: Rect) -> Option<Vec<(Option<Rect>, Option<Rect>)>> {
+// Blitz uses a nearly opaque isolated group around an SVG, even when
+// every primitive simply paints over the preceding ones. In an 8-bit
+// layer its opacity rounds to 1. Never lift ink out of a blending group.
+const ISOLATED: f32 = 1. - f32::EPSILON;
+fn simple_group(scene: &Scene, start: usize) -> bool {
+    let mut depth = 0;
+    for cmd in &scene.commands[start + 1..] {
+        match cmd {
+            PushLayer(layer)
+                if layer.blend == Default::default()
+                    && layer.filter.is_none()
+                    && layer.backdrop_filter.is_none()
+                    && (layer.alpha == 1. || layer.alpha == ISOLATED) =>
+            {
+                depth += 1
+            }
+            PushLayer(_) | PushMaskLayer(_) => return false,
+            PushClipLayer(_) => depth += 1,
+            PopLayer if depth == 0 => return true,
+            PopLayer => depth -= 1,
+            _ => {}
+        }
+    }
+    false
+}
+
+#[derive(Clone, Copy)]
+struct Clip {
+    screen: Rect,
+    local: Option<(Affine, Rect)>,
+}
+
+impl Clip {
+    fn inside(mut self, path: &BezPath, transform: Affine) -> Option<Self> {
+        if let Some(rect) = rectangle(path, transform) {
+            self.screen = self.screen.intersect(rect);
+        } else {
+            // For a rotated SVG viewport, check the actual outline in
+            // viewport coordinates. Its screen-aligned box is too large.
+            if transform.determinant().abs() < 1e-8 {
+                return None;
+            }
+            let inverse = transform.inverse();
+            let rect = rectangle(path, Affine::IDENTITY)?;
+            self.local = Some(match self.local {
+                None => (inverse, rect),
+                Some((prior, r)) if prior == inverse => (inverse, r.intersect(rect)),
+                _ => return None,
+            });
+        }
+        Some(self)
+    }
+
+    fn contains(&self, item: &Item, visible: Rect) -> bool {
+        if visible.intersect(self.screen) != visible {
+            return false;
+        }
+        let Some((inv, rect)) = self.local else {
+            return true;
+        };
+        let [a, b, c, d, ..] = inv.as_coeffs();
+        let safe = rect.inflate(-a.abs() - c.abs(), -b.abs() - d.abs());
+        let to_local = inv * item.transform;
+        !safe.is_zero_area()
+            && item.curves.as_flattened().chunks_exact(2).all(|p| {
+                safe.contains(to_local * peniko::kurbo::Point::new(p[0] as f64, p[1] as f64))
+            })
+    }
+}
+
+fn scopes(scene: &Scene, page: Rect) -> Option<Vec<(Option<Clip>, Option<Rect>)>> {
     let mut stack = Vec::new();
-    let mut clip = Some(Rect::new(-1e7, -1e7, 1e7, 1e7));
+    let mut clip = Some(Clip {
+        screen: page,
+        local: None,
+    });
     let mut cover = crate::cover::Cover::new(page);
     let mut entries = Vec::with_capacity(scene.commands.len());
-    for cmd in &scene.commands {
+    for (i, cmd) in scene.commands.iter().enumerate() {
         let area = cover.next(cmd);
         entries.push((clip, area));
         match cmd {
             PushClipLayer(layer) => {
                 stack.push(clip);
-                clip = clip
-                    .zip(rectangle(&layer.clip, layer.transform))
-                    .map(|(a, b)| a.intersect(b));
+                clip = clip.and_then(|c| c.inside(&layer.clip, layer.transform));
             }
             PushLayer(layer) => {
-                // A mask or backdrop may sample earlier commands anywhere.
                 if layer.backdrop_filter.is_some() || layer.blend.is_destructive() {
                     return None;
                 }
                 stack.push(clip);
-                clip = if layer.alpha == 1.
+                clip = if (layer.alpha == 1. || (layer.alpha == ISOLATED && simple_group(scene, i)))
                     && layer.filter.is_none()
                     && layer.blend == Default::default()
                 {
-                    clip.zip(rectangle(&layer.clip, layer.transform))
-                        .map(|(a, b)| a.intersect(b))
+                    clip.and_then(|c| c.inside(&layer.clip, layer.transform))
                 } else {
                     None
                 };
@@ -142,6 +212,7 @@ impl Plan {
     fn prepare(&mut self, scene: &Scene, size: (u32, u32)) -> Option<Scene> {
         self.items.clear();
         self.labels = 0;
+        self.transformed = 0;
         self.paths = 0;
         let page = Rect::new(0., 0., size.0 as f64, size.1 as f64);
         if scene.commands.len() > 4096 {
@@ -170,7 +241,7 @@ impl Plan {
                         item.ink().is_some_and(|r| {
                             let visible = r.intersect(page);
                             !visible.is_zero_area()
-                                && visible.intersect(clip) == visible
+                                && clip.contains(item, visible)
                                 && !blocked
                                     .iter()
                                     .any(|other| !other.intersect(visible).is_zero_area())
@@ -178,7 +249,11 @@ impl Plan {
                     })
                 {
                     count += n;
-                    if matches!(cmd, GlyphRun(_)) {
+                    if let GlyphRun(run) = cmd {
+                        let [a, b, c, d, ..] = run.transform.as_coeffs();
+                        if a != d || b != 0. || c != 0. || a <= 0. {
+                            self.transformed += items.len();
+                        }
                         self.labels += items.len()
                     } else {
                         self.paths += 1
@@ -316,6 +391,56 @@ mod tests {
             scene.pop_layer();
             assert!(plan.prepare(&scene, (160, 100)).is_none());
             assert!(plan.items.is_empty());
+        }
+    }
+
+    #[test]
+    fn lifts_simple_svg_ink_and_keeps_effects_isolated() {
+        let mut plan = Plan::default();
+        for (alpha, expected) in [(1., 1), (0.7, 0)] {
+            let mut scene = Scene::new();
+            let viewport = Rect::new(0., 0., 80., 80.);
+            let tr = Affine::translate((60., 20.)) * Affine::rotate(0.25);
+            scene.push_clip_layer(Fill::NonZero, tr, &viewport);
+            scene.push_layer(
+                Fill::NonZero,
+                peniko::BlendMode::default(),
+                ISOLATED,
+                Affine::IDENTITY,
+                &Rect::new(0., 0., 200., 200.),
+                None,
+                None,
+            );
+            scene.fill(
+                Fill::NonZero,
+                tr,
+                Color::WHITE,
+                None,
+                &Circle::new((20., 20.), 10.),
+                AntiAliasing::Enabled,
+            );
+            scene.push_layer(
+                Fill::NonZero,
+                peniko::BlendMode::default(),
+                alpha,
+                tr,
+                &viewport,
+                None,
+                None,
+            );
+            scene.fill(
+                Fill::NonZero,
+                tr,
+                Color::WHITE,
+                None,
+                &Circle::new((77., 65.), 9.),
+                AntiAliasing::Enabled,
+            );
+            for _ in 0..3 {
+                scene.pop_layer();
+            }
+            plan.prepare(&scene, (200, 200));
+            assert_eq!(plan.paths, expected);
         }
     }
 

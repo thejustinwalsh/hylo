@@ -50,15 +50,34 @@ impl Text {
             return None;
         };
         let [sx, b, c, sy, tx, ty] = run.transform.as_coeffs();
-        let ppem = run.font_size * sx as f32;
+        // Hint and snap only an upright grid. For other placements use
+        // unhinted curves and carry the full transform through to the GPU.
+        let upright = sx == sy && b == 0. && c == 0. && sx > 0.;
+        let (min_scale, scale) = if upright {
+            (sx, sx)
+        } else {
+            // Singular values bound magnification even with shear.
+            let u = (sx + sy).hypot(b - c);
+            let v = (sx - sy).hypot(b + c);
+            ((u - v).abs() * 0.5, (u + v) * 0.5)
+        };
+        // A device scale and its CSS reciprocal are rounded separately.
+        // Leave four ULPs below 16 so a rotating label at the boundary
+        // does not alternate between renderers as its matrix rounds.
+        const MIN_PPEM: f64 = 16. - 32. * f32::EPSILON as f64;
+        let ppem = run.font_size * scale as f32;
+        let hinted = upright && run.pixel_snap.hints();
         if run.glyphs.len() > 4096usize.saturating_sub(out.len())
             || !run.anti_aliasing.is_enabled()
             || run.brush_alpha != 1.
             || !brush.components.iter().all(|v| (0.0..=1.0).contains(v))
-            || sx != sy
-            || b != 0.
-            || c != 0.
-            || !(0.125..=8.).contains(&sx)
+            || !(0.125..=8.).contains(&min_scale)
+            || !(0.125..=8.).contains(&scale)
+            // Use the shorter transformed axis, in device pixels per em.
+            // The all-size build is for measuring this crossover.
+            || f64::from(run.font_size) * min_scale < 0.5
+            || (option_env!("HYLO_OUTLINE_ALL_SIZES") != Some("1")
+                && f64::from(run.font_size) * min_scale < MIN_PPEM)
             || !(0.5..=1024.).contains(&ppem)
             || !(0.0..=2.).contains(&run.embolden.x)
             || !(0.0..=2.).contains(&run.embolden.y)
@@ -67,8 +86,8 @@ impl Text {
         }
         // A synthetic italic shear operates around each glyph's baseline.
         let local = run.glyph_transform.unwrap_or(Affine::IDENTITY);
-        let [a, b, skew, d, e, f] = local.as_coeffs();
-        if [a, b, d, e, f] != [1., 0., 1., 0., 0.] || !(-1.0..=1.0).contains(&skew) {
+        let [a, shear_y, skew, d, e, f] = local.as_coeffs();
+        if [a, shear_y, d, e, f] != [1., 0., 1., 0., 0.] || !(-1.0..=1.0).contains(&skew) {
             return None;
         }
         let mut axes = [0; 8];
@@ -79,14 +98,14 @@ impl Text {
             index: run.font_data.index,
             size: ppem.to_bits(),
             axes,
-            hinted: run.pixel_snap.hints(),
+            hinted,
             expansion: if run.embolden == Vec2::ZERO {
                 [0; 3]
             } else {
                 [
                     run.embolden.x.to_bits(),
                     run.embolden.y.to_bits(),
-                    sx.to_bits(),
+                    scale.to_bits(),
                 ]
             },
         };
@@ -116,7 +135,7 @@ impl Text {
                     return None;
                 }
                 let collection = font.outline_glyphs();
-                let (hint, scale) = if run.pixel_snap.hints() {
+                let (hint, scale) = if hinted {
                     // Match GliFo and cover::GlyphOutlines on Android.
                     let options = HintingOptions {
                         engine: Engine::AutoFallback,
@@ -145,10 +164,18 @@ impl Text {
                 })
             }
         };
-        let glyph_transform = local * Affine::scale_non_uniform(face.scale, -face.scale);
+        let placement = if upright {
+            Affine::IDENTITY
+        } else {
+            Affine::new([sx / scale, b / scale, c / scale, sy / scale, 0., 0.])
+        };
+        let glyph_transform =
+            placement * local * Affine::scale_non_uniform(face.scale, -face.scale);
         for glyph in &run.glyphs {
-            let x = f64::from(glyph.x) * sx + tx;
-            let y = f64::from(glyph.y) * sy + ty;
+            let gx = f64::from(glyph.x);
+            let gy = f64::from(glyph.y);
+            let x = gx * sx + gy * c + tx;
+            let y = gx * b + gy * sy + ty;
             if !(x.abs() <= 32768. && y.abs() <= 32768.) {
                 return None;
             }
@@ -170,7 +197,7 @@ impl Text {
                     outline.draw(settings, &mut pen).ok()?;
                     let mut path = pen.0;
                     if run.embolden != Vec2::ZERO && !path.is_empty() {
-                        let factor = sx / face.scale;
+                        let factor = scale / face.scale;
                         let amount = run.embolden * factor;
                         path = expand_path(
                             &path,
@@ -189,8 +216,12 @@ impl Text {
             if outline.is_empty() {
                 continue;
             }
-            let (x, y) = snap(x, y, ppem, run.pixel_snap.snaps_baseline());
-            let lift = if cfg!(any(target_os = "macos", target_os = "ios")) {
+            let (x, y) = if upright {
+                snap(x, y, ppem, run.pixel_snap.snaps_baseline())
+            } else {
+                (x, y)
+            };
+            let lift = if upright && cfg!(any(target_os = "macos", target_os = "ios")) {
                 run.embolden.y * sy
             } else {
                 0.
@@ -321,11 +352,68 @@ mod tests {
     }
 
     #[test]
+    fn rotates_and_stretches_both_the_outline_and_its_fractional_origin() {
+        let mut cache = Text::default();
+        for angle in [0.25, -1.4, 3.0] {
+            let mut run = run();
+            run.pixel_snap = GlyphPixelSnap::Hinted;
+            run.transform = Affine::translate((20.3, 25.6))
+                * Affine::rotate(angle)
+                * Affine::scale_non_uniform(1.5, 1.25);
+            let mut out = Vec::new();
+            cache.extract(&run, &mut out).unwrap();
+            assert_eq!(out.len(), 2);
+            let placed = out[0].transform * Point::new(512., 512.);
+            assert!(placed.distance(run.transform * Point::new(10., -3.875)) < 1e-5);
+            let second = out[1].transform * Point::ORIGIN;
+            assert!(second.distance(run.transform * Point::new(16., 4.125)) < 1e-5);
+        }
+    }
+
+    #[test]
+    fn uses_the_smaller_transformed_axis_for_small_type() {
+        let mut cache = Text::default();
+        let mut run = run();
+        let all = option_env!("HYLO_OUTLINE_ALL_SIZES") == Some("1");
+        for (size, scale_x, scale_y, want) in [
+            (8., 2., 2., true),
+            (15., 1., 1., all),
+            (16., 1., 1., true),
+            (24., 2., 0.5, all),
+            (32., 0.5, 1., true),
+        ] {
+            run.font_size = size;
+            run.transform = Affine::rotate(0.32) * Affine::scale_non_uniform(scale_x, scale_y);
+            assert_eq!(cache.extract(&run, &mut Vec::new()).is_some(), want);
+        }
+    }
+
+    #[test]
+    fn reciprocal_device_scale_is_stable_while_rotating_at_the_cutoff() {
+        let mut cache = Text::default();
+        let mut run = run();
+        let dpr = 1604_f32 / 917.;
+        for angle in 0..360 {
+            let (s, c) = (angle as f32).to_radians().sin_cos();
+            let x = f64::from(c / dpr) * f64::from(dpr);
+            let y = f64::from(s / dpr) * f64::from(dpr);
+            run.transform = Affine::new([x, y, -y, x, 0., 0.]);
+            run.font_size = 16.;
+            assert!(cache.extract(&run, &mut Vec::new()).is_some());
+            run.font_size = 15.999;
+            assert_eq!(
+                cache.extract(&run, &mut Vec::new()).is_some(),
+                option_env!("HYLO_OUTLINE_ALL_SIZES") == Some("1")
+            );
+        }
+    }
+
+    #[test]
     fn falls_back_for_unsupported_or_invalid_runs() {
         let mut cache = Text::default();
         let mut out = Vec::new();
         let mut run = run();
-        run.transform = Affine::rotate(0.1);
+        run.transform = Affine::scale_non_uniform(0.001, 1.);
         assert!(cache.extract(&run, &mut out).is_none());
         run.transform = Affine::IDENTITY;
         run.normalized_coords = vec![0; 9];
