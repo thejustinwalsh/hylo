@@ -1,4 +1,4 @@
-// getRandomValues and randomUUID. There is no crypto.subtle.
+// getRandomValues and randomUUID. Newer app kits also have crypto.subtle.digest for SHA-256.
 import { DOMException } from "./events.ts";
 import { native } from "../native.ts";
 
@@ -15,6 +15,23 @@ const integers = [
 ];
 
 export const crypto = {
+  ...(native.sha256 && {
+    subtle: {
+      async digest(algorithm: AlgorithmIdentifier, data: BufferSource): Promise<ArrayBuffer> {
+        const name = typeof algorithm === "string" ? algorithm : algorithm?.name;
+        if (typeof name !== "string") throw new TypeError("digest needs an algorithm");
+        if (name.toUpperCase() !== "SHA-256")
+          throw new DOMException("Only SHA-256 is available", "NotSupportedError");
+        if (!(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data))
+          throw new TypeError("digest needs an ArrayBuffer or view");
+        const bytes = ArrayBuffer.isView(data)
+          ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+          : new Uint8Array(data);
+        const buffer = bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
+        return native.sha256!(buffer);
+      },
+    },
+  }),
   getRandomValues<T extends ArrayBufferView>(array: T): T {
     if (!integers.some((type) => (array as unknown) instanceof type))
       throw new DOMException("getRandomValues needs an array of integers", "TypeMismatchError");

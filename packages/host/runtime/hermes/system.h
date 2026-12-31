@@ -1,10 +1,15 @@
 // What each system does in its own way: system-apple.cpp and system-android.cpp.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
+/** Android programs run outside the app can have no Java VM. */
+bool hyloCanDigest();
+/** SHA-256 using the system provider, or an empty result on error. */
+std::vector<uint8_t> hyloSha256(const uint8_t *data, size_t size);
 /** The user's language, such as "en-US". */
 std::string hyloLocale();
 /** A short form of a number, such as 1.2M, or "" where Hermes' own Intl has it. */

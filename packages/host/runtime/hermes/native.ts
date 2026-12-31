@@ -28,6 +28,8 @@ export interface Native {
   dataFolder(): string;
   /** The same for files that Android may delete. An older kit does not have it. */
   cacheFolder?(): string;
+  /** Absent in older kits and Android tools without a Java VM. */
+  sha256?(bytes: ArrayBuffer): ArrayBuffer;
   random(bytes: ArrayBuffer): void;
   locale(): string;
   /** A short form such as 1.2M, on Apple's systems. Elsewhere it is "", and Hermes has it. */

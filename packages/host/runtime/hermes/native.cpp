@@ -275,6 +275,15 @@ void install(Runtime &rt) {
     snprintf(digits, sizeof digits, "%016llx", static_cast<unsigned long long>(hash));
     return Value(rt, text(rt, digits));
   });
+  if (hyloCanDigest()) {
+    add(rt, native, "sha256", 1, [](Runtime &rt, const Value *args, size_t) {
+      auto [data, size] = bytesOf(rt, args[0]);
+      auto result = std::make_shared<Bytes>();
+      result->bytes = hyloSha256(data, size);
+      if (result->bytes.empty()) throw jsi::JSError(rt, "SHA-256 failed");
+      return Value(rt, jsi::ArrayBuffer(rt, std::move(result)));
+    });
+  }
   // The system's generator. It has no failure to report on these systems.
   add(rt, native, "random", 1, [](Runtime &rt, const Value *args, size_t) {
     auto [data, size] = bytesOf(rt, args[0]);

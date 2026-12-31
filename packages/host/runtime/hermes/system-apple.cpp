@@ -1,4 +1,5 @@
 #include "system.h"
+#include <CommonCrypto/CommonDigest.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <cstdlib>
 #include <cstring>
@@ -16,6 +17,14 @@ std::string utf8(CFStringRef text) {
   return result;
 }
 }  // namespace
+
+bool hyloCanDigest() { return true; }
+std::vector<uint8_t> hyloSha256(const uint8_t *data, size_t size) {
+  if (size > UINT32_MAX) return {};
+  std::vector<uint8_t> result(CC_SHA256_DIGEST_LENGTH);
+  if (!CC_SHA256(data, static_cast<CC_LONG>(size), result.data())) return {};
+  return result;
+}
 
 std::string hyloLocale() {
   // The current locale would only have a language that the app says it is translated to.

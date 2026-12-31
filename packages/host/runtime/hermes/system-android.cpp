@@ -18,6 +18,39 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *machine, void *) {
   return JNI_VERSION_1_6;
 }
 
+bool hyloCanDigest() { return hyloVm != nullptr; }
+std::vector<uint8_t> hyloSha256(const uint8_t *data, size_t size) {
+  Frame frame;
+  JNIEnv *env = frame.env;
+  if (!env || size > INT32_MAX || env->ExceptionCheck()) return {};
+  auto type = env->FindClass("java/security/MessageDigest");
+  if (!type) return {};
+  auto create = env->GetStaticMethodID(
+      type, "getInstance", "(Ljava/lang/String;)Ljava/security/MessageDigest;");
+  if (!create) return {};
+  auto algorithm = env->NewStringUTF("SHA-256");
+  if (!algorithm) return {};
+  auto digest = env->CallStaticObjectMethod(type, create, algorithm);
+  if (env->ExceptionCheck() || !digest) return {};
+  if (size) {
+    // Only this synchronous call borrows the ArrayBuffer. No second copy in the Java heap.
+    auto update = env->GetMethodID(type, "update", "(Ljava/nio/ByteBuffer;)V");
+    if (!update) return {};
+    auto bytes = env->NewDirectByteBuffer(const_cast<uint8_t *>(data), size);
+    if (!bytes) return {};
+    env->CallVoidMethod(digest, update, bytes);
+    if (env->ExceptionCheck()) return {};
+  }
+  auto finish = env->GetMethodID(type, "digest", "()[B");
+  if (!finish) return {};
+  auto hash = static_cast<jbyteArray>(env->CallObjectMethod(digest, finish));
+  if (env->ExceptionCheck() || !hash || env->GetArrayLength(hash) != 32) return {};
+  std::vector<uint8_t> result(32);
+  env->GetByteArrayRegion(hash, 0, 32, reinterpret_cast<jbyte *>(result.data()));
+  if (env->ExceptionCheck()) return {};
+  return result;
+}
+
 std::string hyloLocale() {
   Frame frame;
   JNIEnv *env = frame.env;

@@ -268,6 +268,15 @@ await test("numbers with digits", () => [
 ]);
 await test("numbers with wrong digits", () =>
   (1).toLocaleString(undefined, { minimumFractionDigits: 3, maximumFractionDigits: 1 }));
+await test("SHA-256 of a slice", async () => {
+  const bytes = new TextEncoder().encode("-abc-");
+  const result = crypto.subtle.digest({ name: "sha-256" }, new DataView(bytes.buffer, 1, 3));
+  bytes.fill(0);
+  return new Uint8Array(await result);
+});
+await test("SHA-256 of empty data", async () =>
+  new Uint8Array(await crypto.subtle.digest("SHA-256", new ArrayBuffer(0))));
+await test("unknown digest", () => crypto.subtle.digest("other", new Uint8Array(1)));
 await test("random bytes", () => {
   const all = new Uint8Array(4096);
   const part = new Uint32Array(all.buffer, 16, 4);
