@@ -11,7 +11,22 @@ import {
   type Pixels,
   registerCanvas,
 } from "./bitmaps.ts";
+import type { OffscreenGPU } from "./offscreen-gpu.ts";
 
+// Only an open page installs this. Workers have no adapter or GPU device.
+let makeGPU: ((canvas: OffscreenCanvas) => OffscreenGPU) | undefined;
+export function enableOffscreenGPU(create: (canvas: OffscreenCanvas) => OffscreenGPU) {
+  makeGPU = create;
+}
+export function offscreenGPU(canvas: OffscreenCanvas) {
+  return active(canvas).gpu;
+}
+const warned = new Set<string>();
+function warn(message: string) {
+  if (warned.has(message)) return;
+  warned.add(message);
+  console.warn(message);
+}
 const invalid = (message: string): never => {
   throw new DOMException(message, "InvalidStateError");
 };
@@ -26,6 +41,7 @@ interface Surface {
   height: number;
   detached: boolean;
   image?: Pixels;
+  gpu?: OffscreenGPU;
   context?: ImageBitmapRenderingContext | OffscreenCanvasRenderingContext2D;
 }
 const surfaces = new WeakMap<OffscreenCanvas, Surface>();
@@ -40,6 +56,11 @@ function blank(width: number, height: number): Pixels {
 }
 export function canvasPixels(canvas: OffscreenCanvas) {
   const state = active(canvas);
+  if (state.gpu) {
+    const message = "Use await createImageBitmap(canvas) to read an offscreen WebGPU texture.";
+    warn(message);
+    throw new DOMException(message, "NotSupportedError");
+  }
   return (state.image ??= blank(state.width, state.height));
 }
 
@@ -49,7 +70,8 @@ export function checkCanvas(canvas: OffscreenCanvas) {
   const state = surfaces.get(canvas)!;
   if (state.detached)
     throw new DOMException("The OffscreenCanvas has already moved", "DataCloneError");
-  if (state.context) invalid("An OffscreenCanvas with a rendering context cannot move");
+  if (state.context || state.gpu)
+    invalid("An OffscreenCanvas with a rendering context cannot move");
 }
 export function detachCanvas(canvas: OffscreenCanvas) {
   surfaces.set(canvas, { width: 0, height: 0, detached: true });
@@ -58,6 +80,7 @@ function resize(canvas: OffscreenCanvas, axis: "width" | "height", value: number
   const state = surfaces.get(canvas)!;
   state[axis] = dimension(value);
   state.image = undefined;
+  state.gpu?.discard();
   if (state.context instanceof OffscreenCanvasRenderingContext2D) state.context.reset();
 }
 const key = Symbol();
@@ -83,6 +106,16 @@ export class OffscreenCanvas {
   }
   getContext(type: string) {
     const state = active(this);
+    if (type === "webgpu" && !state.context) {
+      if (!makeGPU) {
+        warn(
+          "Hylo workers cannot request a WebGPU device. Render on the page or transfer a bitmap.",
+        );
+        return null;
+      }
+      return (state.gpu ??= makeGPU(this));
+    }
+    if (state.gpu) return null;
     const C =
       type === "bitmaprenderer"
         ? ImageBitmapRenderingContext
@@ -95,7 +128,7 @@ export class OffscreenCanvas {
   }
   transferToImageBitmap() {
     const state = active(this);
-    if (!state.context) invalid("The OffscreenCanvas has no rendering context");
+    if (!state.context && !state.gpu) invalid("The OffscreenCanvas has no rendering context");
     const image = canvasPixels(this);
     state.image = undefined;
     return makeBitmap(image);

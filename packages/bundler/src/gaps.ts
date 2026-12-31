@@ -241,7 +241,7 @@ export function scriptGaps(code: string, place: Place | string): Gap[] {
               first,
               "",
               "Canvas 2D",
-              "Hylo bakes 2D drawings for textures. Visible 2D canvases stay blank. Use inline SVG, an image or WebGPU for UI.",
+              "Hylo bakes DOM canvas textures. Visible 2D canvases stay blank. Use SVG, an image or WebGPU for UI. OffscreenCanvas supports pixel operations only.",
             );
         }
         if (method === "createElement") {

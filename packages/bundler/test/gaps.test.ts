@@ -101,8 +101,8 @@ it("locates literal 2D contexts and groups their native display warning", () => 
     "4:22 Canvas 2D",
   ]);
   expect(describeGaps(gaps)).toEqual([
-    "warning: Canvas 2D: Hylo bakes 2D drawings for textures. Visible 2D canvases stay blank. " +
-      "Use inline SVG, an image or WebGPU for UI. (card.ts:1:14, card.ts:2:15, card.ts:3:19 and 1 more)",
+    "warning: Canvas 2D: Hylo bakes DOM canvas textures. Visible 2D canvases stay blank. " +
+      "Use SVG, an image or WebGPU for UI. OffscreenCanvas supports pixel operations only. (card.ts:1:14, card.ts:2:15, card.ts:3:19 and 1 more)",
   ]);
 });
 

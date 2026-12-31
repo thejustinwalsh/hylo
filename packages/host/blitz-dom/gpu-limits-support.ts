@@ -36,6 +36,50 @@ try {
       assert.equal(first.getContext("webgpu"), context);
       assert.deepEqual(warnings, [], "a device and a reused canvas are supported");
 
+      // This canvas owns a texture on the very same device, never a window.
+      const target = new OffscreenCanvas(3, 2);
+      const gpu = target.getContext("webgpu")!;
+      assert.equal(target.getContext("webgpu"), gpu);
+      assert.equal(target.getContext("2d"), null);
+      assert.throws(() => gpu.getCurrentTexture(), { name: "InvalidStateError" });
+      for (const format of ["rgba8unorm", "bgra8unorm"] as const) {
+        gpu.configure({ device, format, alphaMode: "premultiplied" });
+        const previous = gpu.getCurrentTexture();
+        assert.equal(gpu.getCurrentTexture(), previous);
+        const encoder = device.createCommandEncoder();
+        encoder
+          .beginRenderPass({
+            colorAttachments: [
+              {
+                view: previous.createView(),
+                loadOp: "clear",
+                storeOp: "store",
+                clearValue: { r: 0.5, g: 0, b: 0.25, a: 0.5 },
+              },
+            ],
+          })
+          .end();
+        device.queue.submit([encoder.finish()]);
+        const snapshot = createImageBitmap(target);
+        target.width = 4;
+        assert.notEqual(gpu.getCurrentTexture(), previous);
+        assert.equal(gpu.getCurrentTexture().width, 4);
+        const image = await snapshot;
+        assert.equal(image.width, 3);
+        const read = new OffscreenCanvas(3, 2).getContext("2d")!;
+        read.drawImage(image, 0, 0);
+        assert.deepEqual([...read.getImageData(2, 1, 1, 1).data], [255, 0, 128, 128]);
+        image.close();
+        target.width = 3;
+      }
+      for (let i = 0; i < 2; i++)
+        assert.throws(() => target.transferToImageBitmap(), { name: "NotSupportedError" });
+      assert.deepEqual(warnings.splice(0), [
+        "Use await createImageBitmap(canvas) to read an offscreen WebGPU texture.",
+      ]);
+      gpu.unconfigure();
+      assert.throws(() => gpu.getCurrentTexture(), { name: "InvalidStateError" });
+      assert.deepEqual(warnings, []);
       const adapterAgain = await navigator.gpu.requestAdapter();
       assert.ok(adapterAgain);
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -98,5 +142,7 @@ try {
 } finally {
   console.warn = warn;
 }
-console.log("WebGPU limits and visible Canvas 2D drawings warn once per page.");
+console.log(
+  "Offscreen WebGPU snapshots, resize, canvas limits and visible Canvas 2D warnings passed.",
+);
 quit(0);

@@ -101,7 +101,7 @@ A 16 MB buffer keeps its address over 10,000 trips, and memory does not grow.
 
 In all, Hermes passed 1,161 of 1,510 in the latest run, and 1,143 in the one of this table.
 
-What fails, on both: canvas objects and streams in a message, the `cause` of errors, `SharedWorker`, `setTimeout` with a string, and interfaces that Hylo does not have, such as IndexedDB and XMLHttpRequest. On Hermes also: resizable buffers, `performance.mark`, and tests that need the source text of a function, which Hermes does not keep.
+What failed on both in that run: canvas objects and streams in a message, the `cause` of errors, `SharedWorker`, `setTimeout` with a string, and interfaces that Hylo does not have, such as IndexedDB and XMLHttpRequest. On Hermes also: resizable buffers, `performance.mark`, and tests that need the source text of a function, which Hermes does not keep.
 
 ## In a Hermes app
 
@@ -156,7 +156,7 @@ self.onmessage = ({ data: { canvas } }) => {
 
 `transferToImageBitmap()` hands off a completed frame and leaves a clear surface. Use `await createImageBitmap(canvas)` for a snapshot that keeps the original intact. Upload either result on the page with `GPUQueue.copyExternalImageToTexture`. A standalone `bitmaprenderer` accepts an existing bitmap with `transferFromImageBitmap` and takes ownership of its pixels.
 
-The CPU-backed `2d` subset supports `createImageData`, `getImageData`, `putImageData`, `clearRect`, `fillRect`, and `drawImage` from a bitmap or another offscreen canvas. It uses integer rectangles, source-over blending, `globalAlpha`, hex and numeric RGB colors, and a small set of common named colors. Text, paths, transforms and blob encoding are unavailable. These contexts have no window surface. WebGL and WebGPU context requests return `null`; the visible WebGPU canvas remains on the page.
+The CPU-backed `2d` subset supports `createImageData`, `getImageData`, `putImageData`, `clearRect`, `fillRect`, and `drawImage` from a bitmap or another offscreen canvas. It uses integer rectangles, source-over blending, `globalAlpha`, hex and numeric RGB colors, and a small set of common named colors. Text, paths, transforms and blob encoding are unavailable. These contexts have no window surface. A worker has no GPU device and returns `null` for WebGL or WebGPU. The page can also use a [texture-backed WebGPU context](../blitz-dom/README.md) on its existing device. Read GPU pixels with `await createImageBitmap(canvas)` before sending them to a worker. Synchronous GPU readback and transferring control of the window remain unavailable.
 
 ## Later: WebGPU in a worker
 

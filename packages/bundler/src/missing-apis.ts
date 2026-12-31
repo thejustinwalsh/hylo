@@ -43,5 +43,7 @@ export const missingApis: Readonly<Record<string, string>> = {
 /** Methods of elements that no other common object has. */
 export const missingMethods: Readonly<Record<string, string>> = {
   attachShadow: missing + " Use ordinary elements.",
-  transferControlToOffscreen: missing + " Draw on the canvas in the page.",
+  transferControlToOffscreen:
+    missing + " Transfer a standalone OffscreenCanvas before calling getContext.",
+  convertToBlob: missing + " Use createImageBitmap(canvas) to capture pixels.",
 };

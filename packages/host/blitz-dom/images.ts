@@ -8,7 +8,7 @@ import {
   pixelsOf,
   type Pixels,
 } from "./bitmaps.ts";
-import { OffscreenCanvas, canvasPixels } from "./offscreen.ts";
+import { OffscreenCanvas, canvasPixels, offscreenGPU } from "./offscreen.ts";
 import { decodeImage } from "./dom.ts";
 import { CanvasElement, ImageElement } from "./media.ts";
 
@@ -42,6 +42,10 @@ export function bitmapFactory(find: DrawingLookup) {
     source: unknown,
     ...rest: unknown[]
   ): Promise<ImageBitmap> {
+    if (source instanceof OffscreenCanvas) {
+      const gpu = offscreenGPU(source);
+      if (gpu) return changedBitmap(await gpu.snapshot(), rest, "none");
+    }
     if (source instanceof Blob)
       return changedBitmap(await decodeBlob(source, decodeImage), rest, "none");
     if (

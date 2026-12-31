@@ -8,10 +8,10 @@ import {
   pointerFromState,
   type UbEvent,
 } from "ubrowser/core";
-import { globals } from "../webgpu/binding.ts";
+import { globals, readTexture } from "../webgpu/binding.ts";
 import type { Gamepads } from "../webgpu/gamepads.ts";
 import { createHost } from "../webgpu/host.ts";
-import type { NativeDevice } from "../webgpu/types/wgpu-bun";
+import type { NativeDevice, NativeTexture } from "../webgpu/types/wgpu-bun";
 import { openShaders } from "../webgpu/shader-cache.ts";
 import { audio } from "../webgpu/audio/provider.ts";
 import { EventSource } from "../webgpu/event-source.ts";
@@ -28,7 +28,8 @@ import { patchWgpuBun } from "./gpu.ts";
 import { KeyframeEffect, ScriptAnimation } from "./animate.ts";
 import { AudioElement, newAudio, setAudioContext, supportMediaElements } from "./audio-element.ts";
 import { cloneImagesWith } from "../workers/image-messages.ts";
-import { offscreen as offscreenClasses } from "./offscreen.ts";
+import { OffscreenGPU } from "./offscreen-gpu.ts";
+import { enableOffscreenGPU, offscreen as offscreenClasses } from "./offscreen.ts";
 import { bitmapFactory, ImageBitmap, ImageData } from "./images.ts";
 import { CanvasElement, ImageElement, newImage, setMeasurements } from "./media.ts";
 import { checkSizes, MutationObserver, ResizeObserver } from "./observers.ts";
@@ -162,6 +163,15 @@ export function openPage(options: PageOptions) {
     hidden: true,
     report: (error) => report(error),
   });
+  enableOffscreenGPU(
+    (canvas) =>
+      new OffscreenGPU(
+        canvas,
+        (device) => (device as unknown) === host.device,
+        (device, texture) =>
+          readTexture(device as unknown as NativeDevice, texture as unknown as NativeTexture),
+      ),
+  );
   const gpu = host.globals as typeof host.globals & Record<string, unknown>;
   // Written out by name so that Bun can trim the runtime.
   Object.assign(globalThis, {
