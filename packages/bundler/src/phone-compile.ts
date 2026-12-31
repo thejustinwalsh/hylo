@@ -1,6 +1,6 @@
 // Runs in the pinned Bun: makes the scripts of a phone app from a built page. phone-app.ts
 // passes the options as JSON, and gets what it needs to know about the page as JSON.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inlinePage } from "../../host/blitz-dom/inline-page.ts";
@@ -11,7 +11,10 @@ import { webScript } from "../../host/workers/web-script.ts";
 import type { PhoneScripts, PhoneScriptsOptions } from "./phone-app.ts";
 
 const options = JSON.parse(process.argv[2]!) as PhoneScriptsOptions;
-const { page, stage, id, splash, workers, kit } = options;
+const { page, id, splash, workers, kit } = options;
+mkdirSync(options.stage, { recursive: true });
+// Generated imports start at the physical directory Bun uses to load the entry.
+const stage = realpathSync(options.stage);
 const host = (path: string) => fileURLToPath(new URL("../../host/" + path, import.meta.url));
 const threads = host("workers/hermes");
 const specifier = (path: string) => {
@@ -21,7 +24,6 @@ const specifier = (path: string) => {
 
 // Before the page's scripts and files go anywhere, their modules are taken out. They are linked.
 const wasm: PhoneScripts["wasm"] = [];
-mkdirSync(stage, { recursive: true });
 const folder = resolve(dirname(page));
 const modules = findWasm([folder]);
 for (const [hash, { bytes, from }] of modules) {

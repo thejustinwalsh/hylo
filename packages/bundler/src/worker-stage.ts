@@ -2,7 +2,7 @@
 // not Bun, because the npm package has TypeScript only inside the command. A worker's own
 // module puts a browser's worker scope on the thread, and then runs the script. The
 // table finds that module for an address, or for a text that the build compiled.
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -42,10 +42,12 @@ export function writeNetwork(
   { hosts, web }: NetworkOptions,
   target: "bun" | "hermes",
 ): boolean {
+  // Bun resolves the generated module through symlinks before its imports.
+  const directory = realpathSync(stage);
   const lines: string[] = [];
   const call = (file: string, name: string, ...values: unknown[]) => {
     const from = relative(
-      stage,
+      directory,
       fileURLToPath(new URL("../../host/workers/" + file, import.meta.url)),
     );
     const path = from.replaceAll("\\", "/");
@@ -77,9 +79,11 @@ export function stageWorkers({
   bytecode,
   limited,
 }: StageOptions): string[] {
+  const directory = realpathSync(stage);
+  const scripts = realpathSync(page);
   const specifier = (path: string) => {
     // On Windows a file on another drive has no relative path.
-    const from = relative(stage, path).replaceAll("\\", "/");
+    const from = relative(directory, path).replaceAll("\\", "/");
     return JSON.stringify(isAbsolute(from) || from.startsWith(".") ? from : "./" + from);
   };
   const host = (name: string) =>
@@ -93,7 +97,7 @@ export function stageWorkers({
     write(name, `import "./worker-scope.ts";\nimport ${script};`);
   };
   for (const [index, { file, type, text }] of workers.entries()) {
-    const path = join(page, file);
+    const path = join(scripts, file);
     const name = `worker-${index}`;
     if (text) {
       const fill = text.fill ? readFileSync(join(page, text.fill), "utf8") : "";

@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -303,7 +304,7 @@ export interface PageOptions {
 
 /** Bundle the page with the game's own Vite and config, without changing its files. */
 const vitePage: PageBundler = async (
-  root,
+  folder,
   dist,
   {
     optimize,
@@ -318,6 +319,8 @@ const vitePage: PageBundler = async (
     script,
   },
 ) => {
+  // Vite resolves index.html through symlinks before making it relative to root.
+  const root = realpathSync(folder);
   const vite = await loadVite(root);
   // Some configs read the working directory.
   const cwd = process.cwd();
@@ -620,7 +623,7 @@ async function buildForPhone(
   const { recording } = readRecordings(join(root, RECORDINGS_FOLDER));
   const splash = options.splash === false ? null : readSplash(root, options.splash);
   mkdirSync(join(out, ".."), { recursive: true });
-  const stage = mkdtempSync(out + ".tmp-");
+  const stage = realpathSync(mkdtempSync(out + ".tmp-"));
   try {
     const dist = join(stage, "dist");
     const compiler = phoneCompiler(phone);
@@ -707,7 +710,7 @@ export async function build(options: BuildOptions, bundle?: PageBundler): Promis
   const splash = options.splash === false ? null : readSplash(root, options.splash);
   mkdirSync(join(out, ".."), { recursive: true });
   // Build beside the output so that a failed build leaves the last one in place.
-  const stage = mkdtempSync(out + ".tmp-");
+  const stage = realpathSync(mkdtempSync(out + ".tmp-"));
   try {
     const dist = join(stage, "dist");
     const { scripts, ...page } = await buildPage(

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, symlinkSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,7 +24,7 @@ import { phoneTools, type Machine } from "../src/phone-tools.ts";
 import { stageWorkers, writeNetwork } from "../src/worker-stage.ts";
 
 let folder: string;
-beforeEach(() => void (folder = mkdtempSync(join(realpathSync(tmpdir()), "hylo-phone-"))));
+beforeEach(() => void (folder = mkdtempSync(join(tmpdir(), "hylo-phone-"))));
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
 test("many AOT workers share one Hermes unit and preserve file and compiled Blob selection", () => {
@@ -61,13 +61,21 @@ test("many AOT workers share one Hermes unit and preserve file and compiled Blob
 });
 
 test.runIf(process.platform === "darwin" && process.arch === "arm64")(
-  "a compiled phone worker configures the web address before reading its location",
+  "a symlinked phone build resolves imports and configures the worker address before reading its location",
   () => {
     const page = join(folder, "page");
+    // On macOS /var points at /private/var. Exercise unequal path depths even
+    // when TMPDIR itself is canonical and when the page is outside the stage.
     const stage = join(folder, "stage");
+    const actual = join(folder, "physical", "scripts");
     mkdirSync(page);
-    mkdirSync(stage);
-    writeFileSync(join(page, "index.html"), "<title>Worker test</title>");
+    mkdirSync(actual, { recursive: true });
+    symlinkSync(actual, stage, "dir");
+    writeFileSync(
+      join(page, "index.html"),
+      '<title>Worker test</title><script type="module" src="./main.js"></script>',
+    );
+    writeFileSync(join(page, "main.js"), 'console.log("Page script");');
     writeFileSync(join(page, "worker.js"), "postMessage(location.href);");
     writeFileSync(
       join(folder, "event-target-shim.mjs"),

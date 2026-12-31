@@ -139,6 +139,23 @@ test.each(["none", "game", "all"] as const)(
   },
 );
 
+test("Vite emits index.html within a symlinked game root", async () => {
+  const page = join(root, "games", "page");
+  const alias = join(root, "active");
+  mkdirSync(page, { recursive: true });
+  mkdirSync(join(root, "node_modules"));
+  symlinkSync(
+    dirname(require.resolve("vite/package.json")),
+    join(root, "node_modules", "vite"),
+    "junction",
+  );
+  symlinkSync(page, alias, "junction");
+  writeFileSync(join(page, "index.html"), '<script type="module" src="./main.ts"></script>');
+  writeFileSync(join(page, "main.ts"), "console.log(1);");
+  // The shared fixture stops after bundling, before opening Chrome.
+  await expect(buildPage(alias, join(root, "out"), empty)).rejects.toBe(stop);
+});
+
 test("Vite omits the optimizer for empty profiles and installs the active pass list", async () => {
   const vite = dirname(require.resolve("vite/package.json"));
   mkdirSync(join(root, "node_modules"));
