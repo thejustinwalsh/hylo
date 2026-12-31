@@ -45,9 +45,9 @@ The third row does not look for three.js. [worker-text.ts](../../bundler/src/wor
 | `SharedArrayBuffer`                     | Yes  | No     |                                                                   |
 | `Blob`, `File`                          | Yes  | Yes    | Hermes copies the bytes                                           |
 | WebAssembly memory                      | Throws | Throws | As in a browser                                                 |
-| `ImageBitmap`, `ImageData`              | Yes  | No     | A transferred bitmap moves its pixels without a copy, unless another image has them too. [image-messages.ts](image-messages.ts) |
+| `ImageBitmap`, `ImageData`              | Yes  | Yes    | A transferred bitmap moves its pixels without a copy, unless another image has them too. [image-messages.ts](image-messages.ts) |
 | `ReadableStream`, `WritableStream`, `TransformStream` | No | No | Needs: a port that carries the chunks, as the standard describes. Hermes has no streams at all |
-| `OffscreenCanvas`                       | No   | No     | See below                                                         |
+| `OffscreenCanvas`                       | Yes  | Yes    | Transfer before requesting a rendering context. |
 
 - **Checks come first.** A repeated, detached or foreign entry in the transfer list throws `DataCloneError` before anything moves.
 - **On Hermes** the native clone copies an object of the web APIs as if it were plain. [clone.ts](hermes/clone.ts) looks for such objects first and puts a stand-in in their place. That look takes about 60% of the time of a message with many objects.
@@ -135,10 +135,32 @@ Still open:
 - Each worker's unit has its own copy of the web APIs, about 0.6 MB. One unit for them that every runtime runs first would save it. The modules that keep state, such as the events and the timers, must then come from that unit.
 - `MessageEvent` turns `data: undefined` into `null`.
 
-## Later: OffscreenCanvas and WebGPU in a worker
+## Offscreen pixels on both engines
+
+Transfer a standalone canvas before calling `getContext`. Its sender then has a detached, zero-sized canvas. Both engines reject a canvas missing from the transfer list or one that already has a context. Hylo validates the whole transfer list before detaching anything.
+
+```js
+// Page
+const canvas = new OffscreenCanvas(64, 64);
+worker.postMessage({ canvas }, [canvas]);
+
+// Worker
+self.onmessage = ({ data: { canvas } }) => {
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ff8040";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const image = canvas.transferToImageBitmap();
+  self.postMessage(image, [image]);
+};
+```
+
+`transferToImageBitmap()` hands off a completed frame and leaves a clear surface. Use `await createImageBitmap(canvas)` for a snapshot that keeps the original intact. Upload either result on the page with `GPUQueue.copyExternalImageToTexture`. A standalone `bitmaprenderer` accepts an existing bitmap with `transferFromImageBitmap` and takes ownership of its pixels.
+
+The CPU-backed `2d` subset supports `createImageData`, `getImageData`, `putImageData`, `clearRect`, `fillRect`, and `drawImage` from a bitmap or another offscreen canvas. It uses integer rectangles, source-over blending, `globalAlpha`, hex and numeric RGB colors, and a small set of common named colors. Text, paths, transforms and blob encoding are unavailable. These contexts have no window surface. WebGL and WebGPU context requests return `null`; the visible WebGPU canvas remains on the page.
+
+## Later: WebGPU in a worker
 
 - **WebGPU without a canvas** comes first: compute, or rendering to a texture that is read back. wgpu can be used from any thread. The worker loads the same binding and makes its own adapter and device, because a `GPUDevice` cannot be transferred in a browser either. On Hermes it needs item 5 above.
 - **`transferControlToOffscreen()`** moves the right to draw. The window and its surface stay with the page's thread, and the worker gets the surface's handle through the transfer list, configures it with its own device, and presents.
 - **`requestAnimationFrame` in the worker** follows the window. The page's loop signals each frame to the worker's queue, and drops the signal if the last one is still there, so a slow worker never fills the queue.
 - **The page above the canvas** is the hard part. Today one thread draws the game and then the HTML over it. With the canvas in a worker they must meet: either the page's thread composes the worker's last finished texture, which costs a frame of delay at most, or a page without HTML gives the surface away. Metal and Vulkan can share a texture between two wgpu devices only through platform code, so the first version should be the second one.
-- **`createImageBitmap` in a worker** already has the decoder on both engines. It is worth more than the rest for loading, once `ImageBitmap` can be transferred.

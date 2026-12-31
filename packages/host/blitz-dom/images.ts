@@ -8,6 +8,7 @@ import {
   pixelsOf,
   type Pixels,
 } from "./bitmaps.ts";
+import { OffscreenCanvas, canvasPixels } from "./offscreen.ts";
 import { decodeImage } from "./dom.ts";
 import { CanvasElement, ImageElement } from "./media.ts";
 
@@ -16,10 +17,13 @@ export type DrawingLookup = (key: string) => Uint8Array | undefined;
 
 /** The pixels of an image source, or undefined for another value. */
 export function sourcePixels(source: unknown, find: DrawingLookup): Pixels | undefined {
+  if (source instanceof OffscreenCanvas) return canvasPixels(source);
   if (source instanceof ImageBitmap) return pixelsOf(source);
   if (source instanceof ImageElement) {
     if (source.pixels || !source.naturalWidth) return source.pixels;
-    throw new Error(`${source.src.slice(0, 200)} is an SVG file, which only the page can draw. Use a PNG file.`);
+    throw new Error(
+      `${source.src.slice(0, 200)} is an SVG file, which only the page can draw. Use a PNG file.`,
+    );
   }
   if (source instanceof ImageData) return bytesOf(source);
   const drawing = source instanceof CanvasElement ? source.drawing : undefined;
@@ -34,18 +38,26 @@ export function sourcePixels(source: unknown, find: DrawingLookup): Pixels | und
 
 /** `createImageBitmap`, with the sources that only a page has. */
 export function bitmapFactory(find: DrawingLookup) {
-  return async function createImageBitmap(source: unknown, ...rest: unknown[]): Promise<ImageBitmap> {
+  return async function createImageBitmap(
+    source: unknown,
+    ...rest: unknown[]
+  ): Promise<ImageBitmap> {
     if (source instanceof Blob)
       return changedBitmap(await decodeBlob(source, decodeImage), rest, "none");
     if (
       !(source instanceof ImageBitmap) &&
       !(source instanceof ImageElement) &&
       !(source instanceof ImageData) &&
+      !(source instanceof OffscreenCanvas) &&
       !(source instanceof CanvasElement)
     )
       throw new TypeError("createImageBitmap needs a Blob, an image, ImageData or a canvas.");
     const image = sourcePixels(source, find);
     if (!image) throw new DOMException("The image source has no pixels.", "InvalidStateError");
-    return changedBitmap(image, rest, source instanceof ImageData ? "page" : "image");
+    return changedBitmap(
+      image,
+      rest,
+      source instanceof ImageData || source instanceof OffscreenCanvas ? "page" : "image",
+    );
   };
 }

@@ -1,6 +1,7 @@
 // Import this first: it puts the web APIs that Hermes lacks on the global
 // object. Hermes itself has queueMicrotask, TextEncoder, TextDecoder, atob and
 // btoa. requestAnimationFrame comes from μBrowser's makeRaf.
+import { offscreen } from "../../../blitz-dom/offscreen.ts";
 import { ImageBitmap, ImageData } from "../../../blitz-dom/bitmaps.ts";
 import { native, setExitCode } from "../native.ts";
 import { Blob, File } from "./blob.ts";
@@ -107,6 +108,7 @@ const apis: Record<string, unknown> = {
   createImageBitmap,
   crypto,
   Image,
+  ...offscreen,
   ImageBitmap,
   ImageData,
   navigator: {

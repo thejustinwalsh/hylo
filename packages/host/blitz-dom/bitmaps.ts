@@ -6,6 +6,12 @@ export type Pixels = { width: number; height: number; data: Uint8Array };
 
 /** Whether this thread has made an image, which a message could then contain. */
 export let imagesExist = false;
+const canvases = new WeakMap<object, () => Pixels>();
+/** A live canvas must be snapshotted. Keep the pixel reader private. */
+export function registerCanvas(canvas: object, read: () => Pixels) {
+  imagesExist = true;
+  canvases.set(canvas, read);
+}
 /** Pixels that also belong to another image, so a transfer must copy them. */
 const shared = new WeakSet<Uint8Array>();
 
@@ -200,6 +206,8 @@ export function bitmapsOf(decode: (bytes: Uint8Array) => Pixels) {
   ): Promise<ImageBitmap> {
     if (source instanceof Blob) return changedBitmap(await decodeBlob(source, decode), rest, "none");
     if (source instanceof ImageData) return changedBitmap(bytesOf(source), rest, "page");
+    const read = canvases.get(source as object);
+    if (read) return changedBitmap(read(), rest, "page");
     if (!(source instanceof ImageBitmap))
       throw new TypeError("createImageBitmap needs a Blob, ImageData or an ImageBitmap.");
     const image = pixelsOf(source);

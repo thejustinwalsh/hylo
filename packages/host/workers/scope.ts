@@ -4,6 +4,7 @@ import "./embind.ts";
 import { EventSource } from "../webgpu/event-source.ts";
 import { ProgressEvent } from "../webgpu/progress-event.ts";
 import { builtins } from "./builtins.ts";
+import { offscreen } from "../blitz-dom/offscreen.ts";
 import { ImageBitmap, ImageData } from "../blitz-dom/bitmaps.ts";
 import { createImageBitmap, end, given, onUncaught } from "./platform.ts";
 import { onWeb, sourceOf, webPage } from "./web-address.ts";
@@ -101,6 +102,7 @@ const apis = {
   WorkerGlobalScope,
   DedicatedWorkerGlobalScope,
   createImageBitmap,
+  ...offscreen,
   ImageBitmap,
   ImageData,
   fetch: (input: string | URL | Request, init?: RequestInit) => network(address(input), init),
@@ -119,7 +121,7 @@ const self = {
   performance,
   crypto,
   queueMicrotask,
-  structuredClone,
+  structuredClone: (...args: Parameters<typeof structuredClone>) => globalThis.structuredClone(...args),
   setTimeout,
   setInterval,
   clearTimeout,

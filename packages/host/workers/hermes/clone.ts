@@ -11,6 +11,7 @@ import {
   movablePixels,
   pixelsOf,
 } from "../../blitz-dom/bitmaps.ts";
+import { checkCanvas, detachCanvas, OffscreenCanvas } from "../../blitz-dom/offscreen.ts";
 import { contains, isLanguage, replaceEach, restoreEach } from "../stand-ins.ts";
 import { threads } from "./threads.ts";
 
@@ -19,6 +20,7 @@ const fail = (what: string): never => {
 };
 /** An object of the web APIs on its way. A plain object stands for it in the message. */
 type Packed =
+  | { kind: "canvas"; width: number; height: number }
   | { kind: "port"; index: number }
   | { kind: "blob"; bytes: Uint8Array; type: string; name?: string; lastModified?: number }
   | { kind: "exception"; message: string; name: string }
@@ -47,11 +49,19 @@ const isWeb = (value: object): boolean =>
     Symbol.toStringTag in value &&
     !Object.hasOwn(value, Symbol.toStringTag));
 
-function pack(value: object, { ports, bitmaps }: Transfer, moving: ArrayBuffer[]): Packed {
+function pack(
+  value: object,
+  { ports, bitmaps, canvases }: Transfer,
+  moving: ArrayBuffer[],
+): Packed {
   if (value instanceof MessagePort) {
     const index = ports.indexOf(value);
     if (index < 0) fail("A MessagePort must be in the transfer list");
     return { kind: "port", index };
+  }
+  if (value instanceof OffscreenCanvas) {
+    if (!canvases.includes(value)) fail("An OffscreenCanvas must be transferred");
+    return { kind: "canvas", width: value.width, height: value.height };
   }
   if (value instanceof ImageBitmap) {
     const pixels = pixelsOf(value) ?? fail("An ImageBitmap that is closed cannot be cloned");
@@ -80,6 +90,7 @@ export interface Transfer {
   readonly buffers: ArrayBuffer[];
   readonly ports: MessagePort[];
   readonly bitmaps: ImageBitmap[];
+  readonly canvases: OffscreenCanvas[];
 }
 /** The second argument of postMessage, in both of its forms, checked before anything moves. */
 export function transferOf(options: unknown): Transfer {
@@ -93,6 +104,7 @@ export function transferOf(options: unknown): Transfer {
   const buffers: ArrayBuffer[] = [];
   const ports: MessagePort[] = [];
   const bitmaps: ImageBitmap[] = [];
+  const canvases: OffscreenCanvas[] = [];
   if (new Set(list).size !== list.length) fail("The transfer list has a value twice");
   for (const item of list)
     if (item instanceof ArrayBuffer) {
@@ -104,11 +116,14 @@ export function transferOf(options: unknown): Transfer {
     } else if (item instanceof MessagePort) {
       if (portAt(item) === 0) fail("The transfer list has a port that has moved");
       ports.push(item);
+    } else if (item instanceof OffscreenCanvas) {
+      checkCanvas(item);
+      canvases.push(item);
     } else if (item instanceof ImageBitmap) {
       if (!pixelsOf(item)) fail("The transfer list has an ImageBitmap that is closed");
       bitmaps.push(item);
     } else fail("The transfer list has a value that cannot move");
-  return { buffers, ports, bitmaps };
+  return { buffers, ports, bitmaps, canvases };
 }
 /** The buffers that WebAssembly.Memory has given out. Hermes would detach them. */
 const wasmMemory = new WeakSet<ArrayBuffer>();
@@ -130,7 +145,7 @@ if (typeof WebAssembly === "object" && typeof WebAssembly.Memory === "function")
 const refusal = /serializable|is out of bounds|same value twice/;
 
 export function send(port: number, value: unknown, transfer: Transfer): void {
-  const { ports, bitmaps } = transfer;
+  const { ports, bitmaps, canvases } = transfer;
   const buffers = [...transfer.buffers];
   let message = value;
   if (contains(value, isWeb)) {
@@ -152,6 +167,7 @@ export function send(port: number, value: unknown, transfer: Transfer): void {
   }
   for (const item of ports) moveOut(item);
   for (const item of bitmaps) item.close();
+  canvases.forEach(detachCanvas);
 }
 /** The value of a message on this side, with the ports that came with it. */
 export function open(message: unknown, ports: readonly MessagePort[]): unknown {
@@ -164,6 +180,7 @@ export function open(message: unknown, ports: readonly MessagePort[]): unknown {
   return restoreEach(value, real);
 }
 function make(packed: Packed, ports: readonly MessagePort[]): unknown {
+  if (packed.kind === "canvas") return new OffscreenCanvas(packed.width, packed.height);
   if (packed.kind === "port") return ports[packed.index];
   if (packed.kind === "exception") return new DOMException(packed.message, packed.name);
   if (packed.kind === "blob") {

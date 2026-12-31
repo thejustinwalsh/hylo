@@ -27,6 +27,8 @@ import type { Pointer as Handle } from "../runtime/bun.ts";
 import { patchWgpuBun } from "./gpu.ts";
 import { KeyframeEffect, ScriptAnimation } from "./animate.ts";
 import { AudioElement, newAudio, setAudioContext, supportMediaElements } from "./audio-element.ts";
+import { cloneImagesWith } from "../workers/image-messages.ts";
+import { offscreen as offscreenClasses } from "./offscreen.ts";
 import { bitmapFactory, ImageBitmap, ImageData } from "./images.ts";
 import { CanvasElement, ImageElement, newImage, setMeasurements } from "./media.ts";
 import { checkSizes, MutationObserver, ResizeObserver } from "./observers.ts";
@@ -532,6 +534,8 @@ export function openPage(options: PageOptions) {
     Animation: ScriptAnimation,
     KeyframeEffect,
     HTMLImageElement: ImageElement,
+    ...offscreenClasses,
+    structuredClone: cloneImagesWith(globalThis.structuredClone),
     ImageBitmap,
     ImageData,
     HTMLMediaElement: AudioElement,

@@ -20,7 +20,17 @@ async function sendImages(): Promise<void> {
 }
 
 self.onmessage = ({ data: message }: MessageEvent) => {
-  if (message instanceof MessagePort)
+  if (message?.canvas instanceof OffscreenCanvas) {
+    const { canvas, data } = message;
+    const ctx = canvas.getContext("2d");
+    ctx.putImageData(data, 0, 0);
+    ctx.fillStyle = "#ffaa11";
+    ctx.fillRect(0, 0, 1, 1);
+    ctx.clearRect(1, 1, 1, 1);
+    const image = canvas.transferToImageBitmap();
+    const cleared = ctx.getImageData(0, 0, 2, 2).data.every((byte: number) => !byte);
+    self.postMessage({ image, cleared, same: canvas === message.same }, [image]);
+  } else if (message instanceof MessagePort)
     message.onmessage = (event) => message.postMessage(event.data + " from the worker");
   else if (message instanceof ArrayBuffer) {
     new Uint8Array(message).reverse();

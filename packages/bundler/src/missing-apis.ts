@@ -3,7 +3,6 @@ const missing = "The app does not have it.";
 /** Browser APIs that the native host lacks, by their path from the global object. */
 export const missingApis: Readonly<Record<string, string>> = {
   SharedWorker: missing + " Use Worker.",
-  OffscreenCanvas: missing + " Use a canvas element.",
   indexedDB: missing + " Use localStorage.",
   "caches.match": missing + " Open a named cache with caches.open and call match there.",
   "caches.has": missing + " Use caches.open.",

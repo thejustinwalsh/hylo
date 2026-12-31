@@ -110,6 +110,52 @@ self.onmessage = ({ data }) => self.postMessage([data[0] * factor, data[1].size]
     port1.close();
     return data;
   },
+  "OffscreenCanvas in a worker": async () => {
+    const worker = module();
+    const first = new OffscreenCanvas(2, 2);
+    const canvas = structuredClone(first, { transfer: [first] });
+    const answer = nextOf(worker);
+    worker.postMessage({ canvas, same: canvas, data: square() }, [canvas]);
+    const {
+      data: { image, cleared, same },
+    } = await answer;
+    worker.terminate();
+    const target = new OffscreenCanvas(2, 2);
+    const presenter = target.getContext("bitmaprenderer")!;
+    presenter.transferFromImageBitmap(image);
+    const output = target.transferToImageBitmap();
+    const copy = new OffscreenCanvas(2, 2);
+    const ctx = copy.getContext("2d")!;
+    ctx.drawImage(output, 0, 0);
+    const snapshot = await createImageBitmap(copy, { imageOrientation: "flipY" });
+    copy.width = 2;
+    ctx.drawImage(snapshot, 0, 0);
+    return [
+      first.width,
+      canvas.width,
+      same,
+      cleared,
+      image.width,
+      output.width,
+      target.getContext("2d") === null,
+      ...ctx.getImageData(0, 0, 2, 2).data,
+    ];
+  },
+  "OffscreenCanvas transfer errors": async () => {
+    const taken = new OffscreenCanvas(1, 1);
+    const moved = structuredClone(taken, { transfer: [taken] });
+    const good = new OffscreenCanvas(2, 2);
+    moved.getContext("2d");
+    const errors = [];
+    for (const transfer of [[], [good, good], [taken], [moved]]) {
+      try {
+        structuredClone(transfer[0] ?? good, { transfer });
+      } catch (error) {
+        errors.push((error as Error).name, good.width);
+      }
+    }
+    return errors;
+  },
   "images from a worker": async () => {
     const worker = module();
     const answer = nextOf(worker);
