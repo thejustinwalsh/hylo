@@ -19,6 +19,8 @@ const names = stageWorkers({
   stage: out,
   target: "hermes",
   interpret: false,
+  bytecode: process.env.WORKERS === "bytecode",
+  limited: false,
 });
 writeAddresses(page);
 // Only what goes into the program: the page can also read a script as a file.

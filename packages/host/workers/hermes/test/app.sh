@@ -16,4 +16,11 @@ node "$here/../stage.ts" "$1" "$out" | sed -n '/^worker-/p' >"$out/workers"
 } | sed "s|\"\.\./|\"$here/../|" >"$out/page-entry.ts"
 workers=()
 while read -r name; do [ -z "$name" ] || workers+=("$out/$name.ts"); done <"$out/workers"
-HYLO_WASM=$(find "$out/page" -name "*.wasm") exec "$here/build.sh" "${3:-macos}" "$2" "$out/page-entry.ts" ${workers[@]+"${workers[@]}"}
+target=${3:-macos}
+HYLO_WASM=$(find "$out/page" -name "*.wasm") "$here/build.sh" "$target" "$2" "$out/page-entry.ts" ${workers[@]+"${workers[@]}"}
+# workers.cpp looks up bytecode by name under HYLO_FILES, beside the page.
+if [ "${WORKERS:-static}" = bytecode ]; then
+  while read -r name; do
+    [ -z "$name" ] || cp "$out/$target/$2-workers/$name" "$out/page/$name"
+  done <"$out/workers"
+fi

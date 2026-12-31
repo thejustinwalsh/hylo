@@ -362,6 +362,7 @@ export function buildPhone(build: PhoneBuild): PhoneResult {
           page: dist,
           stage: scripts,
           target: "hermes",
+          bytecode: !machineCode,
           interpret: false,
           limited: !!build.hosts || !!build.webAddress,
         })

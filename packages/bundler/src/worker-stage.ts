@@ -20,6 +20,8 @@ export interface StageOptions {
   readonly target: "bun" | "hermes";
   /** The app can run a worker whose text only exists at run time. */
   readonly interpret: boolean;
+  /** Bytecode scripts do not occupy Static Hermes unit slots. */
+  readonly bytecode?: boolean;
   /** writeNetwork made its module. */
   readonly limited: boolean;
 }
@@ -72,6 +74,7 @@ export function stageWorkers({
   stage,
   target,
   interpret,
+  bytecode,
   limited,
 }: StageOptions): string[] {
   const specifier = (path: string) => {
@@ -100,6 +103,21 @@ export function stageWorkers({
     add(name, specifier(type === "classic" ? path + ".cjs" : path));
   }
   if (interpret) add("worker-text", host("run-text.ts"));
+  // Static Hermes has eight unit slots for the whole process. Leave room for the
+  // reserved slot, externs, the page and typed startup. Dispatch by the resolved
+  // script name (including compiled Blob scripts) in each worker's own runtime.
+  const group = target === "hermes" && !bytecode && names.length > 4;
+  if (group) {
+    write(
+      "worker-group",
+      `import "./worker-scope.ts";
+import { given } from ${host("hermes/platform.ts")};
+switch ((given as { entry: string }).entry) {
+${names.map((name) => `  case "${name}": await import("./${name}.ts"); break;`).join("\n")}
+  default: throw new Error("Unknown worker entry");
+}`,
+    );
+  }
   write(
     "worker-table",
     `import { textKey } from ${specifier(fileURLToPath(new URL("text-key.ts", import.meta.url)))};
@@ -118,7 +136,7 @@ export function moduleOf(href: string, base: string): string | undefined {
   const folder = new URL(".", base).href;
   const path = href.startsWith(folder) ? decodeURI(href.slice(folder.length).replace(/[?#].*$/, "")) : "";
   const name = blobs.get(href) ?? (Object.hasOwn(modules, path) ? modules[path] : ${interpret ? '"worker-text"' : "undefined"});
-  return name && ${target === "bun" ? "new URL(`./${name}.ts`, import.meta.url).href" : "name"};
+  return name && ${target === "bun" ? "new URL(`./${name}.ts`, import.meta.url).href" : group ? '"worker-group#" + name' : "name"};
 }`,
   );
   write(
@@ -128,7 +146,7 @@ import { installWorkers } from ${host("worker.ts")};
 import { moduleOf } from "./worker-table.ts";
 installWorkers({ href: start.href, base: start.base,${target === "bun" ? " compiled: true," : ""} module: (href) => moduleOf(href, start.base) });`,
   );
-  return names;
+  return group ? ["worker-group"] : names;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,8 +24,41 @@ import { phoneTools, type Machine } from "../src/phone-tools.ts";
 import { stageWorkers, writeNetwork } from "../src/worker-stage.ts";
 
 let folder: string;
-beforeEach(() => void (folder = mkdtempSync(join(tmpdir(), "hylo-phone-"))));
+beforeEach(() => void (folder = mkdtempSync(join(realpathSync(tmpdir()), "hylo-phone-"))));
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+test("many AOT workers share one Hermes unit and preserve file and compiled Blob selection", () => {
+  const workers = [
+    ...Array.from({ length: 5 }, (_, i) => ({ file: i + ".js", type: "module" as const })),
+    { file: "inline.js", text: { site: 3 }, type: "module" as const },
+  ];
+  const common = { page: folder, stage: folder, interpret: false, limited: false, workers };
+  expect(stageWorkers({ ...common, target: "hermes" })).toEqual(["worker-group"]);
+  const group = readFileSync(join(folder, "worker-group.ts"), "utf8");
+  for (const i of workers.keys())
+    expect(group).toContain(`case "worker-${i}": await import("./worker-${i}.ts")`);
+  const result = execFileSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+    import { moduleOf } from "./worker-table.ts";
+    const base = "https://app.test/game/";
+    const blob = globalThis.hyloWorkerText("blob:example", 3, "");
+    console.log(JSON.stringify([moduleOf(base + "4.js?v=1", base), moduleOf(blob, base), moduleOf(base + "unknown.js", base)]));
+  `,
+    ],
+    { cwd: folder, encoding: "utf8" },
+  );
+  expect(JSON.parse(result)).toEqual(["worker-group#worker-4", "worker-group#worker-5", null]);
+  const separate = workers.map((_, i) => "worker-" + i);
+  expect(stageWorkers({ ...common, target: "hermes", workers: workers.slice(0, 4) })).toEqual(
+    separate.slice(0, 4),
+  );
+  expect(stageWorkers({ ...common, target: "hermes", bytecode: true })).toEqual(separate);
+  expect(stageWorkers({ ...common, target: "bun" })).toEqual(separate);
+});
 
 test.runIf(process.platform === "darwin" && process.arch === "arm64")(
   "a compiled phone worker configures the web address before reading its location",

@@ -23,6 +23,12 @@ class NativeWorkerClass extends (EventTarget as unknown as typeof globalThis.Eve
       );
       return;
     }
+    // Several scripts can share a single static unit. Only the creator knows
+    // which script a Blob address selected, so send its resolved entry along.
+    if (module.startsWith("worker-group#")) {
+      workerData = { ...(workerData as object), entry: module.slice("worker-group#".length) };
+      module = "worker-group";
+    }
     [this.#worker, this.#port] = threads.spawn(module, JSON.stringify(workerData ?? null));
     deliverTo(this as unknown as EventTarget, this.#port);
     threads.start(this.#port);

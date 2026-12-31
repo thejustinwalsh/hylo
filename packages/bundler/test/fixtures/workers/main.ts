@@ -31,6 +31,15 @@ const doubles = `self.onmessage = ({ data }) => self.postMessage([data[0] * 2, d
 let gpu: Promise<GPUDevice> | undefined;
 /** The bytes that a texture gets from an image. Both Chrome and an app have WebGPU for that. */
 async function bytesOf(source: ImageBitmap | ImageData): Promise<number[]> {
+  // The headless Hermes comparison has no GPU. Check the transferred pixels
+  // through a real offscreen surface in that case.
+  if (!navigator.gpu) {
+    const { width, height } = source;
+    const ctx = new OffscreenCanvas(width, height).getContext("2d")!;
+    if (source instanceof ImageData) ctx.putImageData(source, 0, 0);
+    else ctx.drawImage(source, 0, 0);
+    return [...ctx.getImageData(0, 0, width, height).data];
+  }
   const device = await (gpu ??= navigator.gpu
     .requestAdapter()
     .then((adapter) => adapter!.requestDevice()));

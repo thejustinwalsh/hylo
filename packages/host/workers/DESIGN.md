@@ -21,8 +21,10 @@ A game that starts a `Worker` in a browser does the same in a Hylo app. Its sour
 ## One list, two targets
 
 1. [workers.ts](../../bundler/src/workers.ts) reads the scripts of the built page and returns one list. Each entry has the file, `classic` or `module`, and how the page starts it: by an address, or by a text that the build worked out. It also names the scripts whose worker it could not work out.
-2. [worker-stage.ts](../../bundler/src/worker-stage.ts) writes a module for each entry and a table that finds it for an address. Only its last line differs between the engines.
-3. The target compiles the modules: Bun as entry points of the executable, Hermes with `shermes` (static) or `hermesc` (bytecode).
+2. [worker-stage.ts](../../bundler/src/worker-stage.ts) writes a module for each entry and a table that finds it for an address.
+3. Bun compiles the modules as entry points of the executable. Hermes compiles them with `shermes` (static) or `hermesc` (bytecode).
+
+Static Hermes has eight unit slots for the process. Hylo reserves four for the runtime, externs, page and optional typed startup. If an app has more than four worker scripts, the build compiles them together in one static unit. The creator passes the resolved entry to the new thread so that even a compiled Blob selects its own script. Each worker still gets a separate runtime and initializes only its own entry. This limits the number of compiled units without limiting how many workers the app can start.
 
 [worker.ts](worker.ts) and [scope.ts](scope.ts) are the browser's behavior, for both engines: addresses, `name`, `self`, error events, `importScripts`, `close`. They get the engine from `platform.ts`. [Bun's](platform.ts) and [Hermes'](hermes/platform.ts) have the same exports.
 
@@ -82,7 +84,7 @@ Apple silicon Mac, December 2026, with other work running. Each is the median, o
 
 A 16 MB buffer keeps its address over 10,000 trips, and memory does not grow.
 
-- An app on Bun grows by about 0.1 MB for a small worker, and one on Hermes by about 0.6 MB, because each unit has its own copy of the web APIs. One shared unit would remove most of that.
+- An app on Bun grows by about 0.1 MB for a small worker, and one on Hermes by about 0.6 MB, because each unit has its own copy of the web APIs. Apps with more than four scripts now share a worker unit.
 - Three busy workers, a flood of messages and 16 MB transfers did not change the frame time of a desktop app (10 ms median, 11 ms worst). On Hermes an 8 ms timer stayed at 8.2 ms (8.5 worst) in a flood of 60,000 messages. That was without a window.
 - three.js's loaders give the same bytes as in Chrome on both. The table below has the times.
 
@@ -132,7 +134,7 @@ The longest frame is the page's own work for Draco's JavaScript: about 40 ms for
 
 Still open:
 
-- Each worker's unit has its own copy of the web APIs, about 0.6 MB. One unit for them that every runtime runs first would save it. The modules that keep state, such as the events and the timers, must then come from that unit.
+- Static apps with two to four worker scripts still compile the web APIs once per script. Measure their startup time and size before grouping these too.
 - `MessageEvent` turns `data: undefined` into `null`.
 
 ## Offscreen pixels on both engines
