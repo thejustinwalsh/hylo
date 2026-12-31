@@ -525,7 +525,7 @@ pub(crate) fn clipped(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use anyrender::{AntiAliasing, Filter, Glyph, GlyphPixelSnap, MaskMode, PaintScene, Scene};
     use peniko::{Blob, Color, Fill, FontData, Style, kurbo::Vec2};
@@ -539,7 +539,7 @@ mod tests {
 
     /// A static TrueType face containing a single rectangular outline that descends below
     /// its baseline. Construct it here to keep the bounds test independent of system fonts.
-    fn font() -> FontData {
+    pub(crate) fn font() -> FontData {
         let words =
             |values: &[i16]| values.iter().flat_map(|word| word.to_be_bytes()).collect::<Vec<_>>();
         let tables = [

@@ -30,7 +30,7 @@ rename "${CARGO_HOME:-$HOME/.cargo}" /cargo
 rename "$(rustc --print sysroot)" /rust
 rename "$(cd "$(rustc --print sysroot)" && pwd -P)" /rust
 export RUSTFLAGS="$flags"
-out="$root/.reports/rust${HYLO_LTO:+-lto}/$1"
+out="${HYLO_RUST_OUT:-$root/.reports/rust${HYLO_LTO:+-lto}/$1}"
 if [ -n "${HYLO_LTO:-}" ]; then
   export CARGO_PROFILE_RELEASE_LTO=off RUSTFLAGS="$flags -Clinker-plugin-lto" CARGO_TARGET_DIR="$root/.reports/rust-build-lto"
 fi

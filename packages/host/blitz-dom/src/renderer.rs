@@ -22,6 +22,7 @@ const KEEP_TEXTURES: Duration = Duration::from_secs(5);
 
 pub struct Painter {
     gpu: DeviceHandle,
+    outline: Option<Box<crate::outline::Outline>>,
     /// The largest width and height of a texture.
     limit: u16,
     size: (u32, u32),
@@ -71,6 +72,7 @@ impl Painter {
         images.set_max_image_size((limit, limit));
         let size = (width, height);
         Self {
+            outline: crate::outline::Outline::new(&gpu.device).map(Box::new),
             gpu,
             limit,
             size,
@@ -172,7 +174,8 @@ impl Painter {
             &mut self.images,
             &mut self.textures,
         );
-        scene.replay(
+        let base = self.outline.as_mut().and_then(|outline| outline.prepare(scene, self.size));
+        base.as_ref().unwrap_or(scene).replay(
             &mut VelloGpuScenePainter::new(&mut self.scene, images, &self.gpu),
             Affine::IDENTITY,
         );
@@ -207,6 +210,9 @@ impl Painter {
         )
         .finish_frame();
         if result.is_ok() {
+            if let Some(outline) = &mut self.outline {
+                outline.render(queue, &mut encoder, view, self.size);
+            }
             after(&mut encoder);
             queue.submit([encoder.finish()]);
         }

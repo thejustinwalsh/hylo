@@ -50,6 +50,7 @@ mod filters;
 mod history;
 mod net;
 mod renderer;
+mod outline;
 mod style_settings;
 #[cfg(feature = "shared-gpu")]
 mod shared;
