@@ -29,6 +29,7 @@ export class CanvasElement extends DomElement {
     document: DomDocument,
     handle: number,
     private readonly createContext: (canvas: CanvasElement) => object,
+    private readonly checkDrawing: (canvas: CanvasElement) => void,
   ) {
     super(document, handle);
   }
@@ -50,8 +51,24 @@ export class CanvasElement extends DomElement {
   }
   getContext(type: string): object | null {
     if (type === "webgpu" && !this.#traced) return (this.#context ??= this.createContext(this));
-    if (type === "2d" && !this.#context) return (this.#traced ??= tracer.trace(this));
+    if (type === "2d" && !this.#context) {
+      if (!this.#traced) {
+        this.#traced = tracer.trace(this);
+        this.ownerDocument.onConnect.set(this, () => this.checkDrawing(this));
+        if (this.isConnected) this.checkDrawing(this);
+      }
+      return this.#traced;
+    }
     return null;
+  }
+  /** Probing the context, constructing a path and measuring text do not draw. */
+  get hasPaint() {
+    const calls = tracer.counts(this);
+    if (!calls) return false;
+    return !!(
+      calls.fill || calls.stroke || calls.fillRect || calls.strokeRect ||
+      calls.fillText || calls.strokeText || calls.drawImage || calls.putImageData
+    );
   }
   /** Identifies the current 2D drawing, or undefined for a WebGPU canvas. */
   get drawing(): string | undefined {

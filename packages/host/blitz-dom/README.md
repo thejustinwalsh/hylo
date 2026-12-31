@@ -12,7 +12,7 @@ node bake.mjs path/to/dist/index.html
 ./run.sh path/to/dist/index.html
 ```
 
-`bake.mjs` runs the page in Chrome and saves each texture that the game paints with Canvas 2D as a PNG. The native canvas only identifies the drawing and loads its PNG. A drawing that was not baked fails with an error.
+`bake.mjs` runs the page in Chrome and saves each texture that the game paints with Canvas 2D as a PNG. At runtime, an upload or bitmap request identifies the drawing and loads its PNG. A missing drawing fails with an error. The native host warns once per page when a visible 2D canvas has drawing commands. Use inline SVG, an image or the WebGPU canvas to display artwork in the page.
 
 Options: `--offscreen` composes frames without presenting them, `--play=script.ts` drives the input, `--record=out.mp4` needs ffmpeg, `--shot=out.png` writes the last frame, `--times` measures each frame and the GPU (see [Frame and GPU times](#frame-and-gpu-times)), and `--seconds=N` ends the run. Anything that the page or a library logs as an error fails the run.
 

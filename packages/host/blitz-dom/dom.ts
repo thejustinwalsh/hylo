@@ -2189,12 +2189,17 @@ export class DomDocument {
       native.dom_held(this.pointer, node.handle, out, capacity),
     );
   }
+  /** A detached canvas may enter the document as part of a larger subtree. */
+  readonly onConnect = new WeakMap<DomNode, () => void>();
   /** Put a node that can be in another tree now with the wrappers of that tree. */
   settle(node: DomNode, whole = false): void {
     const root = this.wrap(native.dom_root(this.pointer, node.handle)) ?? node;
     if (root.kin?.root !== root) new Kin(root).take(root);
     else if (node.kin === root.kin) return;
-    for (const each of whole ? this.held(node) : [node]) root.kin.take(each);
+    for (const each of whole ? this.held(node) : [node]) {
+      root.kin.take(each);
+      if (whole && root === this.root) this.onConnect.get(each)?.();
+    }
   }
   #wrappers = new Map<number, WeakRef<DomNode>>();
   #length = new BigUint64Array(1);

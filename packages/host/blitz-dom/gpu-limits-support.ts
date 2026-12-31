@@ -1,4 +1,4 @@
-// Checks the page's WebGPU limits even when its own scripts handle the errors.
+// Check the page's canvas limits even when its own scripts handle the errors.
 import assert from "node:assert/strict";
 import "../webgpu/wgpu-source.ts";
 import { withBaseStyles } from "./inline-page.ts";
@@ -52,31 +52,51 @@ try {
         "Hylo presents one WebGPU canvas per window. Draw to the existing canvas.",
       ]);
 
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => {
-          const commands = device.createCommandEncoder();
-          const pass = commands.beginRenderPass({
-            colorAttachments: [
-              {
-                view: context.getCurrentTexture().createView(),
-                clearValue: { r: 0, g: 0.75, b: 0.25, a: 1 },
-                loadOp: "clear",
-                storeOp: "store",
-              },
-            ],
-          });
-          pass.end();
-          device.queue.submit([commands.finish()]);
-          resolve();
-        }),
-      );
+      // Texture sources, feature detection and hidden drawings are valid.
+      const texture = document.createElement("canvas");
+      texture.getContext("2d")!.fillRect(0, 0, 10, 10);
+      const probe = document.createElement("canvas");
+      probe.getContext("2d")!.beginPath();
+      const hidden = document.createElement("canvas");
+      hidden.style.display = "none";
+      hidden.getContext("2d")!.fillRect(0, 0, 10, 10);
+      document.body.append(probe, hidden);
+      const draw = () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => {
+            const commands = device.createCommandEncoder();
+            const pass = commands.beginRenderPass({
+              colorAttachments: [
+                {
+                  view: context.getCurrentTexture().createView(),
+                  clearValue: { r: 0, g: 0.75, b: 0.25, a: 1 },
+                  loadOp: "clear",
+                  storeOp: "store",
+                },
+              ],
+            });
+            pass.end();
+            device.queue.submit([commands.finish()]);
+            resolve();
+          }),
+        );
+      await draw();
+      assert.equal(warnings.length, 2);
+
+      // A canvas can be drawn while detached, then inserted with its parent.
+      const panel = document.createElement("div");
+      panel.style.cssText = "position: absolute; left: 0; top: 0";
+      panel.append(texture);
+      document.body.append(panel);
+      await draw();
     },
   ]);
   assert.deepEqual(report.errors, []);
+  assert.deepEqual(warnings.slice(2), [
+    "Hylo bakes Canvas 2D for textures only. Use SVG, an image or WebGPU for visible drawings.",
+  ]);
 } finally {
   console.warn = warn;
 }
-console.log(
-  "WebGPU device and canvas limits each warn once, even when the page catches the errors.",
-);
+console.log("WebGPU limits and visible Canvas 2D drawings warn once per page.");
 quit(0);

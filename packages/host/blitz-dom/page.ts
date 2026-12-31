@@ -229,12 +229,15 @@ export function openPage(options: PageOptions) {
   let prepared: { time: number; layers: number } | undefined;
   const overlap = { recorded: 0, replaced: 0 };
   const scale = () => host.metrics.pixelWidth / host.metrics.width;
+  // Texture sources stay detached. Check only connected 2D canvases, after layout.
+  let drawings: Set<CanvasElement> | undefined = new Set();
+  const watchDrawing = (canvas: CanvasElement) => drawings?.add(canvas);
   const document = new DomDocument(
     html,
     { pixelWidth: host.metrics.pixelWidth, pixelHeight: host.metrics.pixelHeight, scale: scale() },
     (owner, handle, tag) =>
       tag === "canvas"
-        ? new CanvasElement(owner, handle, windowContext)
+        ? new CanvasElement(owner, handle, windowContext, watchDrawing)
         : tag === "img"
           ? new ImageElement(owner, handle)
           : tag === "audio"
@@ -593,11 +596,30 @@ export function openPage(options: PageOptions) {
     unseen = false;
     return document.paint(time);
   }
+  function checkDrawings() {
+    if (!drawings) return;
+    for (const canvas of drawings) {
+      if (!canvas.isConnected) {
+        drawings.delete(canvas);
+        continue;
+      }
+      if (!canvas.hasPaint || !canvas.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+        continue;
+      const box = canvas.getBoundingClientRect();
+      if (!box.width || !box.height || !canvas.width || !canvas.height) continue;
+      if (box.right <= 0 || box.bottom <= 0 || box.left >= document.width || box.top >= document.height)
+        continue;
+      drawings = undefined;
+      console.warn("Hylo bakes Canvas 2D for textures only. Use SVG, an image or WebGPU for visible drawings.");
+      break;
+    }
+  }
   canvas.present = () => {
     const candidate = prepared;
     prepared = undefined;
     document.flush();
     checkSizes(document, scale());
+    if (drawings?.size) checkDrawings();
     if (!rendered) return presentDocument();
     if (own) {
       rendered = false;
