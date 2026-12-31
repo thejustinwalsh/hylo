@@ -71,7 +71,7 @@ export interface PageOptions {
   offscreen?: boolean;
   /** The file of `localStorage`. Without it, the items are gone when the app quits. */
   storage?: string;
-  /** The folder for downloaded images. Without it, each run downloads them again. */
+  /** App cache folder for public responses and, outside a dev session, downloaded images. */
   cache?: string;
   seconds?: number;
   /** End the run at the first error, for tests and recordings. A browser goes on, and so does a game. */
@@ -259,7 +259,8 @@ export function openPage(options: PageOptions) {
     options.dev?.documentUrl ?? options.baseUrl,
   );
   document.inlineImages = !!options.dev;
-  document.files = new FileCache(options.cache);
+  // A dev server must still show edits to images and fonts immediately.
+  document.files = new FileCache(options.dev ? undefined : options.cache);
   // Before the page's scripts and its first frame, which can ask for the system's colors.
   if (!offscreen && host.window.state.dark) {
     document.dark = true;

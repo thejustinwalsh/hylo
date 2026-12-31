@@ -24,6 +24,7 @@ import {
 import { load, serveModules } from "./dev-modules.ts";
 import { workerOf } from "./dev-worker-name.ts";
 import type { Display } from "./manifest.ts";
+import { cacheFolder } from "./browser-state.ts";
 import { openPage } from "./page.ts";
 
 const start = (globalThis as unknown as { hyloDevApp: { id: string; display: Display } })
@@ -73,6 +74,7 @@ async function open(page: DevPage): Promise<void> {
     baseUrl: page.base,
     dev: { documentUrl: "file://" + encodeURI(folder) + "/index.html", reload },
     storage: folder + "/local-storage.json",
+    cache: cacheFolder(start.id) + "/dev",
     drawing(name) {
       const file = files.get("hylo-canvas/" + name);
       if (!file) send({ type: "bake", key: name });

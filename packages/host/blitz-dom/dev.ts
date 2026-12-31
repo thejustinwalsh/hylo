@@ -45,6 +45,7 @@ const { run } = openPage({
     return undefined;
   },
   storage: join(folder, "local-storage.json"),
+  cache: join(folder, "cache"),
   offscreen: flags.includes("--offscreen"),
 });
 joinWindow();
