@@ -28,7 +28,7 @@ const YEAR = 365 * 86_400_000;
 class ResourceTooLarge extends RangeError {}
 
 /** Count bytes after HTTP decoding as they arrive. The cache has a separate storage budget. */
-async function readResource(response: Response, limit: number): Promise<Bytes> {
+export async function readResource(response: Response, limit: number): Promise<Bytes> {
   const reader = response.body?.getReader();
   let bytes = new Uint8Array(0);
   if (!reader) return bytes;
@@ -37,10 +37,15 @@ async function readResource(response: Response, limit: number): Promise<Bytes> {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return bytes.subarray(0, size);
+      if (!(value instanceof Uint8Array)) {
+        const error = new TypeError("The response must contain byte chunks");
+        void reader.cancel(error).catch(() => {});
+        throw error;
+      }
       const needed = size + value.byteLength;
       if (needed > limit) {
         const error = new ResourceTooLarge(
-          `An image or font exceeds the ${limit}-byte download limit.`,
+          `The response exceeds the ${limit}-byte download limit.`,
         );
         void reader.cancel(error).catch(() => {});
         throw error;

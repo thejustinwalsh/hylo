@@ -39,6 +39,7 @@ import { DataTransfer } from "./data-transfer.ts";
 import { matrixClass } from "./dom-matrix.ts";
 import { PageFormData } from "./forms.ts";
 import { MediaQueryList } from "./media-queries.ts";
+import { openCacheStorage } from "./cache-storage.ts";
 import { FileCache } from "./file-cache.ts";
 import { filesAt } from "./page-files.ts";
 import { sharedGpu } from "./shared-gpu.ts";
@@ -495,6 +496,9 @@ export function openPage(options: PageOptions) {
     blur() {},
     close: () => exit(0),
     localStorage: local.storage,
+    ...(options.cache && globalThis.crypto?.subtle?.digest && {
+      caches: openCacheStorage(options.cache, webPage() ?? options.baseUrl),
+    }),
     sessionStorage,
     visualViewport,
     // Without the title bar, and as if the window were in the corner of the screen.

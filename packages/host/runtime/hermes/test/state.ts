@@ -1,6 +1,7 @@
 // localStorage of blitz-dom/browser-state.ts between two runs, in a folder that
 // does not exist yet. The same file runs in Bun and in Hermes.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { openCacheStorage } from "../../../blitz-dom/cache-storage.ts";
 import { dataFolder, openStorage } from "../../../blitz-dom/browser-state.ts";
 
 const id = "dev.hylo.hermes.test";
@@ -32,5 +33,17 @@ try {
   writeFileSync(folder + "/no/such/folder", "");
 } catch {
   console.log("a write into no folder fails");
+}
+const cache = await openCacheStorage(folder, "https://example.test/app/").open("art");
+const key = new URL("https://example.test/app/item");
+const hit = await cache.match(key);
+if (run === 1) {
+  if (hit) throw new Error("Unexpected cached data");
+  const blob = new Blob([new Uint8Array([0, 255, 42])], { type: "application/octet-stream" });
+  await cache.put("item#icon", new Response(blob));
+} else {
+  if (!hit) throw new Error("Missing cached data");
+  console.log("cache hit: " + hit.headers.get("content-type") + " " + new Uint8Array(await hit.arrayBuffer()).join(","));
+  console.log("cache delete: " + await cache.delete(key));
 }
 console.log("state done");
