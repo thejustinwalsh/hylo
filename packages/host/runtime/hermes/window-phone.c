@@ -7,6 +7,7 @@
 #include "window-phone.h"
 #include "../../webgpu/surface.h"
 #include "window-phone-system.h"
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -17,6 +18,9 @@ static void *view;
 static WGPUSurface current;
 static bool configured;
 static bool paused;
+// SDL notifies event watchers directly. Coalesce repeated OS cache trim hints
+// until the page thread can run, including notifications during suspension.
+static atomic_bool memory_pressure;
 static bool pump_ends;
 static int failures;
 
@@ -264,6 +268,7 @@ static void add_touch(double kind, const SDL_TouchFingerEvent *event) {
 /** SDL never queues these events. It calls this inside of SDL_PollEvent. */
 static bool SDLCALL follow_app(void *data, SDL_Event *event) {
   (void)data;
+  if (event->type == SDL_EVENT_LOW_MEMORY) memory_pressure = true;
   if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND) paused = pump_ends = true;
   if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND) paused = false;
   return true;
@@ -355,7 +360,12 @@ int32_t hylo_phone_next_touch(double *out) {
   out[4] = touch->pressure;
   return 1;
 }
-int32_t hylo_phone_paused(void) { return paused; }
+// Keep the existing lifecycle poll. Bit 0 is persistent, bit 1 is consumed once.
+int32_t hylo_phone_paused(void) {
+  bool trim = atomic_load_explicit(&memory_pressure, memory_order_relaxed) &&
+              atomic_exchange(&memory_pressure, false);
+  return (paused ? 1 : 0) | (trim ? 2 : 0);
+}
 /** Give the surface back to the system. The next one comes when the app returns. */
 void hylo_phone_leave(void) {
   if (paused) drop_surface();

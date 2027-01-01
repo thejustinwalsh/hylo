@@ -105,7 +105,11 @@ export const createHost: typeof create = (options) => {
   });
   /** Tell the page when the app has left or is back. */
   const follow = () => {
-    const now = phone.hylo_phone_paused() !== 0;
+    // Older kits only report the pause bit. SDL maps every Android trim
+    // level to this hint, including UI hidden. No severity is implied.
+    const state = phone.hylo_phone_paused();
+    if (state & 2) host.platform.window.dispatchEvent(new Event("memorypressure") as never);
+    const now = (state & 1) !== 0;
     if (now === paused) return;
     paused = now;
     if (!paused) return run("show");

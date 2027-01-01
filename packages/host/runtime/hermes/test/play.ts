@@ -88,7 +88,7 @@ let atHide = 0;
 let soundAtHide = 0;
 const log = (type: string) =>
   console.log(`event: ${type} ${document.visibilityState} at ${frames} frames`);
-for (const type of ["blur", "pagehide", "pageshow", "focus", "resize"])
+for (const type of ["blur", "pagehide", "pageshow", "focus", "resize", "memorypressure"])
   page.addEventListener(type, () => log(type));
 document.addEventListener("visibilitychange", () => {
   log("visibilitychange");
